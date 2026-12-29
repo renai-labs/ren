@@ -31,15 +31,26 @@ const listOf = (kinds: ReadonlyArray<Bundle.Kind>) =>
   )
 
 const Parts = listOf(Bundle.kinds)
+const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
+const fingerprint = (bundles: ReadonlyArray<Bundle.Info>) => sha256(new TextEncoder().encode(JSON.stringify(bundles)))
 
 const Stored = Schema.Struct({
   partsRun: Schema.optionalKey(Run),
   parts: Schema.optionalKey(Parts),
   bundles: Schema.optionalKey(listOf(["dependencies", "brain", "executor"])),
+  legacyServer: Schema.optionalKey(Schema.Struct({ revision: Run, sha256: Bundle.Info.fields.sha256 })),
+  legacyRun: Schema.optionalKey(Run),
 }).check(
   Schema.makeFilter((stored) => Boolean(stored.parts ?? stored.bundles) || "No machine downloads in current.json"),
   Schema.makeFilter(
     (stored) => stored.partsRun === undefined || Boolean(stored.parts) || "Missing parts in current.json",
+  ),
+  Schema.makeFilter((stored) => !stored.legacyRun || Boolean(stored.legacyServer) || "Missing rollback revision"),
+  Schema.makeFilter(
+    (stored) =>
+      !stored.legacyServer ||
+      (stored.bundles && fingerprint(stored.bundles) === stored.legacyServer.sha256) ||
+      "Legacy downloads changed since the revision was saved",
   ),
 )
 
@@ -47,12 +58,19 @@ const Built = Schema.fromJsonString(Schema.Struct({ parts: Parts }))
 
 const writes = 5
 
-const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
-
 const failed = (cause: unknown) => new Unpublished({ message: String(cause) })
 const Key = `${Bundles.folder}${Bundle.manifestKey}`
 
-type Mode = "server" | "forward" | "initial"
+const Mode = Schema.Literals(["server", "forward", "initial", "legacy"])
+type Mode = typeof Mode.Type
+
+const acceptsRun = (stored: typeof Stored.Type, mode: Mode, run: number) => {
+  const parts = stored.partsRun ?? 0
+  const legacy = stored.legacyRun ?? 0
+  if (mode === "legacy") return Boolean(stored.legacyServer) && run > parts && run >= legacy
+  if (mode === "server" && (!stored.parts || legacy > parts)) return false
+  return run >= parts && run > legacy
+}
 
 export const release = Effect.fnUntraced(function* (text: string | undefined, mode: Mode, run: number) {
   if (text === undefined && mode !== "initial")
@@ -61,10 +79,21 @@ export const release = Effect.fnUntraced(function* (text: string | undefined, mo
   const stored: typeof Stored.Type = text === undefined ? {} : yield* Schema.decodeUnknownEffect(Stored)(document)
   if (text !== undefined && mode === "initial" && stored.partsRun !== run)
     return yield* new Unpublished({ message: "A machine release already exists" })
-  if (!stored.parts && mode === "server") return yield* new Unpublished({ message: "Missing parts in current.json" })
-  if (stored.partsRun !== undefined && stored.partsRun > run)
-    return yield* new Unpublished({ message: "A newer deploy already published machine downloads" })
+  if (!acceptsRun(stored, mode, run))
+    return yield* new Unpublished({ message: `No matching ${mode} release for this run; start a new forward deploy` })
   return { document, stored }
+})
+
+export const transition = Effect.fnUntraced(function* (
+  stored: typeof Stored.Type,
+  mode: Mode,
+  run: number,
+  revision?: number,
+) {
+  if (mode === "legacy") return { legacyRun: run }
+  if (mode !== "forward" || stored.parts || stored.legacyServer || !stored.bundles) return {}
+  if (!revision) return yield* new Unpublished({ message: "Cannot freeze the previous server revision" })
+  return { legacyServer: { revision, sha256: fingerprint(stored.bundles) } }
 })
 
 const inspect = Effect.fnUntraced(function* (mode: Mode) {
@@ -108,10 +137,46 @@ const inspect = Effect.fnUntraced(function* (mode: Mode) {
     if (hash !== part.sha256) return yield* new Unpublished({ message: `Stored checksum changed for ${key}` })
     known.set(key, part)
   }
-  return { run, bucket, s3, read, first, stored, known, checksum }
+  const put = (command: PutObjectCommand) =>
+    s3.send(command).catch((cause: unknown) => {
+      if (
+        cause instanceof S3ServiceException &&
+        (cause.$metadata.httpStatusCode === 412 || cause.$metadata.httpStatusCode === 409)
+      )
+        return
+      throw cause
+    })
+  const save = Effect.fnUntraced(function* (change: object) {
+    for (let attempt = 0; attempt < writes; attempt++) {
+      const found = attempt === 0 ? first : yield* read
+      const document = { ...found.document, ...change }
+      if (Equal.equals(document, found.document)) return
+      if (!Equal.equals(found.stored, stored))
+        return yield* new Unpublished({ message: "Another deploy changed the machine downloads" })
+      const written = yield* Effect.tryPromise({
+        try: () =>
+          put(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key,
+              Body: `${JSON.stringify(document, null, 2)}\n`,
+              ...(found.tag ? { IfMatch: found.tag } : { IfNoneMatch: "*" }),
+            }),
+          ),
+        catch: failed,
+      })
+      if (written) return
+    }
+    return yield* new Unpublished({ message: "Too many concurrent changes to current.json" })
+  })
+  return { run, bucket, stored, known, checksum, put, save }
 })
 
-export const check = (mode: Mode) => Effect.asVoid(inspect(mode))
+export const check = Effect.fn("PublishBundles.check")(function* (mode: Mode, revision?: number) {
+  const current = yield* inspect(mode)
+  yield* current.save(yield* transition(current.stored, mode, current.run, revision))
+  return mode === "legacy" ? current.stored.legacyServer?.revision : undefined
+})
 
 export const publish = Effect.fn("PublishBundles.publish")(function* (
   out: string,
@@ -126,15 +191,8 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (
   const stored = current.stored
   if (stored.partsRun === run && !Equal.equals(Bundle.versionsOf(stored.parts ?? []), Bundle.versionsOf(built)))
     return yield* new Unpublished({ message: "This deploy already published different machine downloads" })
-  const put = (command: PutObjectCommand) =>
-    current.s3.send(command).catch((cause: unknown) => {
-      if (
-        cause instanceof S3ServiceException &&
-        (cause.$metadata.httpStatusCode === 412 || cause.$metadata.httpStatusCode === 409)
-      )
-        return
-      throw cause
-    })
+  if (stored.bundles && !stored.parts && !stored.legacyServer)
+    return yield* new Unpublished({ message: "Verify the previous release before publishing" })
   const parts = yield* Effect.forEach(built, (part) =>
     Effect.tryPromise({
       try: async () => {
@@ -143,7 +201,7 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (
         if (previous) return previous
         const body = await Bun.file(join(out, key)).bytes()
         if (sha256(body) !== part.sha256) throw new Error(`Bad checksum for ${key}`)
-        const created = await put(
+        const created = await current.put(
           new PutObjectCommand({
             Bucket: current.bucket,
             Key: `${Bundles.folder}${key}`,
@@ -157,41 +215,28 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (
       catch: failed,
     }),
   )
-  for (let attempt = 0; attempt < writes; attempt++) {
-    const found = attempt === 0 ? current.first : yield* current.read
-    const document = found.document
-    if (document.partsRun === run && Equal.equals(document.parts, parts)) return parts
-    if (!Equal.equals(found.stored, stored))
-      return yield* new Unpublished({ message: "Another deploy changed the machine downloads" })
-    const written = yield* Effect.tryPromise({
-      try: () =>
-        put(
-          new PutObjectCommand({
-            Bucket: current.bucket,
-            Key,
-            Body: `${JSON.stringify({ ...document, parts, partsRun: run }, null, 2)}\n`,
-            ...(found.tag ? { IfMatch: found.tag } : { IfNoneMatch: "*" }),
-          }),
-        ),
-      catch: failed,
-    })
-    if (written) return parts
-  }
-  return yield* new Unpublished({ message: "Too many concurrent changes to current.json" })
+  yield* current.save({ parts, partsRun: run })
+  return parts
 })
 
 if (import.meta.main) {
   const out = process.argv[2]
   if (!out) {
-    process.stderr.write("usage: bun script/publish-bundles.ts --check [initial|forward] | <folder> [initial]\n")
+    process.stderr.write(
+      "usage: bun script/publish-bundles.ts --check [initial|forward|legacy] [revision] | <folder> [initial]\n",
+    )
     process.exit(1)
   }
   BunRuntime.runMain(
     out === "--check"
-      ? Effect.scoped(
-          check(
-            Schema.decodeUnknownSync(Schema.Literals(["initial", "forward", "server"]))(process.argv[3] ?? "server"),
-          ),
+      ? check(
+          Schema.decodeUnknownSync(Mode)(process.argv[3] ?? "server"),
+          process.argv[4] ? Schema.decodeUnknownSync(Run)(Number(process.argv[4])) : undefined,
+        ).pipe(
+          Effect.scoped,
+          Effect.map((revision) => {
+            if (revision) process.stdout.write(`${revision}\n`)
+          }),
         )
       : publish(out, { initial: process.argv[3] === "initial" }).pipe(
           Effect.scoped,
