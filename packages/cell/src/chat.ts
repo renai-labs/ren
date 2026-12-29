@@ -418,6 +418,8 @@ const handlers = Layer.mergeAll(
               const session = yield* harness.chat.get(request.params.sessionID).pipe(notFound)
               if (session.parentID)
                 return yield* new InvalidRequestError({ message: "A subagent’s model comes from its parent session" })
+              const hotReload = yield* HotReload.Service
+              yield* hotReload.pull
               const model = request.payload.model
               yield* harness
                 .setModel(

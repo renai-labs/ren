@@ -64,7 +64,7 @@ export const TemplateInstallGroup = HttpApiGroup.make("template-install")
         identifier: "template-install.apply",
         summary: "Apply a template install",
         description:
-          "Preview the install again and write its changes, when the digest matches. Call it only after the person confirms the preview. The receipt lists what Ren created. For each channel that the template declares and the install skipped, call channel_install_request_connect so the person can link it. Then ask the person to start the onboarding with the installed agent: in a new chat in that space, they write “@<agent name> set me up”. That agent does the onboarding tasks and saves the answers in the space; do not do them in this chat.",
+          "Preview the install again and write its changes, when the digest matches. Call it only after the person confirms the preview. The receipt lists what Ren created. For each channel that the template declares and the install skipped, call channel_install_request_connect so the person can link it. Then ask the person to start the onboarding with the installed agent: in a new chat in that space, they choose that agent next to the model and send “Set me up”. That agent does the onboarding tasks and saves the answers in the space; do not do them in this chat.",
       }),
     ),
   )

@@ -503,7 +503,7 @@ const elsewhere = new Map([
   ["chat.retry", "Chat commands, which stream."],
   ["chat.prepare", "Chat commands, which stream."],
   ["chat.models", "Chat commands, which stream."],
-  ["session.assign", "The app hands a chat over when a message is for another agent."],
+  ["session.assign", "The app changes a chat’s agent when a person chooses another one."],
   ["invitation.preview", "The sign-up page shows an invitation before its invitee signs in."],
   ["organization-join-link.preview", "The join page shows an organization invite link to the person who opens it."],
   ["organization-join-link.accept", "The join page adds the person to the organization, then opens its first space."],

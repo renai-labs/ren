@@ -242,7 +242,7 @@ describe("Session", () => {
   )
 
   it.live(
-    "a chat hands over to another main agent of its space and back to Ren, and a busy chat or a task's chat keeps its agent",
+    "a chat changes to another main agent of its space and back to Ren, also while it works, and a task's chat keeps its agent",
     () =>
       Effect.gen(function* () {
         const sessions = yield* Session.Service
@@ -267,13 +267,10 @@ describe("Session", () => {
         expect((yield* sessions.assign(actor, id, { agentId: null })).agentId).toBeNull()
 
         const busy = yield* chat(owner, "2026-01-01", {}, { time_suspended: 1 })
+        expect((yield* sessions.assign(actor, busy, { agentId: expert })).agentId).toBe(expert)
         const task = yield* chat(owner, "2026-01-01", { origin: "task" })
-        for (const refused of [busy, task]) {
-          expect((yield* Effect.flip(sessions.assign(actor, refused, { agentId: expert })))._tag).toBe(
-            "Primitive.Conflict",
-          )
-          expect((yield* sessions.get(actor, refused)).agentId).toBeNull()
-        }
+        expect((yield* Effect.flip(sessions.assign(actor, task, { agentId: expert })))._tag).toBe("Primitive.Conflict")
+        expect((yield* sessions.get(actor, task)).agentId).toBeNull()
       }),
   )
 

@@ -513,7 +513,7 @@ export const layer = Layer.effect(
           }),
         )
       }),
-      // oxlint-disable-next-line ren/no-comments -- The chat keeps its history; its brain pulls the new agent before the next message. A running turn reads its agent at every step, so a busy chat is refused: its turn would go on as the new agent.
+      // oxlint-disable-next-line ren/no-comments -- The chat keeps its history. Its brain pulls the new agent before the model switch or message that follows, and a turn that runs then goes on as the new agent from its next step.
       assign: Effect.fn("Session.assign")(function* (actor: Actor.Info, id: Session.ID, input: Session.AssignInput) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
@@ -522,10 +522,6 @@ export const layer = Layer.effect(
             if (row.session.origin !== "chat" || row.session.parent_id || row.session.archived_at)
               return yield* new Primitive.Conflict({
                 message: "Only an open chat that a person started changes its agent.",
-              })
-            if (row.opencode?.timeSuspended)
-              return yield* new Primitive.Conflict({
-                message: "This chat is still working. Stop it or wait until it ends, then change its agent.",
               })
             if (
               input.agentId &&
