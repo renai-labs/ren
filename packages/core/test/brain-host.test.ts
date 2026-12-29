@@ -26,6 +26,7 @@ import {
   Duration,
   Effect,
   Fiber,
+  Latch,
   Layer,
   Option,
   Queue,
@@ -34,6 +35,7 @@ import {
   Schema,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
+import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
@@ -809,6 +811,80 @@ describe("BrainHost hands", () => {
 
   const remote = (environmentTemplateId: MachineTemplate.ID) =>
     ({ placement: "remote", environmentTemplateId }) as const
+
+  it.effect(
+    "a start retries after cleanup holds the template through every bind attempt",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const recording = yield* recordingBrain()
+        const subject = yield* seeded
+        const template = yield* Seed.machineTemplate(subject.owner.organizationId)
+        const pauses = yield* Queue.unbounded<number>()
+        const clock = yield* TestClock.testClockWith((testClock) =>
+          Effect.succeed<Clock.Clock>({
+            ...testClock,
+            sleep: (duration) =>
+              Queue.offer(pauses, Duration.toMillis(duration)).pipe(Effect.andThen(testClock.sleep(duration))),
+          }),
+        )
+        const context = yield* hostWith(recording.url).pipe(Effect.provideService(Clock.Clock, clock))
+        const blocked = (count: number) =>
+          sql<{ waiting: number }>`select count(*)::int as waiting from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`.pipe(
+            Effect.repeat({ until: (rows) => rows.at(0)?.waiting === count }),
+          )
+        // oxlint-disable-next-line ren/no-comments -- Queue cleanup behind the settings transaction so it gets the template before bind.
+        yield* sql`create function pause_settings() returns trigger language plpgsql as $$
+        begin perform pg_advisory_xact_lock(19); return null; end $$`
+        yield* sql`create trigger pause_settings after insert on session_hand for each row execute function pause_settings()`
+        const held = yield* Latch.make()
+        const resume = yield* Latch.make()
+        const release = yield* Latch.make()
+        const gate = yield* sql
+          .withTransaction(
+            sql`select pg_advisory_xact_lock(19)`.pipe(Effect.andThen(held.open), Effect.andThen(resume.await)),
+          )
+          .pipe(Effect.forkChild)
+        yield* held.await
+        const start = yield* startOn(context, subject, remote(template)).pipe(
+          Effect.provideService(Clock.Clock, clock),
+          Effect.ensuring(release.open),
+          Effect.forkChild,
+        )
+        yield* blocked(1)
+        const cleanup = yield* sql
+          .withTransaction(
+            sql`select 1 from machine_template where id = ${template} for update`.pipe(Effect.andThen(release.await)),
+          )
+          .pipe(Effect.forkChild)
+        yield* blocked(2)
+        yield* resume.open
+        yield* Fiber.join(gate)
+        const advance = yield* Queue.take(pauses).pipe(
+          Effect.flatMap((millis) =>
+            Effect.gen(function* () {
+              if (millis >= 30_000) return
+              if (millis >= 1000) {
+                yield* release.open
+                yield* Fiber.join(cleanup)
+              }
+              yield* TestClock.adjust(millis)
+            }),
+          ),
+          Effect.forever,
+          Effect.forkChild,
+        )
+        yield* Fiber.join(start)
+        yield* Fiber.interrupt(advance)
+        yield* Fiber.join(cleanup)
+        expect(recording.starts).toHaveLength(1)
+        expect(
+          yield* sql`select started_at is not null as started from agent_session where id = ${subject.sessionId}`,
+        ).toEqual([{ started: true }])
+      }),
+    12_000,
+  )
 
   it.live("a remote hand gives the brain the chat's folder on it at every start; no hand gives none", () =>
     Effect.gen(function* () {

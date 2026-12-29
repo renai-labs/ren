@@ -51,11 +51,11 @@ export interface Interface {
       readonly revertMessageId?: string | null
     },
   ) => Effect.Effect<void, ForbiddenError | StaleUploadError>
-  readonly restore: (
+  readonly restore: <E = never>(
     caller: Caller,
     sessionId: Session.ID,
-    directoryOf?: (chat: Session.ID) => Effect.Effect<Option.Option<string>, ForbiddenError>,
-  ) => Effect.Effect<ReadonlyArray<Sync.RestoredChat>, ForbiddenError>
+    directoryOf?: (chat: Session.ID) => Effect.Effect<Option.Option<string>, E>,
+  ) => Effect.Effect<ReadonlyArray<Sync.RestoredChat>, ForbiddenError | E>
   readonly messages: (
     caller: Caller,
     sessionId: Session.ID,
@@ -233,11 +233,10 @@ export const layer = Layer.effect(
           }),
         )
       }),
-      restore: Effect.fn("SessionSync.restore")(function* (
+      restore: Effect.fn("SessionSync.restore")(function* <E>(
         caller: Caller,
         sessionId: Session.ID,
-        directoryOf: (chat: Session.ID) => Effect.Effect<Option.Option<string>, ForbiddenError> = () =>
-          Effect.succeedNone,
+        directoryOf: (chat: Session.ID) => Effect.Effect<Option.Option<string>, E> = () => Effect.succeedNone,
       ) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {

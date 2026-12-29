@@ -7,10 +7,16 @@ import type { Session } from "@ren/schema/session"
 import { and, eq, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Cause, Effect, Option, Schedule } from "effect"
+import { Cause, Effect, Option, Schedule, Schema } from "effect"
 import { SqlError } from "effect/sql"
 
 const table = Database.Schema.machine
+
+export class Contended extends Schema.TaggedError<Contended>()("MachineRows.Contended", {}) {
+  override get message() {
+    return "Another request is changing this hand. Try again."
+  }
+}
 
 export type Values = Omit<
   PgUpdateSetSource<typeof table>,
@@ -35,32 +41,32 @@ export const lockHands = (transaction: Database.Transaction, sessionIds: Readonl
 export const writeHands = <A, E>(
   database: Database.Interface,
   write: (transaction: Database.Transaction) => Effect.Effect<A, E>,
-): Effect.Effect<A, Exclude<E, SqlError.SqlError | EffectDrizzleQueryError>> =>
+): Effect.Effect<A, Contended | Exclude<E, SqlError.SqlError | EffectDrizzleQueryError>> =>
   database.db.transaction(write).pipe(
-    Effect.retry({
-      times: 8,
-      schedule: Schedule.exponential("5 millis"),
-      while: (error) => {
+    Effect.catchIf(
+      (error): error is SqlError.SqlError | EffectDrizzleQueryError =>
+        error instanceof SqlError.SqlError || error instanceof EffectDrizzleQueryError,
+      (error) => {
         if (
           !(error instanceof EffectDrizzleQueryError) ||
           !(error.query.includes("ren_lock_session_hands(") || error.query.endsWith("for share nowait")) ||
           !Cause.isCause(error.cause)
         )
-          return false
+          return Effect.die(error)
         const failure = Cause.findErrorOption(error.cause)
-        return (
-          Option.isSome(failure) &&
+        return Option.isSome(failure) &&
           SqlError.isSqlError(failure.value) &&
           failure.value.reason._tag === "LockTimeoutError"
-        )
+          ? Effect.fail(new Contended())
+          : Effect.die(error)
       },
-    }),
-    Effect.catchIf(
-      (error): error is SqlError.SqlError | EffectDrizzleQueryError =>
-        error instanceof SqlError.SqlError || error instanceof EffectDrizzleQueryError,
-      Effect.die,
       Effect.fail,
     ),
+    Effect.retry({
+      times: 8,
+      schedule: Schedule.exponential("5 millis"),
+      while: (error) => error instanceof Contended,
+    }),
   )
 
 // oxlint-disable-next-line ren/no-comments -- True when the machine exists and `where` holds.
