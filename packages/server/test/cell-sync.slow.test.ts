@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect } from "bun:test"
 import { SQL } from "bun"
 import { hostTokenHeader } from "@ren/host-api/brain-api"
 import { Sync } from "@ren/schema/sync"
-import { Celld, OpenCodeDriver, Shared, TestToken } from "@ren/cell/testing"
+import { OpenCodeDriver, Shared, TestToken, Wrangler } from "@ren/cell/testing"
 import { Brains } from "@ren/core/brains"
 import { Session } from "@ren/core/session"
 import { SessionRunner } from "@ren/core/session/runner"
@@ -22,34 +22,34 @@ const stub = Shared.stub()
 
 const ren = { port: 0 }
 
-const state: { celld: Celld.Instance | undefined } = { celld: undefined }
+const state: { wrangler: Wrangler.Instance | undefined } = { wrangler: undefined }
 
-const celld = () => {
-  if (!state.celld) throw new Error("celld did not start")
-  return state.celld
+const wrangler = () => {
+  if (!state.wrangler) throw new Error("Wrangler did not start")
+  return state.wrangler
 }
 
 beforeAll(async () => {
-  const probe = Bun.serve({ hostname: "0.0.0.0", port: 0, fetch: () => new Response(null) })
+  const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null) })
   ren.port = probe.port ?? 0
   await probe.stop(true)
-  state.celld = await Celld.make(
+  state.wrangler = await Wrangler.make(
     {
       ...Shared.vars(),
       BRAIN_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)([brainKey.publicKey]),
-      REN_URL: `http://host.docker.internal:${ren.port}`,
+      REN_URL: `http://127.0.0.1:${ren.port}`,
     },
     "test/lib/sync-storage-worker.ts",
   )
 }, 180_000)
 
 afterAll(async () => {
-  await state.celld?.dispose()
+  await state.wrangler?.dispose()
 })
 
 const it = {
   live: <A, E>(name: string, body: () => Effect.Effect<A, E, SyncTest.Services>) =>
-    SyncTest.live(name, body, 180_000, () => celld().url),
+    SyncTest.live(name, body, 180_000, () => wrangler().url),
 }
 
 const Rows = Schema.Struct({
@@ -68,7 +68,7 @@ const types = (rows: { readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
 
 const setup = Effect.fnUntraced(function* () {
   const server = yield* HttpServer.HttpServer
-  const proxy = yield* Proxy.make(HttpServer.formatAddress(server.address), { hostname: "0.0.0.0", port: ren.port })
+  const proxy = yield* Proxy.make(HttpServer.formatAddress(server.address), { port: ren.port })
   const owner = yield* Seed.owner()
   yield* Seed.ren()
   const sessions = yield* SessionRunner.Service
@@ -81,14 +81,14 @@ const setup = Effect.fnUntraced(function* () {
   const id = Session.ID.create()
   const brainId = Brain.ofSession(id)
   const client = TestToken.basic(yield* sign({ scope: "server", brain: brainId, gen: 1, exp: seconds(3600) }))
-  const driver = yield* OpenCodeDriver.remote(celld().url, { authorization: client }, "/workspace")
+  const driver = yield* OpenCodeDriver.remote(wrangler().url, { authorization: client }, "/workspace")
   const commits = yield* Queue.unbounded<void>()
   proxy.observe((request, status) => {
     if (request.path.startsWith(uploads(id)) && request.path.endsWith("/commit") && status < 300)
       Queue.offerUnsafe(commits, undefined)
   })
   const local = Effect.promise(async () => {
-    const response = await fetch(`${celld().url}/test/rows`, { headers: { authorization: client } })
+    const response = await fetch(`${wrangler().url}/test/rows`, { headers: { authorization: client } })
     const rows = Schema.decodeUnknownSync(Rows)(await response.json())
     return {
       sessions: SyncTest.sortRows(rows.sessions, (session) => session.id),
@@ -133,8 +133,8 @@ const setup = Effect.fnUntraced(function* () {
 })
 
 const restart = Effect.promise(async () => {
-  await celld().kill()
-  await celld().start()
+  await wrangler().crash()
+  await wrangler().start()
 })
 
 const connections = Effect.gen(function* () {
@@ -213,7 +213,7 @@ describe("cell sync", () => {
       }),
   )
 
-  it.live("kill celld during a turn. Start it again. Postgres becomes equal to the cell", () =>
+  it.live("kill the cell during a turn. Start it again. Postgres becomes equal to the cell", () =>
     Effect.gen(function* () {
       const cell = yield* setup()
       const script = stub.script({ hold: true })
@@ -227,7 +227,7 @@ describe("cell sync", () => {
   )
 
   it.live(
-    "kill celld during a pass. Start it again. Postgres becomes equal to the cell, and a late batch of the old upload gets StaleUploadError",
+    "kill the cell during a pass. Start it again. Postgres becomes equal to the cell, and a late batch of the old upload gets StaleUploadError",
     () =>
       Effect.gen(function* () {
         const cell = yield* setup()
@@ -262,7 +262,7 @@ describe("cell sync", () => {
         yield* Seed.session(cell.owner, { sessionId: cell.id })
         const expired = yield* hostToken(cell.brainId, cell.owner.organizationId, { exp: seconds(-120) })
         const greeted = yield* Effect.promise(() =>
-          fetch(`${celld().url}/ren/state`, { headers: { authorization: cell.client, [hostTokenHeader]: expired } }),
+          fetch(`${wrangler().url}/ren/state`, { headers: { authorization: cell.client, [hostTokenHeader]: expired } }),
         )
         expect(greeted.status).toBe(200)
         yield* cell.driver.create({ id: cell.id })

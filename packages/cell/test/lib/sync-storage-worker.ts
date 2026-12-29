@@ -165,10 +165,6 @@ class SyncStorageCell extends SessionCell {
           ),
         ],
       })
-    if (url.pathname === "/test/bind") {
-      const text = "a".repeat(Number(url.searchParams.get("bytes")))
-      return Response.json(step(() => this.ctx.storage.sql.exec("select length(?) as length", text).one().length))
-    }
     if (url.pathname === "/test/alarm-reads") return Response.json(this.alarmReads)
     if (url.pathname === "/test/alarm") {
       await this.ctx.storage.setAlarm(Date.now())
@@ -191,5 +187,5 @@ class SyncStorageCell extends SessionCell {
 
 export { SyncStorageCell as SessionCell }
 
-// oxlint-disable-next-line import/no-default-export -- celld and wrangler load the worker's default export
+// oxlint-disable-next-line import/no-default-export -- Wrangler loads the worker's default export
 export default worker

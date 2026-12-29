@@ -8,20 +8,20 @@ import { TestCell } from "./lib/test-cell.js"
 setDefaultTimeout(120_000)
 
 const runtime = ManagedRuntime.make(Shared.layer)
-let celld: Shared.Runtime
+let shared: Shared.Runtime
 beforeAll(async () => {
-  celld = await runtime.runPromise(Shared.Service)
+  shared = await runtime.runPromise(Shared.Service)
 }, 120_000)
 afterAll(() => runtime.dispose())
 
 const stub = Shared.stub()
 
 const restart = async () => {
-  await celld.kill()
-  await celld.start()
+  await shared.kill()
+  await shared.start()
 }
 
-const started = async (models?: Models.Access, target = celld) => {
+const started = async (models?: Models.Access, target = shared) => {
   const opened = await TestCell.make(target, models)
   await opened.start()
   return {
@@ -84,10 +84,10 @@ describe("crash recovery", () => {
     await script.called()
     await restart()
     await opened.until((state) => state.isOpen, 60_000)
-    await celld.kill()
+    await shared.kill()
     const calls = script.calls.length
     script.set({ reply: "resumed" })
-    await celld.start()
+    await shared.start()
     expect(calls).toBe(1)
     expect((await script.called(2)).text).toBe(StubModel.restarted)
     expect(await opened.ended()).toEqual(TestCell.idle)
@@ -119,11 +119,11 @@ describe("crash recovery", () => {
       prompt: { text: `send ${script.marker}` },
       sender: { userId: "user_1" },
     })
-    await celld.kill()
+    await shared.kill()
     expect(sent.status).toBe(200)
     const before = script.calls.length
     script.set({ reply: "after the crash" })
-    await celld.start()
+    await shared.start()
     await script.called(before + 1)
     expect(await opened.ended()).toEqual(TestCell.idle)
     expect(await opened.outcome()).toBe("succeeded")

@@ -65,9 +65,7 @@ export const defaultModels: ReadonlyArray<ModelInfoEntry> = [
 
 export interface Server {
   readonly url: string
-  readonly cellUrl: string
   readonly root: string
-  readonly cellRoot: string
   readonly modelInfo: {
     readonly set: (models: ReadonlyArray<ModelInfoEntry>) => void
     readonly down: (isDown: boolean) => void
@@ -369,7 +367,7 @@ export const start = (): Server => {
     return new Response(body, { headers: { "content-type": "text/event-stream" } })
   }
   const server = Bun.serve({
-    hostname: "0.0.0.0",
+    hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
     fetch: (request) => (new URL(request.url).pathname.endsWith("/v1/catalog") ? modelInfo(request) : chat(request)),
@@ -377,9 +375,7 @@ export const start = (): Server => {
 
   return {
     url: `http://127.0.0.1:${server.port}/v1`,
-    cellUrl: `http://host.docker.internal:${server.port}/v1`,
     root: `http://127.0.0.1:${server.port}`,
-    cellRoot: `http://host.docker.internal:${server.port}`,
     modelInfo: {
       set: (models) => {
         info.models = models
