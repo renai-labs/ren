@@ -90,21 +90,6 @@
       "name": "@ren/brain",
       "version": "0.0.0",
       "dependencies": {
-        "@ren/hand-api": "workspace:*",
-        "@ren/schema": "workspace:*",
-        "effect": "catalog:",
-      },
-      "devDependencies": {
-        "@effect/platform-bun": "catalog:",
-        "@ren/executor": "workspace:*",
-        "@types/bun": "catalog:",
-        "tsrs": "catalog:",
-      },
-    },
-    "packages/cell": {
-      "name": "@ren/cell",
-      "version": "0.0.0",
-      "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.358",
         "@effect/platform-bun": "catalog:",
         "@effect/platform-node-shared": "catalog:",
@@ -115,7 +100,6 @@
         "@opencode/schema": "catalog:",
         "@opencode/server": "catalog:",
         "@opencode/util": "catalog:",
-        "@ren/brain": "workspace:*",
         "@ren/hand-api": "workspace:*",
         "@ren/host-api": "workspace:*",
         "@ren/opencode-transcript": "workspace:*",
@@ -146,7 +130,7 @@
       },
       "devDependencies": {
         "@effect/atom-react": "catalog:",
-        "@ren/cell": "workspace:*",
+        "@ren/brain": "workspace:*",
         "@types/bun": "catalog:",
         "@types/react": "catalog:",
         "react": "catalog:",
@@ -240,7 +224,7 @@
       },
       "devDependencies": {
         "@effect/platform-bun": "catalog:",
-        "@ren/cell": "workspace:*",
+        "@ren/brain": "workspace:*",
         "@ren/executor": "workspace:*",
         "@ren/opencode-transcript": "workspace:*",
         "@types/bun": "catalog:",
@@ -271,7 +255,6 @@
         "@opencode/client": "catalog:",
         "@playwright/test": "catalog:",
         "@ren/brain": "workspace:*",
-        "@ren/cell": "workspace:*",
         "@ren/client": "workspace:*",
         "@ren/core": "workspace:*",
         "@ren/db": "workspace:*",
@@ -494,7 +477,6 @@
       },
       "devDependencies": {
         "@ren/brain": "workspace:*",
-        "@ren/cell": "workspace:*",
         "@ren/executor": "workspace:*",
         "@ren/hand-api": "workspace:*",
         "@types/bun": "catalog:",
@@ -2003,8 +1985,6 @@
     "@ren/app": ["@ren/app@workspace:packages/app"],
 
     "@ren/brain": ["@ren/brain@workspace:packages/brain"],
-
-    "@ren/cell": ["@ren/cell@workspace:packages/cell"],
 
     "@ren/chat": ["@ren/chat@workspace:packages/chat"],
 

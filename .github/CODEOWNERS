@@ -17,5 +17,5 @@ AGENTS.md                  @kashikarparth @shreyansh073
 # This file is inside it, so changing the owners also needs @kashikarparth.
 /.github/                  @kashikarparth
 /infra/                    @kashikarparth
-/packages/cell/e2b/        @kashikarparth
-/packages/cell/machine/    @kashikarparth
+/packages/brain/e2b/        @kashikarparth
+/packages/brain/machine/    @kashikarparth

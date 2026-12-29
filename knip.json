@@ -16,7 +16,7 @@
     "packages/*": {
       "entry": ["test/**/*.test.{ts,tsx}", "script/**/*.ts"]
     },
-    "packages/cell": {
+    "packages/brain": {
       "entry": [
         "src/worker.ts",
         "src/bun.ts",

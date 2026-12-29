@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@effect/atom-react": "catalog:",
-    "@ren/cell": "workspace:*",
+    "@ren/brain": "workspace:*",
     "@types/bun": "catalog:",
     "@types/react": "catalog:",
     "react": "catalog:",
