@@ -81,7 +81,7 @@ interface BuildInput<Config> {
 // oxlint-disable-next-line ren/no-comments -- The provider owns each image build. Ren keeps the id of a build in progress and asks for its state; it never waits on one.
 export type BuildState =
   | { readonly _tag: "Building"; readonly id: string }
-  | { readonly _tag: "Ready"; readonly image: string }
+  | { readonly _tag: "Ready"; readonly image: string; readonly system?: string | null }
   | { readonly _tag: "Failed"; readonly reason: string }
 
 interface Images<Config> {
