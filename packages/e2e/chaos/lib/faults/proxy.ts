@@ -8,7 +8,9 @@ type Action =
   | { readonly type: "refuse" }
   | { readonly type: "status"; readonly status: number }
   | { readonly type: "drop-response" }
+  | { readonly type: "duplicate" }
   | { readonly type: "hold" }
+  | { readonly type: "hold-request" }
   | { readonly type: "cut-after-bytes"; readonly bytes: number }
   | { readonly type: "cut-after-lines"; readonly lines: number }
 
@@ -17,6 +19,8 @@ interface Observed {
   readonly attempt: number
   readonly body: string
   readonly authorization: string | null
+  status?: number
+  answeredAt?: number
 }
 
 interface Match {
@@ -32,6 +36,8 @@ interface Receipt {
 }
 
 export interface Rule {
+  readonly entered: Promise<Observed>
+  readonly pending: () => boolean
   readonly committed: Promise<Observed>
   readonly release: () => void
   readonly applied: () => boolean
@@ -56,6 +62,8 @@ interface Active {
   remaining: number
   readonly receipts: Array<Receipt>
   readonly committed: PromiseWithResolvers<Observed>
+  readonly entered: PromiseWithResolvers<Observed>
+  pending: boolean
   readonly gate: PromiseWithResolvers<void>
 }
 
@@ -110,13 +118,17 @@ export const make = async (initialTarget: string): Promise<Instance> => {
   const attempts = new Map<string, number>()
   const sockets = new Set<Socket>()
 
-  const upstream = (request: IncomingMessage, body: string) =>
-    fetch(`${state.target}${request.url ?? "/"}`, {
+  const upstream = async (request: IncomingMessage, observed: Observed) => {
+    const reply = await fetch(`${state.target}${request.url ?? "/"}`, {
       method: request.method ?? "GET",
       headers: forwardHeaders(request),
-      ...(body.length > 0 && { body }),
+      ...(observed.body.length > 0 && { body: observed.body }),
       redirect: "manual",
     })
+    observed.status = reply.status
+    observed.answeredAt = performance.now()
+    return reply
+  }
 
   const start = (response: ServerResponse, reply: Response) => {
     response.writeHead(
@@ -148,16 +160,44 @@ export const make = async (initialTarget: string): Promise<Instance> => {
     const receipt = (boundary: string) =>
       rule.receipts.push({ operation: observed.operation, attempt: observed.attempt, boundary })
     const action = rule.action
+    const hold = async () => {
+      const socket = response.socket
+      const closed = () => {
+        rule.pending = false
+      }
+      rule.pending = Boolean(socket && !socket.destroyed)
+      socket?.once("close", closed)
+      await rule.gate.promise
+      socket?.off("close", closed)
+      closed()
+    }
+    rule.entered.resolve(observed)
     if (action.type === "refuse") {
       receipt("before-delivery")
       return void response.socket?.destroy()
     }
     if (action.type === "status") {
+      observed.status = action.status
       receipt("before-delivery")
       response.writeHead(action.status, { "content-type": "application/json" })
       return void response.end("")
     }
-    const reply = await upstream(request, observed.body)
+    if (action.type === "hold-request") {
+      receipt("before-delivery-held")
+      await hold()
+      if (response.destroyed) return
+      const reply = await upstream(request, observed)
+      rule.committed.resolve(observed)
+      return pipe(response, reply)
+    }
+    const reply = await upstream(request, observed)
+    if (action.type === "duplicate") {
+      const repeated = await upstream(request, observed)
+      await repeated.arrayBuffer()
+      receipt("delivered-twice")
+      rule.committed.resolve(observed)
+      return pipe(response, reply)
+    }
     if (action.type === "drop-response" || action.type === "hold") {
       const bytes = new Uint8Array(await reply.arrayBuffer())
       rule.committed.resolve(observed)
@@ -166,8 +206,9 @@ export const make = async (initialTarget: string): Promise<Instance> => {
         return void response.socket?.destroy()
       }
       receipt("after-commit-held")
-      await rule.gate.promise
-      return pipe(response, new Response(bytes, { status: reply.status, headers: reply.headers }))
+      await hold()
+      start(response, reply)
+      return void response.end(bytes)
     }
     rule.committed.resolve(observed)
     if (action.type === "cut-after-bytes") {
@@ -204,7 +245,7 @@ export const make = async (initialTarget: string): Promise<Instance> => {
       const observed: Observed = { operation, attempt, body, authorization: request.headers.authorization ?? null }
       seen.push(observed)
       const rule = rules.find((candidate) => candidate.remaining > 0 && matches(candidate.match, observed))
-      if (!rule) return pipe(response, await upstream(request, body))
+      if (!rule) return pipe(response, await upstream(request, observed))
       rule.remaining -= 1
       return apply(rule, observed, request, response)
     })().catch(() => {
@@ -238,10 +279,14 @@ export const make = async (initialTarget: string): Promise<Instance> => {
         remaining: times,
         receipts: [],
         committed: Promise.withResolvers<Observed>(),
+        entered: Promise.withResolvers<Observed>(),
+        pending: false,
         gate: Promise.withResolvers<void>(),
       }
       rules.push(rule)
       return {
+        entered: rule.entered.promise,
+        pending: () => rule.pending,
         committed: rule.committed.promise,
         release: () => rule.gate.resolve(),
         applied: () => rule.receipts.length > 0,

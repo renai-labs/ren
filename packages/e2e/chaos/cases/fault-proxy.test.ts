@@ -1,16 +1,56 @@
 import { afterAll, expect, test } from "bun:test"
 import { FaultProxy } from "../lib/faults/proxy.js"
+import { Wait } from "../lib/wait.js"
 
 const upstream = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: () => {
+  fetch: async (request) => {
+    if (new URL(request.url).pathname === "/repeat") {
+      delivered.push(await request.text())
+      return new Response(String(delivered.length))
+    }
     const lines = Array.from({ length: 5 }, (_, index) => JSON.stringify({ line: index, text: "é漢🙂" }))
     return new Response(`${lines.join("\n")}\n`, { headers: { "content-type": "application/ndjson" } })
   },
 })
 
+const delivered: string[] = []
+
+test("a duplicated call reaches the receiver twice and the sender gets the first reply", async () => {
+  const repeat = proxy.inject({ operation: "POST /repeat" }, { type: "duplicate" })
+  const reply = await fetch(`${proxy.url}/repeat`, { method: "POST", body: "keep this" })
+  expect(await reply.text()).toBe("1")
+  expect(delivered).toEqual(["keep this", "keep this"])
+  expect(repeat.expectApplied().boundary).toBe("delivered-twice")
+})
+
 const proxy = await FaultProxy.make(`http://127.0.0.1:${upstream.port ?? 0}`)
+
+test("a held request stays on its socket while a separate call is refused", async () => {
+  const hold = proxy.inject({ operation: "POST /start" }, { type: "hold-request" })
+  const pending = fetch(`${proxy.url}/start`, { method: "POST" })
+  await Wait.deadline("the start to reach the proxy", 2_000, hold.entered)
+  expect(hold.pending()).toBe(true)
+  const refused = proxy.inject({ operation: "POST /upload" }, { type: "status", status: 503 })
+  expect((await fetch(`${proxy.url}/upload`, { method: "POST" })).status).toBe(503)
+  expect(refused.applied()).toBe(true)
+  expect(hold.pending()).toBe(true)
+  hold.release()
+  expect((await pending).status).toBe(200)
+  expect(hold.pending()).toBe(false)
+})
+
+test("a disconnected caller cannot count as a pending request", async () => {
+  const hold = proxy.inject({ operation: "POST /gone" }, { type: "hold-request" })
+  const controller = new AbortController()
+  const pending = fetch(`${proxy.url}/gone`, { method: "POST", signal: controller.signal }).catch(() => undefined)
+  await Wait.deadline("the request to reach the proxy", 2_000, hold.entered)
+  controller.abort()
+  await pending
+  await Wait.until("the caller to leave", 2_000, () => (hold.pending() ? undefined : true))
+  hold.cancel()
+})
 
 afterAll(async () => {
   await proxy.stop()
