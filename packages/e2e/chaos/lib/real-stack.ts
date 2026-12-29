@@ -31,6 +31,7 @@ import { SpaceSettings } from "@ren/core/space/settings"
 import { Seed, TestDrives } from "@ren/core/testing"
 import { Database } from "@ren/db/database"
 import { TestHand } from "@ren/executor/testing"
+import { EgressHarness } from "@ren/server/testing"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import type { Agent as AgentSchema } from "@ren/schema/agent"
@@ -44,8 +45,10 @@ import os from "node:os"
 import path from "node:path"
 import { ExecutorAdapter } from "./adapters/executor.js"
 import { SessionDriver } from "./drivers/session.js"
+import { Link } from "./faults/link.js"
 import { FaultProxy } from "./faults/proxy.js"
-import { Process } from "./process.js"
+import { LaneDatabase } from "./lane-database.js"
+import { Owned } from "./owned.js"
 import { ChaosHands } from "./provider/hands.js"
 import { ChaosModels } from "./provider/models.js"
 import { ModelProvider } from "./provider/model.js"
@@ -55,14 +58,6 @@ import { CredentialEnv } from "@ren/core/credential-env"
 import { Drives } from "@ren/core/drives"
 
 const root = path.resolve(import.meta.dir, "../../..")
-const adminUrl = process.env.DATABASE_URL ?? "postgres://ren:ren@localhost:54320/ren"
-
-const freePort = async () => {
-  const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
-  const found = Number(probe.url.port)
-  await probe.stop(true)
-  return found
-}
 
 const encodedKey = (key: Signature.PrivateKey) => ({
   id: key.id,
@@ -77,14 +72,15 @@ const targetOf = (environmentTemplateId: MachineTemplate.ID): Machine.OldVersion
   system: null,
 })
 
-export interface HandOptions {
+interface HandOptions {
   readonly label: string
 }
 
-export interface Sandbox {
+interface Sandbox {
   readonly environmentTemplateId: MachineTemplate.ID
   readonly container: ExecutorAdapter.Container
   readonly proxy: () => FaultProxy.Instance
+  readonly link: () => Link.Instance
   readonly generation: () => number
   readonly folder: (sessionId: Session.ID) => string
   readonly retarget: () => void
@@ -92,46 +88,41 @@ export interface Sandbox {
   readonly replaceAtSameUrl: () => Promise<void>
 }
 
-export interface StartOptions extends Omit<SessionDriver.StartOptions, "hand"> {
+interface StartOptions extends Omit<SessionDriver.StartOptions, "hand"> {
   readonly withoutHand?: boolean
 }
 
-export interface Local {
+interface Local {
   readonly title: string | null
   readonly messages: ReadonlyArray<string>
 }
 
-export interface Sending {
+interface Sending {
   readonly sender?: Auth.UserID
   readonly messageId?: Session.MessageID
 }
 
-export interface SessionOptions {
+interface SessionOptions {
   readonly hand?: Sandbox | false
   readonly models?: Models.Access
   readonly start?: StartOptions
   readonly agentId?: AgentSchema.ID
 }
 
-export const start = async (options: {
+interface Options {
   readonly hands: ReadonlyArray<HandOptions>
   readonly tokenLifetime?: string
   readonly brainVars?: Readonly<Record<string, string>>
   readonly models?: Models.Access
-}) => {
-  const name = `ren_e2e_${crypto.randomUUID().replaceAll("-", "")}`
-  const admin = new Bun.SQL(adminUrl)
-  await admin.unsafe(`CREATE DATABASE "${name}"`)
-  const database = new URL(adminUrl)
-  database.pathname = `/${name}`
-  const migrate = Bun.spawn(["bun", "run", "db", "migrate"], {
-    cwd: path.join(root, "db"),
-    env: { ...process.env, DATABASE_URL: database.href },
-    stdout: "ignore",
-    stderr: "inherit",
-  })
-  if ((await migrate.exited) !== 0) throw new Error("migrating the real-stack database failed")
+  readonly databaseUrl?: string
+}
+
+export const start = (options: Options) => Owned.start((owned) => build(owned, options))
+
+const build = async (owned: AsyncDisposableStack, options: Options) => {
+  const { name, database } = await LaneDatabase.create(owned, options.databaseUrl ?? process.env.DATABASE_URL)
   const direct = new Bun.SQL(database.href)
+  owned.defer(() => direct.close())
   const databaseRuntime = ManagedRuntime.make(
     Layer.mergeAll(Agent.layer, OrganizationSettings.layer, SpaceSettings.layer).pipe(
       Layer.provideMerge(Layer.mergeAll(Access.layer, ReferenceCheck.layerNone)),
@@ -139,6 +130,7 @@ export const start = async (options: {
       Layer.provideMerge(PgClient.layer({ url: Redacted.make(database.href) })),
     ),
   )
+  owned.defer(() => databaseRuntime.dispose())
   const owner = await databaseRuntime.runPromise(Seed.owner())
   await direct`UPDATE space SET brain_scope = 'session' WHERE id = ${owner.spaceId}`
   await databaseRuntime.runPromise(
@@ -149,6 +141,7 @@ export const start = async (options: {
   )
 
   const provider = await ModelProvider.start()
+  owned.defer(provider.stop)
   const baseUrl = `${new URL(provider.url).origin}/v1`
   const grants: { -readonly [K in keyof ChaosModels.Grants]: ChaosModels.Grants[K] } = {
     fallback: options.models ?? Shared.access({ stub: Shared.apiKey(`real-${crypto.randomUUID()}`) }, baseUrl),
@@ -156,16 +149,18 @@ export const start = async (options: {
   }
   const modelsFile = path.join(os.tmpdir(), `${name}-models.json`)
   await ChaosModels.write(modelsFile, grants)
+  owned.defer(() => Bun.file(modelsFile).delete())
 
-  const sandboxes = await Promise.all(
-    options.hands.map(async (hand) => {
-      const environmentTemplateId = MachineTemplate.ID.create()
-      const container = await ExecutorAdapter.dockerContainer({ label: `real-${hand.label}` })
-      const state = { generation: 1, proxy: await FaultProxy.make(container.url()) }
-      const retired: Array<FaultProxy.Instance> = []
-      return { hand, environmentTemplateId, container, state, retired }
-    }),
-  )
+  const sandboxes = await Array.fromAsync(options.hands, async (hand) => {
+    const environmentTemplateId = MachineTemplate.ID.create()
+    const container = await ExecutorAdapter.dockerContainer({ label: `real-${hand.label}` })
+    owned.defer(container.dispose)
+    const proxy = await FaultProxy.make(container.url())
+    owned.defer(proxy.stop)
+    const state = { proxy, link: await Link.make(proxy.url) }
+    owned.defer(state.link.stop)
+    return { hand, environmentTemplateId, container, state }
+  })
   const handsFile = path.join(os.tmpdir(), `${name}-hands.json`)
   const writeEnvironments = () =>
     Bun.write(
@@ -174,12 +169,13 @@ export const start = async (options: {
         Object.fromEntries(
           sandboxes.map((sandbox) => [
             sandbox.environmentTemplateId,
-            { url: sandbox.state.proxy.url, generation: sandbox.state.generation },
+            { url: sandbox.state.link.url, generation: sandbox.container.generation },
           ]),
         ),
       ),
     )
   await writeEnvironments()
+  owned.defer(() => Bun.file(handsFile).delete())
   await databaseRuntime.runPromise(
     Database.Service.use((service) =>
       service.db
@@ -212,22 +208,28 @@ export const start = async (options: {
     ),
   )
 
-  const serverPort = await freePort()
+  const serverPort = EgressHarness.freePort()
   const renProxy = await FaultProxy.make(`http://127.0.0.1:${serverPort}`)
+  owned.defer(renProxy.stop)
+  const renLink = await Link.make(renProxy.url)
+  owned.defer(renLink.stop)
   const brainKey = await Effect.runPromise(Signature.generate("chaos"))
   const worker = await Wrangler.make({
     ...Shared.vars(baseUrl),
     BRAIN_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)([brainKey.publicKey]),
-    REN_URL: renProxy.url,
+    REN_URL: renLink.url,
     ...options.brainVars,
   })
-  const forgetWorker = Process.onInterrupt(worker.crash)
+  owned.defer(worker.dispose)
   // oxlint-disable-next-line ren/no-comments -- Ren's server reaches the brain through this proxy, so a case can drop or count its pushes (POST /ren/pull).
   const brainProxy = await FaultProxy.make(worker.url)
+  owned.defer(brainProxy.stop)
+  const brainLink = await Link.make(brainProxy.url)
+  owned.defer(brainLink.stop)
 
   const keys = {
     BRAIN_KEYS: JSON.stringify([encodedKey(brainKey.privateKey)]),
-    REN_URL: renProxy.url,
+    REN_URL: renLink.url,
     SANDBOX_PROVIDER: "cell",
     ENVIRONMENT_KEYS: JSON.stringify([encodedKey(TestHand.keys.privateKey)]),
     ...(options.tokenLifetime && { ENVIRONMENT_TOKEN_LIFETIME: options.tokenLifetime }),
@@ -237,7 +239,8 @@ export const start = async (options: {
     const child = Bun.spawn(["bun", "run", path.join(import.meta.dir, "server-main.ts")], {
       cwd: path.join(root, "e2e"),
       env: {
-        ...process.env,
+        PATH: process.env.PATH,
+        TMPDIR: os.tmpdir(),
         ...keys,
         NODE_ENV: "test",
         PORT: String(serverPort),
@@ -250,7 +253,7 @@ export const start = async (options: {
         GOOGLE_CLIENT_ID: "e2e-google-client-id",
         GOOGLE_CLIENT_SECRET: "e2e-google-client-secret",
         SIGNUP_MX_CHECK: "false",
-        CELL_URL: brainProxy.url,
+        CELL_URL: brainLink.url,
         [ChaosHands.fileVariable]: handsFile,
         [ChaosModels.fileVariable]: modelsFile,
       },
@@ -263,7 +266,7 @@ export const start = async (options: {
         for await (const chunk of stream) server.log += new TextDecoder().decode(chunk)
       })()
     await Wait.until("the Ren server to answer /health", 60_000, async () => {
-      if (child.exitCode !== null) throw new Error(`the Ren server exited with ${child.exitCode}:\n${server.log}`)
+      if (child.exitCode !== null) throw new Error(`the Ren server exited with ${child.exitCode}`)
       const response = await fetch(`http://127.0.0.1:${serverPort}/health`).catch(() => undefined)
       return response?.ok ? true : undefined
     })
@@ -273,7 +276,7 @@ export const start = async (options: {
     await server.child?.exited
     server.child = undefined
   }
-  const forgetServer = Process.onInterrupt(stopServer)
+  owned.defer(stopServer)
   await startServer()
 
   const databaseContext = await databaseRuntime.runPromise(Effect.context<Database.Service>())
@@ -320,14 +323,9 @@ export const start = async (options: {
       Layer.provide(Layer.succeedContext(databaseContext)),
     ),
   )
+  owned.defer(() => coreRuntime.dispose())
   const core = <A, E>(effect: Effect.Effect<A, E, Brains.Service | SessionRunner.Service>) =>
     coreRuntime.runPromise(effect)
-  const replaceContainer = async (entry: (typeof sandboxes)[number]) => {
-    const machineId = Machine.ID.create()
-    await entry.container.replace(machineId)
-    await direct`DELETE FROM machine WHERE kind = 'hand' AND template_id = ${entry.environmentTemplateId} AND binding IS NULL`
-    await direct`INSERT INTO machine (id, kind, provider, organization_id, template_id, space_id, target) VALUES (${machineId}, 'hand', ${ChaosHands.providerId}, ${owner.organizationId}, ${entry.environmentTemplateId}, ${owner.spaceId}, ${JSON.stringify(Machine.versionOf(targetOf(entry.environmentTemplateId)))})`
-  }
   const remote = (sessionId: Session.ID) =>
     databaseRuntime.runPromise(
       Effect.gen(function* () {
@@ -345,24 +343,25 @@ export const start = async (options: {
     environmentTemplateId: entry.environmentTemplateId,
     container: entry.container,
     proxy: () => entry.state.proxy,
-    generation: () => entry.state.generation,
+    link: () => entry.state.link,
+    generation: () => entry.container.generation,
     folder: (sessionId) => `/workspace/${sessionId}`,
     retarget: () => entry.state.proxy.target(entry.container.url()),
     replaceAtNewUrl: async () => {
-      await replaceContainer(entry)
+      await entry.container.replace()
       entry.state.proxy.partition(true)
       entry.state.proxy.cutAll()
-      entry.retired.push(entry.state.proxy)
       entry.state.proxy = await FaultProxy.make(entry.container.url())
-      entry.state.generation += 1
+      owned.defer(entry.state.proxy.stop)
+      entry.state.link = await Link.make(entry.state.proxy.url)
+      owned.defer(entry.state.link.stop)
       await writeEnvironments()
       await stopServer()
       await startServer()
     },
     replaceAtSameUrl: async () => {
-      await replaceContainer(entry)
+      await entry.container.replace()
       entry.state.proxy.target(entry.container.url())
-      entry.state.generation += 1
       await writeEnvironments()
       await stopServer()
       await startServer()
@@ -507,6 +506,12 @@ export const start = async (options: {
   const [first] = all
   if (!first) throw new Error("the real stack needs at least one hand")
 
+  owned.defer(async () => {
+    const logs = path.resolve(import.meta.dir, "../../.runs", `real-stack-${name}`)
+    await Bun.write(path.join(logs, "brain.log"), await worker.logs())
+    await Bun.write(path.join(logs, "server.log"), server.log)
+  })
+
   return {
     owner,
     run: <A, E>(effect: Effect.Effect<A, E, ManagedRuntime.ManagedRuntime.Services<typeof databaseRuntime>>) =>
@@ -524,7 +529,9 @@ export const start = async (options: {
     },
     worker,
     brainProxy,
+    brainLink,
     renProxy,
+    renLink,
     sql: direct,
     session,
     issued: () => renProxy.count(/^POST \/host\/sessions\/[^/]+\/environment\/access$/),
@@ -540,34 +547,6 @@ export const start = async (options: {
       await worker.start()
     },
     loseBrainStorage: worker.loseStorage,
-    dispose: async () => {
-      const logs = path.resolve(
-        import.meta.dir,
-        "../../.runs",
-        `real-stack-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`,
-      )
-      await Bun.write(path.join(logs, "brain.log"), await worker.logs())
-      await Bun.write(path.join(logs, "server.log"), server.log)
-      forgetWorker()
-      forgetServer()
-      await stopServer()
-      await worker.dispose()
-      await Promise.all(
-        sandboxes.map((entry) =>
-          Promise.all([
-            entry.state.proxy.stop(),
-            ...entry.retired.map((proxy) => proxy.stop()),
-            entry.container.dispose(),
-          ]),
-        ),
-      )
-      await Promise.all([renProxy.stop(), brainProxy.stop(), provider.stop()])
-      await coreRuntime.dispose()
-      await databaseRuntime.dispose()
-      await direct.close()
-      await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
-      await admin.close()
-    },
   }
 }
 

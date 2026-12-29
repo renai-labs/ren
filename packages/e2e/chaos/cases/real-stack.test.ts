@@ -267,19 +267,28 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo old > old.txt; ls" })).toBe("old.txt\n")
       const brain = Brain.ofSession(session.sessionId)
-      const before = await ExecutorDriver.connect(
-        full().container.url(),
-        await ExecutorAdapter.token(full().container.machineId, brain),
-      )
+      const token = await ExecutorAdapter.token(full().container.machineId, brain)
+      const before = await ExecutorDriver.connect(full().container.url(), token)
       const old = await before.ok(before.client["process.spawn"]({ command: "sleep", arguments: ["120"] }))
       await before.dispose()
       await full().replaceAtNewUrl()
+      const stale = await fetch(`${full().container.url()}/v1/rpc`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      })
+      await stale.arrayBuffer()
+      expect(stale.status, "the replacement rejects the previous hand generation").toBe(401)
       const first = await session.tool("shell", { command: "echo first" })
       expect(first === "first\n" || first.includes("does not answer")).toBe(true)
       expect(await session.tool("shell", { command: "ls -a; echo listed" })).toBe(".\n..\nlisted\n")
+      expect(
+        await stack().sql<{ id: string; generation: number; url: string | null }[]>`
+          select m.id, m.generation, m.url from session_hand h join machine m on m.id = h.machine_id
+          where h.session_id = ${session.sessionId} and h.state = 'current'`,
+      ).toEqual([{ id: full().container.machineId, generation: full().generation(), url: full().link().url }])
       const after = await ExecutorDriver.connect(
         full().container.url(),
-        await ExecutorAdapter.token(full().container.machineId, brain),
+        await ExecutorAdapter.token(full().container.machineId, brain, 600_000, full().generation()),
       )
       expect((await after.output(old.id, 10_000)).error).toBe("ProcessNotFoundError")
       await after.dispose()
