@@ -42,77 +42,66 @@ export const layer = Layer.effect(
                 ),
               )).at(0)
             if (!space) return yield* Effect.die(new Error(`Space ${placement.spaceId} does not exist`))
-            const giveMachine = Effect.fnUntraced(function* (brains: ReadonlyArray<{ readonly id: Brain.ID }>) {
-              const made = brains.at(0)
-              if (!made) return
-              const machineId = Machine.ofBrain(made.id)
-              yield* transaction
-                .insert(Database.Schema.machine)
+            const brain = Database.Schema.brain
+            const machine = Database.Schema.machine
+            const id = space.scope === "session" ? Brain.ofSession(placement.sessionId) : Brain.ID.create()
+            const owner = { organization_id: placement.organizationId, space_id: placement.spaceId }
+            const insert = transaction.insert(brain).values({ id, ...owner, scope: space.scope })
+            const made = yield* (
+              space.scope === "session"
+                ? insert.onConflictDoNothing({ target: brain.id })
+                : insert.onConflictDoNothing({ target: brain.space_id, where: sql`${brain.scope} = 'space'` })
+            )
+              .returning({ id: brain.id })
+              .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
+            const owned = and(
+              eq(machine.kind, "brain"),
+              eq(machine.space_id, placement.spaceId),
+              eq(machine.organization_id, placement.organizationId),
+            )
+            if (made.length > 0) {
+              const machineId = Machine.ofBrain(id)
+              const inserted = yield* transaction
+                .insert(machine)
                 .values({
                   id: machineId,
                   kind: "brain",
-                  organization_id: placement.organizationId,
-                  space_id: placement.spaceId,
+                  ...owner,
                   old_id: HandToken.oldId(machineId),
                 })
-                .onConflictDoNothing()
-              yield* transaction
-                .update(Database.Schema.brain)
+                .onConflictDoNothing({ target: machine.id })
+                .returning({ id: machine.id })
+              // oxlint-disable-next-line ren/no-comments -- The copy trigger may already have made and linked both rows in this transaction. Never adopt a machine it did not link.
+              const linked = yield* transaction
+                .update(brain)
                 .set({ machine_id: machineId })
-                .where(eq(Database.Schema.brain.id, made.id))
-            })
-            if (space.scope === "session") {
-              const id = Brain.ofSession(placement.sessionId)
-              const made = yield* transaction
-                .insert(Database.Schema.brain)
-                .values({
-                  id,
-                  organization_id: placement.organizationId,
-                  space_id: placement.spaceId,
-                  scope: "session",
-                })
-                .onConflictDoNothing()
-                .returning({ id: Database.Schema.brain.id })
-                .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
-              yield* giveMachine(made)
-              if (made.length === 0) {
-                const brain = Database.Schema.brain
-                const existing = yield* transaction
-                  .select({ id: brain.id })
-                  .from(brain)
-                  .where(
-                    and(
-                      eq(brain.id, id),
-                      eq(brain.scope, "session"),
-                      eq(brain.space_id, placement.spaceId),
-                      eq(brain.organization_id, placement.organizationId),
-                    ),
-                  )
-                if (existing.length === 0) return yield* new Primitive.Conflict({ message: unavailable })
-              }
+                .from(machine)
+                .where(
+                  and(
+                    eq(brain.id, id),
+                    eq(machine.id, machineId),
+                    owned,
+                    inserted.length ? undefined : eq(brain.machine_id, machineId),
+                  ),
+                )
+                .returning({ id: brain.id })
+              if (!linked.length) return yield* new Primitive.Conflict({ message: unavailable })
               return id
             }
-            yield* transaction
-              .insert(Database.Schema.brain)
-              .values({
-                id: Brain.ID.create(),
-                organization_id: placement.organizationId,
-                space_id: placement.spaceId,
-                scope: "space",
-              })
-              .onConflictDoNothing({
-                target: Database.Schema.brain.space_id,
-                where: sql`${Database.Schema.brain.scope} = 'space'`,
-              })
-              .returning({ id: Database.Schema.brain.id })
-              .pipe(Effect.flatMap(giveMachine))
             const found = (yield* transaction
-              .select({ id: Database.Schema.brain.id })
-              .from(Database.Schema.brain)
+              .select({ id: brain.id })
+              .from(brain)
+              .innerJoin(machine, eq(machine.id, brain.machine_id))
               .where(
-                and(eq(Database.Schema.brain.space_id, placement.spaceId), eq(Database.Schema.brain.scope, "space")),
+                and(
+                  eq(brain.space_id, placement.spaceId),
+                  eq(brain.organization_id, placement.organizationId),
+                  eq(brain.scope, space.scope),
+                  space.scope === "session" ? eq(brain.id, id) : undefined,
+                  owned,
+                ),
               )).at(0)
-            if (!found) return yield* Effect.die(new Error(`Space ${placement.spaceId} has no space brain`))
+            if (!found) return yield* new Primitive.Conflict({ message: unavailable })
             return found.id
           }),
         )

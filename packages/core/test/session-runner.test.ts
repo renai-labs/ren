@@ -2,6 +2,7 @@ import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Brain } from "@ren/schema/brain"
 import { Identifier } from "@ren/schema/identifier"
+import { Machine } from "@ren/schema/machine"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
@@ -17,6 +18,30 @@ setDefaultTimeout(60_000)
 const it = testEffect(Configured.runnerLayer)
 
 describe("SessionRunner", () => {
+  it.live("without the copy trigger a chat can only link to its space's own brain machine", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionRunner.Service
+      const sql = yield* SqlClient.SqlClient
+      const first = yield* Seed.owner()
+      const second = yield* Seed.owner()
+      yield* sql`alter table brain disable trigger user`
+      yield* sql`update space set brain_scope = 'session' where id = ${second.spaceId}`
+      const hand = yield* Seed.hand(first.spaceId, yield* Seed.machineTemplate(first.organizationId))
+      const orphan = Machine.ID.create()
+      yield* sql`insert into machine (id, kind, organization_id, space_id) values
+        (${orphan}, 'brain', ${second.organizationId}, ${second.spaceId})`
+      yield* Effect.forEach([hand, orphan], (id) =>
+        Effect.gen(function* () {
+          const sessionId = Session.ID.make(`ses_${Identifier.suffix(id)}`)
+          expect(
+            yield* sessions.create(second, { sessionId, harness: "opencode", interactive: true }).pipe(Effect.flip),
+          ).toMatchObject({ _tag: "Primitive.Conflict" })
+          expect(yield* sql`select id from brain where machine_id = ${id}`).toEqual([])
+        }),
+      )
+    }),
+  )
+
   it.live("assigning a chat never takes a machine or a brain from another space", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionRunner.Service
