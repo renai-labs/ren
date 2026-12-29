@@ -4,15 +4,15 @@ import { Effect, Stream } from "effect"
 import { Executor } from "../src/executor.js"
 import { testEffect } from "./lib/effect.js"
 import { Processes } from "./lib/process.js"
-import { TestSandbox } from "./lib/sandbox.js"
+import { TestExecutor } from "./lib/test-executor.js"
 
-const it = testEffect(TestSandbox.layer)
-const brain = TestSandbox.brain
-const decoder = TestSandbox.decoder
-const mebibyte = TestSandbox.mebibyte
-const run = TestSandbox.run
-const bytesOf = TestSandbox.bytesOf
-const collect = TestSandbox.collect
+const it = testEffect(TestExecutor.layer)
+const brain = TestExecutor.brain
+const decoder = TestExecutor.decoder
+const mebibyte = TestExecutor.mebibyte
+const run = TestExecutor.run
+const bytesOf = TestExecutor.bytesOf
+const collect = TestExecutor.collect
 
 it.live("holds a process back for a slow reader rather than drop output it has not read", () =>
   Effect.gen(function* () {

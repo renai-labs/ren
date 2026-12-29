@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { TestHand, Processes, Relay } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Effect, Exit, ManagedRuntime, Scope } from "effect"
 import { mkdtemp, realpath } from "node:fs/promises"
@@ -18,11 +18,11 @@ setDefaultTimeout(120_000)
 
 const stub = Shared.stub()
 const fileTools = new Set(["read", "write", "edit", "glob", "grep", "shell"])
-const environmentId = Hand.ID.create()
+const machineId = Machine.ID.create()
 
 const sandbox = async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "ren-lifecycle-")))
-  const runtime = ManagedRuntime.make(TestHand.layer({ environmentId, workspace: directory }))
+  const runtime = ManagedRuntime.make(TestHand.layer({ machineId, workspace: directory }))
   return { directory, url: await runtime.runPromise(TestHand.url), dispose: () => runtime.dispose() }
 }
 
@@ -31,7 +31,7 @@ type Sandbox = Awaited<ReturnType<typeof sandbox>>
 // oxlint-disable-next-line ren/no-comments -- A sandbox behind a relay keeps its URL when its executor restarts, as a resumed sandbox does.
 const restartable = async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "ren-lifecycle-restart-")))
-  const state = { runtime: ManagedRuntime.make(TestHand.layer({ environmentId, workspace: directory })) }
+  const state = { runtime: ManagedRuntime.make(TestHand.layer({ machineId, workspace: directory })) }
   const scope = Effect.runSync(Scope.make())
   const relay = await Effect.runPromise(
     Relay.make(Relay.portOf(await state.runtime.runPromise(TestHand.url))).pipe(Scope.provide(scope)),
@@ -41,7 +41,7 @@ const restartable = async () => {
     url: relay.url,
     restart: async () => {
       await state.runtime.dispose()
-      state.runtime = ManagedRuntime.make(TestHand.layer({ environmentId, workspace: directory }))
+      state.runtime = ManagedRuntime.make(TestHand.layer({ machineId, workspace: directory }))
       await Effect.runPromise(relay.target(Relay.portOf(await state.runtime.runPromise(TestHand.url))))
       await Effect.runPromise(relay.cut)
     },
@@ -87,7 +87,7 @@ const place = async (
     Effect.runPromise(
       TestHand.access({
         url: target.url,
-        environmentId,
+        machineId,
         brain: Brain.ofSession(sessionId),
         directory: join(target.directory, sessionId),
         lifetimeMs,
@@ -130,22 +130,22 @@ const connect = async () => {
   }
 }
 
-const begin = async (onEnvironment = true, target: Sandbox = first) => {
+const begin = async (onHand = true, target: Sandbox = first) => {
   const session = await connect()
-  if (onEnvironment) await place(session.sessionId, target)
+  if (onHand) await place(session.sessionId, target)
   await session.configure()
-  expect((await session.start(onEnvironment ? target : undefined)).status).toBe(200)
+  expect((await session.start(onHand ? target : undefined)).status).toBe(200)
   return session
 }
 
 const pwdOf = async (session: Awaited<ReturnType<typeof begin>>) =>
   lastToolResult(await session.turn(stub.script(shell("pwd"))))
 
-// oxlint-disable-next-line ren/no-comments -- A chat keeps its folder across environments, so after the old sandbox is gone, a command that answers ran on the new one.
+// oxlint-disable-next-line ren/no-comments -- A chat keeps its folder across hands, so after the old sandbox is gone, a command that answers ran on the new one.
 const reachedBy = async (session: Awaited<ReturnType<typeof begin>>) =>
   lastToolResult(await session.turn(stub.script(shell(`echo reached-$(basename "$PWD")`))))
 
-describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("environments across a brain's lifecycle", () => {
+describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("hands across a brain's lifecycle", () => {
   beforeAll(async () => {
     ren = FakeRen.start()
     first = await sandbox()
@@ -329,14 +329,14 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("environments across a
     expect(killedAt).toBeLessThan(45_000)
   }, 180_000)
 
-  test("an environment token that expires while the brain sleeps is renewed at the next tool call", async () => {
+  test("a hand token that expires while the brain sleeps is renewed at the next tool call", async () => {
     const session = await connect()
     await place(session.sessionId, first, { lifetimeMs: 20_000 })
     await session.configure()
     expect((await session.start(first)).status).toBe(200)
     expect(await pwdOf(session)).toContain(session.sessionId)
     await session.opened.until((state) => Bun.deepEquals(state, TestBrain.idle), 30_000)
-    // ast-grep-ignore: no-test-sleep -- the real environment token must expire while the brain sleeps
+    // ast-grep-ignore: no-test-sleep -- the real hand token must expire while the brain sleeps
     await Bun.sleep(21_000)
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
     expect(ren.accessCalls(session.sessionId)).toBeGreaterThanOrEqual(2)
@@ -349,7 +349,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("environments across a
     expect((await session.start(first)).status).toBe(200)
     expect(await pwdOf(session)).toContain(session.sessionId)
     await brain.crash()
-    // ast-grep-ignore: no-test-sleep -- the real environment token must expire while the brain is down
+    // ast-grep-ignore: no-test-sleep -- the real hand token must expire while the brain is down
     await Bun.sleep(21_000)
     ren.answer(session.sessionId, () => ({ type: "unavailable", message: "Ren is restarting" }))
     await brain.start()
@@ -380,7 +380,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("environments across a
     const access = await Effect.runPromise(
       TestHand.access({
         url: first.url,
-        environmentId,
+        machineId,
         brain: Brain.ofSession(session.sessionId),
         directory: join(first.directory, session.sessionId),
         lifetimeMs: 3_600_000,
@@ -513,7 +513,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("environments across a
     expect([refused.status, ren.accessCalls(session.sessionId) - before]).toEqual([409, 0])
   })
 
-  test("a session started without an environment cannot get one later, and a new session can", async () => {
+  test("a session started without a hand cannot get one later, and a new session can", async () => {
     const old = await begin(false)
     await old.turn(stub.script(), 1)
     await place(old.sessionId, first)

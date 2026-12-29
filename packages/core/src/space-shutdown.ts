@@ -30,7 +30,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const database = yield* Database.Service
     const brainHost = yield* BrainHost.Service
-    const environments = yield* Hands.Service
+    const hands = yield* Hands.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
 
     const shutdown = Effect.fnUntraced(function* (payload: typeof Run.payloadSchema.Type) {
@@ -46,7 +46,7 @@ export const layer = Layer.effect(
         .where(eq(Database.Schema.brain.space_id, payload.spaceId))
         .pipe(Effect.orDie)
       const stopped = yield* Effect.forEach(brains, (brain) => brainHost.stop(brain.id), { concurrency: "unbounded" })
-      const destroyed = yield* environments.shutdown(payload.spaceId)
+      const destroyed = yield* hands.shutdown(payload.spaceId)
       const report = {
         finishedAt: DateTime.formatIso(yield* DateTime.now),
         problems: [...stopped.flat(), ...destroyed],

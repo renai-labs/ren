@@ -15,10 +15,10 @@ describe.skipIf(!DriveHand.hasDocker)("drives.mount", () => {
     "mounts a drive once however often it is asked, even while rclone is slow, mounts it again after rclone dies, and fails with rclone's error when the keys are refused or with the error of a folder it cannot make",
     () =>
       Effect.gen(function* () {
-        const environment = yield* started
-        const exec = environment.exec
-        const client = environment.client
-        expect(environment.hello.mount).toBe(true)
+        const hand = yield* started
+        const exec = hand.exec
+        const client = hand.client
+        expect(hand.hello.mount).toBe(true)
         const rclones = () => exec("pgrep -f '^rclone mount' | wc -l")
         const read = client["files.read"]({ path: "/tmp/drives/org/notes.txt" }).pipe(
           Effect.map((result) => new TextDecoder().decode(result.bytes)),
@@ -61,8 +61,8 @@ describe.skipIf(!DriveHand.hasDocker)("drives.mount", () => {
     "a read-only drive refuses writes; mounted again writable, a write is in the drive when the sandbox stops 1 s later",
     () =>
       Effect.gen(function* () {
-        const environment = yield* started
-        const client = environment.client
+        const hand = yield* started
+        const client = hand.client
         const space = { path: "/tmp/drives/space", remote: remote("drive-key", "org_1/drives/spaces/spc_1/") }
         const write = client["files.write"]({
           path: "/tmp/drives/space/reports/q3.md",
@@ -75,8 +75,8 @@ describe.skipIf(!DriveHand.hasDocker)("drives.mount", () => {
         yield* client["drives.mount"]({ ...space, access: "write" })
         yield* write
         yield* Effect.sleep("1 second")
-        environment.exec("pkill -9 -f '^rclone mount'")
-        expect(environment.exec("cat /tmp/s3/drives/org_1/drives/spaces/spc_1/reports/q3.md")).toBe("by the agent")
+        hand.exec("pkill -9 -f '^rclone mount'")
+        expect(hand.exec("cat /tmp/s3/drives/org_1/drives/spaces/spc_1/reports/q3.md")).toBe("by the agent")
       }),
     300_000,
   )
@@ -85,9 +85,9 @@ describe.skipIf(!DriveHand.hasDocker)("drives.mount", () => {
     "a file put in the drive from outside shows on the mount after a refresh of its folder, also in a folder the mount has not seen",
     () =>
       Effect.gen(function* () {
-        const environment = yield* started
-        const client = environment.client
-        const put = (key: string, text: string) => environment.put(`org_1/drives/spaces/spc_1/${key}`, text)
+        const hand = yield* started
+        const client = hand.client
+        const put = (key: string, text: string) => hand.put(`org_1/drives/spaces/spc_1/${key}`, text)
         const read = (path: string) =>
           client["files.read"]({ path: `/tmp/drives/space/${path}` }).pipe(
             Effect.map((result) => new TextDecoder().decode(result.bytes)),
@@ -118,8 +118,8 @@ describe.skipIf(!DriveHand.hasDocker)("drives.mount", () => {
     "drives.uploaded answers once a file written on a drive is in the drive, at once for a file on no drive, and with rclone's error when the upload fails",
     () =>
       Effect.gen(function* () {
-        const environment = yield* started
-        const client = environment.client
+        const hand = yield* started
+        const client = hand.client
         const write = (path: string, text: string) =>
           client["files.write"]({ path, bytes: new TextEncoder().encode(text) })
         yield* client["drives.mount"]({
@@ -130,14 +130,14 @@ describe.skipIf(!DriveHand.hasDocker)("drives.mount", () => {
 
         yield* write("/tmp/drives/space/chats/ses_1/outputs/report.md", "made by the agent\n")
         yield* client["drives.uploaded"]({ path: "/tmp/drives/space/chats/ses_1/outputs/report.md" })
-        expect(environment.exec("cat /tmp/s3/drives/org_1/drives/spaces/spc_1/chats/ses_1/outputs/report.md")).toBe(
+        expect(hand.exec("cat /tmp/s3/drives/org_1/drives/spaces/spc_1/chats/ses_1/outputs/report.md")).toBe(
           "made by the agent",
         )
 
         yield* write("/tmp/elsewhere.md", "not on a drive\n")
         yield* client["drives.uploaded"]({ path: "/tmp/elsewhere.md" })
 
-        environment.exec("pkill -9 -f '^rclone serve s3'")
+        hand.exec("pkill -9 -f '^rclone serve s3'")
         yield* write("/tmp/drives/space/chats/ses_1/outputs/chart.md", "never stored\n")
         const failed = yield* client["drives.uploaded"]({
           path: "/tmp/drives/space/chats/ses_1/outputs/chart.md",

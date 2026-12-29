@@ -21,7 +21,7 @@ export const layer = Layer.effectDiscard(
     const pg = yield* PgClient.PgClient
     const database = yield* Database.Service
     const host = yield* BrainHost.Service
-    const environments = yield* Hands.Service
+    const hands = yield* Hands.Service
     const brains = Database.Schema.brain
     const idsOf = (scope: string) => {
       const query = database.db.select({ id: brains.id, spaceId: brains.space_id }).from(brains)
@@ -40,7 +40,7 @@ export const layer = Layer.effectDiscard(
         (brainId) => Effect.andThen(host.notify(brainId), host.refreshNetwork(brainId)),
         { concurrency: parallel, discard: true },
       )
-      yield* Effect.forEach(new Set(rows.map((row) => row.spaceId)), environments.refreshNetworks, {
+      yield* Effect.forEach(new Set(rows.map((row) => row.spaceId)), hands.refreshNetworks, {
         concurrency: parallel,
         discard: true,
       })

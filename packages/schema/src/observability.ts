@@ -42,16 +42,16 @@ export const Trace = {
   ),
   brainRun: operation(
     "brain.run",
-    "A brain's sandbox reaching ready: create, resume, wake, boot or replace. A run that started its brain names the kind in ren.brain.start_kind: new, resume or replace.",
+    "A brain's machine reaching ready: create, resume, wake, boot or replace. A run that started its brain names the kind in ren.brain.start_kind: new, resume or replace.",
   ),
   chatHistory: operation("chat.history", "A brain answering the first page of a chat's history."),
   chatRestore: operation(
     "chat.restore",
-    "A brain restoring a chat that its sandbox does not have from Ren, before it answers the chat's first request.",
+    "A brain restoring a chat that its machine does not have from Ren, before it answers the chat's first request.",
   ),
-  environmentAssign: operation(
+  handAssign: operation(
     "environment.assign",
-    "Giving a session an environment at its first tool call, provisioning one when none has room.",
+    "Giving a session a hand at its first tool call, provisioning one when none has room.",
   ),
   connectorConnect: operation("connector.connect", "Starting to connect a connector: an OAuth app or an MCP provider."),
   connectorCallback: operation("connector.callback", "Finishing a connector's sign-in when the provider calls back."),

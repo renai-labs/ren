@@ -5,13 +5,13 @@ import { testEffect } from "./lib/effect.js"
 
 const it = testEffect(Layer.empty)
 
-describe("Deployment.sandboxVariables", () => {
+describe("Deployment.machineVariables", () => {
   it.effect(
     "gives a sandbox the vendor's telemetry variables and its tenant, never the server's own OTLP headers",
     () =>
       Effect.gen(function* () {
-        const variables = yield* Deployment.sandboxVariables.pipe(
-          Effect.provideService(Deployment.SandboxTelemetry, { POSTHOG_PROJECT_KEY: "phc_test" }),
+        const variables = yield* Deployment.machineVariables.pipe(
+          Effect.provideService(Deployment.MachineTelemetry, { POSTHOG_PROJECT_KEY: "phc_test" }),
           Effect.provide(
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({

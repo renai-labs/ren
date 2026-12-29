@@ -37,7 +37,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
 
     beforeAll(async () => {
       lane.stack = await RealStack.start({
-        environments: [{ label: "hot-reload" }],
+        hands: [{ label: "hot-reload" }],
         brainVars: { PULL_INTERVAL_MS: String(pullIntervalMs) },
       })
     }, 300_000)
@@ -330,7 +330,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       }
     }, 300_000)
 
-    test("C17: a chat gets the drives of its environment when its harness opens, before its first step", async () => {
+    test("C17: a chat gets the drives of its hand when its harness opens, before its first step", async () => {
       const session = await current().session()
       await session.start()
       const call = await nextTurn(session)

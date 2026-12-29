@@ -7,7 +7,7 @@ import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import { Credential } from "@ren/schema/credential"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Injection } from "@ren/schema/injection"
 import { Signature } from "@ren/schema/signature"
 import { eq } from "drizzle-orm"
@@ -356,16 +356,16 @@ describe("Egress.resolve", () => {
         hosts: ["api.stripe.com"],
         value: { type: "key", value: Redacted.make("sk_live_real") },
       })
-      const environmentId = Hand.ID.create()
-      const environmentTemplateId = yield* Seed.environmentTemplate(found.organizationId)
+      const machineId = Machine.ID.create()
+      const environmentTemplateId = yield* Seed.machineTemplate(found.organizationId)
       yield* database.db.insert(Database.Schema.environment).values({
-        id: environmentId,
+        id: machineId,
         environment_template_id: environmentTemplateId,
         space_id: found.space.id,
         target: Seed.version(environmentTemplateId),
       })
       const hand = yield* callers.issue(
-        { workload: { kind: "hand", id: environmentId, generation: 1 }, organizationId: found.organizationId },
+        { workload: { kind: "hand", id: machineId, generation: 1 }, organizationId: found.organizationId },
         { egressMode: "proxy" },
       )
       const reply = yield* resolver.resolve(
@@ -374,7 +374,7 @@ describe("Egress.resolve", () => {
           "ren:STRIPE_API_KEY",
         ]),
       )
-      expect(reply).toMatchObject({ allow: true, workload: `hand:${environmentId}:1` })
+      expect(reply).toMatchObject({ allow: true, workload: `hand:${machineId}:1` })
       expect(values(reply)).toEqual([
         { op: "replace", placeholder: "ren:STRIPE_API_KEY", value: "sk_live_real", in: ["header"] },
       ])
@@ -1091,7 +1091,7 @@ describe("GitHub through the egress", () => {
         expect(reply).toMatchObject({ expiresAt: Date.parse(github.options.tokenExpiresAt) / 1000 })
         const hand = yield* callers.issue(
           {
-            workload: { kind: "hand", id: Hand.ID.make(`env_${found.brainId.slice(4)}`), generation: 1 },
+            workload: { kind: "hand", id: Machine.ID.make(`env_${found.brainId.slice(4)}`), generation: 1 },
             organizationId: found.organizationId,
           },
           { egressMode: "proxy" },

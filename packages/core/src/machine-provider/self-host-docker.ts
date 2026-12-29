@@ -126,7 +126,7 @@ export const provider = Effect.gen(function* () {
       yield* configure(binding, input.variables, MachineProvider.proxyOf(input.network.egressTraffic))
       return { binding, url: yield* urlOf(binding) }
     }),
-    connect: Effect.fn("SelfHostDocker.connect")(function* (binding) {
+    resume: Effect.fn("SelfHostDocker.resume")(function* (binding) {
       const state = yield* stateOf(binding)
       if (Option.isNone(state))
         return yield* new MachineProvider.Gone({ message: `The container ${binding.name} no longer exists` })

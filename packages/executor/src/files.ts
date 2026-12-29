@@ -1,4 +1,4 @@
-export * as SandboxFiles from "./files.js"
+export * as Files from "./files.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Effect } from "effect"

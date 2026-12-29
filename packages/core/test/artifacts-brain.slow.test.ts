@@ -5,7 +5,7 @@ import { Testing } from "@ren/db/testing"
 import { TestHand } from "@ren/executor/testing"
 import { Artifact } from "@ren/schema/artifact"
 import { Brain } from "@ren/schema/brain"
-import type { Hand } from "@ren/schema/hand"
+import type { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { eq } from "drizzle-orm"
 import { Cache, Duration, Effect, Layer, Schedule } from "effect"
@@ -23,7 +23,7 @@ import { BrainProvider } from "../src/brain-provider.js"
 import { HandProvider } from "../src/hand-provider.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
-import { SandboxEgress } from "../src/sandbox-egress.js"
+import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
 import { Bundles } from "../src/bundles.js"
 import { Onboarding } from "../src/onboarding.js"
@@ -45,23 +45,23 @@ const stub = Configured.stub
 
 const remote = await realpath(await mkdtemp(join(tmpdir(), "ren-artifact-environment-")))
 
-const environments = Layer.unwrap(
+const hands = Layer.unwrap(
   Effect.gen(function* () {
     const scope = yield* Effect.scope
     const executors = yield* Cache.make({
       capacity: 16,
-      lookup: (environmentId: Hand.ID) =>
-        Layer.buildWithScope(TestHand.layer({ environmentId, workspace: remote }), scope).pipe(
+      lookup: (machineId: Machine.ID) =>
+        Layer.buildWithScope(TestHand.layer({ machineId, workspace: remote }), scope).pipe(
           Effect.flatMap((context) => Effect.provideContext(TestHand.url, context)),
           Effect.orDie,
         ),
     })
     const probe = yield* TestProvider.make({
-      endpoint: (environmentId) => Cache.get(executors, environmentId).pipe(Effect.map((url) => ({ url }))),
+      endpoint: (machineId) => Cache.get(executors, machineId).pipe(Effect.map((url) => ({ url }))),
     })
     return Hands.layer.pipe(
       Layer.provide(DurableRunner.layerMemory),
-      Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
+      Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
       Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
       Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)])),
     )
@@ -76,7 +76,7 @@ const it = testEffect(
         Host.layerServing(
           { ENVIRONMENT_DIRECTORY: remote },
           Configured.models,
-          environments,
+          hands,
           Artifacts.layer.pipe(
             Layer.provide([
               process.env.REN_ARTIFACT_CLOUDFLARE_LIVE === "1" ? ArtifactCloudflare.layer : ArtifactWorkerd.layer,
@@ -181,7 +181,7 @@ describe("artifacts from a chat", () => {
   )
 
   it.live(
-    "a chat on an environment publishes a folder with a binary file that Ren serves byte for byte, and reads it back into a new folder",
+    "a chat on a hand publishes a folder with a binary file that Ren serves byte for byte, and reads it back into a new folder",
     () =>
       Effect.gen(function* () {
         const sessions = yield* SessionRunner.Service
@@ -190,7 +190,7 @@ describe("artifacts from a chat", () => {
         const http = yield* HttpClient.HttpClient
         const brains = yield* Brains.Service
         const owner = yield* Seed.owner()
-        const environmentTemplateId = yield* Seed.environmentTemplate(owner.organizationId)
+        const environmentTemplateId = yield* Seed.machineTemplate(owner.organizationId)
         yield* database.db
           .update(Database.Schema.space)
           .set({

@@ -1,4 +1,4 @@
-export * as EnvironmentForm from "./environment-form.js"
+export * as MachineForm from "./machine-form.js"
 
 import type {
   EnvironmentProviderInfo,

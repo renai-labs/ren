@@ -3,6 +3,7 @@ import { expect, setDefaultTimeout } from "bun:test"
 import { TestGitHub } from "./lib/github.js"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import type { Drive } from "@ren/schema/drive"
 import type { Reference } from "@ren/schema/reference"
 import { Sync } from "@ren/schema/sync"
@@ -16,10 +17,10 @@ import type { StubModel } from "./lib/stub-model.js"
 
 setDefaultTimeout(30_000)
 
-const environmentId = Hand.ID.create()
-const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-")))
+const machineId = Machine.ID.create()
+const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
 const stub = Shared.stub()
-const it = testEffect(TestHand.layer({ environmentId, workspace }))
+const it = testEffect(TestHand.layer({ machineId, workspace }))
 const root = join(workspace, ".ren", "references")
 
 const pathOf = (github: TestGitHub.Instance, commit: string) =>
@@ -35,7 +36,7 @@ const open = (
 ) =>
   Effect.flatMap(TestHand.url, (url) =>
     ReferenceChat.open(
-      { url, environmentId, directoryOf: (sessionId) => join(workspace, sessionId) },
+      { url, machineId, directoryOf: (sessionId) => join(workspace, sessionId) },
       github,
       { references },
       drives,
@@ -181,7 +182,7 @@ it.live("a private reference without an egress is listed as not available, and a
   }),
 )
 
-it.live("after Ren gives the chat a new environment, the next environment tool unpacks the references again", () =>
+it.live("after Ren gives the chat a new hand, the next hand tool unpacks the references again", () =>
   Effect.gen(function* () {
     const github = yield* fresh()
     const commit = yield* github.commit({ "guide.md": "Use the docs." })
@@ -324,7 +325,7 @@ const mounts: Drive.Availability = {
   ],
 }
 
-it.live("a chat whose environment cannot mount gets a note and no drive reference", () =>
+it.live("a chat whose hand cannot mount gets a note and no drive reference", () =>
   Effect.gen(function* () {
     const github = yield* fresh()
     const commit = yield* github.commit({ "guide.md": "Use the docs." })
@@ -339,7 +340,7 @@ it.live("a chat whose environment cannot mount gets a note and no drive referenc
 )
 
 it.live(
-  "a message that attaches a drive file is refused with the reason when the chat has no drives, Ren gives it no environment, or its drive does not mount, and is not sent; with inline copies it goes with them",
+  "a message that attaches a drive file is refused with the reason when the chat has no drives, Ren gives it no hand, or its drive does not mount, and is not sent; with inline copies it goes with them",
   () =>
     Effect.gen(function* () {
       const github = yield* fresh()

@@ -41,7 +41,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     (await session.opencode.session.get({ sessionID: session.sessionId })).agent
 
   beforeAll(async () => {
-    lane.stack = await RealStack.start({ environments: [{ label: "agents" }] })
+    lane.stack = await RealStack.start({ hands: [{ label: "agents" }] })
     lane.admin = await lane.stack.run(Seed.actor(lane.stack.owner.organizationId, "admin"))
   }, 600_000)
 
@@ -61,7 +61,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
         )
       }),
     )
-    const session = await stack.session({ environment: false })
+    const session = await stack.session({ hand: false })
     const call = await modelCall(session, "work")
     expect([
       call.model,
@@ -75,7 +75,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
   test("a session started with an agent runs as it, and an edit of the agent between two turns reaches the next turn", async () => {
     const stack = current().stack
     const agent = await createAgent("build", "You are Build.")
-    const session = await stack.session({ environment: false, agentId: agent.id })
+    const session = await stack.session({ hand: false, agentId: agent.id })
     const first = await modelCall(session, "work")
     expect([first.system.includes(renText), first.system.includes("You are Build.")]).toEqual([true, true])
     expect(await agentOf(session)).toBe("build")
@@ -94,7 +94,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
   test("after its agent is archived, a session's next turn runs as Ren", async () => {
     const stack = current().stack
     const agent = await createAgent("review", "You are Review.")
-    const session = await stack.session({ environment: false, agentId: agent.id })
+    const session = await stack.session({ hand: false, agentId: agent.id })
     expect((await modelCall(session, "work")).system).toContain("You are Review.")
     await stack.run(Agent.Service.use((agents) => agents.archive(current().admin, agent.id)))
     const next = await modelCall(session, "next")

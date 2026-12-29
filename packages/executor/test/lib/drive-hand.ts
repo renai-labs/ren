@@ -4,7 +4,7 @@ import { HandClient } from "@ren/hand-api/hand-client"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Effect, Schedule } from "effect"
 import { Image } from "./image.js"
 import { TestHand } from "./test-hand.js"
@@ -32,8 +32,8 @@ export const remote = (placeholder: string, prefix = "org_1/drives/org/") => ({
 
 export const start = Effect.gen(function* () {
   const image = yield* Effect.promise(Image.buildMounting)
-  const environmentId = Hand.ID.create()
-  const variables = ExecutorVariables.make(environmentId, [TestHand.keys.publicKey])
+  const machineId = Machine.ID.create()
+  const variables = ExecutorVariables.make(machineId, [TestHand.keys.publicKey])
   const container = docker([
     "run",
     "--detach",
@@ -68,7 +68,7 @@ export const start = Effect.gen(function* () {
   ])
   const url = new URL(`http://${docker(["port", container, "4100/tcp"]).split("\n").at(0) ?? ""}`)
   const token = yield* HandToken.sign(TestHand.keys.privateKey, {
-    environment: environmentId,
+    machine: machineId,
     brain: Brain.ID.create(),
     exp: Math.floor(Date.now() / 1000) + 600,
   })
@@ -77,7 +77,7 @@ export const start = Effect.gen(function* () {
     Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 100 }),
   )
   return {
-    environmentId,
+    machineId,
     url,
     exec,
     client,

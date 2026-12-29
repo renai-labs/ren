@@ -72,7 +72,7 @@ export const layer = Layer.effect(
           ),
         )
       }),
-      release: Effect.fn("RenClient.release")(function* (sessionId) {
+      renew: Effect.fn("RenClient.renew")(function* (sessionId) {
         const presented = yield* withBrainToken(sessionId)
         return yield* ren.hands["hands.renew"]({ params: { id: sessionId } }).pipe(
           CurrentToken.withToken(presented.token),

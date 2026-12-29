@@ -1,7 +1,7 @@
 export * as RealStack from "./real-stack.js"
 
 import { HandProvider } from "@ren/core/hand-provider"
-import { SandboxEgress } from "@ren/core/sandbox-egress"
+import { MachineEgress } from "@ren/core/machine-egress"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { Bundles } from "@ren/core/bundles"
 import { PgClient } from "@effect/sql-pg"
@@ -31,11 +31,10 @@ import { SpaceSettings } from "@ren/core/space/settings"
 import { Seed, TestDrives } from "@ren/core/testing"
 import { Database } from "@ren/db/database"
 import { TestHand } from "@ren/executor/testing"
-import type { Machine } from "@ren/schema/machine"
+import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import type { Agent as AgentSchema } from "@ren/schema/agent"
 import type { Auth } from "@ren/schema/auth"
-import { Hand } from "@ren/schema/hand"
 import type { Session as SessionSchema } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Option, Redacted, Schema } from "effect"
@@ -78,7 +77,7 @@ const targetOf = (environmentTemplateId: MachineTemplate.ID): Machine.Version =>
   system: null,
 })
 
-export interface EnvironmentOptions {
+export interface HandOptions {
   readonly label: string
 }
 
@@ -93,8 +92,8 @@ export interface Sandbox {
   readonly replaceAtSameUrl: () => Promise<void>
 }
 
-export interface StartOptions extends Omit<SessionDriver.StartOptions, "environment"> {
-  readonly withoutEnvironment?: boolean
+export interface StartOptions extends Omit<SessionDriver.StartOptions, "hand"> {
+  readonly withoutHand?: boolean
 }
 
 export interface Local {
@@ -108,14 +107,14 @@ export interface Sending {
 }
 
 export interface SessionOptions {
-  readonly environment?: Sandbox | false
+  readonly hand?: Sandbox | false
   readonly models?: Models.Access
   readonly start?: StartOptions
   readonly agentId?: AgentSchema.ID
 }
 
 export const start = async (options: {
-  readonly environments: ReadonlyArray<EnvironmentOptions>
+  readonly hands: ReadonlyArray<HandOptions>
   readonly tokenLifetime?: string
   readonly brainVars?: Readonly<Record<string, string>>
   readonly models?: Models.Access
@@ -159,18 +158,18 @@ export const start = async (options: {
   await ChaosModels.write(modelsFile, grants)
 
   const sandboxes = await Promise.all(
-    options.environments.map(async (environment) => {
+    options.hands.map(async (hand) => {
       const environmentTemplateId = MachineTemplate.ID.create()
-      const container = await ExecutorAdapter.dockerContainer({ label: `real-${environment.label}` })
+      const container = await ExecutorAdapter.dockerContainer({ label: `real-${hand.label}` })
       const state = { generation: 1, proxy: await FaultProxy.make(container.url()) }
       const retired: Array<FaultProxy.Instance> = []
-      return { environment, environmentTemplateId, container, state, retired }
+      return { hand, environmentTemplateId, container, state, retired }
     }),
   )
-  const environmentsFile = path.join(os.tmpdir(), `${name}-environments.json`)
+  const handsFile = path.join(os.tmpdir(), `${name}-hands.json`)
   const writeEnvironments = () =>
     Bun.write(
-      environmentsFile,
+      handsFile,
       JSON.stringify(
         Object.fromEntries(
           sandboxes.map((sandbox) => [
@@ -189,7 +188,7 @@ export const start = async (options: {
           sandboxes.map((sandbox) => ({
             id: sandbox.environmentTemplateId,
             organization_id: owner.organizationId,
-            name: sandbox.environment.label,
+            name: sandbox.hand.label,
             provider: ChaosHands.providerId,
             config: { environmentTemplateId: sandbox.environmentTemplateId },
             sessions_per_environment: MachineTemplate.maximumSessionsPerEnvironment,
@@ -199,7 +198,7 @@ export const start = async (options: {
           Effect.andThen(
             service.db.insert(Database.Schema.environment).values(
               sandboxes.map((sandbox) => ({
-                id: sandbox.container.environmentId,
+                id: sandbox.container.machineId,
                 environment_template_id: sandbox.environmentTemplateId,
                 space_id: owner.spaceId,
                 target: targetOf(sandbox.environmentTemplateId),
@@ -249,7 +248,7 @@ export const start = async (options: {
         GOOGLE_CLIENT_SECRET: "e2e-google-client-secret",
         SIGNUP_MX_CHECK: "false",
         CELL_URL: brainProxy.url,
-        [ChaosHands.fileVariable]: environmentsFile,
+        [ChaosHands.fileVariable]: handsFile,
         [ChaosModels.fileVariable]: modelsFile,
       },
       stdout: "pipe",
@@ -290,7 +289,7 @@ export const start = async (options: {
             Hands.layer
               .pipe(
                 Layer.provide([
-                  SandboxEgress.layerNone,
+                  MachineEgress.layerNone,
                   MachineNetwork.layerNone,
                   Bundles.layer,
                   DurableRunner.layerMemory,
@@ -308,7 +307,7 @@ export const start = async (options: {
                 ...keys,
                 ...TestDrives.config,
                 CELL_URL: worker.url,
-                [ChaosHands.fileVariable]: environmentsFile,
+                [ChaosHands.fileVariable]: handsFile,
                 [ChaosModels.fileVariable]: modelsFile,
               }),
             ),
@@ -321,10 +320,10 @@ export const start = async (options: {
   const core = <A, E>(effect: Effect.Effect<A, E, Brains.Service | SessionRunner.Service>) =>
     coreRuntime.runPromise(effect)
   const replaceContainer = async (entry: (typeof sandboxes)[number]) => {
-    const environmentId = Hand.ID.create()
-    await entry.container.replace(environmentId)
+    const machineId = Machine.ID.create()
+    await entry.container.replace(machineId)
     await direct`DELETE FROM environment WHERE environment_template_id = ${entry.environmentTemplateId} AND binding IS NULL`
-    await direct`INSERT INTO environment (id, environment_template_id, space_id, target) VALUES (${environmentId}, ${entry.environmentTemplateId}, ${owner.spaceId}, ${JSON.stringify(targetOf(entry.environmentTemplateId))})`
+    await direct`INSERT INTO environment (id, environment_template_id, space_id, target) VALUES (${machineId}, ${entry.environmentTemplateId}, ${owner.spaceId}, ${JSON.stringify(targetOf(entry.environmentTemplateId))})`
   }
   const remote = (sessionId: Session.ID) =>
     databaseRuntime.runPromise(
@@ -375,9 +374,9 @@ export const start = async (options: {
       grants.brains = { ...grants.brains, [brainId]: sessionOptions.models }
       await ChaosModels.write(modelsFile, grants)
     }
-    const environment = sessionOptions.environment === false ? undefined : (sessionOptions.environment ?? first)
-    const hand: Space.Hand = environment
-      ? { placement: "remote", environmentTemplateId: environment.environmentTemplateId }
+    const chosen = sessionOptions.hand === false ? undefined : (sessionOptions.hand ?? first)
+    const hand: Space.Hand = chosen
+      ? { placement: "remote", environmentTemplateId: chosen.environmentTemplateId }
       : Space.defaultHand
     const input = (startOptions: StartOptions = {}): Omit<SessionSchema.StartInput, "hand"> => ({
       sessionId,
@@ -389,7 +388,7 @@ export const start = async (options: {
       core(
         Brains.Service.use((brain) =>
           brain.start(
-            { ...input(startOptions), hand: startOptions?.withoutEnvironment ? Space.defaultHand : hand },
+            { ...input(startOptions), hand: startOptions?.withoutHand ? Space.defaultHand : hand },
             { ...owner, brainId },
           ),
         ),
@@ -503,7 +502,7 @@ export const start = async (options: {
 
   const all = sandboxes.map(sandbox)
   const [first] = all
-  if (!first) throw new Error("the real stack needs at least one environment")
+  if (!first) throw new Error("the real stack needs at least one hand")
 
   return {
     owner,
@@ -511,8 +510,8 @@ export const start = async (options: {
       databaseRuntime.runPromise(effect),
     sandboxes: all,
     sandbox: (label: string) => {
-      const found = all.find((_, index) => sandboxes[index]?.environment.label === label)
-      if (!found) throw new Error(`no environment ${label}`)
+      const found = all.find((_, index) => sandboxes[index]?.hand.label === label)
+      if (!found) throw new Error(`no hand ${label}`)
       return found
     },
     provider,

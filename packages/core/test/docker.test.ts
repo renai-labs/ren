@@ -9,7 +9,7 @@ const hasDocker = Bun.spawnSync(["docker", "info"], { stdout: "ignore", stderr: 
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer))
 
-describe.skipIf(!hasDocker)("the Docker environment provider", () => {
+describe.skipIf(!hasDocker)("the Docker machine provider", () => {
   it.live("refuses a config without an image", () =>
     Effect.gen(function* () {
       const provider = yield* Docker.provider

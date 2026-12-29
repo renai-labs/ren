@@ -8,7 +8,7 @@ import { HandConnections } from "../src/hand/connections.js"
 import { TestAccess } from "./lib/access.js"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 // ast-grep-ignore: no-import-alias -- OpenCode's Session is imported too, and both are values
 import { Session as RenSession } from "@ren/schema/session"
 import { Context, Deferred, Effect, Layer, ManagedRuntime, Option, Schedule, type Scope, Stream } from "effect"
@@ -26,9 +26,9 @@ setDefaultTimeout(60_000)
 
 const it = testEffect(Layer.empty)
 
-const environmentId = Hand.ID.create()
+const machineId = Machine.ID.create()
 const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-driver-environment-")))
-const onEnvironment = testEffect(TestHand.layer({ environmentId, workspace }))
+const onHand = testEffect(TestHand.layer({ machineId, workspace }))
 
 const stub = Shared.stub()
 
@@ -296,72 +296,70 @@ describe("OpenCode facts the Ren driver relies on", () => {
     }),
   )
 
-  onEnvironment.live(
-    "a read on a path outside the session folder goes to the environment through the workspace driver",
-    () =>
-      Effect.gen(function* () {
-        const reference = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-reference-"))))
-        yield* Effect.promise(() => writeFile(join(reference, "guide.md"), "the guide\n"))
-        const access = yield* Layer.build(TestAccess.memory(new Map()))
-        const memory = Context.get(access, TestAccess.Memory)
-        const connections = Context.get(
-          yield* Layer.build(
-            HandConnections.layer.pipe(
-              Layer.provide(Layer.succeed(HandAccess.Service, Context.get(access, HandAccess.Service))),
-              Layer.provide(FetchHttpClient.layer),
-            ),
+  onHand.live("a read on a path outside the session folder goes to the environment through the workspace driver", () =>
+    Effect.gen(function* () {
+      const reference = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-reference-"))))
+      yield* Effect.promise(() => writeFile(join(reference, "guide.md"), "the guide\n"))
+      const access = yield* Layer.build(TestAccess.memory(new Map()))
+      const memory = Context.get(access, TestAccess.Memory)
+      const connections = Context.get(
+        yield* Layer.build(
+          HandConnections.layer.pipe(
+            Layer.provide(Layer.succeed(HandAccess.Service, Context.get(access, HandAccess.Service))),
+            Layer.provide(FetchHttpClient.layer),
           ),
-          HandConnections.Service,
-        )
-        const connects = { count: 0 }
-        const counted = HandConnections.Service.of({
-          ...connections,
-          connect: (sessionId) =>
-            Effect.sync(() => {
-              connects.count += 1
-            }).pipe(Effect.andThen(connections.connect(sessionId))),
-        })
-        const endpoints = Shared.access(undefined, stub.url).endpoints
-        const server = yield* OpenCodeServer.make(
-          (replacements) =>
-            createEmbeddedRoutes(
-              {
-                database: { path: ":memory:" },
-                config: { project: false, content: Shared.vars(stub.url).OPENCODE_CONFIG },
-                models: { fetch: false },
-                fs: { filewatcher: false, fff: false },
-              },
-              [...replacements, ...RenWorkspaceDriver.replacements(counted)],
-            ).pipe(Layer.provide(HttpServer.layerServices)),
-          endpoints,
-          () => Effect.succeedNone,
-          Option.some(counted),
-        )
-        const harness = yield* OpenCodeHarness.make(server, endpoints)
-        const sessionId = RenSession.ID.create()
-        const directory = join(workspace, sessionId)
-        yield* memory.set(
-          sessionId,
-          yield* TestHand.access({
-            url: yield* TestHand.url,
-            environmentId,
-            brain: Brain.ofSession(sessionId),
-            directory,
-          }),
-        )
-        yield* harness.start({ sessionId, harness: "opencode", interactive: true, directory })
-        const script = stub.script({ tools: [{ name: "read", input: { path: join(reference, "guide.md") } }] })
-        const before = connects.count
-        yield* harness.send({
-          sessionId,
-          messageId: RenSession.MessageID.create(),
-          prompt: { text: `${script.marker} read the guide` },
-          delivery: "steer",
-          sender: { userId: "user_1" },
-        })
-        yield* Effect.promise(() => script.called(2))
-        expect(toolResults(script.calls).join("\n")).toContain("the guide")
-        expect(connects.count).toBeGreaterThan(before)
-      }),
+        ),
+        HandConnections.Service,
+      )
+      const connects = { count: 0 }
+      const counted = HandConnections.Service.of({
+        ...connections,
+        connect: (sessionId) =>
+          Effect.sync(() => {
+            connects.count += 1
+          }).pipe(Effect.andThen(connections.connect(sessionId))),
+      })
+      const endpoints = Shared.access(undefined, stub.url).endpoints
+      const server = yield* OpenCodeServer.make(
+        (replacements) =>
+          createEmbeddedRoutes(
+            {
+              database: { path: ":memory:" },
+              config: { project: false, content: Shared.vars(stub.url).OPENCODE_CONFIG },
+              models: { fetch: false },
+              fs: { filewatcher: false, fff: false },
+            },
+            [...replacements, ...RenWorkspaceDriver.replacements(counted)],
+          ).pipe(Layer.provide(HttpServer.layerServices)),
+        endpoints,
+        () => Effect.succeedNone,
+        Option.some(counted),
+      )
+      const harness = yield* OpenCodeHarness.make(server, endpoints)
+      const sessionId = RenSession.ID.create()
+      const directory = join(workspace, sessionId)
+      yield* memory.set(
+        sessionId,
+        yield* TestHand.access({
+          url: yield* TestHand.url,
+          machineId,
+          brain: Brain.ofSession(sessionId),
+          directory,
+        }),
+      )
+      yield* harness.start({ sessionId, harness: "opencode", interactive: true, directory })
+      const script = stub.script({ tools: [{ name: "read", input: { path: join(reference, "guide.md") } }] })
+      const before = connects.count
+      yield* harness.send({
+        sessionId,
+        messageId: RenSession.MessageID.create(),
+        prompt: { text: `${script.marker} read the guide` },
+        delivery: "steer",
+        sender: { userId: "user_1" },
+      })
+      yield* Effect.promise(() => script.called(2))
+      expect(toolResults(script.calls).join("\n")).toContain("the guide")
+      expect(connects.count).toBeGreaterThan(before)
+    }),
   )
 })

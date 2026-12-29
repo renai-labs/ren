@@ -9,7 +9,7 @@ import { TestHand, testEffect } from "@ren/executor/testing"
 import { App } from "@ren/schema/app"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import type { Skill } from "@ren/schema/skill"
@@ -28,11 +28,11 @@ import type { StubModel } from "./lib/stub-model.js"
 
 setDefaultTimeout(30_000)
 
-const environmentId = Hand.ID.create()
-const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-")))
+const machineId = Machine.ID.create()
+const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
 const local = await realpath(await mkdtemp(join(tmpdir(), "ren-local-")))
 const stub = Shared.stub()
-const it = testEffect(TestHand.layer({ environmentId, workspace }))
+const it = testEffect(TestHand.layer({ machineId, workspace }))
 const folder = (sessionId: Session.ID) => join(workspace, sessionId)
 
 const catalog = (skills: Readonly<Record<string, Skill.Declaration>>): AppCatalog.Info => {
@@ -75,14 +75,14 @@ const open = Effect.fnUntraced(function* (github?: TestGitHub.Instance) {
   const counted = Layer.succeed(
     HandAccess.Service,
     HandAccess.Service.of({
-      release: () => Effect.void,
+      renew: () => Effect.void,
       open: (sessionId, options) =>
         Ref.update(opens, (count) => count + 1).pipe(
           Effect.andThen(Context.get(context, HandAccess.Service).open(sessionId, options)),
         ),
     }),
   )
-  const environments = Context.get(
+  const hands = Context.get(
     yield* Layer.build(HandConnections.layer.pipe(Layer.provide(counted), Layer.provide(FetchHttpClient.layer))),
     HandConnections.Service,
   )
@@ -97,11 +97,11 @@ const open = Effect.fnUntraced(function* (github?: TestGitHub.Instance) {
           models: { fetch: false },
           fs: { filewatcher: false, fff: false },
         },
-        [...replacements, ...RenWorkspaceDriver.replacements(environments)],
+        [...replacements, ...RenWorkspaceDriver.replacements(hands)],
       ).pipe(Layer.provide(HttpServer.layerServices)),
     endpoints,
     () => Effect.succeedNone,
-    Option.some(environments),
+    Option.some(hands),
     {
       saved: Option.none(),
       directoryOf: () => local,
@@ -111,15 +111,15 @@ const open = Effect.fnUntraced(function* (github?: TestGitHub.Instance) {
     },
   )
   const harness = yield* OpenCodeHarness.make(host, endpoints)
-  const begin = Effect.fnUntraced(function* (options: { readonly onEnvironment?: boolean } = {}) {
+  const begin = Effect.fnUntraced(function* (options: { readonly onHand?: boolean } = {}) {
     const sessionId = Session.ID.create()
-    const onEnvironment = options.onEnvironment ?? true
-    if (onEnvironment)
+    const onHand = options.onHand ?? true
+    if (onHand)
       yield* memory.set(
         sessionId,
         yield* TestHand.access({
           url: yield* TestHand.url,
-          environmentId,
+          machineId,
           brain: Brain.ofSession(sessionId),
           directory: folder(sessionId),
         }),
@@ -128,7 +128,7 @@ const open = Effect.fnUntraced(function* (github?: TestGitHub.Instance) {
       sessionId,
       harness: "opencode",
       interactive: false,
-      ...(onEnvironment && { directory: folder(sessionId) }),
+      ...(onHand && { directory: folder(sessionId) }),
     })
     const turn = (script: StubModel.Script, calls = 2) =>
       harness
@@ -179,7 +179,7 @@ const sent = (call: StubModel.Call) => JSON.stringify(call.body.messages)
 
 const count = (text: string, part: string) => text.split(part).length - 1
 
-it.live("an installed text skill is listed and loads once by tool and by mention, without the environment", () =>
+it.live("an installed text skill is listed and loads once by tool and by mention, without the hand", () =>
   Effect.gen(function* () {
     const opened = yield* open()
     const session = yield* opened.begin()
@@ -198,7 +198,7 @@ it.live("an installed text skill is listed and loads once by tool and by mention
 )
 
 it.live(
-  "a mentioned skill's files reach the environment at the first environment call after it loads, and come back at the next call when deleted there",
+  "a mentioned skill's files reach the hand at the first hand call after it loads, and come back at the next call when deleted there",
   () =>
     Effect.gen(function* () {
       const opened = yield* open()
@@ -263,7 +263,7 @@ it.live(
     }),
 )
 
-it.live("parallel environment calls wait for a loaded skill's files", () =>
+it.live("parallel hand calls wait for a loaded skill's files", () =>
   Effect.gen(function* () {
     const github = yield* TestGitHub.make()
     yield* github.commit({ "skills/pdf/SKILL.md": document("Read reference.md"), "skills/pdf/reference.md": "copied" })
@@ -286,7 +286,7 @@ it.live("parallel environment calls wait for a loaded skill's files", () =>
   }),
 )
 
-it.live("a failed skill copy stays pending for the next environment call", () =>
+it.live("a failed skill copy stays pending for the next hand call", () =>
   Effect.gen(function* () {
     const github = yield* TestGitHub.make()
     yield* github.commit({
@@ -305,7 +305,7 @@ it.live("a failed skill copy stays pending for the next environment call", () =>
   }),
 )
 
-it.live("an app's setup runs on the environment before the chat's first environment tool", () =>
+it.live("an app's setup runs on the hand before the chat's first hand tool", () =>
   Effect.gen(function* () {
     const opened = yield* open()
     const session = yield* opened.begin()
@@ -335,10 +335,10 @@ it.live("an app's setup runs on the environment before the chat's first environm
   }),
 )
 
-it.live("a chat without an environment loads a text skill and is told that a skill's files are not available", () =>
+it.live("a chat without a hand loads a text skill and is told that a skill's files are not available", () =>
   Effect.gen(function* () {
     const opened = yield* open()
-    const session = yield* opened.begin({ onEnvironment: false })
+    const session = yield* opened.begin({ onHand: false })
     yield* opened.harness.configure({
       apps: Option.some(catalog({ notes: content("notes"), forms: content("forms", { "fill.sh": "echo\n" }) })),
     })

@@ -31,7 +31,7 @@ const urlOf = (entry: AppCatalog.McpEntry, url: string) => {
   return withKey.toString()
 }
 
-// oxlint-disable-next-line ren/no-comments -- How a brain calls an MCP that does not run in its environment. A managed MCP also sends its speaker.
+// oxlint-disable-next-line ren/no-comments -- How a brain calls an MCP that does not run in its hand. A managed MCP also sends its speaker.
 export const remoteOf = (entry: AppCatalog.McpEntry): Option.Option<Remote> => {
   const transport = entry.declaration.transport
   const url = Mcp.Transport.match(transport, {

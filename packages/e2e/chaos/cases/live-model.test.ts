@@ -27,7 +27,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       lane.live = await LiveModel.named(await select(process.env.CHAOS_LIVE_MODEL))
       // oxlint-disable-next-line ren/no-comments -- Ren's inference URL comes from this grant, so brains read the live model list; no test providers in the brain's OpenCode config shadow it.
       lane.stack = await RealStack.start({
-        environments: [{ label: "live" }],
+        hands: [{ label: "live" }],
         models: lane.live.access,
         brainVars: { OPENCODE_CONFIG: "{}" },
       })
@@ -53,7 +53,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(lastAnswer(read).toLowerCase()).toContain(word.toLowerCase())
     }, 300_000)
 
-    test("the model creates, reads and edits a file, and the file on the environment proves it", async () => {
+    test("the model creates, reads and edits a file, and the file on the hand proves it", async () => {
       const opened = await session()
       const name = `live-${crypto.randomUUID().slice(0, 6)}.txt`
       const first = `alpha-${crypto.randomUUID().slice(0, 6)}`
@@ -134,7 +134,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
           }),
         }
         const opened = await current().stack.session({
-          environment: false,
+          hand: false,
           models: merged,
           start: { model: selected.model },
         })

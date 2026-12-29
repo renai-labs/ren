@@ -4,7 +4,7 @@ import { Database } from "@ren/db/database"
 import type { PullEnv } from "@ren/brain-api/ren-api"
 import type { AppProfile } from "@ren/schema/app-profile"
 import { Auth } from "@ren/schema/auth"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Credential } from "@ren/schema/credential"
 import type { Space } from "@ren/schema/space"
 import type { Workload } from "@ren/schema/workload"
@@ -249,7 +249,7 @@ const listed = Database.Schema.app_profile_space
 
 const fence = (actor: Actor.Info) => Actor.fenced(actor, members.space_id) ?? sql`true`
 
-// oxlint-disable-next-line ren/no-comments -- A workload acts for one space: a brain's, a co-located hand's (its brain's), or a remote hand's (one space per environment).
+// oxlint-disable-next-line ren/no-comments -- A workload acts for one space: a brain's, a co-located hand's (its brain's), or a remote hand's (one space per hand).
 export const scopeOf = Effect.fnUntraced(function* (
   client: Pick<Database.Transaction, "select">,
   workload: Workload.Info,
@@ -263,7 +263,7 @@ export const scopeOf = Effect.fnUntraced(function* (
           .innerJoin(spaces, eq(spaces.id, Database.Schema.environment.space_id))
           .where(eq(Database.Schema.environment.id, workload.id))).at(0)
       : undefined
-  const brainId = workload.kind === "brain" ? workload.id : Hand.brainOf(workload.id)
+  const brainId = workload.kind === "brain" ? workload.id : Machine.brainOf(workload.id)
   const found =
     remote ??
     (yield* client

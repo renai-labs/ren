@@ -1,4 +1,4 @@
-export * as SandboxArchive from "./archive.js"
+export * as Archive from "./archive.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Deferred, Duration, Effect, Exit, Stream } from "effect"

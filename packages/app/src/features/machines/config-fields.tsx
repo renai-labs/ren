@@ -3,7 +3,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@ren/ui/input"
 import { Textarea } from "@ren/ui/textarea"
 import { Choice } from "../../components/settings-shared.js"
-import { type Config, EnvironmentForm, type Node } from "./environment-form.js"
+import { type Config, MachineForm, type Node } from "./machine-form.js"
 
 const words = /([a-z])([A-Z])/gu
 
@@ -14,10 +14,10 @@ const titleOf = (key: string, node: Node) => {
 }
 
 const resolve = (node: JsonValue | undefined, definitions: Node): Node | undefined => {
-  if (!EnvironmentForm.isNode(node)) return undefined
+  if (!MachineForm.isNode(node)) return undefined
   if (typeof node.$ref !== "string") return node
   const found = definitions[node.$ref.slice(node.$ref.lastIndexOf("/") + 1)]
-  return EnvironmentForm.isNode(found) ? found : undefined
+  return MachineForm.isNode(found) ? found : undefined
 }
 
 const exampleOf = (node: Node) => {
@@ -48,7 +48,7 @@ function ObjectField(props: PropertyProps) {
       <Fields
         node={props.node}
         definitions={props.definitions}
-        value={EnvironmentForm.isNode(props.current) ? { ...props.current } : {}}
+        value={MachineForm.isNode(props.current) ? { ...props.current } : {}}
         path={props.id}
         disabled={props.disabled}
         onChange={props.onChange}
@@ -140,7 +140,7 @@ function Fields(props: {
   disabled: boolean
   onChange: (next: Config) => void
 }) {
-  const properties = EnvironmentForm.isNode(props.node.properties) ? props.node.properties : {}
+  const properties = MachineForm.isNode(props.node.properties) ? props.node.properties : {}
   return (
     <FieldGroup className="gap-4">
       {Object.keys(properties).flatMap((name) => {
@@ -160,8 +160,8 @@ function Fields(props: {
             onChange={(next) =>
               props.onChange(
                 next === undefined
-                  ? EnvironmentForm.without(props.value, name)
-                  : { ...EnvironmentForm.without(props.value, name), [name]: next },
+                  ? MachineForm.without(props.value, name)
+                  : { ...MachineForm.without(props.value, name), [name]: next },
               )
             }
           />,
@@ -177,11 +177,11 @@ export function ConfigFields(props: {
   disabled: boolean
   onChange: (next: Config) => void
 }) {
-  const document = EnvironmentForm.isNode(props.document) ? props.document : {}
-  const definitions = [document.definitions, document.$defs].find(EnvironmentForm.isNode) ?? {}
+  const document = MachineForm.isNode(props.document) ? props.document : {}
+  const definitions = [document.definitions, document.$defs].find(MachineForm.isNode) ?? {}
   return (
     <Fields
-      node={EnvironmentForm.isNode(document.schema) ? document.schema : {}}
+      node={MachineForm.isNode(document.schema) ? document.schema : {}}
       definitions={definitions}
       value={props.value}
       path="config"

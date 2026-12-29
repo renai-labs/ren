@@ -123,7 +123,7 @@ export const layer = Layer.effect(
       })
     })
 
-    const buildOf = (provider: MachineProvider.ID) => Option.flatMap(registry.get(provider), (found) => found.build)
+    const buildOf = (provider: MachineProvider.ID) => Option.flatMap(registry.get(provider), (found) => found.images)
 
     // oxlint-disable-next-line ren/no-comments -- A build's end counts only while the template still has the config it built; otherwise Ren forgets the build, and the newest config builds next.
     const finish = Effect.fnUntraced(function* (
@@ -198,7 +198,7 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- A template whose image was built on another system image than its provider's builds again, as after a save; its machines move to it by a replace at their wake. At start every such template; after that only ready ones, because in a rolling deploy the older Ren can still mark a template ready on its own system image.
     const queueStale = (options: { readonly readyOnly: boolean }) =>
       Effect.forEach(
-        registry.providers.filter((provider) => Option.isSome(provider.build)),
+        registry.providers.filter((provider) => Option.isSome(provider.images)),
         (provider) => {
           const system = provider.systemImage
           return database.db
@@ -272,7 +272,7 @@ export const layer = Layer.effect(
       return rows.at(0)
     })
 
-    const destroyEnvironments = Effect.fn("MachineTemplates.destroyEnvironments")(function* (
+    const destroyMachines = Effect.fn("MachineTemplates.destroyMachines")(function* (
       provider: MachineProvider.ID,
       environmentTemplateId: MachineTemplate.ID,
     ) {
@@ -464,7 +464,7 @@ export const layer = Layer.effect(
             return { info: toInfo(row), isNew: true }
           }),
         )
-        if (archived.isNew) yield* destroyEnvironments(archived.info.provider, id)
+        if (archived.isNew) yield* destroyMachines(archived.info.provider, id)
         return archived.info
       }),
     })

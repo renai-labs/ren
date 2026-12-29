@@ -45,7 +45,7 @@ describe("Signer.layerLocal", () => {
       expect(Option.map(yield* Signature.verify(keys, Claims, current), (claims) => claims.kid)).toEqual(
         Option.some("brain-2026-11"),
       )
-      const missing = yield* Effect.flip(signer.publicKeys("environment"))
+      const missing = yield* Effect.flip(signer.publicKeys("hand"))
       expect(missing._tag).toBe("Signer.Unavailable")
     }),
   )

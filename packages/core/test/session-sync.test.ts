@@ -512,7 +512,7 @@ describe("SessionSync", () => {
   it.live("a chat is saved when the result of a background command has a zero byte or half an emoji", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
+      const { caller, rootId } = yield* tree()
       const result = JSON.stringify({ text: "zero \u0000 and half \ud83d", metadata: { source: "background" } })
       const message = SyncFixture.message(rootId, "msg_1", 1, { type: "synthetic", data: result })
       const queued = {
@@ -524,16 +524,16 @@ describe("SessionSync", () => {
         enqueued_seq: 2,
         time_created: SyncFixture.now,
       }
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
-      yield* sync.uploadMessages(host, rootId, upload, [message])
-      yield* sync.commit(host, rootId, upload, {
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+      yield* sync.uploadMessages(caller, rootId, upload, [message])
+      yield* sync.commit(caller, rootId, upload, {
         session: SyncFixture.session(rootId),
         seq: 2,
         ids: [message.id],
         inbox: [queued],
       })
-      expect((yield* sync.restore(host, rootId)).map((chat) => chat.inbox)).toEqual([[queued]])
-      expect(yield* pages(host, rootId)).toEqual([message])
+      expect((yield* sync.restore(caller, rootId)).map((chat) => chat.inbox)).toEqual([[queued]])
+      expect(yield* pages(caller, rootId)).toEqual([message])
     }),
   )
 
@@ -542,7 +542,7 @@ describe("SessionSync", () => {
       const database = yield* Database.Service
       const sync = yield* SessionSync.Service
       const resetAt = Effect.fnUntraced(function* (place: "delivered" | "queued", data: string) {
-        const { host, rootId } = yield* tree()
+        const { caller, rootId } = yield* tree()
         const message = SyncFixture.message(rootId, "msg_1", 1, { type: "synthetic", data })
         const queued = {
           id: "msg_1",
@@ -553,9 +553,9 @@ describe("SessionSync", () => {
           enqueued_seq: 1,
           time_created: 1_700_000_000_000,
         }
-        const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
-        if (place === "delivered") yield* sync.uploadMessages(host, rootId, upload, [message])
-        yield* sync.commit(host, rootId, upload, {
+        const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+        if (place === "delivered") yield* sync.uploadMessages(caller, rootId, upload, [message])
+        yield* sync.commit(caller, rootId, upload, {
           session: SyncFixture.session(rootId),
           seq: 1,
           ids: place === "delivered" ? [message.id] : [],
