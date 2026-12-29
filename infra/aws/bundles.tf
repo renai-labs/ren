@@ -11,3 +11,41 @@ resource "aws_iam_role_policy" "server_task_bundles" {
     ]
   })
 }
+
+resource "aws_s3_bucket_policy" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "RequireBundleCreate"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.artifacts.arn}/bundles/*/*"
+        Condition = { Null = { "s3:if-none-match" = "true" } }
+      },
+      {
+        Sid       = "RequireConditionalManifestWrite"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.artifacts.arn}/bundles/current.json"
+        Condition = {
+          Null = { "s3:if-match" = "true", "s3:if-none-match" = "true" }
+        }
+      },
+      {
+        Sid       = "RequireSpecificManifestETag"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.artifacts.arn}/bundles/current.json"
+        Condition = { StringEquals = { "s3:if-match" = "*" } }
+      },
+    ]
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.artifacts]
+}

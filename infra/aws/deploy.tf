@@ -107,7 +107,7 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid       = "BundleUpload"
     actions   = ["s3:PutObject", "s3:GetObject"]
-    resources = ["${aws_s3_bucket.artifacts.arn}/bundles/*"]
+    resources = ["${aws_s3_bucket.artifacts.arn}/bundles/*/*", "${aws_s3_bucket.artifacts.arn}/bundles/current.json"]
   }
 
   statement {
@@ -115,9 +115,9 @@ data "aws_iam_policy_document" "deploy" {
     actions   = ["s3:ListBucket"]
     resources = [aws_s3_bucket.artifacts.arn]
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "s3:prefix"
-      values   = ["bundles/*"]
+      values   = ["bundles/current.json"]
     }
   }
 
