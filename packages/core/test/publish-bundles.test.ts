@@ -58,18 +58,66 @@ const OldManifest = Schema.fromJsonString(
   }),
 )
 
+const old = [
+  part("dependencies", "d1", "old deps"),
+  part("brain", "b1", "old brain"),
+  part("executor", "e1", "executor"),
+]
+
+const check = (config: Readonly<Record<string, string>>) =>
+  PublishBundles.check.pipe(
+    Effect.scoped,
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...config, GITHUB_RUN_NUMBER: "1" }))),
+  )
+
+it.live("the server can roll out to an empty bucket before the first publish", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    yield* check(bucket.config)
+    const parts = yield* publish(yield* built([]), bucket.config)
+    expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 1 })
+  }),
+)
+
+it.live("an incomplete or duplicate legacy list stops the rollout", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    yield* bucket.put(Bundle.keyOf(part("executor", "e1", "executor")), "executor")
+    yield* bucket.put(Bundle.keyOf(part("brain", "b1", "old brain")), "old brain")
+    yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old.slice(1) }))
+    expect((yield* check(bucket.config).pipe(Effect.result))._tag).toBe("Failure")
+    yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: [...old.slice(1), old[1]] }))
+    expect((yield* check(bucket.config).pipe(Effect.result))._tag).toBe("Failure")
+  }),
+)
+
+it.live("a missing or corrupt legacy archive that the new version does not use blocks publication and rollout", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    yield* bucket.put(Bundle.keyOf(part("executor", "e1", "executor")), "executor")
+    yield* bucket.put(Bundle.keyOf(part("brain", "b1", "old brain")), "old brain")
+    yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old }))
+    const key = Bundle.keyOf(part("dependencies", "d1", "old deps"))
+    const out = yield* built([])
+    expect((yield* publish(out, bucket.config).pipe(Effect.flip)).message).toContain(key)
+    expect((yield* check(bucket.config).pipe(Effect.flip)).message).toContain(key)
+    yield* bucket.put(key, "corrupt")
+    expect((yield* check(bucket.config).pipe(Effect.flip)).message).toContain(key)
+    expect((yield* publish(out, bucket.config).pipe(Effect.flip)).message).toContain(key)
+    expect(yield* currentIn(bucket)).toEqual({ bundles: old })
+  }),
+)
+
 it.live(
   "the first publish of `parts` leaves the old list, and each archive that it names, for a server from before",
   () =>
     Effect.gen(function* () {
       const bucket = yield* TestBundles.bucket
-      const old = [
-        part("dependencies", "d1", "old deps"),
-        part("brain", "b1", "old brain"),
-        part("executor", "e1", "executor"),
-      ]
+      yield* bucket.put(Bundle.keyOf(part("dependencies", "d1", "old deps")), "old deps")
+      yield* bucket.put(Bundle.keyOf(part("brain", "b1", "old brain")), "old brain")
       yield* bucket.put(Bundle.keyOf(part("executor", "e1", "executor")), "executor")
       yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old }))
+      yield* check(bucket.config)
       const starter = part("starter", "a1", "starter")
       const out = yield* built([
         [starter, "starter"],
@@ -226,11 +274,11 @@ it.live("an incomplete build cannot replace working downloads", () =>
 it.live("an archive that does not reach the storage leaves current.json as it was", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    yield* bucket.publish([part("brain", "b1", "brain")])
+    yield* publish(yield* built([]), bucket.config)
     const before = yield* bucket.text(Bundle.manifestKey)
     const out = yield* built([[part("brain", "b2", "next brain"), "next brain"]])
     yield* Effect.promise(() => Bun.file(`${out}/${Bundle.keyOf(part("brain", "b2", ""))}`).delete())
-    expect((yield* publish(out, bucket.config).pipe(Effect.flip))._tag).toBe("PublishBundles.Unpublished")
+    expect((yield* publish(out, bucket.config, 2).pipe(Effect.flip))._tag).toBe("PublishBundles.Unpublished")
     expect(yield* bucket.text(Bundle.manifestKey)).toBe(before)
   }),
 )
