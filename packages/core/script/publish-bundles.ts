@@ -1,9 +1,15 @@
 export * as PublishBundles from "./publish-bundles.js"
 
-import { GetObjectCommand, NoSuchKey, PutObjectCommand } from "@aws-sdk/client-s3"
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  NoSuchKey,
+  PutObjectCommand,
+  S3ServiceException,
+} from "@aws-sdk/client-s3"
 import { BunRuntime } from "@effect/platform-bun"
 import { Bundle } from "@ren/schema/bundle"
-import { Effect, Option, Schema } from "effect"
+import { Effect, Equal, Option, Schema } from "effect"
 import { join } from "node:path"
 import { Bundles } from "../src/bundles.js"
 
@@ -11,18 +17,27 @@ class Unpublished extends Schema.TaggedError<Unpublished>()("PublishBundles.Unpu
   message: Schema.String,
 }) {}
 
-const Document = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+const Document = Schema.fromJsonString(Schema.JsonObject)
 
-const Stored = Schema.fromJsonString(
-  Schema.Struct({
-    parts: Schema.optionalKey(Schema.Array(Bundle.Info)),
-    bundles: Schema.optionalKey(Schema.Array(Bundle.Info)),
-  }),
+const Stored = Schema.Struct({
+  parts: Schema.optionalKey(Schema.Array(Bundle.Info)),
+  bundles: Schema.optionalKey(Schema.Array(Bundle.Info)),
+})
+
+const Built = Schema.fromJsonString(
+  Bundle.Manifest.check(
+    Schema.makeFilter(
+      (manifest) =>
+        (manifest.parts.length === Bundle.kinds.length &&
+          Bundle.kinds.every((kind) => manifest.parts.some((part) => part.kind === kind))) ||
+        "Expected each machine part once",
+    ),
+  ),
 )
 
-const Built = Schema.fromJsonString(Bundle.Manifest)
-
 const writes = 5
+
+const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
 
 export const publish = Effect.fn("PublishBundles.publish")(function* (out: string) {
   const storage = yield* Bundles.storage
@@ -31,6 +46,15 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
   const s3 = storage.value.s3
   const Key = `${Bundles.folder}${Bundle.manifestKey}`
   const failed = (cause: unknown) => new Unpublished({ message: String(cause) })
+  const put = (command: PutObjectCommand) =>
+    s3.send(command).catch((cause: unknown) => {
+      if (
+        cause instanceof S3ServiceException &&
+        (cause.$metadata.httpStatusCode === 412 || cause.$metadata.httpStatusCode === 409)
+      )
+        return
+      throw cause
+    })
   const read = Effect.tryPromise({
     try: async () => {
       const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key }))
@@ -43,48 +67,69 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
       () => Effect.succeed({ tag: undefined, text: "{}" }),
     ),
   )
-  const built = (yield* Effect.promise(() => Bun.file(join(out, Bundle.manifestKey)).text()).pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Built)),
-  )).parts
-  const keep = (parts: ReadonlyArray<Bundle.Info>) => (part: Bundle.Info) =>
-    parts.find((each) => each.kind === part.kind && each.version === part.version) ?? part
-  const uploaded = new Set<string>()
-  const write = Effect.gen(function* () {
-    const found = yield* read
-    const stored = yield* Schema.decodeUnknownEffect(Stored)(found.text)
-    const parts = built.map(keep([...(stored.parts ?? []), ...(stored.bundles ?? [])]))
-    yield* Effect.forEach(
-      parts.filter((part) => built.includes(part) && !uploaded.has(part.kind)),
-      (part) =>
-        Effect.tryPromise({
-          try: async () =>
-            s3.send(
-              new PutObjectCommand({
-                Bucket: bucket,
-                Key: `${Bundles.folder}${Bundle.keyOf(part)}`,
-                Body: await Bun.file(join(out, Bundle.keyOf(part))).bytes(),
-              }),
-            ),
-          catch: failed,
-        }).pipe(Effect.andThen(Effect.sync(() => uploaded.add(part.kind)))),
-      { discard: true },
-    )
-    const document = { ...(yield* Schema.decodeUnknownEffect(Document)(found.text)), parts }
-    yield* Effect.tryPromise({
+  const built = (yield* Effect.tryPromise({
+    try: () => Bun.file(join(out, Bundle.manifestKey)).text(),
+    catch: failed,
+  }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Built)))).parts
+  const first = yield* read
+  const initial = yield* Schema.decodeUnknownEffect(Document)(first.text)
+  const stored = yield* Schema.decodeUnknownEffect(Stored)(initial)
+  const known = [...(stored.parts ?? []), ...(stored.bundles ?? [])]
+  const parts = yield* Effect.forEach(built, (part) =>
+    Effect.tryPromise({
+      try: async () => {
+        const key = Bundle.keyOf(part)
+        const object = { Bucket: bucket, Key: `${Bundles.folder}${key}` }
+        const previous = known.find((entry) => Bundle.keyOf(entry) === key)
+        if (!previous) {
+          const body = await Bun.file(join(out, key)).bytes()
+          if (sha256(body) !== part.sha256) throw new Error(`Bad checksum for ${key}`)
+          const created = await put(
+            new PutObjectCommand({
+              ...object,
+              Body: body,
+              IfNoneMatch: "*",
+              ChecksumSHA256: Buffer.from(part.sha256, "hex").toString("base64"),
+            }),
+          )
+          if (created) return part
+        }
+        const head = await s3.send(new HeadObjectCommand({ ...object, ChecksumMode: "ENABLED" }))
+        let hash: string
+        if (head.ChecksumSHA256 && head.ChecksumType !== "COMPOSITE")
+          hash = Buffer.from(head.ChecksumSHA256, "base64").toString("hex")
+        else {
+          const archive = await s3.send(new GetObjectCommand(object))
+          if (!archive.Body) throw new Error(`Missing archive ${key}`)
+          hash = sha256(await archive.Body.transformToByteArray())
+        }
+        if (previous && previous.sha256 !== hash) throw new Error(`Stored checksum changed for ${key}`)
+        return { ...part, sha256: hash }
+      },
+      catch: failed,
+    }),
+  )
+  for (let attempt = 0; attempt < writes; attempt++) {
+    const found = attempt === 0 ? first : yield* read
+    const document = attempt === 0 ? initial : yield* Schema.decodeUnknownEffect(Document)(found.text)
+    if (attempt > 0 && Equal.equals(document.parts, parts)) return parts
+    if (!Equal.equals(document.parts, initial.parts) || !Equal.equals(document.bundles, initial.bundles))
+      return yield* new Unpublished({ message: "Another deploy changed the machine downloads" })
+    const written = yield* Effect.tryPromise({
       try: () =>
-        s3.send(
+        put(
           new PutObjectCommand({
             Bucket: bucket,
             Key,
-            Body: `${JSON.stringify(document, null, 2)}\n`,
+            Body: `${JSON.stringify({ ...document, parts }, null, 2)}\n`,
             ...(found.tag ? { IfMatch: found.tag } : { IfNoneMatch: "*" }),
           }),
         ),
       catch: failed,
     })
-    return parts
-  })
-  return yield* write.pipe(Effect.retry({ times: writes }))
+    if (written) return parts
+  }
+  return yield* new Unpublished({ message: "Too many concurrent changes to current.json" })
 })
 
 if (import.meta.main) {
