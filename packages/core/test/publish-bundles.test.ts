@@ -33,10 +33,10 @@ const built = Effect.fnUntraced(function* (changes: ReadonlyArray<readonly [Bund
   return out
 })
 
-const publish = (out: string, config: Readonly<Record<string, string>>) =>
+const publish = (out: string, config: Readonly<Record<string, string>>, run = 1) =>
   PublishBundles.publish(out).pipe(
     Effect.scoped,
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...config, GITHUB_RUN_NUMBER: String(run) }))),
   )
 
 const currentIn = (bucket: { readonly text: (key: string) => Effect.Effect<string | undefined> }) =>
@@ -75,7 +75,7 @@ it.live(
       ])
       const parts = yield* publish(out, bucket.config)
       expect(parts.find((info) => info.kind === "executor")).toEqual(old[2])
-      expect(yield* currentIn(bucket)).toEqual({ bundles: old, parts })
+      expect(yield* currentIn(bucket)).toEqual({ bundles: old, parts, partsRun: 1 })
       expect(Schema.decodeUnknownSync(OldManifest)(yield* bucket.text(Bundle.manifestKey)).bundles).toEqual(
         Schema.decodeUnknownSync(OldManifest)(JSON.stringify({ bundles: old })).bundles,
       )
@@ -89,10 +89,33 @@ it.live("a revert keeps the original archive and the checksum of links signed be
     const bucket = yield* TestBundles.bucket
     const original = part("brain", "b1", "first build")
     const first = yield* publish(yield* built([[original, "first build"]]), bucket.config)
-    yield* publish(yield* built([[part("brain", "b2", "second"), "second"]]), bucket.config)
-    yield* publish(yield* built([[part("brain", "b1", "rebuilt"), "rebuilt"]]), bucket.config)
+    yield* publish(yield* built([[part("brain", "b2", "second"), "second"]]), bucket.config, 2)
+    yield* publish(yield* built([[part("brain", "b1", "rebuilt"), "rebuilt"]]), bucket.config, 3)
     expect(yield* bucket.text(Bundle.keyOf(original))).toBe("first build")
-    expect(yield* currentIn(bucket)).toEqual({ parts: first })
+    expect(yield* currentIn(bucket)).toEqual({ parts: first, partsRun: 3 })
+  }),
+)
+
+it.live("a publisher that first reads after a later release cannot move the pointer back", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    const old = yield* built([])
+    const next = yield* built([[part("brain", "b2", "next"), "next"]])
+    const parts = yield* publish(next, bucket.config, 2)
+    expect((yield* publish(old, bucket.config, 1).pipe(Effect.result))._tag).toBe("Failure")
+    expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 2 })
+  }),
+)
+
+it.live("a rerun can repeat its own release but cannot publish different versions with the same number", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    const out = yield* built([])
+    const parts = yield* publish(out, bucket.config)
+    expect(yield* publish(out, bucket.config)).toEqual(parts)
+    const other = yield* built([[part("brain", "b2", "other"), "other"]])
+    expect((yield* publish(other, bucket.config).pipe(Effect.result))._tag).toBe("Failure")
+    expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 1 })
   }),
 )
 
@@ -129,11 +152,11 @@ it.live("a write of another job between the read and the write of a publish stay
     const first = yield* publish(yield* built([]), bucket.config)
     const endpoint = yield* afterRead(
       bucket.config.BUNDLE_ENDPOINT,
-      bucket.put(Bundle.manifestKey, JSON.stringify({ parts: first, devicePrograms: ["theirs"] })),
+      bucket.put(Bundle.manifestKey, JSON.stringify({ parts: first, partsRun: 1, devicePrograms: ["theirs"] })),
     )
     const next = yield* built([[part("brain", "b2", "next brain"), "next brain"]])
-    const parts = yield* publish(next, { ...bucket.config, BUNDLE_ENDPOINT: endpoint })
-    expect(yield* currentIn(bucket)).toEqual({ parts, devicePrograms: ["theirs"] })
+    const parts = yield* publish(next, { ...bucket.config, BUNDLE_ENDPOINT: endpoint }, 2)
+    expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 2, devicePrograms: ["theirs"] })
   }),
 )
 
@@ -150,13 +173,29 @@ it.live("a late publisher cannot replace the winning manifest or its archive of 
       [part("starter", "a1", "late"), "late"],
       [part("brain", "b1", "old"), "old"],
     ])
-    const endpoint = yield* afterRead(bucket.config.BUNDLE_ENDPOINT, publish(winner, bucket.config))
-    const result = yield* publish(late, { ...bucket.config, BUNDLE_ENDPOINT: endpoint }).pipe(Effect.result)
+    const endpoint = yield* afterRead(bucket.config.BUNDLE_ENDPOINT, publish(winner, bucket.config, 3))
+    const result = yield* publish(late, { ...bucket.config, BUNDLE_ENDPOINT: endpoint }, 2).pipe(Effect.result)
     expect(yield* bucket.text(Bundle.keyOf(shared))).toBe("winner")
-    expect(yield* currentIn(bucket)).toEqual(
-      yield* Effect.promise(() => Bun.file(join(winner, Bundle.manifestKey)).json()),
-    )
+    const manifest = yield* Effect.promise(() => Bun.file(join(winner, Bundle.manifestKey)).text())
+    expect(yield* currentIn(bucket)).toEqual({
+      ...Schema.decodeUnknownSync(Schema.fromJsonString(Bundle.Manifest))(manifest),
+      partsRun: 3,
+    })
     expect(result._tag).toBe("Failure")
+  }),
+)
+
+it.live("a newer deploy of unchanged versions also stops a publisher already in flight", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    const out = yield* built([])
+    const parts = yield* publish(out, bucket.config)
+    const endpoint = yield* afterRead(bucket.config.BUNDLE_ENDPOINT, publish(out, bucket.config, 3))
+    const other = yield* built([[part("brain", "b2", "other"), "other"]])
+    expect((yield* publish(other, { ...bucket.config, BUNDLE_ENDPOINT: endpoint }, 2).pipe(Effect.result))._tag).toBe(
+      "Failure",
+    )
+    expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 3 })
   }),
 )
 
@@ -165,8 +204,8 @@ it.live("an archive that changed after the build cannot become current", () =>
     const bucket = yield* TestBundles.bucket
     const first = yield* publish(yield* built([]), bucket.config)
     const out = yield* built([[part("brain", "b2", "expected"), "damaged"]])
-    expect((yield* publish(out, bucket.config).pipe(Effect.result))._tag).toBe("Failure")
-    expect(yield* currentIn(bucket)).toEqual({ parts: first })
+    expect((yield* publish(out, bucket.config, 2).pipe(Effect.result))._tag).toBe("Failure")
+    expect(yield* currentIn(bucket)).toEqual({ parts: first, partsRun: 1 })
   }),
 )
 
@@ -176,8 +215,8 @@ it.live("an incomplete build cannot replace working downloads", () =>
     const first = yield* publish(yield* built([]), bucket.config)
     const out = yield* built([])
     yield* Effect.promise(() => Bun.write(join(out, Bundle.manifestKey), JSON.stringify({ parts: first.slice(1) })))
-    expect((yield* publish(out, bucket.config).pipe(Effect.result))._tag).toBe("Failure")
-    expect(yield* currentIn(bucket)).toEqual({ parts: first })
+    expect((yield* publish(out, bucket.config, 2).pipe(Effect.result))._tag).toBe("Failure")
+    expect(yield* currentIn(bucket)).toEqual({ parts: first, partsRun: 1 })
   }),
 )
 
