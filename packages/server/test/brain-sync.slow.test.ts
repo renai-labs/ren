@@ -166,7 +166,9 @@ describe("brain sync", () => {
   it.live("a turn, then flush: Postgres is equal to the brain", () =>
     Effect.gen(function* () {
       const subject = yield* setup()
-      yield* subject.create(`go ${stub.script().marker}`)
+      const script = stub.script()
+      yield* subject.create(`go ${script.marker}`)
+      yield* Effect.promise(() => script.called())
       yield* subject.idle
       expect(yield* subject.brain.flush(subject.id)).toEqual({ drained: true })
       const expected = yield* subject.local
@@ -231,7 +233,9 @@ describe("brain sync", () => {
     () =>
       Effect.gen(function* () {
         const subject = yield* setup()
-        yield* subject.create(`go ${stub.script().marker}`)
+        const script = stub.script()
+        yield* subject.create(`go ${script.marker}`)
+        yield* Effect.promise(() => script.called())
         yield* subject.idle
         yield* subject.converged()
         const entered = yield* Deferred.make<void>()

@@ -2,8 +2,11 @@ export * as SyncTest from "./sync.js"
 
 import { test } from "bun:test"
 import { BunHttpServer } from "@effect/platform-bun"
+import { Shared } from "@ren/brain/testing"
+import { ModelsStub } from "@ren/core/testing"
 import type { Sync } from "@ren/schema/sync"
 import { BrainRegistry } from "@ren/core/brain-registry"
+import { Models } from "@ren/core/models"
 import { Session } from "@ren/core/session"
 import { SessionRunner } from "@ren/core/session/runner"
 import { Database } from "@ren/db/database"
@@ -12,7 +15,17 @@ import { and, eq, isNull } from "drizzle-orm"
 import { Effect, Layer, type Scope, Struct } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { Routes } from "../../src/routes.js"
-import { environment, services } from "./app.js"
+import { environment, services, servicesWith } from "./app.js"
+
+const models = Layer.sync(Models.Service, () => {
+  const access = Shared.access()
+  return ModelsStub.of({
+    catalog: () => Effect.succeed(Models.catalog(access)),
+    providers: () => Effect.succeed(Models.registrations(Models.catalog(access))),
+    baseUrls: Effect.succeed(access.endpoints.map((endpoint) => endpoint.baseUrl)),
+    brainAccess: () => Effect.succeed(access),
+  })
+})
 
 const make = (brainUrl?: string) =>
   Layer.mergeAll(
@@ -25,7 +38,7 @@ const make = (brainUrl?: string) =>
     ),
     SessionRunner.layer.pipe(Layer.provide(BrainRegistry.layer)),
   ).pipe(
-    Layer.provideMerge(services),
+    Layer.provideMerge(brainUrl ? servicesWith(models) : services),
     Layer.provide(FetchHttpClient.layer),
     Layer.provideMerge(Testing.layer),
     Layer.provide(environment(undefined, brainUrl ? { CELL_URL: brainUrl } : undefined)),
