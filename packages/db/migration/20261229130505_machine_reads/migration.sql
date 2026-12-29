@@ -108,6 +108,13 @@ END $$;
 --> statement-breakpoint
 CREATE FUNCTION ren_lock_session_hands(sessions text[]) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) ORDER BY o.session_id FOR NO KEY UPDATE;
-  PERFORM 1 FROM session_hand h WHERE h.session_id = ANY (sessions) ORDER BY h.session_id FOR NO KEY UPDATE;
+  -- The chat is still there between unbind and bind, when neither hand row can be locked.
+  PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) ORDER BY s.id FOR NO KEY UPDATE;
+  -- An older server can renew several rows in any order. Never wait for its second row while holding its first.
+  IF cardinality(sessions) > 1 THEN
+    PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) ORDER BY o.session_id FOR NO KEY UPDATE NOWAIT;
+  ELSE
+    PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) FOR NO KEY UPDATE;
+  END IF;
+  PERFORM 1 FROM session_hand h WHERE h.session_id = ANY (sessions) AND h.state = 'current' ORDER BY h.session_id FOR NO KEY UPDATE;
 END $$;

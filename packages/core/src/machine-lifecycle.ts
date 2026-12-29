@@ -461,7 +461,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
         failure: null,
         image: desiredImage(desired, provider),
         image_template: Option.match(desired.image, {
-          onNone: () => row.image_template,
+          onNone: () => null,
           onSome: (image) => image.template,
         }),
       }).pipe(Effect.as(false))

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { BrainProvider } from "../src/brain-provider.js"
 import { Database } from "@ren/db/database"
 import { eq, inArray } from "drizzle-orm"
+import { SqlClient } from "effect/sql"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
@@ -49,6 +50,30 @@ beforeAll(() => runs.setup())
 afterAll(() => runs.dispose())
 
 describe("brain runs", () => {
+  test("a failed progress write leaves the next pull able to record that progress", async () => {
+    const found = await runs.seeded()
+    const current = await runs.ren()
+    const observe = BrainLifecycle.Service.use((lifecycle) =>
+      lifecycle.observe(found.brainId, [{ id: found.sessionId, busy: true, progress: "one" }]),
+    )
+    await runs.database.runPromise(
+      SqlClient.SqlClient.use(
+        (sql) => sql`alter table machine add constraint reject_progress check (last_progress_at is null) not valid`,
+      ),
+    )
+    const failure = await current.runPromiseExit(observe)
+    await runs.database.runPromise(
+      SqlClient.SqlClient.use((sql) => sql`alter table machine drop constraint reject_progress`),
+    )
+    const before = await runs.row(found.brainId)
+    await current.runPromise(observe)
+    const after = await runs.row(found.brainId)
+    await current.dispose()
+    expect(Exit.isFailure(failure)).toBe(true)
+    expect(before.progress).toBeNull()
+    expect(after.last_progress_at).not.toBeNull()
+  })
+
   test("cleanup destroys a provider sandbox whose brain row does not exist", async () => {
     const current = await runs.ren()
     const created = await current.runPromise(
@@ -670,6 +695,7 @@ describe("brain runs", () => {
     expect(await runs.reaches(found.brainId, "ready")).toMatchObject({
       hand_placement: "remote",
       image: "brain-image",
+      template_id: brainTemplate,
       image_template: { machineTemplateId: brainTemplate, config: { label: "brain" } },
     })
     await current.dispose()

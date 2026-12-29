@@ -142,6 +142,62 @@ describe("SpaceCompute", () => {
     }),
   )
 
+  it.live("a renewal and a change of settings can take the chats in opposite orders", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* compute
+      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
+      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.first })
+      yield* sql`create sequence applications`
+      yield* sql`create function record_application() returns trigger language plpgsql as $$
+        begin perform nextval('applications'); return new; end $$`
+      yield* sql`create trigger record_application before update of compute_revision on brain
+        for each row execute function record_application()`
+      const held = yield* Latch.make()
+      const renewal = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`update session_environment set reserved_until = now() where session_id = ${subject.chats[1]}`
+          yield* held.open
+          yield* sql<{ started: boolean }>`select last_value > 1 or exists(select 1 from pg_locks
+          where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))) as started from applications`.pipe(
+            Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.started) }),
+          )
+          yield* sql`update session_environment set reserved_until = now() where session_id = ${subject.chats[0]}`
+        }),
+      )
+      const apply = held.await.pipe(Effect.andThen(service.applySettings(subject.brainId, { machine: "running" })))
+      yield* Effect.all([renewal, apply], { concurrency: 2 }).pipe(Effect.timeout("4 seconds"))
+      expect((yield* subject.state).revision).toBe(1)
+      expect(yield* sql`select count(*)::int as held from session_hand where reserved_until is not null`).toEqual([
+        { held: 2 },
+      ])
+    }),
+  )
+
+  it.live("a check waiting for a replacement uses the provider after the replacement commits", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* compute
+      const subject = yield* seeded({ provider: "local", isRemote: true, applied: remoteOn })
+      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.first }, "test")
+      const held = yield* Latch.make()
+      const replace = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`update brain set provider = null where id = ${subject.brainId}`
+          yield* held.open
+          yield* sql<{ waiting: boolean }>`select exists(select 1 from pg_locks
+          where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))) as waiting`.pipe(
+            Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.waiting) }),
+          )
+        }),
+      )
+      const result = yield* Effect.all([replace, held.await.pipe(Effect.andThen(service.check(subject.brainId)))], {
+        concurrency: 2,
+      }).pipe(Effect.timeout("3 seconds"))
+      expect(result[1]._tag).toBe("Apply")
+    }),
+  )
+
   it.live("a woken remote brain applies another remote template: its chats move to it, with the revision", () =>
     Effect.gen(function* () {
       const service = yield* compute
