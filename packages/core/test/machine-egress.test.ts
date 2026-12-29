@@ -146,6 +146,8 @@ describe("MachineEgress", () => {
         expect(entryOf(first).url).toBe(forwardUrl)
         const switched = yield* proxy.trafficFor(machine(1), can)
         expect(entryOf(switched).username).toBe(entryOf(first).username)
+        const older = yield* split.trafficFor(machine(1), { egress: true, forward: false })
+        expect(entryOf(older).username).toBe(entryOf(first).username)
         expect((yield* Effect.flip(withoutUrl.trafficFor(machine(1), can)))._tag).toBe(
           "MachineEgress.ForwardUnavailable",
         )
