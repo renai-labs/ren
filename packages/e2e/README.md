@@ -39,11 +39,21 @@ chaos/
   cases/         plain bun:test files, named by behaviour
   lib/
     stack.ts     one local lane: control server, model provider, test issuer, Wrangler brain, executors
-    faults/      the fault proxy that sits on every link
+    process-stack.ts  the production server with a process brain and its own hand, each lane with its own ports and database
+    faults/      the fault proxy that sits on every link, a slow, silent or cut TCP link, and the faults of a WebSocket
+    clock/       a clock that a test moves, for one process
+    postgres.ts  a Postgres container that stops, starts, freezes and loses its connections
+    egress-lane.ts    the egress between a process brain and everything it calls
+    case-list.ts      every fault of every part at every moment, and every pair of recoveries; an impossible one says why
+    causes.ts    what causes each fault and how a case sees it, why a cause is missing, and the known bugs
+    fault-run.ts      the moments, and one case: reach the moment, start the fault, see it, heal it, check
+    final-check.ts    what must be true after every case
+    machine-bundle.ts the programs of a machine from a built bundle
     adapters/    executor (local process, Docker), E2B, Cloudflare
     drivers/     Hand API client, Brain API and OpenCode session driver over TestBrain
     provider/    scripted model provider, test issuer, live model selection,
-                 and the chaos hand providers that read the lane's containers from a file
+                 the chaos hand providers that read the lane's containers from a file,
+                 and a Docker machine that pauses, resumes and gets lost
     server-main.ts  the Ren server with the chaos hand providers in place of Docker
     platform.ts  one skip reason per platform or credential, computed once
     preload.ts   refuses non-loopback requests outside the selected mode; tears down on SIGINT
@@ -54,6 +64,22 @@ script/chaos/    template.ts builds the E2B template
 
 `Stack.start` composes one local lane. Each link (core and user to brain, brain to hand, brain to core, brain to provider) goes through its own fault proxy, so a case can refuse a request before delivery, drop the reply after the upstream committed it, answer with a status, hold it, cut the reply after some bytes or lines, partition the link or cut every open connection. `cases/fault-proxy.test.ts` checks where each fault lands.
 
+`ProcessStack.start` runs a process brain. The brain calls a `Link`, which forwards traffic through a fault proxy to Ren or the model. A case checks for a refused or held connection, a dead process, or a failed call before it releases the fault. A machine loss can require a person to open the chat. Those cases open it explicitly.
+
+`FinalCheck` watches the database and the replies to the brain's uploads. It waits for a successful commit with a closed upload and a checkpoint that covers the turn. Only then does it open the chat, check the earlier commands and answers, and send a new message. It compares the saved messages with the live transcript and tries to start an upload and call the hand with each retired generation.
+
+`cases/case-list.test.ts` prints the counts for single faults and ordered pairs of recoveries. `case-list.ts` keeps impossible cases with the reason. Each possible case without a way to cause it has its own `todo`. The runnable cases report elapsed time from the first fault through the final check. Run a single file through the memory queue, for example:
+
+```sh
+# In packages/e2e
+CHAOS_FAULTS=. bun ../../script/memory.ts queue --mib=2048 -- bun test chaos/cases/faults.test.ts
+CHAOS_CHAINS='then sync catches up' bun ../../script/memory.ts queue --mib=2048 -- bun test chaos/cases/chains.test.ts
+```
+
+`faults.test.ts` uses a private Postgres container. `egress-lane.test.ts` builds the egress locally and uses temporary certificates. Other process lanes use separate databases on loopback port 54320. Docker and a local Postgres are required to run all three files.
+
+From the repository root, `bun run test:versions --commit=<revision>` compares the working tree with a local commit. The default is the last fetched `origin/main`; pass the last successful deploy explicitly if it differs. Both servers run on the current schema, so the baseline must include `machine_reads`. Only the default run counts for signoff, and its recorded SHA must still match `origin/main` at publication. The command rejects identical programs. It runs the applicable server, brain and executor combinations, then starts each version's source bundles with the other version's `start.js`. Each turn waits for a committed checkpoint and compares every saved message with the live transcript. These tests install native dependencies for the test computer. A start program from before the starter was a download gets only the three parts that it knows, as Ren sends them to such a machine. The first run builds both versions and caches them under `~/.cache/ren/versions`. Allow several GB of disk space.
+
 The scripted model provider answers each call of a turn with the next step of its script: text, a tool call, a status with headers, a cut stream, a malformed frame or malformed tool arguments. `StubModel` from `@ren/brain/testing` gives one behaviour per script, and the provider and stream-fault cases need a different answer for each call of one turn.
 
 A case that needs a platform or a credential uses `describe.skipIf` or `test.skipIf` with a reason from `lib/platform.ts`. The preload prints each unmet reason once.
@@ -63,6 +89,7 @@ A case that needs a platform or a credential uses `describe.skipIf` or `test.ski
 ```sh
 bun run test               # Playwright; needs `docker compose up -d`
 bun run chaos              # the local lane: Wrangler, Docker; live and deployed cases skip
+bun run test:versions      # from the root: old server, brain and hand with new ones; --commit=<the last deploy>
 bun run chaos:live         # live-model cases; needs CHAOS_LIVE_MODEL
 bun run chaos:deployed     # e2b and soak cases; needs E2B and Cloudflare credentials
 bun run chaos:template     # bundle the executor and build the E2B template
@@ -72,6 +99,7 @@ bun typecheck
 | Variable                                                                                                         | Use                                                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHAOS_SEED`, `CHAOS_SEQUENCES`, `CHAOS_ACTIONS`                                                                 | The first seed of the seeded sequences (default 20261016), how many sequences run (3) and how many actions each has (20).                         |
+| `CHAOS_FAULTS`, `CHAOS_CHAINS`                                                                                   | Patterns for the names of the single faults (default `command running$`; `.` runs all) and of the chains (default all).                           |
 | `CHAOS_SLOW`                                                                                                     | Runs the cases that wait out OpenCode's retry schedule.                                                                                           |
 | `CHAOS_SOAK_MS`                                                                                                  | How long the soak cycles run.                                                                                                                     |
 | `CHAOS_LIVE_MODEL`, `CHAOS_LIVE_MODEL_ALT`                                                                       | One or two small models from the effective OpenCode config, such as `ren/anthropic/claude-haiku-5-5`.                                             |
