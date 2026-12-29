@@ -11,6 +11,8 @@ export interface State {
   readonly phase: Machine.Phase
   readonly phaseSince: number
   readonly generation: number
+  readonly attempt: number
+  readonly connectionId: string | null
   readonly isBound: boolean
   readonly hasPrevious: boolean
   readonly keepsWork: boolean
@@ -32,23 +34,27 @@ interface Of<Tag extends string> {
   readonly at: number
 }
 
+// oxlint-disable-next-line ren/no-comments -- Capture the attempt before a call. A wake, update retry or stronger stop can supersede it without changing the generation.
+interface ResultOf<Tag extends string> extends Of<Tag> {
+  readonly attempt: number
+}
+
 export type Event =
   | Of<"WorkArrived">
-  | Of<"Created">
-  | Of<"Answered">
-  | (Of<"NoAnswer"> & { readonly reason: string })
-  | (Of<"Resumed"> & { readonly change: "none" | "update" | "replace" })
-  | Of<"Paused">
+  | ResultOf<"Created">
+  | ResultOf<"Answered">
+  | (ResultOf<"NoAnswer"> & { readonly reason: string })
+  | (ResultOf<"Resumed"> & { readonly change: "none" | "update" | "replace" })
+  | ResultOf<"Paused">
   | Of<"UpdateAsked">
-  | Of<"Gone">
-  | (Of<"NoRoom"> & { readonly retryAfterMs: number })
-  | (Of<"Failed"> & { readonly reason: string })
-  | Of<"TimeLimitReached">
-  | Of<"LineOpened">
-  | Of<"LineClosed">
+  | ResultOf<"Gone">
+  | (ResultOf<"NoRoom"> & { readonly retryAfterMs: number })
+  | (ResultOf<"Failed"> & { readonly reason: string })
+  | ResultOf<"TimeLimitReached">
+  | (Of<"LineOpened" | "LineClosed"> & { readonly connectionId: string })
   | Of<"SettingsChanged">
   | (Of<"StopAsked"> & { readonly reason: Exclude<StopReason, "replace"> })
-  | Of<"StopEnded">
+  | ResultOf<"StopEnded">
   | Of<"RetryAsked">
 
 export type Action =
@@ -119,6 +125,7 @@ const enterPhase = (state: State, phase: Machine.Phase, at: number, change: Part
   ...state,
   phase,
   phaseSince: at,
+  attempt: state.attempt + 1,
   unansweredSince: null,
   ...change,
 })
@@ -168,7 +175,7 @@ export const enterReplacing = (state: State, at: number, options: { readonly mov
 const rank: Readonly<Record<StopReason, number>> = { replace: 0, move: 1, shutdown: 2 }
 
 const askToStop = (state: State, reason: StopReason, at: number): Next => ({
-  state: { ...state, stopping: reason, stoppingSince: at },
+  state: { ...state, attempt: state.attempt + 1, stopping: reason, stoppingSince: at },
   actions: [
     ...(reason === "shutdown" || state.kind === "hand" ? [] : [{ _tag: "NoteBusyChats", reason } as const]),
     { _tag: "AskToStop", reason: reason === "shutdown" ? "shutdown" : "move", until: at + limitsMs.stop },
@@ -337,7 +344,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
     return lost(state, event) ? updateFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   failed: afterFailure,
-  capacity: afterFailure,
+  capacity: (state, event) => (retry(state, event) ? startAgain(state, event.at, { retryAt: null }) : unchanged(state)),
   stopped: (state, event) => (event._tag === "WorkArrived" ? startAgain(state, event.at) : unchanged(state)),
   replacing: unchanged,
   offline: unchanged,
@@ -351,7 +358,13 @@ const onDemand = (state: State, event: Event): Next => {
     if (event._tag === "NoAnswer" || due(state, event)) return silent(state, at)
     if (event._tag === "Failed") {
       return state.failures + 1 < limitsMs.tries
-        ? unchanged({ ...state, phaseSince: at, failures: state.failures + 1, failure: event.reason })
+        ? unchanged({
+            ...state,
+            attempt: state.attempt + 1,
+            phaseSince: at,
+            failures: state.failures + 1,
+            failure: event.reason,
+          })
         : giveUp(state, at, event.reason)
     }
     return unchanged(state)
@@ -368,12 +381,12 @@ const onDemand = (state: State, event: Event): Next => {
 }
 
 const connected = (state: State, event: Event): Next => {
-  if (event._tag === "LineOpened" && state.phase !== "ready")
+  if (event._tag === "LineOpened" && (!state.connectionId || event.connectionId > state.connectionId))
     return {
-      state: enterPhase(state, "ready", event.at, { offlineSince: null }),
-      actions: [{ _tag: "TellChats" }],
+      state: enterPhase(state, "ready", event.at, { offlineSince: null, connectionId: event.connectionId }),
+      actions: state.phase === "ready" ? [] : [{ _tag: "TellChats" }],
     }
-  if (event._tag === "LineClosed" && state.phase !== "offline")
+  if (event._tag === "LineClosed" && state.phase !== "offline" && event.connectionId === state.connectionId)
     return {
       state: enterPhase(state, "offline", event.at, { offlineSince: event.at }),
       actions: [{ _tag: "TellChats" }],
@@ -381,9 +394,13 @@ const connected = (state: State, event: Event): Next => {
   return unchanged(state)
 }
 
+const stale = (state: State, event: Event) =>
+  event.generation !== state.generation ||
+  ("attempt" in event && event.attempt !== state.attempt) ||
+  (failure(event) && event.at <= (state.stoppingSince ?? state.phaseSince))
+
 export const next = (state: State, event: Event): Next => {
-  if (event.generation !== state.generation) return unchanged(state)
-  if (failure(event) && event.at <= (state.stoppingSince ?? state.phaseSince)) return unchanged(state)
+  if (stale(state, event)) return unchanged(state)
   if (state.life === "Connected") return connected(state, event)
   if (state.phase === "replacing") return unchanged(state)
   if (state.stopping) return whileStopping(state, event)
