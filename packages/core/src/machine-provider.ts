@@ -10,6 +10,7 @@ import { ID, Info, Infos } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import type { Workload } from "@ren/schema/workload"
+import type { Usage } from "@ren/schema/usage"
 import { type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream } from "effect"
 import { type HttpClient, HttpClientRequest } from "effect/http"
 
@@ -162,16 +163,13 @@ export type Lost = Workload.Info
 
 export type Listed = Workload.Info & { readonly binding: Schema.Json }
 
-export interface Usage {
+export interface MachineUsage {
   readonly id: string
-  readonly sandboxId: string
   readonly workload: Workload.Info
   readonly organizationId: Auth.OrganizationID
-  readonly spaceId: Space.ID
+  readonly spaceId?: Space.ID
   readonly endedAt: DateTime.Utc
-  readonly durationMs: number
-  readonly vcpuMs: number
-  readonly memoryMibMs: number
+  readonly compute: Usage.MachineCompute
   readonly costMicroUsd: number
 }
 
@@ -230,7 +228,7 @@ interface Definition<Config, Binding> {
   readonly hand?: (binding: Binding) => Hand
   readonly list?: Effect.Effect<ReadonlyArray<Lost & { readonly binding: Binding }>, Failed>
   readonly lost?: Stream.Stream<Lost>
-  readonly usage?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Usage>, Failed>
+  readonly usage?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<MachineUsage>, Failed>
 }
 
 export interface Provider {
@@ -262,7 +260,7 @@ export interface Provider {
   readonly hand: Option.Option<(binding: Schema.Json) => Effect.Effect<Hand, Failed>>
   readonly list: Effect.Effect<ReadonlyArray<Listed>, Failed>
   readonly lost: Stream.Stream<Lost>
-  readonly usage: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Usage>, Failed>
+  readonly usage: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<MachineUsage>, Failed>
 }
 
 export interface Registry {
