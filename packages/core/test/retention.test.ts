@@ -43,6 +43,24 @@ const decodeArchived = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Str
 const daysAgo = (days: number) => new Date(now - Duration.toMillis(Duration.days(days)))
 
 describe("Retention", () => {
+  it.live("a new chat does not inherit a hand from a chat removed by retention", () =>
+    Effect.gen(function* () {
+      const retention = yield* Retention.Service
+      const sql = yield* SqlClient.SqlClient
+      const owner = yield* Seed.owner()
+      const id = yield* Seed.session(owner)
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      yield* sql`insert into session_environment(session_id, space_id, environment_template_id, target)
+        values (${id}, ${owner.spaceId}, ${template}, ${JSON.stringify(Seed.version(template))})`
+      yield* sql`update agent_session set created_at = ${daysAgo(31)} where id = ${id}`
+      yield* retention.run
+      expect(yield* sql`select id from agent_session where id = ${id}`).toEqual([])
+      yield* Seed.session(owner, { sessionId: id })
+      expect(yield* sql`select session_id from session_environment where session_id = ${id}`).toEqual([])
+      expect(yield* sql`select session_id from session_hand where session_id = ${id}`).toEqual([])
+    }),
+  )
+
   it.live(
     "a chat with no activity for 30 days goes with its subagent chats and transcript, a chat active on day 29 stays, and a row removed or a schedule run due 31 days ago goes",
     () =>
