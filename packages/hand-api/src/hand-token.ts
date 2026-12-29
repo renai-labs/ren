@@ -59,18 +59,20 @@ export const oldId = (machine: Machine.ID) => Hand.ID.make(`env_${machine.slice(
 export const machineOf = (claims: Accepted) =>
   claims.typ === "hand" ? claims.machine : Machine.ofHand(Hand.ID.make(claims.environment))
 
-interface Subject extends Omit<OldClaims, "typ" | "kid" | "environment"> {
+export const payload = (claims: Omit<Claims, "typ" | "kid">) => ({ ...claims, typ: "hand" })
+
+interface OldSubject extends Omit<OldClaims, "typ" | "kid" | "environment"> {
   readonly machine: Machine.ID
 }
 
-// oxlint-disable-next-line ren/no-comments -- Ren signs the old form, which every executor reads. An executor from before the new form refuses it.
-export const payload = (subject: Subject) => ({
+// oxlint-disable-next-line ren/no-comments -- For a machine that has an old id. Its executor can be from before the new form, which it refuses.
+export const oldPayload = (subject: OldSubject) => ({
   ...Struct.omit(subject, ["machine"]),
   environment: oldId(subject.machine),
   typ: "environment",
 })
 
-export const sign = (key: Signature.PrivateKey, subject: Subject) => Signature.sign(key, payload(subject))
+export const sign = (key: Signature.PrivateKey, subject: OldSubject) => Signature.sign(key, oldPayload(subject))
 
 export const verify = (keys: ReadonlyArray<Signature.PublicKey>, token: string) =>
   Signature.verify(keys, Accepted, token)

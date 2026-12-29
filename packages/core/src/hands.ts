@@ -59,6 +59,7 @@ export interface Placement {
 export interface Hand {
   readonly brainId: Brain.ID
   readonly generation: number
+  readonly hasOldId: boolean
   readonly url: string
   readonly workspace: Hand.Directory
   readonly egress: boolean
@@ -168,6 +169,7 @@ const isAvailable = (organizationId: Auth.OrganizationID) =>
 // oxlint-disable-next-line ren/no-comments -- Where Ren reaches a remote hand's machine; its generation tells the brain when the files are new.
 interface Target {
   readonly machineId: Machine.ID
+  readonly hasOldId: boolean
   readonly url: string
   readonly generation: number
   readonly egress: boolean
@@ -216,10 +218,19 @@ export const layer = Layer.effect(
       Effect.map((publicKeys) => ({ publicKeys })),
       Effect.orDie,
     )
-    const signToken = (subject: Parameters<typeof HandToken.payload>[0]) =>
-      signer.sign("hand", HandToken.payload(subject)).pipe(Effect.orDie)
-
-    const expiry = Effect.map(Clock.currentTimeMillis, (now) => Math.floor((now + Duration.toMillis(lifetime)) / 1000))
+    const signToken = Effect.fnUntraced(function* (
+      machine: { readonly hasOldId: boolean },
+      subject: Omit<HandToken.Claims, "typ" | "kid" | "iat" | "exp">,
+    ) {
+      const now = yield* Clock.currentTimeMillis
+      const iat = Math.floor(now / 1000)
+      const exp = Math.floor((now + Duration.toMillis(lifetime)) / 1000)
+      const claims = { ...subject, iat, exp }
+      const token = yield* signer
+        .sign("hand", machine.hasOldId ? HandToken.oldPayload(claims) : HandToken.payload(claims))
+        .pipe(Effect.orDie)
+      return { token: Redacted.make(token), expiresAt: DateTime.makeUnsafe(exp * 1000) }
+    })
 
     const handDirectory = (hand: Hand, sessionId: Session.ID) => `${hand.workspace}/${sessionId}`
 
@@ -259,9 +270,12 @@ export const layer = Layer.effect(
               target: sessions.target,
               reservedUntil: sessions.reserved_until,
               brainId: chats.brain_id,
+              brainGeneration: table.generation,
             })
             .from(sessions)
             .innerJoin(chats, eq(chats.id, sessions.session_id))
+            .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
+            .innerJoin(table, eq(table.id, Database.Schema.brain.machine_id))
             .where(
               and(
                 eq(sessions.session_id, subject.sessionId),
@@ -320,7 +334,6 @@ export const layer = Layer.effect(
                   organization_id: template.organization_id,
                   space_id: session.spaceId,
                   template_id: template.id,
-                  old_id: HandToken.oldId(id),
                   target,
                 })
                 return id
@@ -332,7 +345,7 @@ export const layer = Layer.effect(
               reserved_until: MachineLifecycle.later(at, reservation),
             })
             .where(and(eq(sessions.session_id, subject.sessionId), current))
-          return { machineId, brainId: session.brainId }
+          return { machineId, brainId: session.brainId, brainGeneration: session.brainGeneration }
         }),
       )
     }, Observability.Trace.handAssign)
@@ -384,20 +397,16 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- The provider and the labels of a hand come from its template and space, so only its own columns change.
     const update: MachineLifecycle.Definition<Machine.ID, Row, Target, never>["update"] = (row, values, only) =>
-      database
-        .transaction((transaction) =>
-          MachineRows.update(
-            transaction,
-            row.id,
-            Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
-            and(
-              MachineRows.isOf("hand", row),
-              only?.phase ? eq(table.phase, only.phase) : undefined,
-              only?.generation ? eq(table.generation, only.generation) : undefined,
-            ),
-          ),
-        )
-        .pipe(Effect.orDie)
+      MachineRows.update(
+        database.db,
+        row.id,
+        Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
+        and(
+          MachineRows.isOf("hand", row),
+          only?.phase ? eq(table.phase, only.phase) : undefined,
+          only?.generation ? eq(table.generation, only.generation) : undefined,
+        ),
+      ).pipe(Effect.orDie)
 
     const providerOf = (row: Row) =>
       Option.match(row.provider ? registry.get(row.provider) : Option.none(), {
@@ -448,22 +457,19 @@ export const layer = Layer.effect(
       replace: (row) =>
         update(row, {
           generation: row.generation + 1,
+          old_id: null,
           binding: null,
           url: null,
           keep_alive_until: null,
           phase: "creating",
         }),
       forceReplace: (machineId, generation) =>
-        database
-          .transaction((transaction) =>
-            MachineRows.update(
-              transaction,
-              machineId,
-              { phase: "replacing" },
-              and(isHand, eq(table.generation, generation), notInArray(table.phase, ["creating", "replacing"])),
-            ),
-          )
-          .pipe(Effect.orDie),
+        MachineRows.update(
+          database.db,
+          machineId,
+          { phase: "replacing" },
+          and(isHand, eq(table.generation, generation), notInArray(table.phase, ["creating", "replacing"])),
+        ).pipe(Effect.orDie),
       isNeeded: () => Effect.succeed(false),
       ensure: (row) =>
         DurableRunner.ensure(HandRun, runOf(row.id, row.run_epoch)).pipe(
@@ -483,16 +489,12 @@ export const layer = Layer.effect(
         }
         return {
           variables,
-          created: database
-            .transaction((transaction) =>
-              MachineRows.update(
-                transaction,
-                row.id,
-                { bundles: Option.getOrNull(Option.map(bundles, versionsOf)) },
-                MachineRows.isOf("hand", row),
-              ),
-            )
-            .pipe(Effect.orDie, Effect.asVoid),
+          created: MachineRows.update(
+            database.db,
+            row.id,
+            { bundles: Option.getOrNull(Option.map(bundles, versionsOf)) },
+            MachineRows.isOf("hand", row),
+          ).pipe(Effect.orDie, Effect.asVoid),
         }
       }),
       desiredSetup: (row) => desiredSetupOf(row),
@@ -501,6 +503,7 @@ export const layer = Layer.effect(
       target: (row) =>
         Option.map(Option.fromNullishOr(row.url), (url) => ({
           machineId: row.id,
+          hasOldId: Boolean(row.old_id),
           url,
           generation: row.generation,
           egress: row.egress,
@@ -536,16 +539,12 @@ export const layer = Layer.effect(
       const machineId = Machine.ofHand(payload.environmentId)
       return DurableRunner.supervise(`hand:${payload.environmentId}`, hands.run(machineId)).pipe(
         Effect.andThen(
-          database
-            .transaction((transaction) =>
-              MachineRows.update(
-                transaction,
-                machineId,
-                { run_epoch: payload.epoch + 1 },
-                and(isHand, eq(table.run_epoch, payload.epoch)),
-              ),
-            )
-            .pipe(Effect.orDie, Effect.asVoid),
+          MachineRows.update(
+            database.db,
+            machineId,
+            { run_epoch: payload.epoch + 1 },
+            and(isHand, eq(table.run_epoch, payload.epoch)),
+          ).pipe(Effect.orDie, Effect.asVoid),
         ),
       )
     })
@@ -567,7 +566,6 @@ export const layer = Layer.effect(
                 .from(templates)
                 .where(eq(templates.id, machine.templateId))
                 .for("update")
-              yield* MachineRows.lock(transaction, machine.id)
               return yield* transaction
                 .delete(table)
                 .where(and(eq(table.id, machine.id), isHand, where))
@@ -610,19 +608,15 @@ export const layer = Layer.effect(
     })
 
     const ownAccess = Effect.fnUntraced(function* (subject: Subject, hand: Hand) {
-      const exp = yield* expiry
       return {
         directory: handDirectory(hand, subject.sessionId),
         url: new URL(hand.url),
-        token: Redacted.make(
-          yield* signToken({
-            machine: Machine.ofBrain(hand.brainId),
-            brain: hand.brainId,
-            generation: hand.generation,
-            exp,
-          }),
-        ),
-        expiresAt: DateTime.makeUnsafe(exp * 1000),
+        ...(yield* signToken(hand, {
+          machine: Machine.ofBrain(hand.brainId),
+          generation: hand.generation,
+          brain: hand.brainId,
+          brainGeneration: hand.generation,
+        })),
         generation: hand.generation,
         egress: hand.egress,
         sharedDirectory: `${hand.workspace}/.ren`,
@@ -663,19 +657,15 @@ export const layer = Layer.effect(
           ),
         ),
       )
-      const exp = yield* expiry
       return {
         directory: directoryOf(provider.value, subject.sessionId),
         url: new URL(target.url),
-        token: Redacted.make(
-          yield* signToken({
-            machine: assigned.machineId,
-            brain: assigned.brainId,
-            generation: target.generation,
-            exp,
-          }),
-        ),
-        expiresAt: DateTime.makeUnsafe(exp * 1000),
+        ...(yield* signToken(target, {
+          machine: assigned.machineId,
+          generation: target.generation,
+          brain: assigned.brainId,
+          brainGeneration: assigned.brainGeneration,
+        })),
         generation: target.generation,
         egress: target.egress,
         // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the machine shares.
@@ -688,7 +678,6 @@ export const layer = Layer.effect(
       const machineTemplateId = target.machineTemplateId
       return yield* MachineRows.writeHands(database, (transaction) =>
         Effect.gen(function* () {
-          yield* MachineRows.lockHands(transaction, [placement.sessionId])
           const chat = yield* transaction
             .select({ id: chats.id })
             .from(chats)
@@ -699,6 +688,7 @@ export const layer = Layer.effect(
                 eq(chats.organization_id, placement.organizationId),
               ),
             )
+            .for("no key update")
           if (!chat.length) return yield* new Changed({ message: "The chat no longer belongs to this space." })
           const provider = yield* checkAvailable(transaction, placement, machineTemplateId)
           const inserted = yield* transaction
@@ -840,14 +830,13 @@ export const layer = Layer.effect(
         if (sessionIds.length === 0) return
         const at = new Date(yield* Clock.currentTimeMillis)
         yield* MachineRows.writeHands(database, (transaction) =>
-          MachineRows.lockHands(transaction, sessionIds).pipe(
-            Effect.andThen(
-              transaction
-                .update(sessions)
-                .set({ reserved_until: MachineLifecycle.later(at, reservation) })
-                .where(and(current, inArray(sessions.session_id, [...sessionIds]), gt(sessions.reserved_until, at))),
-            ),
-          ),
+          Effect.gen(function* () {
+            yield* MachineRows.lockHands(transaction, sessionIds)
+            yield* transaction
+              .update(sessions)
+              .set({ reserved_until: MachineLifecycle.later(at, reservation) })
+              .where(and(current, inArray(sessions.session_id, [...sessionIds]), gt(sessions.reserved_until, at)))
+          }),
         )
       }),
       // oxlint-disable-next-line ren/no-comments -- A chat's background process runs on its remote hand, so the hand stays awake for it as the brain does, up to 2 h after the chat's last progress. A hand that is asleep stays asleep.

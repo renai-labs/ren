@@ -18,24 +18,26 @@ const verify = (token: string) =>
   )
 
 test("never accepts a token of another type", async () => {
-  const token = await Effect.runPromise(Signature.sign(pair.privateKey, { ...HandToken.payload(claims), typ: "brain" }))
+  const token = await Effect.runPromise(
+    Signature.sign(pair.privateKey, { ...HandToken.oldPayload(claims), typ: "brain" }),
+  )
   expect(await verify(token)).toEqual(Option.none())
 })
 
-test("Ren signs the claims that an executor from before the machine ids reads", async () => {
+test("for a machine with an old id Ren signs the claims that an executor from before the machine ids reads", async () => {
   const wire = {
     typ: "environment",
     environment: HandToken.oldId(claims.machine),
     brain: claims.brain,
     exp: claims.exp,
   }
-  expect<object>(HandToken.payload(claims)).toEqual(wire)
+  expect<object>(HandToken.oldPayload(claims)).toEqual(wire)
   const token = await Effect.runPromise(Signature.sign(pair.privateKey, wire))
   expect(Option.map(await verify(token), HandToken.machineOf)).toEqual(Option.some(claims.machine))
 })
 
 test("reads the claims with a machine id, and only with all that a new token must say", async () => {
-  const wire = { typ: "hand", ...claims, generation: 1, brainGeneration: 1, iat: now }
+  const wire = HandToken.payload({ ...claims, generation: 1, brainGeneration: 1, iat: now })
   const sign = (payload: Parameters<typeof Signature.sign>[1]) =>
     Effect.runPromise(Signature.sign(pair.privateKey, payload))
   expect(Option.map(await verify(await sign(wire)), HandToken.machineOf)).toEqual(Option.some(claims.machine))

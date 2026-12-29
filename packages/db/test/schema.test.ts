@@ -1,0 +1,191 @@
+import { expect, test } from "bun:test"
+import { getColumns, is } from "drizzle-orm"
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core"
+import { Effect, Fiber, Latch } from "effect"
+import { SqlClient } from "effect/sql"
+import { Database } from "../src/database.js"
+import { Migration } from "./lib/migration.js"
+import { ServerRequests } from "./lib/server-requests.js"
+import { Testing } from "./lib/testing.js"
+
+const tables = Object.values(Database.Schema).flatMap((value) => (is(value, PgTable) ? [value] : []))
+
+const seed = [ServerRequests.seed, ServerRequests.reset].flatMap((text) => text.split(";"))
+
+// oxlint-disable-next-line ren/no-comments -- A migration that is written by hand can leave a table or a column that the code does not know, or drop one that it still uses.
+test("the migrated database has the tables and columns of the schema, and no others", async () => {
+  const found = await Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly name: string }>`select table_name || '.' || column_name as name
+      from information_schema.columns where table_schema = 'public'`,
+  ).pipe(Effect.provide(Testing.layer), Effect.runPromise)
+  const expected = tables.flatMap((table) =>
+    Object.values(getColumns(table)).map((column) => `${getTableConfig(table).name}.${column.name}`),
+  )
+  expect(found.map((row) => row.name).toSorted()).toEqual(expected.toSorted())
+})
+
+test("the drop checks the data again and leaves both copies intact if they disagree", async () => {
+  await Migration.before("machine_only", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(seed, (statement) => sql.unsafe(statement))
+      yield* Effect.forEach(
+        [
+          "update brain set generation = 7 where id = 'brn_b'",
+          "update environment set binding = '{}' where id = 'env_h'",
+          "update machine set old_id = null where id = 'mch_h'",
+          "update machine set template_id = null where id = 'mch_h'",
+          "update session_environment set space_id = 'spc_2' where session_id = 'ses_b'",
+          "update session_hand set target = '{}' where session_id = 'ses_b'",
+          "delete from environment where id = 'env_idle'",
+          "delete from session_environment where session_id = 'ses_a'",
+          "update space set environment_template_id = 'tpl_1' where id = 'spc_1'",
+          "delete from session_hand where session_id = 'ses_a'",
+          "update agent_session set organization_id = 'org_wrong' where id = 'ses_b'",
+        ],
+        Effect.fnUntraced(function* (change) {
+          yield* sql.withTransaction(
+            sql`set local session_replication_role = 'replica'`.pipe(Effect.andThen(sql.unsafe(change))),
+          )
+          expect((yield* Effect.exit(run))._tag).toBe("Failure")
+          expect(yield* sql`select session_id from session_environment where session_id = 'ses_b'`).toEqual([
+            { session_id: "ses_b" },
+          ])
+          yield* Effect.forEach(ServerRequests.reset.split(";"), (statement) => sql.unsafe(statement))
+        }),
+        { discard: true },
+      )
+      yield* sql`delete from agent_session where id = 'ses_b'`
+      yield* sql`insert into environment (id, environment_template_id, space_id, target)
+        select 'env_unscoped', environment_template_id, null, target from environment where id = 'env_h'`
+      yield* sql`update session_environment set environment_id = 'env_unscoped' where session_id='ses_a'`
+      yield* sql`insert into session_hand (id, session_id, state) values ('shd_prior', 'ses_a', 'leaving')`
+      yield* run
+      expect(yield* sql`select session_id, state, machine_id from session_hand order by state`).toEqual([
+        { session_id: "ses_a", state: "current", machine_id: "mch_unscoped" },
+        { session_id: "ses_a", state: "leaving", machine_id: null },
+      ])
+    }),
+  )
+}, 20_000)
+
+test("the previous server retries a batch when a chat with no hand is locked", async () => {
+  await Migration.before("machine_only", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(seed, (statement) => sql.unsafe(statement))
+      yield* run
+      const held = yield* Latch.make()
+      const release = yield* Latch.make()
+      const bind = yield* sql
+        .withTransaction(
+          sql`select id from agent_session where id='ses_c' for no key update`.pipe(
+            Effect.andThen(held.open),
+            Effect.andThen(release.await),
+          ),
+        )
+        .pipe(Effect.forkChild)
+      yield* held.await
+      const batch = sql`select ren_lock_session_hands('{ses_a,ses_c}'::text[])`
+      const failure = yield* batch.pipe(Effect.flip, Effect.ensuring(release.open))
+      yield* Fiber.join(bind)
+      expect(failure.reason._tag).toBe("LockTimeoutError")
+      yield* batch
+    }),
+  )
+}, 20_000)
+
+test("the previous server can still lock and write a machine and a chat's hand after the copies go", async () => {
+  await Migration.before("machine_only", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const previous = ServerRequests.newer
+      const write = (statements: ReadonlyArray<string>) =>
+        sql.withTransaction(Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true }))
+      yield* write(seed)
+      yield* write([...previous.updateHand.statements, ...previous.renewHands.statements])
+      yield* run
+      yield* write(previous.startChat.statements)
+      const locked = yield* Latch.make()
+      const finish = yield* Latch.make()
+      const stopping = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`select ren_lock_machine('mch_b')`
+          yield* locked.open
+          yield* finish.await
+          yield* sql`update machine set generation = generation + 1, phase = 'stopped' where id = 'mch_b'`
+          yield* sql`update brain set hand = null where id = 'brn_b'`
+        }),
+      )
+      const saving = locked.await.pipe(
+        Effect.andThen(
+          sql.withTransaction(sql`select b.id from brain b join machine m on m.id = b.machine_id
+        where b.id = 'brn_b' and m.generation = 1 for share`),
+        ),
+      )
+      const blocked = sql<{ waiting: boolean }>`select exists (select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock') as waiting`.pipe(
+        Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.waiting) }),
+        Effect.andThen(finish.open),
+      )
+      const result = yield* Effect.all([stopping, saving, blocked], { concurrency: 3 }).pipe(
+        Effect.timeout("5 seconds"),
+      )
+      expect(result[1]).toEqual([])
+      expect(
+        yield* sql`select proname from pg_proc where pronamespace = 'public'::regnamespace and proname in
+        ('ren_template_key', 'ren_new_chat', 'ren_brain_to_machine', 'ren_environment_to_machine', 'ren_session_environment_to_hand',
+         'ren_space_hand_template', 'ren_machine_to_old', 'ren_hand_to_session_environment')`,
+      ).toEqual([])
+      expect(
+        yield* sql`select tgname from pg_trigger where not tgisinternal and tgname like 'ren\\_%'
+        and tgrelid in ('brain'::regclass, 'space'::regclass, 'machine'::regclass, 'session_hand'::regclass, 'agent_session'::regclass)`,
+      ).toEqual([])
+      expect(
+        yield* sql`select b.machine_id, h.machine_id as hand, m.old_id, m.retries from agent_session s
+        join brain b on b.id = s.brain_id join session_hand h on h.session_id = s.id
+        join machine m on m.id = h.machine_id where s.id = 'ses_a'`,
+      ).toEqual([{ machine_id: "mch_b", hand: "mch_h", old_id: "env_h", retries: 1 }])
+      yield* sql`insert into machine (id, kind, organization_id, space_id, template_id, target)
+        select 'mch_new', kind, organization_id, space_id, template_id, target from machine where id = 'mch_h'`
+      yield* sql`update session_hand set machine_id = 'mch_new' where session_id = 'ses_a'`
+      const reverted = write([
+        "select ren_lock_machine('mch_new')",
+        "update machine set retries = retries + 1 where id = 'mch_new'",
+        ...previous.renewHands.statements,
+      ])
+      yield* Effect.all([reverted, sql`update machine set retries = retries + 1 where id = 'mch_new'`], {
+        concurrency: 2,
+      })
+      yield* reverted
+      expect(
+        yield* sql`select m.old_id, m.retries, h.reserved_until > now() as held from machine m
+        join session_hand h on m.id = h.machine_id where h.session_id = 'ses_a'`,
+      ).toEqual([{ old_id: null, retries: 3, held: true }])
+    }),
+  )
+}, 20_000)
+
+// oxlint-disable-next-line ren/no-comments -- SQL in a string is not checked by a type, so a name that no longer exists fails only when it runs.
+test("no SQL in the code names an old table or column of brains, hands and chats' hands", async () => {
+  const root = new URL("../../..", import.meta.url).pathname
+  const old =
+    /\b(?:from|join|into|update|table)\s+"?environment\b|\b(?:environment_template_id|session_environment|sessions_per_environment|ren_(?:lock_machine|lock_session_hands|template_key|brain_to_machine|environment_to_machine|session_environment_to_hand|space_hand_template|machine_to_old|hand_to_session_environment))\b|\b(?:from|join|into|update|table)\s+"?environment_template\b|\bbrain"?\."?(?:provider|binding|url|image|image_template|bundles|egress|network_hosts|phase|generation|run_epoch|keep_alive_until|last_active_at|last_progress_at|unanswered_since|failures|failure|retry_at|retries|lost_at)\b/iu
+  const files = [...new Bun.Glob("packages/*/{src,script,test,chaos,machine}/**/*.{ts,tsx}").scanSync(root)].filter(
+    (file) => !file.startsWith("packages/db/test/") && !file.includes("node_modules"),
+  )
+  const naming = await Effect.runPromise(
+    Effect.filter(
+      files,
+      (file) =>
+        Effect.promise(async () => {
+          const source = await Bun.file(`${root}/${file}`).text()
+          return [...source.matchAll(/(?:sql|direct|unsafe\()\s*`([^`]*)`/gu)].some((match) => old.test(match[1] ?? ""))
+        }),
+      { concurrency: 8 },
+    ),
+  )
+  expect(files).toContain("packages/core/src/hands.ts")
+  expect(naming).toEqual([])
+})

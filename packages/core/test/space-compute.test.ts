@@ -120,7 +120,7 @@ describe("SpaceCompute", () => {
       const resume = yield* Latch.make()
       const apply = yield* service.applySettings(subject.brainId, { machine: "running" }).pipe(
         Effect.provideService(Statement.CurrentTransformer, (statement) =>
-          statement.compile()[0].includes("ren_lock_session_hands(")
+          statement.compile()[0].endsWith("for no key update nowait")
             ? selected.open.pipe(Effect.andThen(resume.await), Effect.as(statement))
             : Effect.succeed(statement),
         ),
@@ -170,7 +170,7 @@ describe("SpaceCompute", () => {
     }),
   )
 
-  it.live("a renewal and a change of settings can take the chats in opposite orders", () =>
+  it.live("a settings change retries when renewal holds the chats", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const service = yield* compute
@@ -184,13 +184,12 @@ describe("SpaceCompute", () => {
       const held = yield* Latch.make()
       const renewal = sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`update session_environment set reserved_until = now() where session_id = ${subject.chats[1]}`
+          yield* sql`select id from agent_session order by id for no key update`
           yield* held.open
-          yield* sql<{ started: boolean }>`select last_value > 1 or exists(select 1 from pg_locks
-          where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))) as started from applications`.pipe(
+          yield* sql<{ started: boolean }>`select last_value > 1 as started from applications`.pipe(
             Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.started) }),
           )
-          yield* sql`update session_environment set reserved_until = now() where session_id = ${subject.chats[0]}`
+          yield* sql`update session_hand set reserved_until = now() where state = 'current'`
         }),
       )
       const apply = held.await.pipe(Effect.andThen(service.applySettings(subject.brainId, { machine: "running" })))
@@ -211,7 +210,7 @@ describe("SpaceCompute", () => {
       const held = yield* Latch.make()
       const replace = sql.withTransaction(
         Effect.gen(function* () {
-          yield* sql`update brain set provider = null where id = ${subject.brainId}`
+          yield* sql`update machine set provider = null where id = ${Machine.ofBrain(subject.brainId)}`
           yield* held.open
           yield* sql<{ waiting: boolean }>`select exists(select 1 from pg_locks
           where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))) as waiting`.pipe(

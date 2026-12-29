@@ -2,7 +2,6 @@ export * as BrainRegistry from "./brain-registry.js"
 
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
-import { HandToken } from "@ren/hand-api/hand-token"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
@@ -51,9 +50,7 @@ export const layer = Layer.effect(
               space.scope === "session"
                 ? insert.onConflictDoNothing({ target: brain.id })
                 : insert.onConflictDoNothing({ target: brain.space_id, where: sql`${brain.scope} = 'space'` })
-            )
-              .returning({ id: brain.id })
-              .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
+            ).returning({ id: brain.id })
             const owned = and(
               eq(machine.kind, "brain"),
               eq(machine.space_id, placement.spaceId),
@@ -61,31 +58,11 @@ export const layer = Layer.effect(
             )
             if (made.length > 0) {
               const machineId = Machine.ofBrain(id)
-              const inserted = yield* transaction
+              yield* transaction
                 .insert(machine)
-                .values({
-                  id: machineId,
-                  kind: "brain",
-                  ...owner,
-                  old_id: HandToken.oldId(machineId),
-                })
-                .onConflictDoNothing({ target: machine.id })
-                .returning({ id: machine.id })
-              // oxlint-disable-next-line ren/no-comments -- The copy trigger may already have made and linked both rows in this transaction. Never adopt a machine it did not link.
-              const linked = yield* transaction
-                .update(brain)
-                .set({ machine_id: machineId })
-                .from(machine)
-                .where(
-                  and(
-                    eq(brain.id, id),
-                    eq(machine.id, machineId),
-                    owned,
-                    inserted.length ? undefined : eq(brain.machine_id, machineId),
-                  ),
-                )
-                .returning({ id: brain.id })
-              if (!linked.length) return yield* new Primitive.Conflict({ message: unavailable })
+                .values({ id: machineId, kind: "brain", ...owner })
+                .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
+              yield* transaction.update(brain).set({ machine_id: machineId }).where(eq(brain.id, id))
               return id
             }
             const found = (yield* transaction
