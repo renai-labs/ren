@@ -1,7 +1,7 @@
 import { HandProvider } from "@ren/core/hand-provider"
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun"
 import { BrainProvider } from "@ren/core/brain-provider"
-import { SandboxEgress } from "@ren/core/sandbox-egress"
+import { MachineEgress } from "@ren/core/machine-egress"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { Bundles } from "@ren/core/bundles"
 import { BrainClient } from "@ren/core/brain-client"
@@ -126,7 +126,7 @@ const server = routed.pipe(
       Layer.provide(Access.layer),
     ),
     Hands.layer.pipe(
-      Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
+      Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
       Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
     ),
     BrainProvider.layer([]),

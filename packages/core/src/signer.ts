@@ -3,7 +3,7 @@ export * as Signer from "./signer.js"
 import { Signature } from "@ren/schema/signature"
 import { Array, Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 
-export type Purpose = "brain" | "environment" | "ren-inference" | "ren-billing" | "ren-integrations"
+export type Purpose = "brain" | "hand" | "ren-inference" | "ren-billing" | "ren-integrations"
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("Signer.Unavailable", { message: Schema.String }) {}
 
@@ -22,7 +22,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Si
 
 const variables = {
   brain: "BRAIN_KEYS",
-  environment: "ENVIRONMENT_KEYS",
+  hand: "ENVIRONMENT_KEYS",
   "ren-inference": "REN_INFERENCE_KEYS",
   "ren-billing": "REN_BILLING_KEYS",
   "ren-integrations": "REN_INTEGRATIONS_KEYS",
@@ -45,7 +45,7 @@ export const layerLocal = Layer.effect(
     })
     const sets = {
       brain: yield* load("brain"),
-      environment: yield* load("environment"),
+      hand: yield* load("hand"),
       "ren-inference": yield* load("ren-inference"),
       "ren-billing": yield* load("ren-billing"),
       "ren-integrations": yield* load("ren-integrations"),

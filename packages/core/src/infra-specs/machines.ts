@@ -1,4 +1,4 @@
-export * as InfraEnvironments from "./environments.js"
+export * as InfraEnvironments from "./machines.js"
 
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
@@ -237,7 +237,7 @@ export const make = Effect.gen(function* () {
         if (!entry) return
         const current = entry.current
         if (!current)
-          return Option.exists(entry.provider, (provider) => Option.isSome(provider.build))
+          return Option.exists(entry.provider, (provider) => Option.isSome(provider.images))
             ? `Environment template “${name}” has no image until its first build is ready. Apply it without this change first, then apply again when it is built.`
             : undefined
         if (current.image || current.buildStatus === "ready") return

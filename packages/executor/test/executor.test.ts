@@ -3,7 +3,7 @@ import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Brain } from "@ren/schema/brain"
 import { BunServices } from "@effect/platform-bun"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { ConfigProvider, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { existsSync, watch } from "node:fs"
@@ -11,21 +11,20 @@ import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat, symlink, truncate, wr
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { Executor } from "../src/executor.js"
-import { Sandbox } from "../src/sandbox.js"
 import { testEffect } from "./lib/effect.js"
 import { Processes } from "./lib/process.js"
-import { TestSandbox } from "./lib/sandbox.js"
+import { TestExecutor } from "./lib/test-executor.js"
 
-const executor = TestSandbox.layer
+const executor = TestExecutor.layer
 const it = testEffect(executor)
-const workspace = TestSandbox.workspace
-const brain = TestSandbox.brain
-const decoder = TestSandbox.decoder
+const workspace = TestExecutor.workspace
+const brain = TestExecutor.brain
+const decoder = TestExecutor.decoder
 const encoder = new TextEncoder()
-const run = TestSandbox.run
-const bytesOf = TestSandbox.bytesOf
-const collect = TestSandbox.collect
-const mebibyte = TestSandbox.mebibyte
+const run = TestExecutor.run
+const bytesOf = TestExecutor.bytesOf
+const collect = TestExecutor.collect
+const mebibyte = TestExecutor.mebibyte
 const bun = process.execPath
 
 it.live("streams stdout, stderr and the exit code", () =>
@@ -104,12 +103,12 @@ it.live("runs in the workspace with its environment and the given variables on t
 )
 
 const withForwarderFolder = (folder: string) =>
-  Layer.fresh(Sandbox.layer).pipe(
+  Layer.fresh(Executor.layer).pipe(
     Layer.provide(BunServices.layer),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          EXECUTOR_ENVIRONMENT_ID: Hand.ID.create(),
+          EXECUTOR_ENVIRONMENT_ID: Machine.ID.create(),
           EXECUTOR_WORKSPACE: workspace,
           REN_FORWARD_DIR: folder,
         }),

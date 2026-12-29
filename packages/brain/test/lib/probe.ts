@@ -2,7 +2,6 @@ export * as Probe from "./probe.js"
 
 import type { HandApi } from "@ren/hand-api/hand-api"
 import { Executor } from "@ren/executor/executor"
-import { Sandbox } from "@ren/executor/sandbox"
 import { TestHand } from "@ren/executor/testing"
 import { Clock, Duration, Effect, Layer, Ref, Stream } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http"
@@ -48,7 +47,7 @@ export const make = (options: { readonly afterSpawn?: (result: HandApi.SpawnResu
             ),
         }),
       ),
-    ).pipe(Layer.provide(Sandbox.layer))
+    ).pipe(Layer.provide(Executor.layer))
     return { heartbeats, pings, spawns, outputsOpen, layer } satisfies Probe
   })
 

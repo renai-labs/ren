@@ -6,7 +6,7 @@ import { HandAccess } from "../../src/hand/access.js"
 import { HandConnections } from "../../src/hand/connections.js"
 import { TestHand, Processes } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Context, Duration, Effect, Layer, Option, Ref, Schedule, Schema } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
@@ -22,7 +22,7 @@ import { RenWorkspaceDriver } from "../../src/harness/opencode/workspace-driver.
 import { Shared } from "./shared.js"
 import type { StubModel } from "./stub-model.js"
 
-const environmentId = Hand.ID.create()
+const machineId = Machine.ID.create()
 export const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-remote-")))
 const local = await realpath(await mkdtemp(join(tmpdir(), "ren-remote-local-")))
 const stub = Shared.stub()
@@ -40,14 +40,14 @@ export const endpoints = Shared.access(undefined, stub.url).endpoints.map((endpo
   endpoint.id === "stub" ? { ...endpoint, models: [...endpoint.models, gptModel] } : endpoint,
 )
 
-export const served = TestHand.layer({ environmentId, workspace })
+export const served = TestHand.layer({ machineId, workspace })
 
 export const folder = (sessionId: Session.ID) => join(workspace, sessionId)
 
 export const accessTo = (url: string, sessionId: Session.ID, options: { readonly lifetimeMs?: number } = {}) =>
   TestHand.access({
     url,
-    environmentId,
+    machineId,
     brain: Brain.ofSession(sessionId),
     directory: folder(sessionId),
     ...(options.lifetimeMs !== undefined && { lifetimeMs: options.lifetimeMs }),
@@ -71,29 +71,29 @@ export const open = Effect.fnUntraced(function* (confinement?: RenPlugin.Confine
   const counted = Layer.succeed(
     HandAccess.Service,
     HandAccess.Service.of({
-      release: () => Effect.void,
+      renew: () => Effect.void,
       open: (sessionId, options) =>
         Ref.update(opens, (count) => count + 1).pipe(
           Effect.andThen(Context.get(context, HandAccess.Service).open(sessionId, options)),
         ),
     }),
   )
-  const environments = Context.get(
+  const hands = Context.get(
     yield* Layer.build(HandConnections.layer.pipe(Layer.provide(counted), Layer.provide(FetchHttpClient.layer))),
     HandConnections.Service,
   )
   const host = yield* OpenCodeServer.make(
-    (replacements) => embedded([...replacements, ...RenWorkspaceDriver.replacements(environments)]),
+    (replacements) => embedded([...replacements, ...RenWorkspaceDriver.replacements(hands)]),
     endpoints,
     () => Effect.succeedNone,
-    Option.some(environments),
+    Option.some(hands),
     { saved: Option.none(), directoryOf: () => local, ...(confinement && { confinement }) },
   )
   return {
     harness: yield* OpenCodeHarness.make(host, endpoints),
     memory,
     opens: Ref.get(opens),
-    environments,
+    hands,
   }
 })
 

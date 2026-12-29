@@ -27,7 +27,7 @@ import type { StubModel } from "./lib/stub-model.js"
 
 const stub = Shared.stub()
 
-// oxlint-disable-next-line ren/no-comments -- A host that keeps OpenCode's own file and shell tools: Ren's plugin removes them when there is no environment. Each session works in its own folder under the root.
+// oxlint-disable-next-line ren/no-comments -- A host that keeps OpenCode's own file and shell tools: Ren's plugin removes them when there is no hand. Each session works in its own folder under the root.
 const localHarness = Effect.gen(function* () {
   const root = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-ref-"))))
   const runtime = yield* Effect.acquireRelease(
@@ -71,7 +71,7 @@ const localHarness = Effect.gen(function* () {
         sessions: Context.get(services, OpenCodeSession.Service),
         transfer: Context.get(services, SessionTransfer.Service),
         workspaces: Context.get(services, Workspace.Service),
-        hasEnvironmentConnections: false,
+        hasHandConnections: false,
         isRemoteHand: false,
         directoryOf: (sessionId) => join(root, sessionId),
         makeDirectory: (path) => Effect.promise(() => mkdir(path, { recursive: true })),
@@ -885,7 +885,7 @@ it.live(
       const opened = yield* Remote
       const sessionId = Session.ID.create()
       yield* opened.memory.set(sessionId, yield* RemoteHand.accessTo(yield* TestHand.url, sessionId))
-      const driver = RenWorkspaceDriver.session(opened.environments, sessionId)
+      const driver = RenWorkspaceDriver.session(opened.hands, sessionId)
       const realLocal = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-files-"))))
       const subjects = {
         remote: { files: driver.overrides, root: RemoteHand.folder(sessionId), real: RemoteHand.folder(sessionId) },

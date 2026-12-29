@@ -36,31 +36,31 @@ const drives: Drive.Availability = {
 const uploads = "chats/ses_1/uploads"
 
 const open = Effect.gen(function* () {
-  const environment = yield* DriveHand.start
+  const hand = yield* DriveHand.start
   const github = yield* TestGitHub.make({ repo: `docs-${crypto.randomUUID().slice(0, 8)}` })
   const chat = yield* ReferenceChat.open(
     {
-      url: environment.url,
-      environmentId: environment.environmentId,
+      url: hand.url,
+      machineId: hand.machineId,
       directoryOf: (sessionId) => `/tmp/chats/${sessionId}`,
     },
     github,
     {},
     drives,
   )
-  return { environment, chat }
+  return { hand, chat }
 })
 
 describe.skipIf(!DriveHand.hasDocker)("drive files", () => {
   it.live(
-    "the first message of a chat connects its environment and mounts the drive, then attaches files that the browser put there a moment before: the model reads a text file and gets the path of every file, and the transcript gives them as uploads",
+    "the first message of a chat connects its hand and mounts the drive, then attaches files that the browser put there a moment before: the model reads a text file and gets the path of every file, and the transcript gives them as uploads",
     () =>
       Effect.gen(function* () {
         const opened = yield* open
-        const environment = opened.environment
+        const hand = opened.hand
         const chat = opened.chat
         const space = "/tmp/chats/.ren/drives/space"
-        const put = (path: string, text: string) => environment.put(`org_1/drives/spaces/spc_1/${path}`, text)
+        const put = (path: string, text: string) => hand.put(`org_1/drives/spaces/spc_1/${path}`, text)
         const ask = (files: ReadonlyArray<{ readonly path: string; readonly name: string }>) =>
           Effect.gen(function* () {
             const script = stub.script({ reply: "Read them." })
@@ -70,18 +70,16 @@ describe.skipIf(!DriveHand.hasDocker)("drive files", () => {
             return JSON.stringify(call.body.messages)
           })
 
-        const onEnvironment = () =>
-          environment.exec(
-            `test -d /tmp/chats && echo connected || echo untouched; grep -c ' ${space} ' /proc/mounts || true`,
-          )
-        expect(onEnvironment()).toBe("untouched\n0")
+        const onHand = () =>
+          hand.exec(`test -d /tmp/chats && echo connected || echo untouched; grep -c ' ${space} ' /proc/mounts || true`)
+        expect(onHand()).toBe("untouched\n0")
         put(`${uploads}/msg_1/plan.txt`, "ship on friday")
         put(`${uploads}/msg_1/report.zip`, "not really a zip")
         const first = yield* ask([
           { path: `${uploads}/msg_1/plan.txt`, name: "plan.txt" },
           { path: `${uploads}/msg_1/report.zip`, name: "report.zip" },
         ])
-        expect(onEnvironment()).toBe("connected\n1")
+        expect(onHand()).toBe("connected\n1")
         expect(first).toContain("ship on friday")
         expect(first).not.toContain("not really a zip")
         expect(first).toContain(`plan.txt (text/plain, 15 B) at ${space}/${uploads}/msg_1/plan.txt`)
@@ -105,7 +103,7 @@ describe.skipIf(!DriveHand.hasDocker)("drive files", () => {
   )
 
   it.live(
-    "show_file puts a native image job's default environment output in the drive and the transcript gives it as a card",
+    "show_file puts a native image job's default hand output in the drive and the transcript gives it as a card",
     () =>
       Effect.gen(function* () {
         const opened = yield* open
@@ -160,7 +158,7 @@ describe.skipIf(!DriveHand.hasDocker)("drive files", () => {
           file: { path, name, mime: "image/png", size: Buffer.from(png, "base64").length },
         })
         const uploaded = Effect.try(() =>
-          opened.environment.exec(`base64 -w0 /tmp/s3/drives/org_1/drives/spaces/spc_1/${path}`),
+          opened.hand.exec(`base64 -w0 /tmp/s3/drives/org_1/drives/spaces/spc_1/${path}`),
         ).pipe(Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 50 }))
         expect(yield* uploaded).toBe(png)
       }),

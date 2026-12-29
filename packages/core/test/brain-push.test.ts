@@ -125,7 +125,7 @@ describe("ren_notify_brains (HR10, HR23)", () => {
       const database = yield* Database.Service
       const listener = yield* listening
       const owner = yield* Seed.owner()
-      const templateId = yield* Seed.environmentTemplate(owner.organizationId)
+      const templateId = yield* Seed.machineTemplate(owner.organizationId)
       yield* listener.collect
       const templates = Database.Schema.environment_template
       yield* database.db.update(templates).set({ name: "Renamed" }).where(eq(templates.id, templateId))

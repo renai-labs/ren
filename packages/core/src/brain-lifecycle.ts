@@ -5,7 +5,7 @@ import { Database } from "@ren/db/database"
 import type { PullSession } from "@ren/brain-api/ren-api"
 import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
@@ -38,7 +38,7 @@ import { MachineLifecycle } from "./machine-lifecycle.js"
 import { MachineProvider } from "./machine-provider.js"
 import { BrainProvider } from "./brain-provider.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
-import { SandboxEgress } from "./sandbox-egress.js"
+import { MachineEgress } from "./machine-egress.js"
 import { SpaceCompute } from "./space-compute.js"
 
 export type Access = MachineAccess.Access<BrainClient.Target>
@@ -58,7 +58,7 @@ export interface Interface extends MachineAccess.Interface<Brain.ID, BrainClient
   readonly onInterrupted: (listener: (interrupted: Interrupted) => Effect.Effect<void>) => Effect.Effect<void>
 }
 
-// oxlint-disable-next-line ren/no-comments -- The chats that a lost sandbox stopped mid-turn. A repeated loss (within timing.relapse of the last one) fails them instead, so the next step is a person's, not another sandbox that dies the same way.
+// oxlint-disable-next-line ren/no-comments -- The chats that a lost machine stopped mid-turn. A repeated loss (within timing.relapse of the last one) fails them instead, so the next step is a person's, not another sandbox that dies the same way.
 export interface Interrupted {
   readonly brainId: Brain.ID
   readonly sessionIds: ReadonlyArray<Session.ID>
@@ -95,9 +95,9 @@ export const layer = Layer.effect(
     const registry = yield* BrainProvider.Registry
     const client = yield* BrainClient.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
-    const environments = yield* Hands.Service
+    const hands = yield* Hands.Service
     const compute = yield* SpaceCompute.Service
-    const egress = yield* SandboxEgress.Service
+    const egress = yield* MachineEgress.Service
     const code = yield* Bundles.Service
     const wakeWithin = yield* Config.Duration("BRAIN_WAKE_TIMEOUT").pipe(
       Config.withDefault(MachineLifecycle.timing.wake),
@@ -106,7 +106,7 @@ export const layer = Layer.effect(
       Config.withDefault(MachineLifecycle.timing.boot),
     )
     const pullWithin = yield* Config.Duration("BRAIN_PULL_TIMEOUT").pipe(Config.withDefault(timing.pull))
-    const sandboxVariables = yield* Deployment.sandboxVariables
+    const machineVariables = yield* Deployment.machineVariables
     const scope = yield* Effect.scope
     const interruptedListeners = yield* Ref.make<ReadonlyArray<(interrupted: Interrupted) => Effect.Effect<void>>>([])
     const network = yield* MachineNetwork.Service
@@ -192,7 +192,7 @@ export const layer = Layer.effect(
           listeners,
           (listener) =>
             listener(interrupted).pipe(
-              Effect.catchCause((cause) => Effect.logError("A lost sandbox's chats could not be handled", cause)),
+              Effect.catchCause((cause) => Effect.logError("A lost machine's chats could not be handled", cause)),
             ),
           { discard: true },
         ),
@@ -265,7 +265,7 @@ export const layer = Layer.effect(
       handTemplate: Option.Option<MachineTemplate.ID>,
     ) {
       if (Option.isNone(limited)) return limited
-      const handHosts = Option.isSome(handTemplate) ? yield* environments.handHosts(handTemplate.value) : []
+      const handHosts = Option.isSome(handTemplate) ? yield* hands.handHosts(handTemplate.value) : []
       return Option.some([...new Set([...limited.value, ...handHosts])].toSorted())
     })
 
@@ -392,13 +392,13 @@ export const layer = Layer.effect(
           REN_BRAIN_ID: row.id,
           REN_BRAIN_GENERATION: String(row.generation),
           BRAIN_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)(client.publicKeys),
-          ...sandboxVariables({
+          ...machineVariables({
             "ren.organization.id": row.organization_id,
             "ren.space.id": row.space_id,
             "ren.brain.id": row.id,
             "ren.brain.generation": String(row.generation),
           }),
-          ...(yield* environments.executorVariables(Hand.ofBrain(row.id), row.generation)),
+          ...(yield* hands.executorVariables(Machine.ofBrain(row.id), row.generation)),
           ...(isRemote && { REN_HAND_PLACEMENT: "remote" }),
           ...(Option.isSome(bundles) && {
             REN_BUNDLES: Schema.encodeSync(Bundle.Downloads)(yield* code.downloads(bundles.value)),
@@ -671,7 +671,7 @@ export const layer = Layer.effect(
         .where(OpenCodeStore.isBusy(chats.id))
         .pipe(Effect.orDie)
       yield* Effect.forEach(busy, (each) => machines.check(each.brainId), { discard: true })
-      yield* environments.cleanup
+      yield* hands.cleanup
     }).pipe(Effect.withSpan("BrainLifecycle.cleanup"))
 
     yield* DurableRunner.register(CleanupRun, (payload) => DurableRunner.supervise(`cleanup:${payload.day}`, cleanup))
@@ -728,7 +728,7 @@ export const layer = Layer.effect(
           { ...row, last_progress_at: lastProgress },
           { isBusy: busy.length > 0, hasBackground: background.length > 0 },
         )
-        if (lastProgress) yield* environments.keepAwake(background, lastProgress)
+        if (lastProgress) yield* hands.keepAwake(background, lastProgress)
       }),
       cleanup,
       stop: Effect.fn("BrainLifecycle.stop")(function* (brainId: Brain.ID) {

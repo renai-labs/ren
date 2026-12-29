@@ -1,6 +1,6 @@
 import { HandProvider } from "../src/hand-provider.js"
 import { describe, expect, setDefaultTimeout } from "bun:test"
-import { SandboxEgress } from "../src/sandbox-egress.js"
+import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
 import { Bundles } from "../src/bundles.js"
 import { Shared } from "@ren/brain/testing"
@@ -13,7 +13,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import { MachineTemplate } from "@ren/schema/machine-template"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
 import { Signature } from "@ren/schema/signature"
@@ -50,7 +50,7 @@ import { AppProfiles } from "../src/app/profiles.js"
 import { testEffect } from "./lib/effect.js"
 import { TestProvider } from "./lib/hand-provider.js"
 import { Host } from "./lib/host.js"
-import { TestSandboxEgress } from "./lib/sandbox-egress.js"
+import { TestMachineEgress } from "./lib/machine-egress.js"
 import { Seed } from "./lib/seed.js"
 import { Signer } from "../src/signer.js"
 import { SpaceShutdown } from "../src/space-shutdown.js"
@@ -408,10 +408,10 @@ describe("BrainHost pull", () => {
         spaceId: subject.owner.spaceId,
         generation: 1,
       }
-      const template = yield* Seed.environmentTemplate(subject.owner.organizationId)
-      const environmentId = Hand.ID.create()
+      const template = yield* Seed.machineTemplate(subject.owner.organizationId)
+      const machineId = Machine.ID.create()
       yield* database.db.insert(Database.Schema.environment).values({
-        id: environmentId,
+        id: machineId,
         environment_template_id: template,
         space_id: subject.owner.spaceId,
         target: Seed.version(template),
@@ -422,7 +422,7 @@ describe("BrainHost pull", () => {
         space_id: subject.owner.spaceId,
         environment_template_id: template,
         target: Seed.version(template),
-        environment_id: environmentId,
+        environment_id: machineId,
         reserved_until: soon,
       })
       yield* database.db
@@ -544,96 +544,91 @@ describe("BrainHost pull", () => {
     }),
   )
 
-  it.live(
-    "a pull gives each chat with an environment its drives: the mounts behind the egress, or why it has none",
-    () =>
-      Effect.gen(function* () {
-        const organizationId = yield* Seed.organization()
-        const spaceId = yield* Seed.team(organizationId)
-        const creator = yield* Seed.user()
-        const brainId = Brain.ID.create()
-        const owner = { organizationId, spaceId, createdBy: creator.id, brainId }
-        const environments = yield* Hands.Service
-        const versions = yield* Effect.forEach(["mounting", "unmountable", "direct"], (provider) =>
-          Effect.map(Seed.environmentTemplate(organizationId, { provider }), Seed.version),
-        )
-        const bound = yield* Effect.forEach(versions, (version) =>
-          Effect.gen(function* () {
-            const sessionId = yield* Seed.session(owner)
-            yield* environments.bind({ sessionId, organizationId, spaceId }, version)
-            return sessionId
-          }),
-        )
-        const without = yield* Seed.session(owner)
-        const version = versions[0]
-        if (!version) return yield* Effect.die(new Error("no template was made"))
-        const database = yield* Database.Service
-        yield* database.db
-          .update(Database.Schema.brain)
-          .set({ hand: { placement: "remote", version } })
-          .where(eq(Database.Schema.brain.id, brainId))
-        const brain = yield* Brains.Service
-        const reply = yield* brain.pull(
-          { brainId, organizationId, spaceId, generation: 1 },
-          { version: "test", keyIds: [], sessions: [] },
-        )
-        const drivesOf = (sessionId: Session.ID) => reply.chats.find((chat) => chat.id === sessionId)?.drives
-        const remote = {
-          type: "s3",
-          bucket: "ren-drives-test",
-          region: "us-east-1",
-          endpoint: "http://127.0.0.1:59000",
-          placeholder: "ren:DRIVE",
-        }
-        expect(drivesOf(bound[0] ?? without)).toMatchObject({
-          type: "mounts",
-          mounts: [
-            {
-              kind: "space",
-              alias: "drive:space",
-              remote: { ...remote, prefix: `${organizationId}/drives/spaces/${spaceId}/` },
-              access: "write",
+  it.live("a pull gives each chat with a hand its drives: the mounts behind the egress, or why it has none", () =>
+    Effect.gen(function* () {
+      const organizationId = yield* Seed.organization()
+      const spaceId = yield* Seed.team(organizationId)
+      const creator = yield* Seed.user()
+      const brainId = Brain.ID.create()
+      const owner = { organizationId, spaceId, createdBy: creator.id, brainId }
+      const hands = yield* Hands.Service
+      const versions = yield* Effect.forEach(["mounting", "unmountable", "direct"], (provider) =>
+        Effect.map(Seed.machineTemplate(organizationId, { provider }), Seed.version),
+      )
+      const bound = yield* Effect.forEach(versions, (version) =>
+        Effect.gen(function* () {
+          const sessionId = yield* Seed.session(owner)
+          yield* hands.bind({ sessionId, organizationId, spaceId }, version)
+          return sessionId
+        }),
+      )
+      const without = yield* Seed.session(owner)
+      const version = versions[0]
+      if (!version) return yield* Effect.die(new Error("no template was made"))
+      const database = yield* Database.Service
+      yield* database.db
+        .update(Database.Schema.brain)
+        .set({ hand: { placement: "remote", version } })
+        .where(eq(Database.Schema.brain.id, brainId))
+      const brain = yield* Brains.Service
+      const reply = yield* brain.pull(
+        { brainId, organizationId, spaceId, generation: 1 },
+        { version: "test", keyIds: [], sessions: [] },
+      )
+      const drivesOf = (sessionId: Session.ID) => reply.chats.find((chat) => chat.id === sessionId)?.drives
+      const remote = {
+        type: "s3",
+        bucket: "ren-drives-test",
+        region: "us-east-1",
+        endpoint: "http://127.0.0.1:59000",
+        placeholder: "ren:DRIVE",
+      }
+      expect(drivesOf(bound[0] ?? without)).toMatchObject({
+        type: "mounts",
+        mounts: [
+          {
+            kind: "space",
+            alias: "drive:space",
+            remote: { ...remote, prefix: `${organizationId}/drives/spaces/${spaceId}/` },
+            access: "write",
+          },
+          {
+            kind: "org",
+            alias: "drive:org",
+            remote: { ...remote, prefix: `${organizationId}/drives/org/` },
+            access: "read",
+          },
+        ],
+      })
+      expect(drivesOf(bound[1] ?? without)).toEqual({ type: "unavailable", reason: "no_mount" })
+      expect(drivesOf(bound[2] ?? without)).toEqual({ type: "unavailable", reason: "no_egress" })
+      expect(drivesOf(without)).toBeUndefined()
+    }).pipe(
+      Effect.provide(
+        Layer.unwrap(
+          Effect.map(
+            Effect.all([
+              TestProvider.make({ id: "mounting", canMount: true, egress: true }),
+              TestProvider.make({ id: "unmountable", egress: true }),
+              TestProvider.make({ id: "direct", canMount: true }),
+            ]),
+            (probes) => {
+              const hands = Hands.layer.pipe(
+                Layer.provide(DurableRunner.layerMemory),
+                Layer.provide([MachineNetwork.layerNone, Bundles.layer]),
+                Layer.provide([
+                  Signer.layerLocal,
+                  Layer.succeed(HttpClient.HttpClient, TestProvider.executors(probes)),
+                  TestMachineEgress.layer,
+                ]),
+                Layer.provide(HandProvider.layer(probes.map((probe) => Effect.succeed(probe.provider)))),
+              )
+              return Layer.merge(Host.cloudflareLayer({ CELL_URL: "http://127.0.0.1:9" }, fixed, hands), hands)
             },
-            {
-              kind: "org",
-              alias: "drive:org",
-              remote: { ...remote, prefix: `${organizationId}/drives/org/` },
-              access: "read",
-            },
-          ],
-        })
-        expect(drivesOf(bound[1] ?? without)).toEqual({ type: "unavailable", reason: "no_mount" })
-        expect(drivesOf(bound[2] ?? without)).toEqual({ type: "unavailable", reason: "no_egress" })
-        expect(drivesOf(without)).toBeUndefined()
-      }).pipe(
-        Effect.provide(
-          Layer.unwrap(
-            Effect.map(
-              Effect.all([
-                TestProvider.make({ id: "mounting", canMount: true, egress: true }),
-                TestProvider.make({ id: "unmountable", egress: true }),
-                TestProvider.make({ id: "direct", canMount: true }),
-              ]),
-              (probes) => {
-                const environments = Hands.layer.pipe(
-                  Layer.provide(DurableRunner.layerMemory),
-                  Layer.provide([MachineNetwork.layerNone, Bundles.layer]),
-                  Layer.provide([
-                    Signer.layerLocal,
-                    Layer.succeed(HttpClient.HttpClient, TestProvider.executors(probes)),
-                    TestSandboxEgress.layer,
-                  ]),
-                  Layer.provide(HandProvider.layer(probes.map((probe) => Effect.succeed(probe.provider)))),
-                )
-                return Layer.merge(
-                  Host.cloudflareLayer({ CELL_URL: "http://127.0.0.1:9" }, fixed, environments),
-                  environments,
-                )
-              },
-            ),
           ),
         ),
       ),
+    ),
   )
 })
 
@@ -736,7 +731,7 @@ describe("brain tokens", () => {
   )
 })
 
-describe("BrainHost environments", () => {
+describe("BrainHost hands", () => {
   const recordingBrain = Effect.fnUntraced(function* (status = 200) {
     const starts: Array<StartBody> = []
     const server = yield* serve(async (request) => {
@@ -751,11 +746,11 @@ describe("BrainHost environments", () => {
   const hostWith = Effect.fnUntraced(function* (brainUrl: string) {
     const keys = yield* Signature.generate("env")
     const probe = yield* TestProvider.make()
-    const environments = yield* Layer.build(
+    const hands = yield* Layer.build(
       Layer.fresh(
         Hands.layer.pipe(
           Layer.provide(DurableRunner.layerMemory),
-          Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
+          Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
           Layer.provide([Signer.layerLocal, Layer.succeed(HttpClient.HttpClient, probe.executor)]),
         ),
       ).pipe(
@@ -775,8 +770,8 @@ describe("BrainHost environments", () => {
       ),
     )
     const context = Context.merge(
-      environments,
-      yield* Layer.build(Host.cloudflareLayer({ CELL_URL: brainUrl }, fixed, Layer.succeedContext(environments))),
+      hands,
+      yield* Layer.build(Host.cloudflareLayer({ CELL_URL: brainUrl }, fixed, Layer.succeedContext(hands))),
     )
     return context
   })
@@ -824,7 +819,7 @@ describe("BrainHost environments", () => {
       const recording = yield* recordingBrain()
       const context = yield* hostWith(recording.url)
       const subject = yield* seeded
-      const environmentTemplateId = yield* Seed.environmentTemplate(subject.owner.organizationId)
+      const environmentTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
       yield* startOn(context, subject, remote(environmentTemplateId))
       yield* startOn(context, subject, remote(environmentTemplateId))
       yield* startOn(context, yield* seeded, { placement: "none" })
@@ -844,8 +839,8 @@ describe("BrainHost environments", () => {
         const context = yield* hostWith(recording.url)
         const subject = yield* seeded
         const database = yield* Database.Service
-        const second = yield* Seed.environmentTemplate(subject.owner.organizationId)
-        yield* startOn(context, subject, remote(yield* Seed.environmentTemplate(subject.owner.organizationId)))
+        const second = yield* Seed.machineTemplate(subject.owner.organizationId)
+        yield* startOn(context, subject, remote(yield* Seed.machineTemplate(subject.owner.organizationId)))
         yield* startOn(context, subject, remote(second))
         const bound = yield* database.db
           .select({ template: Database.Schema.session_environment.environment_template_id })
@@ -863,15 +858,15 @@ describe("BrainHost environments", () => {
         const context = yield* hostWith(recording.url)
         const subject = yield* seeded
         const database = yield* Database.Service
-        const environments = Context.get(context, Hands.Service)
-        const template = yield* Seed.environmentTemplate(subject.owner.organizationId)
+        const hands = Context.get(context, Hands.Service)
+        const template = yield* Seed.machineTemplate(subject.owner.organizationId)
         const chat = {
           sessionId: subject.sessionId,
           organizationId: subject.owner.organizationId,
           spaceId: subject.owner.spaceId,
         }
-        yield* environments.bind(chat, Seed.version(template))
-        yield* environments.access(chat, { _tag: "Remote" })
+        yield* hands.bind(chat, Seed.version(template))
+        yield* hands.access(chat, { _tag: "Remote" })
         yield* database.db
           .update(Database.Schema.space)
           .set({ shutdown_state: "running", shutdown_epoch: 1 })
@@ -887,12 +882,12 @@ describe("BrainHost environments", () => {
             Effect.timeout("10 seconds"),
           )
         const binding = (yield* database.db
-          .select({ environmentId: Database.Schema.session_environment.environment_id })
+          .select({ machineId: Database.Schema.session_environment.environment_id })
           .from(Database.Schema.session_environment)
           .where(eq(Database.Schema.session_environment.session_id, subject.sessionId))).at(0)
         expect({ problems: space?.report?.problems, binding }).toEqual({
           problems: [`Brain ${Brain.ofSession(subject.sessionId)} runs on Cloudflare, which Ren cannot shut down`],
-          binding: { environmentId: null },
+          binding: { machineId: null },
         })
       }),
   )

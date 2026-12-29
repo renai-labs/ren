@@ -5,7 +5,7 @@ import type { Policy } from "@ren/schema/policy"
 import { Primitive } from "@ren/schema/primitive"
 import { SpacePolicy } from "../space/policy.js"
 
-// oxlint-disable-next-line ren/no-comments -- Admins write environment templates.
+// oxlint-disable-next-line ren/no-comments -- Admins write machine templates.
 export const documents = [
   {
     resource: MachineTemplate.definition.name,

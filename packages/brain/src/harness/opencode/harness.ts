@@ -62,21 +62,21 @@ import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { SessionSettings } from "./session-settings.js"
 import type { HarnessConfig } from "../config.js"
 
-const environmentInstructionKey = "ren.environment"
+const handInstructionKey = "ren.environment"
 
 const notSupported = (sessionId: string) =>
   new BrainRejectedError({ message: `Session ${sessionId} cannot change its environment: not supported yet` })
 
-const environmentInstructions = (server: OpenCodeServer.Instance, environmentDirectory: Option.Option<string>) => {
-  if (Option.isSome(environmentDirectory))
+const handInstructions = (server: OpenCodeServer.Instance, handDirectory: Option.Option<string>) => {
+  if (Option.isSome(handDirectory))
     return {
-      [environmentInstructionKey]: server.isRemoteHand
-        ? `Your file and shell tools run on a separate machine, in ${environmentDirectory.value}. You have full access to that machine.`
-        : `Your file and shell tools run in ${environmentDirectory.value}. You have full access to that machine.`,
+      [handInstructionKey]: server.isRemoteHand
+        ? `Your file and shell tools run on a separate machine, in ${handDirectory.value}. You have full access to that machine.`
+        : `Your file and shell tools run in ${handDirectory.value}. You have full access to that machine.`,
     }
-  if (!server.hasEnvironmentConnections) return {}
+  if (!server.hasHandConnections) return {}
   return {
-    [environmentInstructionKey]:
+    [handInstructionKey]:
       "This session has no environment, so it has no file or shell tools. The other tools work as usual.",
   }
 }
@@ -99,15 +99,15 @@ const rootSessions = (client: OpenCodeClient) =>
   ).pipe(Stream.runCollect)
 
 // oxlint-disable-next-line ren/no-comments -- The chat's instruction about its file and shell tools matches what it has: at start, and at each pull that adds or takes away its hand.
-const applyEnvironmentInstructions = Effect.fnUntraced(function* (
+const writeHandInstructions = Effect.fnUntraced(function* (
   client: OpenCodeClient,
   server: OpenCodeServer.Instance,
   sessionID: Session.ID,
-  environmentDirectory: Option.Option<string>,
+  handDirectory: Option.Option<string>,
 ) {
   const changes = InstructionEntries.changes(
     yield* client.experimental.session.instructions.entry.list({ sessionID }).pipe(Effect.orDie),
-    environmentInstructions(server, environmentDirectory),
+    handInstructions(server, handDirectory),
   )
   yield* Effect.forEach(
     changes.put,
@@ -129,10 +129,10 @@ const applyHandInstructions = Effect.fnUntraced(function* (
   options: { readonly hasHand: boolean; readonly restate: boolean },
 ) {
   const location = (yield* server.sessions.get(sessionID).pipe(Effect.orDie)).location
-  const environmentDirectory =
+  const handDirectory =
     location.workspaceID && options.hasHand ? Option.some(location.directory) : Option.none<string>()
-  yield* applyEnvironmentInstructions(client, server, sessionID, environmentDirectory)
-  const current = environmentInstructions(server, environmentDirectory)[environmentInstructionKey]
+  yield* writeHandInstructions(client, server, sessionID, handDirectory)
+  const current = handInstructions(server, handDirectory)[handInstructionKey]
   if (options.restate && current)
     yield* client.session
       .synthetic({
@@ -150,7 +150,7 @@ const gainWorkspace = Effect.fnUntraced(function* (
   sessionId: StartBody["sessionId"],
   directory: string | undefined,
 ) {
-  if (!directory || server.isRemoteHand || !server.hasEnvironmentConnections) return Option.none<string>()
+  if (!directory || server.isRemoteHand || !server.hasHandConnections) return Option.none<string>()
   const sessionID = Session.ID.make(sessionId)
   const location = (yield* server.sessions.get(sessionID).pipe(Effect.orDie)).location
   if (location.workspaceID) return Option.some<string>(location.directory)
@@ -168,7 +168,7 @@ const restoredDirectory = (
   data: { readonly chat: { readonly directory?: string }; readonly session: { readonly workspace_id: string | null } },
   saved: string,
 ) => {
-  if (!server.hasEnvironmentConnections) return
+  if (!server.hasHandConnections) return
   return data.chat.directory ?? (data.session.workspace_id ? saved : undefined)
 }
 
@@ -221,12 +221,12 @@ const create = Effect.fn("OpenCodeHarness.create")(function* (
   server: OpenCodeServer.Instance,
   input: StartBody,
   directory: AbsolutePath,
-  environmentDirectory: Option.Option<string>,
+  handDirectory: Option.Option<string>,
   session: Pick<SessionCreateInput, "title" | "agent" | "model" | "permissions" | "metadata"> & {
     readonly id: Session.ID
   },
 ) {
-  if (Option.isNone(environmentDirectory))
+  if (Option.isNone(handDirectory))
     return yield* client.session.create({ ...session, location: { directory } }).pipe(Effect.orDie)
   const workspaceID = yield* server.workspaces
     .create({
@@ -242,12 +242,12 @@ const create = Effect.fn("OpenCodeHarness.create")(function* (
       ...(session.model && { model: session.model }),
       ...(session.permissions && { permissions: session.permissions }),
       ...(session.metadata && { metadata: session.metadata }),
-      location: Location.Ref.make({ directory: AbsolutePath.make(environmentDirectory.value), workspaceID }),
+      location: Location.Ref.make({ directory: AbsolutePath.make(handDirectory.value), workspaceID }),
     })
     .pipe(Effect.orDie)
 })
 
-const environmentDirectoryOf = Effect.fn("OpenCodeHarness.environmentDirectoryOf")(function* (
+const handDirectoryOf = Effect.fn("OpenCodeHarness.handDirectoryOf")(function* (
   server: OpenCodeServer.Instance,
   input: StartBody,
   session: Option.Option<Session.Info>,
@@ -260,7 +260,7 @@ const environmentDirectoryOf = Effect.fn("OpenCodeHarness.environmentDirectoryOf
     return Option.isSome(gained) ? gained : yield* notSupported(input.sessionId)
   }
   if (!input.directory) return Option.none()
-  if (!server.hasEnvironmentConnections)
+  if (!server.hasHandConnections)
     return yield* new BrainRejectedError({ message: "This brain cannot use environments" })
   return Option.some(input.directory)
 })
@@ -388,16 +388,16 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
     interactive: input.interactive,
     defaultModels: override.defaultModels,
   })
-  const environmentDirectory = yield* environmentDirectoryOf(server, input, session)
+  const handDirectory = yield* handDirectoryOf(server, input, session)
   // oxlint-disable-next-line ren/no-comments -- The folder on the brain's own hand exists from the start, so a restore that finds it missing knows its files were lost.
-  if (Option.getOrElse(environmentDirectory, () => directory) === directory) yield* server.makeDirectory(directory)
+  if (Option.getOrElse(handDirectory, () => directory) === directory) yield* server.makeDirectory(directory)
   const permissions = deniedActions(input).map((action) => ({
     action,
     resource: "*",
     effect: "deny" as const,
   }))
   if (Option.isNone(session))
-    yield* create(client, server, input, directory, environmentDirectory, {
+    yield* create(client, server, input, directory, handDirectory, {
       id: sessionID,
       title: input.title,
       agent,
@@ -410,7 +410,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
   yield* remember(server, settings, input.sessionId, resolved && { resolved, interactive: input.interactive }, {
     install: true,
   })
-  yield* applyEnvironmentInstructions(client, server, sessionID, environmentDirectory)
+  yield* writeHandInstructions(client, server, sessionID, handDirectory)
   if (input.initialMessage) {
     const initial = { ...input.initialMessage, sessionId: input.sessionId }
     yield* attach(server, initial).pipe(
@@ -753,7 +753,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         mutations.withPermit(client.session.remove({ sessionID: Session.ID.make(chat) }).pipe(Effect.ignore)),
       // oxlint-disable-next-line ren/no-comments -- Only a folder on the brain's own hand is on this disk; a hand Ren did not create is never touched.
       removeFolder: (chat) =>
-        server.hasEnvironmentConnections
+        server.hasHandConnections
           ? Effect.promise(() => rm(server.directoryOf(chat), { recursive: true, force: true }))
           : Effect.void,
       has: (chat) => findSession(client, Session.ID.make(chat)).pipe(Effect.map(Option.isSome)),
@@ -813,7 +813,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                 workspaceID,
               }),
             })
-            if (data.messages.some((row) => row.type === "system" && row.data.includes(environmentInstructionKey)))
+            if (data.messages.some((row) => row.type === "system" && row.data.includes(handInstructionKey)))
               restate.add(data.chat.id)
             // oxlint-disable-next-line ren/no-comments -- An opening resolves only the chats OpenCode holds; a chat imported later gets its agent, model and rules here, before any of its turns.
             lastApplied.chats.delete(data.chat.id)

@@ -223,7 +223,7 @@ const open = Effect.fnUntraced(function* (
         HandAccess.Service,
         HandAccess.Service.of({
           open: (sessionId) => Effect.fail(new HandAccess.NotFound({ sessionId, message: "no hand here" })),
-          release: () => Effect.void,
+          renew: () => Effect.void,
         }),
       ),
     ),

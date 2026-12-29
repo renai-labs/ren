@@ -64,7 +64,7 @@ export const PullSession = Schema.Struct({
   }),
   touched: Schema.optionalKey(Schema.Boolean).annotate({
     description:
-      "A person asked for the chat’s files or diff since the last pull. Ren keeps the chat’s place on its hand, as for a turn. An older brain leaves it out.",
+      "A person asked for the chat’s files or diff since the last pull. Ren keeps the chat’s reservation on its hand, as for a turn. An older brain leaves it out.",
   }),
 }).annotate({ identifier: "RenApi.PullSession" })
 
@@ -122,7 +122,7 @@ export const PullChat = Schema.Struct({
   agent: Schema.NullOr(Schema.String).annotate({ description: "The name of the chat’s primary agent." }),
   archived: Schema.Boolean,
   drives: Schema.optionalKey(Drive.Availability).annotate({
-    description: "Omitted for a chat without an environment, and by a Ren without drives.",
+    description: "Omitted for a chat without a hand, and by a Ren without drives.",
   }),
   hasHand: Schema.optionalKey(Schema.Boolean).annotate({
     description:
@@ -167,7 +167,7 @@ export const PullReply = Schema.Struct({
   env: PullEnv,
   decryptList: Schema.optionalKey(Credential.DecryptList).annotate({
     description:
-      "Where the forwarder of a sandbox in split mode reads TLS. The brain writes it for its machine’s forwarder and sends it to its hands with each command. Omitted by an older Ren.",
+      "Where the forwarder of a machine in split mode reads TLS. The brain writes it for its machine’s forwarder and sends it to its hands with each command. Omitted by an older Ren.",
   }),
 }).annotate({ identifier: "RenApi.PullReply" })
 
@@ -211,7 +211,7 @@ const HandsGroup = HttpApiGroup.make("hands")
         unreachable: Schema.optional(
           Schema.Literals(["true", "false"]).annotate({
             description:
-              "`true` when the brain could not reach the session’s environment at its last URL; Ren checks its machine first.",
+              "`true` when the brain could not reach the session’s hand at its last URL; Ren checks its machine first.",
           }),
         ),
       }),
@@ -220,9 +220,9 @@ const HandsGroup = HttpApiGroup.make("hands")
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "hands.access",
-        summary: "Get access to a session's environment",
+        summary: "Get access to a session's hand",
         description:
-          "Name the environment and directory of a session of the brain, with a fresh environment token. Ren checks that the session belongs to the brain of the brain token. `HandStartingError` means the session’s machine is still starting: ask again in 2 s.",
+          "Name the machine and directory of a session of the brain, with a fresh hand token. Ren checks that the session belongs to the brain of the brain token. `HandStartingError` means the session’s machine is still starting: ask again in 2 s.",
       }),
     ),
   )
@@ -232,9 +232,8 @@ const HandsGroup = HttpApiGroup.make("hands")
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "hands.renew",
-        summary: "Release a session's seat on its environment",
-        description:
-          "Say that a session of the brain is idle. Its seat stops counting toward its environment’s sessions per environment until its next access.",
+        summary: "Renew a session's reservation on its hand",
+        description: "Say that a turn of a session ended. The session keeps its reservation on its hand from now.",
       }),
     ),
   )
@@ -310,8 +309,7 @@ const ArtifactsGroup = HttpApiGroup.make("artifacts")
       OpenApi.annotations({
         identifier: "artifacts.download",
         summary: "Download an artifact’s source archive",
-        description:
-          "Give a short-lived URL of the last published source archive, which an environment unpacks into a folder.",
+        description: "Give a short-lived URL of the last published source archive, which a hand unpacks into a folder.",
       }),
     ),
   )

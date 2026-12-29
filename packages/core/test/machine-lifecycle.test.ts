@@ -1,14 +1,14 @@
 import { describe, expect } from "bun:test"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Auth } from "@ren/schema/auth"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Space } from "@ren/schema/space"
 import { Clock, DateTime, Deferred, Duration, Effect, ErrorReporter, Fiber, Option, Redacted, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { MachineLifecycle } from "../src/machine-lifecycle.js"
 import { MachineProvider } from "../src/machine-provider.js"
-import { SandboxEgress } from "../src/sandbox-egress.js"
+import { MachineEgress } from "../src/machine-egress.js"
 import { testEffect } from "./lib/effect.js"
 
 const reports: Array<string> = []
@@ -34,7 +34,7 @@ const kindWith = (options: {
   readonly egress?: boolean
 }) =>
   Effect.gen(function* () {
-    const rows = new Map<Hand.ID, MachineLifecycle.Row<Hand.ID>>()
+    const rows = new Map<Machine.ID, MachineLifecycle.Row<Machine.ID>>()
     const switches = {
       boots: false,
       answers: true,
@@ -51,11 +51,11 @@ const kindWith = (options: {
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
-    const running = new Set<Hand.ID>()
+    const running = new Set<Machine.ID>()
     const images: Array<Option.Option<string>> = []
     const networks: Array<Option.Option<ReadonlyArray<string>>> = []
     const traffics: Array<MachineProvider.EgressTraffic> = []
-    const machineCans: Array<SandboxEgress.MachineCan> = []
+    const machineCans: Array<MachineEgress.MachineCan> = []
     const variables: Array<Readonly<Record<string, string>>> = []
     const steps: Array<ReadonlyArray<string>> = []
     const updated: Array<string> = []
@@ -94,7 +94,7 @@ const kindWith = (options: {
         made.count += 1
         return Effect.succeed({ binding: { number: made.count }, url: `http://machine-${made.count}.test` })
       },
-      connect: (binding, network) =>
+      resume: (binding, network) =>
         switches.connects
           ? Effect.sync(() => {
               networks.push(network.hosts)
@@ -106,14 +106,14 @@ const kindWith = (options: {
       keepAlive: () =>
         switches.alive ? Effect.void : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
       status: () => Effect.succeed("running" as const),
-      ...(options.canSample && { lastSample: () => Effect.sync(() => switches.sample) }),
+      ...(options.canSample && { samples: () => Effect.sync(() => switches.sample) }),
     })
-    const read = (id: Hand.ID) =>
+    const read = (id: Machine.ID) =>
       Effect.sync(() => rows.get(id)).pipe(Effect.flatMap(Effect.fromNullishOr), Effect.orDie)
     const update = (
-      id: Hand.ID,
-      values: Partial<MachineLifecycle.Row<Hand.ID>>,
-      only?: Pick<MachineLifecycle.Row<Hand.ID>, "phase" | "generation">,
+      id: Machine.ID,
+      values: Partial<MachineLifecycle.Row<Machine.ID>>,
+      only?: Pick<MachineLifecycle.Row<Machine.ID>, "phase" | "generation">,
     ) =>
       Effect.flatMap(read(id), (row) =>
         Effect.sync(() => {
@@ -121,7 +121,7 @@ const kindWith = (options: {
           rows.set(id, { ...row, ...values })
         }),
       )
-    const holder: { run?: (id: Hand.ID) => Effect.Effect<void, unknown> } = {}
+    const holder: { run?: (id: Machine.ID) => Effect.Effect<void, unknown> } = {}
     const machines = MachineLifecycle.make({
       kind: "hand",
       egress: {
@@ -130,7 +130,7 @@ const kindWith = (options: {
           Effect.suspend(() => {
             machineCans.push(machineCan)
             return Option.match(switches.traffic(machine.workload.generation), {
-              onNone: () => Effect.fail(new SandboxEgress.ForwardUnavailable({ message: "cannot forward" })),
+              onNone: () => Effect.fail(new MachineEgress.ForwardUnavailable({ message: "cannot forward" })),
               onSome: Effect.succeed,
             })
           }),
@@ -179,7 +179,7 @@ const kindWith = (options: {
       changeAtWake: () => Effect.sync(() => switches.changeAtWake),
       ...(options.canUpdateInPlace && {
         updateInPlace: (
-          row: MachineLifecycle.Row<Hand.ID>,
+          row: MachineLifecycle.Row<Machine.ID>,
           _target: string,
           applied: ReadonlyArray<MachineProvider.Step>,
         ) =>
@@ -202,8 +202,8 @@ const kindWith = (options: {
       answers: () => Effect.sync(() => switches.answers),
     })
     holder.run = machines.run
-    const add = (values: Partial<MachineLifecycle.Row<Hand.ID>> = {}) => {
-      const id = Hand.ID.create()
+    const add = (values: Partial<MachineLifecycle.Row<Machine.ID>> = {}) => {
+      const id = Machine.ID.create()
       rows.set(id, {
         id,
         organization_id: Auth.OrganizationID.create(),
@@ -446,9 +446,7 @@ describe("MachineLifecycle", () => {
         yield* memory.machines.check(id)
         expect([fresh.generation, fresh.phase]).toEqual([1, "ready"])
         expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2 })
-        expect(reports).toEqual([
-          `MachineLifecycle.Replaced: Environment ${id}: its machine stopped with its disk full`,
-        ])
+        expect(reports).toEqual([`MachineLifecycle.Replaced: Hand ${id}: its machine stopped with its disk full`])
       }),
   )
 

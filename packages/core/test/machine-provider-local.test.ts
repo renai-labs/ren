@@ -7,7 +7,7 @@ import { Duration, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { LocalSandbox } from "../src/machine-provider/local.js"
+import { Local } from "../src/machine-provider/local.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { testEffect } from "./lib/effect.js"
 
@@ -55,9 +55,7 @@ it.live("a brain whose owner process dies is killed with its whole process group
         Effect.map(Schema.decodeUnknownEffect(Pid)(created.binding), (binding) => binding.pid),
       )
     }).pipe(
-      Effect.provide(
-        BrainProvider.layer([LocalSandbox.provider({ entry: idle, executor: idle, root, owner: owner.pid })]),
-      ),
+      Effect.provide(BrainProvider.layer([Local.provider({ entry: idle, executor: idle, root, owner: owner.pid })])),
     )
     expect(yield* Effect.forEach(pids, groupAlive)).toEqual([true, true])
     owner.kill("SIGKILL")

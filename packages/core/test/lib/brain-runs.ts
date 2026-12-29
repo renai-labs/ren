@@ -78,7 +78,7 @@ export const make = async () => {
             root,
             config: options.config ?? {},
             models,
-            environments: Host.noTemplates,
+            hands: Host.noTemplates,
             ...options,
             port: options.port ?? port,
           }),

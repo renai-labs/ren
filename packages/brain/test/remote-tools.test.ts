@@ -7,7 +7,7 @@ import { HandConnections } from "../src/hand/connections.js"
 import { HandAccess } from "../src/hand/access.js"
 import { TestHand, Processes, Relay, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Shell } from "@ren/schema/shell"
 import {
@@ -34,19 +34,19 @@ import type { Harness } from "../src/harness/harness.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
-import { FrozenSandbox } from "./lib/frozen-sandbox.js"
+import { FrozenMachine } from "./lib/frozen-machine.js"
 import { McpPeer } from "./lib/mcp.js"
 import { Pid } from "./lib/pid.js"
 import { Shared } from "./lib/shared.js"
 import type { StubModel } from "./lib/stub-model.js"
 
-const environmentId = Hand.ID.create()
-const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-")))
+const machineId = Machine.ID.create()
+const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
 const local = await realpath(await mkdtemp(join(tmpdir(), "ren-local-")))
 const stub = Shared.stub()
 const fileTools = ["read", "write", "edit", "glob", "grep", "shell"]
 
-const served = TestHand.layer({ environmentId, workspace })
+const served = TestHand.layer({ machineId, workspace })
 
 const it = testEffect(served)
 
@@ -56,11 +56,11 @@ const live = <A, E>(body: Effect.Effect<A, E, Layer.Success<typeof served> | Sco
 const folder = (sessionId: Session.ID) => join(workspace, sessionId)
 
 const accessTo = (url: string, sessionId: Session.ID) =>
-  TestHand.access({ url, environmentId, brain: Brain.ofSession(sessionId), directory: folder(sessionId) })
+  TestHand.access({ url, machineId, brain: Brain.ofSession(sessionId), directory: folder(sessionId) })
 
 // oxlint-disable-next-line ren/no-comments -- A hand on another machine: its executor keeps each path under handRoot, so the brain finds none of the chat's files on its own disk.
 const handRoot = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
-const hand = testEffect(TestHand.layer({ environmentId, workspace: handRoot, executor: TestHand.rooted(handRoot) }))
+const hand = testEffect(TestHand.layer({ machineId, workspace: handRoot, executor: TestHand.rooted(handRoot) }))
 const handWorkspace = `/ren-hand-${crypto.randomUUID()}`
 const handFolder = (sessionId: Session.ID) => join(handWorkspace, sessionId)
 const onHand = (path: string) => join(handRoot, path)
@@ -75,7 +75,7 @@ const open = Effect.fnUntraced(function* (
   const counted = Layer.succeed(
     HandAccess.Service,
     HandAccess.Service.of({
-      release: () => Effect.void,
+      renew: () => Effect.void,
       open: (sessionId, options) =>
         Ref.update(opens, (count) => count + 1).pipe(
           Effect.andThen(beforeOpen),
@@ -83,7 +83,7 @@ const open = Effect.fnUntraced(function* (
         ),
     }),
   )
-  const environments = Context.get(
+  const hands = Context.get(
     yield* Layer.build(HandConnections.layer.pipe(Layer.provide(counted), Layer.provide(FetchHttpClient.layer))),
     HandConnections.Service,
   )
@@ -98,14 +98,11 @@ const open = Effect.fnUntraced(function* (
           models: { fetch: false },
           fs: { filewatcher: false, fff: false },
         },
-        [
-          ...replacements,
-          ...RenWorkspaceDriver.replacements(environments, { isRemoteHand: options.isRemoteHand ?? false }),
-        ],
+        [...replacements, ...RenWorkspaceDriver.replacements(hands, { isRemoteHand: options.isRemoteHand ?? false })],
       ).pipe(Layer.provide(HttpServer.layerServices)),
     endpoints,
     () => Effect.succeedNone,
-    Option.some(environments),
+    Option.some(hands),
     { saved: Option.none(), directoryOf: () => local, isRemoteHand: options.isRemoteHand ?? false },
   )
   return {
@@ -151,7 +148,7 @@ const restart = (
 const begin = Effect.fnUntraced(function* (
   opened: Opened,
   options: {
-    readonly onEnvironment?: boolean
+    readonly onHand?: boolean
     readonly agent?: string
     readonly url?: string
     readonly prepare?: (directory: string) => Promise<void>
@@ -159,21 +156,21 @@ const begin = Effect.fnUntraced(function* (
   } = {},
 ) {
   const sessionId = Session.ID.create()
-  const onEnvironment = options.onEnvironment ?? true
+  const onHand = options.onHand ?? true
   const directory = (options.folderOf ?? folder)(sessionId)
-  if (onEnvironment)
+  if (onHand)
     yield* opened.memory.set(
       sessionId,
       yield* TestHand.access({
         url: options.url ?? (yield* TestHand.url),
-        environmentId,
+        machineId,
         brain: Brain.ofSession(sessionId),
         directory,
       }),
     )
   const prepare = options.prepare
   if (prepare) yield* Effect.promise(() => prepare(directory))
-  yield* restart(opened.harness, sessionId, onEnvironment ? directory : undefined, options.agent)
+  yield* restart(opened.harness, sessionId, onHand ? directory : undefined, options.agent)
   const send = (script: StubModel.Script) => sendTo(opened.harness, sessionId, script)
   return {
     sessionId,
@@ -209,7 +206,7 @@ const refusedTurn = Effect.fnUntraced(function* (session: {
 
 const marker = crypto.randomUUID()
 
-it.live("the native image tool saves its default output in the chat's environment and read can open it", () =>
+it.live("the native image tool saves its default output in the chat's hand and read can open it", () =>
   Effect.gen(function* () {
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
     const provider = yield* Effect.acquireRelease(
@@ -387,13 +384,13 @@ test.each<[string, boolean, string | undefined, string]>([
   ["without an environment, under an agent that allows the shell", false, "explore", "This session has no environment"],
 ])(
   "a session %s gets the file and shell tools only with an environment, is told where they run, keeps the other tools, and never questions",
-  (name, onEnvironment, agent, told) =>
+  (name, onHand, agent, told) =>
     live(
       Effect.gen(function* () {
         const opened = yield* open(Effect.void, { isRemoteHand: name === "on a remote hand" })
-        const session = yield* begin(opened, { onEnvironment, ...(agent && { agent }) })
+        const session = yield* begin(opened, { onHand, ...(agent && { agent }) })
         const call = yield* session.turn(stub.script(), 1)
-        expect(fileTools.filter((tool) => call.tools.includes(tool))).toEqual(onEnvironment ? fileTools : [])
+        expect(fileTools.filter((tool) => call.tools.includes(tool))).toEqual(onHand ? fileTools : [])
         expect(call.tools).toContain("webfetch")
         expect(call.tools).not.toContain("question")
         expect(JSON.stringify(call.body.messages)).toContain(told)
@@ -401,7 +398,7 @@ test.each<[string, boolean, string | undefined, string]>([
     ),
 )
 
-it.live("keeps a session's environment when a later start does not name one", () =>
+it.live("keeps a session's hand when a later start does not name one", () =>
   Effect.gen(function* () {
     const opened = yield* open()
     const session = yield* begin(opened)
@@ -415,7 +412,7 @@ it.live("keeps a session's environment when a later start does not name one", ()
 it.live("a later start that names a folder gives a session that started without one its workspace there", () =>
   Effect.gen(function* () {
     const opened = yield* open()
-    const session = yield* begin(opened, { onEnvironment: false })
+    const session = yield* begin(opened, { onHand: false })
     yield* opened.memory.set(session.sessionId, yield* accessTo(yield* TestHand.url, session.sessionId))
     yield* Effect.promise(() => mkdir(folder(session.sessionId), { recursive: true }))
     yield* restart(opened.harness, session.sessionId, folder(session.sessionId))
@@ -660,7 +657,7 @@ it.live("shell.create stops a command after its timeout", () =>
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- The workspace panel reads the chat's hand: the brain's own machine (co-located), or another machine through the Environment API (remote).
+// oxlint-disable-next-line ren/no-comments -- The workspace panel reads the chat's hand: the brain's own machine (co-located), or another machine through the Hand API (remote).
 const places = [
   { name: "the sandbox", it, isRemoteHand: false, folderOf: folder, real: (path: string) => path },
   { name: "a remote hand", it: hand, isRemoteHand: true, folderOf: handFolder, real: onHand },
@@ -880,10 +877,10 @@ it.live("V2 the execute.after hook runs for a subagent's tool call: its failed s
   }),
 )
 
-it.live("a helper of a session with no environment has no file or shell tools", () =>
+it.live("a helper of a session with no hand has no file or shell tools", () =>
   Effect.gen(function* () {
     const opened = yield* open()
-    const session = yield* begin(opened, { onEnvironment: false })
+    const session = yield* begin(opened, { onHand: false })
     const child = stub.script()
     yield* session.turn(
       stub.script({
@@ -939,7 +936,7 @@ it.live(
   () =>
     Effect.gen(function* () {
       const opened = yield* open()
-      const frozen = yield* FrozenSandbox.make
+      const frozen = yield* FrozenMachine.make
       yield* frozen.freeze
       yield* begin(opened, { url: frozen.url }).pipe(Effect.timeout("5 seconds"))
       expect(yield* opened.opens).toBe(0)
@@ -1024,10 +1021,10 @@ it.live(
     }),
 )
 
-it.live("a chat with no environment does not start an app's local server, and gets no note about it (HR20)", () =>
+it.live("a chat with no hand does not start an app's local server, and gets no note about it (HR20)", () =>
   Effect.gen(function* () {
     const opened = yield* open()
-    const session = yield* begin(opened, { onEnvironment: false })
+    const session = yield* begin(opened, { onHand: false })
     yield* opened.harness.configure({ apps: whereServer(crypto.randomUUID()) })
     yield* Shared.appsSettled(opened.harness)
     const call = yield* session.turn(stub.script(), 1)

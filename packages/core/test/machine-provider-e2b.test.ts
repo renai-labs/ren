@@ -202,7 +202,7 @@ describe("E2BSandbox with an egress", () => {
       expect(seen.some((request) => request.body.includes("BEGIN CERTIFICATE"))).toBe(true)
 
       seen.length = 0
-      yield* provider.connect(created.binding, {
+      yield* provider.resume(created.binding, {
         egressTraffic: { _tag: "All", proxy },
         hosts: Option.none(),
       })
@@ -284,7 +284,7 @@ describe("E2BSandbox capacity", () => {
 })
 
 describe("E2BSandbox template builds", () => {
-  const buildOf = Effect.map(BrainProvider.first, (provider) => Option.getOrThrow(provider.build))
+  const buildOf = Effect.map(BrainProvider.first, (provider) => Option.getOrThrow(provider.images))
 
   it.live(
     "a build starts from the system image with one RUN per package manager and per build command and returns at once; its status gives the image; the same config again is ready at once",
@@ -371,7 +371,7 @@ describe("E2BSandbox with the forward entry", () => {
         expect(seen.some((request) => request.body.includes("BEGIN CERTIFICATE"))).toBe(false)
 
         seen.length = 0
-        yield* provider.connect(created.binding, {
+        yield* provider.resume(created.binding, {
           egressTraffic: { _tag: "CredentialRequests", entry: forward },
           hosts: Option.some(["api.example.com"]),
         })
@@ -406,7 +406,7 @@ describe("E2BSandbox templates on a machine", () => {
       const limited = { ...network, allowOut: ["api.example.com", "*.example.org", "example.org"] }
       expect(create).toMatchObject({ templateID: "ren-template-x:abc", network: limited })
       seen.length = 0
-      yield* provider.connect(created.binding, {
+      yield* provider.resume(created.binding, {
         egressTraffic: { _tag: "All", proxy },
         hosts: Option.some(["api.example.com"]),
       })
@@ -449,12 +449,12 @@ describe("E2BSandbox metering", () => {
       const provider = yield* BrainProvider.first
       const reads = () => seen.filter((request) => request.path === "/events/sandboxes").map((request) => request.query)
       seen.length = 0
-      expect(yield* provider.metered(Option.none())).toHaveLength(250)
+      expect(yield* provider.usage(Option.none())).toHaveLength(250)
       expect(reads().map((query) => query.get("offset"))).toEqual(["0", "100", "200"])
       expect(reads()[0]?.getAll("types")).toEqual(["sandbox.lifecycle.paused", "sandbox.lifecycle.killed"])
 
       seen.length = 0
-      const metered = yield* provider.metered(Option.some(DateTime.makeUnsafe(newest - 150 * 60_000)))
+      const metered = yield* provider.usage(Option.some(DateTime.makeUnsafe(newest - 150 * 60_000)))
       expect(metered.map((span) => span.id)).toEqual(runs.slice(0, 151).map((run) => run.id))
       expect(reads().map((query) => query.get("offset"))).toEqual(["0", "100"])
     }),

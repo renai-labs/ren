@@ -1,4 +1,4 @@
-export * as LocalSandbox from "./local.js"
+export * as Local from "./local.js"
 
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Workload } from "@ren/schema/workload"
@@ -107,7 +107,7 @@ export const provider = (options: {
       ...(options.systemImage && { systemImage: options.systemImage }),
       config: Schema.Struct({}),
       binding: Binding,
-      create: Effect.fn("LocalSandbox.create")(function* (input) {
+      create: Effect.fn("Local.create")(function* (input) {
         const home = homeOf(input.labels.id, input.labels.generation)
         const existing = yield* stored(home)
         if (Option.isSome(existing) && (yield* processOf(existing.value.pid)) !== "gone")
@@ -184,14 +184,14 @@ export const provider = (options: {
         yield* Effect.promise(() => Bun.write(bindingFile(home), Schema.encodeSync(BindingFile)(binding)))
         return { binding, url: urlOf(binding) }
       }),
-      connect: Effect.fn("LocalSandbox.connect")(function* (binding) {
+      resume: Effect.fn("Local.resume")(function* (binding) {
         yield* live(binding)
         yield* FiberMap.remove(timers, binding.pid)
         yield* signal(binding.pid, "SIGCONT")
         yield* Effect.promise(() => rm(pausedFile(binding), { force: true }))
         return { url: urlOf(binding) }
       }),
-      keepAlive: Effect.fn("LocalSandbox.keepAlive")(function* (binding, duration) {
+      keepAlive: Effect.fn("Local.keepAlive")(function* (binding, duration) {
         yield* live(binding)
         yield* FiberMap.run(
           timers,
@@ -204,7 +204,7 @@ export const provider = (options: {
           ),
         )
       }),
-      destroy: Effect.fn("LocalSandbox.destroy")(function* (binding) {
+      destroy: Effect.fn("Local.destroy")(function* (binding) {
         yield* FiberMap.remove(timers, binding.pid)
         yield* signal(binding.pid, "SIGCONT")
         yield* signal(binding.pid, "SIGKILL")
@@ -212,7 +212,7 @@ export const provider = (options: {
       }),
       status: stateOf,
       // oxlint-disable-next-line ren/no-comments -- A running brain's share of the machine's memory, and the use of the disk that holds its home. A stopped or gone one gives no sample, so a frozen brain is replaced.
-      lastSample: Effect.fn("LocalSandbox.lastSample")(function* (binding) {
+      samples: Effect.fn("Local.samples")(function* (binding) {
         if ((yield* processOf(binding.pid)) !== "running") return Option.none()
         const memory = Number(
           yield* Effect.promise(() => Bun.$`ps -o %mem= -p ${binding.pid}`.nothrow().quiet().text()),

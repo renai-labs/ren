@@ -5,10 +5,10 @@ import { Effect } from "effect"
 import { join } from "node:path"
 import { Executor } from "../src/executor.js"
 import { testEffect } from "./lib/effect.js"
-import { TestSandbox } from "./lib/sandbox.js"
+import { TestExecutor } from "./lib/test-executor.js"
 
-const it = testEffect(TestSandbox.layer)
-const workspace = TestSandbox.workspace
+const it = testEffect(TestExecutor.layer)
+const workspace = TestExecutor.workspace
 
 const shell = (command: string): Packages.Step => ({ command, user: "user" })
 

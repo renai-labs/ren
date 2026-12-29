@@ -14,7 +14,7 @@ import { Bundles } from "../src/bundles.js"
 import { MachineNetwork } from "../src/machine-network.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
-import { SandboxEgress } from "../src/sandbox-egress.js"
+import { MachineEgress } from "../src/machine-egress.js"
 import { Signer } from "../src/signer.js"
 import { SpaceCompute } from "../src/space-compute.js"
 import { testEffect } from "./lib/effect.js"
@@ -30,7 +30,7 @@ const compute = Effect.gen(function* () {
       Layer.provide(
         Hands.layer.pipe(
           Layer.provide(DurableRunner.layerMemory),
-          Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
+          Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
           Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
           Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)])),
         ),
@@ -54,8 +54,8 @@ const seeded = Effect.fnUntraced(function* (options: {
 }) {
   const database = yield* Database.Service
   const owner = yield* Seed.owner()
-  const first = yield* Seed.environmentTemplate(owner.organizationId)
-  const second = yield* Seed.environmentTemplate(owner.organizationId)
+  const first = yield* Seed.machineTemplate(owner.organizationId)
+  const second = yield* Seed.machineTemplate(owner.organizationId)
   const brainId = Brain.ID.create()
   const chats = [yield* Seed.session({ ...owner, brainId }), yield* Seed.session({ ...owner, brainId })]
   const applied = options.applied(first)

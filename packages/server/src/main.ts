@@ -58,11 +58,11 @@ import { ProviderSettings } from "@ren/core/provider-settings"
 import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { Retention } from "@ren/core/retention"
-import { SandboxEgress } from "@ren/core/sandbox-egress"
+import { MachineEgress } from "@ren/core/machine-egress"
 import { E2BSandbox } from "@ren/core/machine-provider/e2b"
-import { SandboxUsage } from "@ren/core/sandbox-usage"
+import { MachineUsage } from "@ren/core/machine-usage"
 import { Usage } from "@ren/core/usage"
-import { LocalSandbox } from "@ren/core/machine-provider/local"
+import { Local } from "@ren/core/machine-provider/local"
 import { Settings } from "@ren/core/settings"
 import { SignupGuard } from "@ren/core/signup-guard"
 import { SignupNotice } from "@ren/core/signup-notice"
@@ -93,7 +93,7 @@ import { MachineNetwork } from "@ren/core/machine-network"
 import { AppResolve } from "@ren/core/app/resolve"
 
 // oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, self-hosted Docker containers, or Cloudflare. One setting picks the brain host, the machine providers and the egress.
-const sandboxProvider = Config.Literals(["local", "e2b", "self-host", "cell"], "SANDBOX_PROVIDER").pipe(
+const machineProvider = Config.Literals(["local", "e2b", "self-host", "cell"], "SANDBOX_PROVIDER").pipe(
   Config.withDefault("local"),
 )
 
@@ -101,14 +101,14 @@ const sandboxProvider = Config.Literals(["local", "e2b", "self-host", "cell"], "
 const envelope = Layer.unwrap(Effect.as(Config.Redacted("ENVELOPE_KEYS"), Envelope.layerLocal))
 
 // oxlint-disable-next-line ren/no-comments -- One proxy login per machine for brains and remote hands. An E2B brain without the egress would fetch the real model key, and in e2b-space the agent's code runs in the same sandbox, so the server does not start without EGRESS_PROXY_ADDRESS.
-const sandboxEgress = Layer.unwrap(
-  Effect.map(sandboxProvider, (provider) => (provider === "e2b" ? SandboxEgress.layer : SandboxEgress.layerConfig)),
+const machineEgress = Layer.unwrap(
+  Effect.map(machineProvider, (provider) => (provider === "e2b" ? MachineEgress.layer : MachineEgress.layerConfig)),
 ).pipe(Layer.provide(CredentialCallers.layer), Layer.provide(envelope))
 
-const environmentNetwork = MachineNetwork.layer.pipe(Layer.provide([AppResolve.layer, Bundles.layer]))
+const machineNetwork = MachineNetwork.layer.pipe(Layer.provide([AppResolve.layer, Bundles.layer]))
 
 // oxlint-disable-next-line ren/no-comments -- Remote hands need what brains need: the egress, Ren's code and the host list of their template.
-const environments = Hands.layer.pipe(Layer.provide([sandboxEgress, Bundles.layer, environmentNetwork]))
+const hands = Hands.layer.pipe(Layer.provide([machineEgress, Bundles.layer, machineNetwork]))
 
 // oxlint-disable-next-line ren/no-comments -- The deployment's brain providers. A Ren whose brains run on Cloudflare registers none, so a space's provider checks pass.
 const brainProviders = Layer.unwrap<
@@ -119,7 +119,7 @@ const brainProviders = Layer.unwrap<
   never
 >(
   Effect.gen(function* () {
-    const provider = yield* sandboxProvider
+    const provider = yield* machineProvider
     if (provider === "cell") return BrainProvider.layer([])
     if (provider === "e2b") return BrainProvider.layer([E2BSandbox.provider])
     if (provider === "self-host") return BrainProvider.layer([SelfHostDocker.provider])
@@ -132,7 +132,7 @@ const brainProviders = Layer.unwrap<
     )
     const owner = yield* Config.option(Config.Int("LOCAL_BRAIN_OWNER"))
     return BrainProvider.layer([
-      LocalSandbox.provider({
+      Local.provider({
         entry,
         executor,
         root,
@@ -151,25 +151,25 @@ const handProviders = Layer.unwrap<
   never
 >(
   Effect.gen(function* () {
-    const provider = yield* sandboxProvider
+    const provider = yield* machineProvider
     if (provider === "e2b") return HandProvider.layer([E2BSandbox.provider])
     return HandProvider.layer([Docker.provider])
   }),
 )
 
 const host = Layer.unwrap(
-  Effect.map(sandboxProvider, (provider) =>
+  Effect.map(machineProvider, (provider) =>
     provider === "cell"
       ? BrainHost.layerCloudflare
-      : BrainHost.layerSandbox.pipe(
+      : BrainHost.layerManaged.pipe(
           Layer.provide(
             BrainLifecycle.layer.pipe(
-              Layer.provide(sandboxEgress),
+              Layer.provide(machineEgress),
               Layer.provide(Bundles.layer),
-              Layer.provide(environmentNetwork),
+              Layer.provide(machineNetwork),
             ),
           ),
-          Layer.merge(SandboxUsage.layer.pipe(Layer.provide(Usage.layer))),
+          Layer.merge(MachineUsage.layer.pipe(Layer.provide(Usage.layer))),
           Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))),
         ),
   ),
@@ -224,7 +224,7 @@ const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
 
 const observability = Layer.mergeAll(
   Layer.unwrap(Effect.map(Deployment.telemetry, Telemetry.layer)).pipe(Layer.provide(FetchHttpClient.layer)),
-  Layer.effect(Deployment.SandboxTelemetry, PostHog.variables),
+  Layer.effect(Deployment.MachineTelemetry, PostHog.variables),
   Layer.unwrap(
     Effect.map(Config.LogLevel("LOG_LEVEL").pipe(Config.withDefault("Info")), (level) =>
       Layer.succeed(References.MinimumLogLevel, level),
@@ -244,7 +244,7 @@ Layer.mergeAll(HttpRouter.serve(Routes.layer), EgressRoutes.serve).pipe(
     Layer.mergeAll(
       Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer).pipe(
         Layer.provideMerge(host),
-        Layer.provideMerge(environments),
+        Layer.provideMerge(hands),
         Layer.provide(CredentialEnv.layer),
       ),
       Retention.layer,

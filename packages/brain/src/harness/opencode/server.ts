@@ -320,7 +320,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     sessions,
     transfer: Context.get(services, SessionTransfer.Service),
     workspaces: Context.get(services, Workspace.Service),
-    hasEnvironmentConnections: Option.isSome(connections),
+    hasHandConnections: Option.isSome(connections),
     isRemoteHand: options.isRemoteHand ?? false,
     directoryOf: options.directoryOf,
     makeDirectory: options.makeDirectory ?? (() => Effect.void),
@@ -385,7 +385,7 @@ export interface Instance {
   readonly sessions: Session.Interface
   readonly transfer: SessionTransfer.Interface
   readonly workspaces: Workspace.Interface
-  readonly hasEnvironmentConnections: boolean
+  readonly hasHandConnections: boolean
   readonly isRemoteHand: boolean
   readonly directoryOf: (sessionId: string) => string
   readonly makeDirectory: (directory: string) => Effect.Effect<void>

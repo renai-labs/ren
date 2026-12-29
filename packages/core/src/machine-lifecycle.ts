@@ -21,7 +21,7 @@ import {
 } from "effect"
 import type { MachineAccess } from "./machine-access.js"
 import { MachineProvider } from "./machine-provider.js"
-import type { SandboxEgress } from "./sandbox-egress.js"
+import type { MachineEgress } from "./machine-egress.js"
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("MachineLifecycle.Unavailable", {
   message: Schema.String,
@@ -107,7 +107,7 @@ export interface DesiredSetup {
 
 export interface Definition<Id extends string, R extends Row<Id>, Target, E> {
   readonly kind: MachineProvider.Labels["kind"]
-  readonly egress: SandboxEgress.Interface
+  readonly egress: MachineEgress.Interface
   // oxlint-disable-next-line ren/no-comments -- The row as the egress and the provider labels know it.
   readonly workload: (row: Pick<R, "id" | "generation">) => Workload.Info
   // oxlint-disable-next-line ren/no-comments -- The provider of the row's machine: the one that made it, or for a new machine the one its owner chose.
@@ -157,7 +157,7 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E> {
 
 const kindNames = {
   brain: { name: "BrainLifecycle", noun: "Brain", annotation: "brain" },
-  hand: { name: "EnvironmentLifecycle", noun: "Environment", annotation: "environment" },
+  hand: { name: "HandLifecycle", noun: "Hand", annotation: "environment" },
 } satisfies Record<
   MachineProvider.Labels["kind"],
   { readonly name: string; readonly noun: string; readonly annotation: string }
@@ -327,7 +327,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       Option.match(desired.image, { onNone: () => provider.systemImage, onSome: (image) => image.template.system }),
     ).pipe(
       Effect.map(Option.some),
-      Effect.catchTag("SandboxEgress.ForwardUnavailable", (error) =>
+      Effect.catchTag("MachineEgress.ForwardUnavailable", (error) =>
         toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
       ),
     )
@@ -414,25 +414,25 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     }
     const traffic = yield* trafficOf(row, provider, builtOn(row)).pipe(
       Effect.map(Option.some),
-      Effect.catchTag("SandboxEgress.ForwardUnavailable", (error) =>
+      Effect.catchTag("MachineEgress.ForwardUnavailable", (error) =>
         toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
       ),
     )
     if (Option.isNone(traffic)) return false
-    const connected = yield* provider.connect(row.binding, { egressTraffic: traffic.value, hosts: desired.hosts }).pipe(
+    const resumed = yield* provider.resume(row.binding, { egressTraffic: traffic.value, hosts: desired.hosts }).pipe(
       Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
       Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
       Effect.catchTag("MachineProvider.Capacity", (error) =>
         waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
       ),
     )
-    if (connected._tag === "Waited") return false
-    if (connected._tag === "Gone") {
+    if (resumed._tag === "Waited") return false
+    if (resumed._tag === "Gone") {
       yield* report(row, new Replaced({ message: `${noun} ${row.id} is gone at its wake` }))
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
     yield* update(row.id, {
-      url: connected.url,
+      url: resumed.url,
       keep_alive_until: null,
       network_hosts: Option.getOrNull(desired.hosts),
     })
@@ -498,7 +498,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (row.binding)
       yield* provider
         .destroy(row.binding)
-        .pipe(Effect.catch((error) => Effect.logWarning("Destroying the replaced sandbox failed", error)))
+        .pipe(Effect.catch((error) => Effect.logWarning("Destroying the replaced machine failed", error)))
     return false
   })
 
@@ -516,13 +516,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     provider: MachineProvider.Provider,
   ) {
     const isFirst = !row.unanswered_since
-    if (Option.isNone(provider.lastSample)) {
+    if (Option.isNone(provider.samples)) {
       if (!isFirst) return
       const message = `${noun} ${row.id} does not answer, and its provider reports no samples of its machine; Ren keeps it`
       return yield* Effect.logError(message, Cause.fail(new Unreachable({ message }))).pipe(annotate(row))
     }
-    const found = yield* provider.lastSample.value(binding).pipe(
-      Effect.tapError((error) => Effect.logWarning("The sandbox samples are unknown", error)),
+    const found = yield* provider.samples.value(binding).pipe(
+      Effect.tapError((error) => Effect.logWarning("The machine samples are unknown", error)),
       Effect.option,
     )
     if (Option.isNone(found)) return
@@ -577,7 +577,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     }
     const provider = yield* definition.providerOf(row)
     const status = yield* provider.status(row.binding).pipe(
-      Effect.tapError((error) => Effect.logWarning("The sandbox status is unknown", error)),
+      Effect.tapError((error) => Effect.logWarning("The machine status is unknown", error)),
       Effect.option,
     )
     if (Option.isNone(status)) return
@@ -705,7 +705,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       Effect.flatMap((traffic) => updateNetwork(binding, { egressTraffic: traffic, hosts: applied })),
       Effect.andThen(update(row.id, { network_hosts: hosts })),
       // oxlint-disable-next-line ren/no-comments -- Kept until its wake replaces the machine.
-      Effect.catchTag("SandboxEgress.ForwardUnavailable", () => Effect.void),
+      Effect.catchTag("MachineEgress.ForwardUnavailable", () => Effect.void),
       Effect.catch((error) => Effect.logWarning(`${noun} ${row.id} did not get its new host list`, error)),
       annotate(row),
     )

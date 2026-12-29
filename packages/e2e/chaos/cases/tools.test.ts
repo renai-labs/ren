@@ -16,32 +16,32 @@ import { Stack } from "../lib/stack.js"
 import { Wait } from "../lib/wait.js"
 
 describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's dispatcher", () => {
-  const lane: { stack?: Stack.Instance; environment?: Stack.Hand } = {}
+  const lane: { stack?: Stack.Instance; hand?: Stack.Hand } = {}
 
   const current = () => {
-    if (!lane.stack || !lane.environment) throw new Error("the stack did not start")
-    return { stack: lane.stack, environment: lane.environment }
+    if (!lane.stack || !lane.hand) throw new Error("the stack did not start")
+    return { stack: lane.stack, hand: lane.hand }
   }
 
   beforeAll(async () => {
     lane.stack = await Stack.start()
-    lane.environment = await lane.stack.environment("tools")
+    lane.hand = await lane.stack.hand("tools")
   }, 180_000)
 
   afterAll(() => lane.stack?.dispose())
 
   const attached = (options: { readonly interactive?: boolean } = {}) =>
-    current().stack.session({ environment: current().environment, start: options })
+    current().stack.session({ hand: current().hand, start: options })
 
   const operationsSince = (from: number) =>
     current()
-      .environment.proxy.seen.slice(from)
+      .hand.proxy.seen.slice(from)
       .map((entry) => entry.operation)
 
   const read = async (sessionId: string, name: string) =>
-    (await current().environment.instance.observe(["cat", `${sessionId}/${name}`])).stdout
+    (await current().hand.instance.observe(["cat", `${sessionId}/${name}`])).stdout
 
-  test("patch, which OpenCode offers to GPT models in place of edit and write, adds, updates and deletes files on the environment", async () => {
+  test("patch, which OpenCode offers to GPT models in place of edit and write, adds, updates and deletes files on the hand", async () => {
     const stack = current().stack
     const endpoint = stack.access().endpoints[0]
     if (!endpoint) throw new Error("the access has no endpoint")
@@ -55,11 +55,11 @@ describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's disp
     stack.provider.modelInfo.set([...StubModel.defaultModels, StubModel.modelEntry(endpoint.id, gpt.id)])
     const session = await stack.session({
       models: { endpoints: [{ ...endpoint, models: [...endpoint.models, gpt] }] },
-      environment: current().environment,
+      hand: current().hand,
       start: { model: { endpointId: endpoint.id, modelId: gpt.id } },
     })
     const stem = crypto.randomUUID().slice(0, 8)
-    await current().environment.instance.observe([
+    await current().hand.instance.observe([
       "sh",
       "-c",
       `mkdir -p ${session.sessionId} && cd ${session.sessionId} && printf 'one\\ntwo\\n' > update-${stem}.txt; printf 'x\\n' > delete-${stem}.txt`,
@@ -83,8 +83,7 @@ describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's disp
     expect(await read(session.sessionId, `add-${stem}.txt`)).toBe("added\n")
     expect(await read(session.sessionId, `update-${stem}.txt`)).toBe("one\nthree\n")
     expect(
-      (await current().environment.instance.observe(["test", "-e", `${session.sessionId}/delete-${stem}.txt`]))
-        .exitCode,
+      (await current().hand.instance.observe(["test", "-e", `${session.sessionId}/delete-${stem}.txt`])).exitCode,
     ).not.toBe(0)
   })
 
@@ -96,7 +95,7 @@ describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's disp
       list_mcp_resources: {},
       read_mcp_resource: { server: "missing", uri: "missing://resource" },
     }
-    const from = current().environment.proxy.seen.length
+    const from = current().hand.proxy.seen.length
     const probe = await session.turn([ModelProvider.text("which tools")])
     const offered = (await probe.script.called(1)).tools.filter((tool) => inputs[tool] !== undefined)
     await session.settled()
@@ -128,24 +127,24 @@ describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's disp
     "a paused container ends a running shell call in its time limit, and stops the command once it runs again",
     async () => {
       const stack = current().stack
-      const environment = await stack.dockerEnvironment("paused")
-      const session = await stack.session({ environment })
+      const hand = await stack.dockerHand("paused")
+      const session = await stack.session({ hand })
       const marker = `paused-${crypto.randomUUID().slice(0, 8)}`
       const turn = await session.turn([
         ModelProvider.tool("shell", { command: `echo started; sleep 300; echo ${marker}` }),
         ModelProvider.text("ok"),
       ])
       await Wait.until("the command to start in the container", 60_000, async () =>
-        (await environment.instance.observe(["pgrep", "-f", marker])).exitCode === 0 ? true : undefined,
+        (await hand.instance.observe(["pgrep", "-f", marker])).exitCode === 0 ? true : undefined,
       )
-      await environment.instance.freeze()
+      await hand.instance.freeze()
       const started = Date.now()
       const result = (await turn.script.called(2, 120_000)).toolResults
       expect(Date.now() - started).toBeLessThan(75_000)
       expect(result).toContain("did not finish")
-      await environment.instance.thaw()
+      await hand.instance.thaw()
       await Wait.until("the executor to stop the command", 90_000, async () =>
-        (await environment.instance.observe(["pgrep", "-f", marker])).exitCode !== 0 ? true : undefined,
+        (await hand.instance.observe(["pgrep", "-f", marker])).exitCode !== 0 ? true : undefined,
       )
       await session.settled()
     },
@@ -156,9 +155,9 @@ describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's disp
     "grep on a container with no rg fails the tool call with a clear cause",
     async () => {
       const stack = current().stack
-      const environment = await stack.dockerEnvironment("no-rg")
-      await environment.container.asRoot(["rm", "-f", "/usr/bin/rg"])
-      const session = await stack.session({ environment })
+      const hand = await stack.dockerHand("no-rg")
+      await hand.container.asRoot(["rm", "-f", "/usr/bin/rg"])
+      const session = await stack.session({ hand })
       const turn = await session.turn([ModelProvider.tool("grep", { pattern: "needle" }), ModelProvider.text("ok")])
       const result = (await turn.script.called(2, 120_000)).toolResults
       expect(result).toContain("ripgrep execution failed")
@@ -170,14 +169,12 @@ describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's disp
   test.skipIf(Platform.docker !== undefined)(
     "a script for zsh runs in the default shell of a Debian container that has no zsh",
     async () => {
-      const environment = await current().stack.dockerEnvironment("no-zsh")
-      expect((await environment.instance.observe(["sh", "-c", "command -v zsh || echo none"])).stdout.trim()).toBe(
-        "none",
-      )
+      const hand = await current().stack.dockerHand("no-zsh")
+      expect((await hand.instance.observe(["sh", "-c", "command -v zsh || echo none"])).stdout.trim()).toBe("none")
       const sessionId = Session.ID.create()
       const access = await ExecutorAdapter.access({
-        url: environment.proxy.url,
-        environmentId: environment.instance.environmentId,
+        url: hand.proxy.url,
+        machineId: hand.instance.machineId,
         brain: Brain.ofSession(sessionId),
         directory: `/workspace/${sessionId}`,
       })

@@ -1,6 +1,6 @@
 import { HandProvider } from "../src/hand-provider.js"
 import { FetchHttpClient } from "effect/http"
-import { SandboxEgress } from "../src/sandbox-egress.js"
+import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
 import { Bundles } from "../src/bundles.js"
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
@@ -14,6 +14,7 @@ import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
@@ -62,24 +63,24 @@ const models = Layer.succeed(
 )
 
 // oxlint-disable-next-line ren/no-comments -- Every test machine's executor runs in this process and works in one folder, so Ren's ENVIRONMENT_DIRECTORY names a real path on each of them.
-const remote = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-remote-")))
+const remote = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-remote-")))
 
 interface Machine {
-  readonly serve: (environmentId: Hand.ID) => Promise<string>
+  readonly serve: (machineId: Machine.ID) => Promise<string>
   readonly dispose: () => Promise<void>
 }
 
 const machine = (publicKeys?: readonly [Signature.PublicKey, ...Array<Signature.PublicKey>]): Machine => {
-  const served = new Map<Hand.ID, { readonly url: Promise<string>; readonly dispose: () => Promise<void> }>()
+  const served = new Map<Machine.ID, { readonly url: Promise<string>; readonly dispose: () => Promise<void> }>()
   return {
-    serve: (environmentId) => {
-      const found = served.get(environmentId)
+    serve: (machineId) => {
+      const found = served.get(machineId)
       if (found) return found.url
       const runtime = ManagedRuntime.make(
-        TestHand.layer({ environmentId, workspace: remote, ...(publicKeys && { publicKeys }) }),
+        TestHand.layer({ machineId, workspace: remote, ...(publicKeys && { publicKeys }) }),
       )
       const url = runtime.runPromise(TestHand.url)
-      served.set(environmentId, { url, dispose: () => runtime.dispose() })
+      served.set(machineId, { url, dispose: () => runtime.dispose() })
       return url
     },
     dispose: async () => {
@@ -94,7 +95,7 @@ interface CoreConfig {
 }
 
 const database = ManagedRuntime.make(Testing.layer)
-const placed = new Map<Hand.ID, Machine>()
+const placed = new Map<Machine.ID, Machine>()
 const disposed = new Set<Machine>()
 const issued: Array<string> = []
 const port = await Effect.runPromise(Host.freePort)
@@ -108,15 +109,15 @@ const dispose = async (each: Machine) => {
 const stackOf = async (config: CoreConfig) => {
   const probe = await Effect.runPromise(
     TestProvider.make({
-      place: (environmentId) => {
-        placed.set(environmentId, config.target)
-        return Effect.promise(() => config.target.serve(environmentId)).pipe(Effect.map((url) => ({ url })))
+      place: (machineId) => {
+        placed.set(machineId, config.target)
+        return Effect.promise(() => config.target.serve(machineId)).pipe(Effect.map((url) => ({ url })))
       },
-      endpoint: (environmentId) => {
-        const on = placed.get(environmentId)
+      endpoint: (machineId) => {
+        const on = placed.get(machineId)
         return !on || disposed.has(on)
-          ? Effect.fail(new MachineProvider.Gone({ message: `the machine of environment ${environmentId} is gone` }))
-          : Effect.promise(() => on.serve(environmentId)).pipe(Effect.map((url) => ({ url })))
+          ? Effect.fail(new MachineProvider.Gone({ message: `the machine of environment ${machineId} is gone` }))
+          : Effect.promise(() => on.serve(machineId)).pipe(Effect.map((url) => ({ url })))
       },
     }),
   )
@@ -130,9 +131,9 @@ const stackOf = async (config: CoreConfig) => {
       ...(config.keys && { ENVIRONMENT_KEYS: encodedKeys(config.keys) }),
     },
     models,
-    environments: Hands.layer
+    hands: Hands.layer
       .pipe(Layer.provide(DurableRunner.layerMemory))
-      .pipe(Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]))
+      .pipe(Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]))
       .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
       .pipe(Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)]))),
   }).pipe(
@@ -289,12 +290,12 @@ const crashBrain = async () => {
   await answers(brain.url)
 }
 
-describe("environments of chats on a local sandbox brain", () => {
+describe("hands of chats on a local sandbox brain", () => {
   beforeAll(async () => {
     organizationId = await database.runPromise(Seed.organization())
     await database.runPromise(Seed.ren())
     await database.runPromise(
-      Seed.environmentTemplate(organizationId, { id: environmentTemplateId, sessionsPerEnvironment: 1 }),
+      Seed.machineTemplate(organizationId, { id: environmentTemplateId, sessionsPerEnvironment: 1 }),
     )
     spaceId = await database.runPromise(Seed.team(organizationId))
     await database.runPromise(
@@ -320,20 +321,20 @@ describe("environments of chats on a local sandbox brain", () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  test("a chat in a space with a remote hand runs its commands on its environment, in its own folder", async () => {
+  test("a chat in a space with a remote hand runs its commands on its hand, in its own folder", async () => {
     const templated = stub.script(shell("pwd"))
     const templatedId = await start({ first: templated })
     expect(lastToolResult(await templated.called(2))).toContain(join(remote, templatedId))
   })
 
-  test.todo("a turn longer than the environment token's lifetime continues, with new tokens from the Ren API (hangs: a command over about 3 s on a hand reached without the egress never returns)", async () => {
+  test.todo("a turn longer than the hand token's lifetime continues, with new tokens from the Ren API (hangs: a command over about 3 s on a hand reached without the egress never returns)", async () => {
     const sessionId = await started()
     const before = issued.length
     expect(await turn(sessionId, "sleep 30; echo outlived")).toBe(JSON.stringify("outlived\n"))
     expect(issued.length - before).toBeGreaterThanOrEqual(1)
   })
 
-  test("two chats on one environment machine keep their folders apart", async () => {
+  test("two chats on one hand machine keep their folders apart", async () => {
     const one = await started()
     const two = await started()
     await turn(one, "echo one > mine.txt")
@@ -341,7 +342,7 @@ describe("environments of chats on a local sandbox brain", () => {
     expect(await Bun.file(join(remote, one, "mine.txt")).text()).toBe("one\n")
   })
 
-  test.todo("after a brain crash and a Ren restart a chat reaches the same environment and folder (fails at times: the first environment access after a Ren restart gets a transport error on a hand reached without the egress)", async () => {
+  test.todo("after a brain crash and a Ren restart a chat reaches the same hand and folder (fails at times: the first hand access after a Ren restart gets a transport error on a hand reached without the egress)", async () => {
     const sessionId = await started()
     await turn(sessionId, "echo kept > kept.txt")
     await crashBrain()
@@ -349,12 +350,12 @@ describe("environments of chats on a local sandbox brain", () => {
     expect(await turn(sessionId, "cat kept.txt")).toBe(JSON.stringify("kept\n"))
   })
 
-  test("a Ren restarted between an environment token and its refresh gives the refresh", async () => {
+  test("a Ren restarted between a hand token and its refresh gives the refresh", async () => {
     const sessionId = await started()
     expect(await turn(sessionId, "echo first")).toBe(JSON.stringify("first\n"))
     await restartRen(ren.current)
     const before = issued.length
-    // ast-grep-ignore: no-test-sleep -- the real 20-second environment token must reach its refresh window
+    // ast-grep-ignore: no-test-sleep -- the real 20-second hand token must reach its refresh window
     await Bun.sleep(15_000)
     expect(await turn(sessionId, "echo refreshed")).toBe(JSON.stringify("refreshed\n"))
     expect(issued.length - before).toBeGreaterThanOrEqual(1)
@@ -401,7 +402,7 @@ describe("environments of chats on a local sandbox brain", () => {
     await Promise.all([dispose(knowing), dispose(old)])
   })
 
-  test("no environment token issued in this suite is in the brain's logs or a model request", async () => {
+  test("no hand token issued in this suite is in the brain's logs or a model request", async () => {
     const logs = await Bun.file(join(await home(), ".ren", "brain.log")).text()
     const requests = JSON.stringify(stub.calls.map((call) => call.body))
     expect(issued.length).toBeGreaterThan(0)

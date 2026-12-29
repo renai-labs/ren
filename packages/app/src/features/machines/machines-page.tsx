@@ -32,7 +32,7 @@ import { Search } from "@ren/schema/search"
 import { RouterContext } from "../../lib/router-context.js"
 import { Machines } from "../../lib/machines.js"
 import { ConfigFields } from "./config-fields.js"
-import { type Draft, EnvironmentForm } from "./environment-form.js"
+import { type Draft, MachineForm } from "./machine-form.js"
 
 const refreshEvery = 5000
 
@@ -68,7 +68,7 @@ function NetworkingFields(props: {
             props.onChange(
               on
                 ? { type: "limited", allowPackageManagers: true, allowMcpServers: true, allowedHosts: [] }
-                : EnvironmentForm.unrestricted,
+                : MachineForm.unrestricted,
             )
           }
         />
@@ -120,12 +120,12 @@ function TemplateDialog(props: {
   const { api } = RouterContext.useRouterContext()
   const create = useMutation(api["environment-template"].create.mutationOptions())
   const update = useMutation(api["environment-template"].update.mutationOptions())
-  const [draft, setDraft] = useState<Draft>(() => EnvironmentForm.draftOf(props.template, props.providers))
+  const [draft, setDraft] = useState<Draft>(() => MachineForm.draftOf(props.template, props.providers))
   const [error, setError] = useState("")
   const provider = props.providers.find((each) => each.id === draft.provider)
   const pending = create.isPending || update.isPending
-  const networking = EnvironmentForm.cleanedNetworking(draft.networking)
-  const config = EnvironmentForm.cleaned(draft.config)
+  const networking = MachineForm.cleanedNetworking(draft.networking)
+  const config = MachineForm.cleaned(draft.config)
   const save = () =>
     props.template
       ? update.mutateAsync({
@@ -182,7 +182,7 @@ function TemplateDialog(props: {
                   options={props.providers.map((each) => ({ value: each.id, label: each.title }))}
                   value={draft.provider}
                   onChange={(chosen) =>
-                    setDraft({ ...draft, provider: chosen, config: {}, networking: EnvironmentForm.unrestricted })
+                    setDraft({ ...draft, provider: chosen, config: {}, networking: MachineForm.unrestricted })
                   }
                   className="w-full"
                 />
@@ -337,7 +337,7 @@ function ShutdownSpacesDialog(props: {
   )
 }
 
-export function EnvironmentsSettingsPage() {
+export function MachinesSettingsPage() {
   const { api, client } = RouterContext.useRouterContext()
   const providers = useQuery(api.environmentProvider.list.queryOptions())
   const templates = useQuery({

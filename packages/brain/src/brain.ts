@@ -62,7 +62,7 @@ export class Activity extends Context.Service<
     readonly configuring: Semaphore.Semaphore
     readonly closedIdle: Ref.Ref<boolean>
     readonly pulledAt: Ref.Ref<Option.Option<DateTime.Utc>>
-    // oxlint-disable-next-line ren/no-comments -- The chats whose files or diff a person asked for since the last pull: Ren keeps their place on their hands.
+    // oxlint-disable-next-line ren/no-comments -- The chats whose files or diff a person asked for since the last pull: Ren keeps their reservations on their hands.
     readonly touched: Ref.Ref<ReadonlySet<string>>
     readonly inFlight: Ref.Ref<ReadonlyArray<Session.ID>>
   }

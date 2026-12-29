@@ -9,7 +9,7 @@ import { TestHand } from "@ren/executor/testing"
 import type { PullChat } from "@ren/brain-api/ren-api"
 import { Brain } from "@ren/schema/brain"
 import type { Drive } from "@ren/schema/drive"
-import type { Hand } from "@ren/schema/hand"
+import type { Machine } from "@ren/schema/machine"
 import type { Reference } from "@ren/schema/reference"
 import type { Settings } from "@ren/schema/settings"
 import { Session } from "@ren/schema/session"
@@ -31,7 +31,7 @@ import type { StubModel } from "./stub-model.js"
 
 export interface Place {
   readonly url: string | URL
-  readonly environmentId: Hand.ID
+  readonly machineId: Machine.ID
   readonly directoryOf: (sessionId: string) => string
 }
 
@@ -51,7 +51,7 @@ export const open = Effect.fnUntraced(function* (
   const sessionId = options.restore ? options.restore.chat.id : Session.ID.create()
   const context = yield* Layer.build(TestAccess.memory(new Map()))
   const memory = Context.get(context, TestAccess.Memory)
-  const environments = Context.get(
+  const hands = Context.get(
     yield* Layer.build(
       HandConnections.layer.pipe(Layer.provide(Layer.succeedContext(context)), Layer.provide(FetchHttpClient.layer)),
     ),
@@ -74,11 +74,11 @@ export const open = Effect.fnUntraced(function* (
           models: { fetch: false },
           fs: { filewatcher: false, fff: false },
         },
-        [...replacements, ...RenWorkspaceDriver.replacements(environments)],
+        [...replacements, ...RenWorkspaceDriver.replacements(hands)],
       ).pipe(Layer.provide(HttpServer.layerServices)),
     endpoints,
     () => Effect.succeedNone,
-    Option.some(environments),
+    Option.some(hands),
     {
       saved: Option.some(settings.saved),
       directoryOf: place.directoryOf,
@@ -92,7 +92,7 @@ export const open = Effect.fnUntraced(function* (
   const accessOf = (generation: number) =>
     TestHand.access({
       url: String(place.url),
-      environmentId: place.environmentId,
+      machineId: place.machineId,
       brain: Brain.ofSession(sessionId),
       directory,
       generation,

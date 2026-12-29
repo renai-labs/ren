@@ -146,7 +146,7 @@ export const make = (input: {
             Effect.timeout(answersWithin),
             Effect.provide(FetchHttpClient.layer),
           )
-        const onEnvironment = <A, E>(use: (client: HandClient.Client) => Effect.Effect<A, E>) =>
+        const onHand = <A, E>(use: (client: HandClient.Client) => Effect.Effect<A, E>) =>
           Effect.gen(function* () {
             const connections = Option.filter(input.connections, () => Boolean(workspaceID))
             if (Option.isNone(connections))
@@ -178,7 +178,7 @@ export const make = (input: {
             )
             const directory = source.directory
             if (Predicate.isNotUndefined(directory))
-              yield* onEnvironment((client) =>
+              yield* onHand((client) =>
                 client["files.pack"]({
                   path: resolve(folder, directory),
                   url: upload.url,
@@ -267,7 +267,7 @@ export const make = (input: {
                 const archive = yield* call(args.id, (client, id) =>
                   client.artifacts["artifacts.download"]({ params: { id } }),
                 )
-                yield* onEnvironment((client) =>
+                yield* onHand((client) =>
                   Effect.gen(function* () {
                     const found = yield* client["files.stat"]({ path }).pipe(Effect.option)
                     if (Option.isSome(found))

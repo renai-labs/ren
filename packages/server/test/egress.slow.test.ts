@@ -30,7 +30,7 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import { TestHand } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Signature } from "@ren/schema/signature"
 import { Database } from "@ren/db/database"
@@ -720,7 +720,7 @@ const behindEgress = Effect.fnUntraced(function* (github: TestGitHub.Instance) {
     { preconnect: fetch.preconnect },
   )
   const directory = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-executor-"))))
-  const environmentId = Hand.ID.create()
+  const machineId = Machine.ID.create()
   const executorPort = EgressHarness.freePort()
   const executor = yield* Effect.acquireRelease(
     Effect.sync(() =>
@@ -729,7 +729,7 @@ const behindEgress = Effect.fnUntraced(function* (github: TestGitHub.Instance) {
           ...process.env,
           PORT: String(executorPort),
           EXECUTOR_HOST: "127.0.0.1",
-          EXECUTOR_ENVIRONMENT_ID: environmentId,
+          EXECUTOR_ENVIRONMENT_ID: machineId,
           EXECUTOR_WORKSPACE: directory,
           ENVIRONMENT_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)([TestHand.keys.publicKey]),
           HTTP_PROXY: proxy,
@@ -748,7 +748,7 @@ const behindEgress = Effect.fnUntraced(function* (github: TestGitHub.Instance) {
   const sessionId = Session.ID.create()
   const access = yield* TestHand.access({
     url: `http://127.0.0.1:${executorPort}`,
-    environmentId,
+    machineId,
     brain: Brain.ofSession(sessionId),
     directory: join(directory, sessionId),
   })

@@ -214,7 +214,7 @@ const server = Bun.spawn(["bun", "run", "src/main.ts"], {
     LOCAL_BRAIN_ROOT: path.join(realpathSync(os.tmpdir()), `${name}-brains`),
     LOCAL_BRAIN_OWNER: String(process.pid),
     REN_URL: serverURL,
-    // oxlint-disable-next-line ren/no-comments -- A brain's start signs its environment's executor variables, also when it has no environment.
+    // oxlint-disable-next-line ren/no-comments -- A brain's start signs its hand's executor variables, also when it has no hand.
     ENVIRONMENT_KEYS: JSON.stringify([
       {
         id: TestHand.keys.privateKey.id,

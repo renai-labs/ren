@@ -250,7 +250,7 @@ const harnessed = Effect.map(
       Effect.flatMap(Brain.acquire, use).pipe(Effect.scoped, Effect.provide(context)),
 )
 
-// oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its place on its hand.
+// oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its reservation on its hand.
 const touching = Effect.map(
   Effect.service(Brain.Activity),
   (activity) => (sessionId: string) => Ref.update(activity.touched, (all) => new Set([...all, sessionId])),

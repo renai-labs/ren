@@ -1,9 +1,23 @@
 export * as Executor from "./executor.js"
 
-import type { HandApi } from "@ren/hand-api/hand-api"
+import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { Forwarder } from "@ren/hand-api/forwarder"
+import { HandApi } from "@ren/hand-api/hand-api"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Brain } from "@ren/schema/brain"
-import { Context, type Effect, type Stream } from "effect"
+import { Machine } from "@ren/schema/machine"
+import { Config, Context, Duration, Effect, Layer, Option, Schedule, type Stream } from "effect"
+import { ChildProcessSpawner } from "effect/process"
+import { constants } from "node:fs"
+import { access, realpath } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import manifest from "../package.json"
+import { Archive } from "./archive.js"
+import { Drives } from "./drives.js"
+import { Files } from "./files.js"
+import { Processes } from "./processes.js"
+import { Setup } from "./setup.js"
 
 export interface Interface {
   readonly hello: HandApi.Hello
@@ -68,3 +82,82 @@ export interface Interface {
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/executor/Executor") {}
+
+const relayEvery = Duration.seconds(30)
+
+export const layer = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const config = yield* Config.all({
+      machineId: Config.schema(Machine.ID, ExecutorVariables.machineId),
+      workspaceDirectory: Config.String("EXECUTOR_WORKSPACE").pipe(Config.withDefault(process.cwd())),
+      shell: Config.option(Config.String("SHELL")),
+      hidden: Config.String(ExecutorVariables.hidden).pipe(Config.withDefault("")),
+      setupDirectory: Config.String("EXECUTOR_SETUP_DIRECTORY").pipe(Config.withDefault(join(tmpdir(), "ren-setup"))),
+      forwarderFolder: Config.option(Config.String("REN_FORWARD_DIR")),
+    })
+    // oxlint-disable-next-line ren/no-comments -- A remote hand's list changes at its next command.
+    const writeDecryptList = (list: HandApi.SpawnInput["decryptList"]) =>
+      Option.isSome(config.forwarderFolder) && list
+        ? Forwarder.writeDecryptList(config.forwarderFolder.value, list)
+        : Effect.void
+    const hidden = new Set([ExecutorVariables.hidden, ...config.hidden.split(",")])
+    const visible = () =>
+      Object.fromEntries(
+        Object.keys(process.env).flatMap((name) => {
+          const value = process.env[name]
+          return typeof value === "string" && !hidden.has(name) ? [[name, value]] : []
+        }),
+      )
+    const workspace = yield* Effect.promise(() => realpath(resolve(config.workspaceDirectory)))
+    const shells = yield* Effect.filter(
+      [
+        ...new Set(
+          [
+            Option.getOrUndefined(config.shell),
+            "/bin/bash",
+            "/usr/bin/bash",
+            "/bin/zsh",
+            "/usr/bin/zsh",
+            "/bin/dash",
+            "/bin/sh",
+          ].filter((candidate): candidate is string => Boolean(candidate)),
+        ),
+      ],
+      (candidate) =>
+        Effect.promise(() =>
+          access(candidate, constants.X_OK).then(
+            () => true,
+            () => false,
+          ),
+        ),
+    )
+    const processes = yield* Processes.make({ workspace, variables: visible, writeDecryptList })
+
+    if (Option.isSome(config.forwarderFolder))
+      yield* Forwarder.relayEvents(config.forwarderFolder.value).pipe(
+        Effect.repeat(Schedule.spaced(relayEvery)),
+        Effect.withErrorReporting,
+        Effect.forkScoped,
+      )
+
+    return Service.of({
+      hello: {
+        protocol: HandApi.protocol,
+        version: manifest.version,
+        machineId: config.machineId,
+        os: process.platform,
+        arch: process.arch,
+        shells,
+        mount: yield* Drives.canMount,
+      },
+      ...processes,
+      ...Files.make(workspace),
+      unpack: Archive.unpack(workspace),
+      pack: Archive.pack(workspace),
+      ...Drives.make(workspace),
+      setup: Setup.make({ spawner, workspace, directory: config.setupDirectory, variables: visible }),
+    })
+  }),
+)
