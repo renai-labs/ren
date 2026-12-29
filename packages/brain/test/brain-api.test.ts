@@ -697,7 +697,7 @@ test.todo("an endpoint's base URL and key changed during a turn reach the next m
   ))
 
 it.live(
-  "the cell keeps a ren-host-token only when it expires later than the stored token, and model refresh sends the kept token",
+  "the brain keeps a ren-host-token only when it expires later than the stored token, and model refresh sends the kept token",
   () =>
     Effect.gen(function* () {
       const brain = yield* BrainTest.Service
@@ -724,7 +724,7 @@ it.live(
     }),
 )
 
-it.live("a push to a cell whose host token expired gives it Ren's new token and starts its pull (HR17)", () =>
+it.live("a push to a brain whose host token expired gives it Ren's new token and starts its pull (HR17)", () =>
   Effect.gen(function* () {
     const brain = yield* BrainTest.Service
     const expired = yield* Effect.promise(() => FakeRen.hostToken(TestToken.brain, -60))

@@ -9,11 +9,11 @@ End-to-end tests across server, client, CLI and app (Playwright), and the chaos 
 
 ## What does not
 
-- Unit and focused regression tests. Those live in each package's `test/` directory, beside the code they protect. The executor, brain, cell and core suites own executor behaviour, environment connections, turns, alarms, leases, crash recovery and model refresh, including the cell on real workerd.
+- Unit and focused regression tests. Those live in each package's `test/` directory, beside the code they protect. The executor, brain, cell and core suites own executor behaviour, environment connections, turns, alarms, leases, crash recovery and model refresh, including the brain on real workerd.
 
 ## Dependencies
 
-Any package, test-only. Chaos reuses `@ren/brain/testing` (`Wrangler`, `TestCell`, `Shared`, `TestToken`) and `@ren/executor/testing` (`TestHand` keys), and runs the production cell Worker with `REN_URL` set to the test issuer, which also answers the Ren Host API's `environments.access` and `host.refresh` for the environment each session was placed on. The issuer keeps no sessions: it answers the sync checkpoints and restore with no sessions, and refuses each upload. The real-stack cases run the real Ren server with Postgres instead, so sessions sync and restore there.
+Any package, test-only. Chaos reuses `@ren/brain/testing` (`Wrangler`, `TestBrain`, `Shared`, `TestToken`) and `@ren/executor/testing` (`TestHand` keys), and runs the production cell Worker with `REN_URL` set to the test issuer, which also answers the Ren Host API's `environments.access` and `host.refresh` for the environment each session was placed on. The issuer keeps no sessions: it answers the sync checkpoints and restore with no sessions, and refuses each upload. The real-stack cases run the real Ren server with Postgres instead, so sessions sync and restore there.
 
 ## Two runners
 
@@ -38,11 +38,11 @@ Playwright's `testDir` is `./tests`, and `bunfig.toml` sets the Bun test root to
 chaos/
   cases/         plain bun:test files, named by behaviour
   lib/
-    stack.ts     one local lane: control server, model provider, test issuer, Wrangler cell, executors
-    control.ts   GET /environments/:id and the /environments/changes long poll the cell reads
+    stack.ts     one local lane: control server, model provider, test issuer, Wrangler brain, executors
+    control.ts   GET /environments/:id and the /environments/changes long poll the brain reads
     faults/      the fault proxy that sits on every link
     adapters/    executor (local process, Docker), E2B, Cloudflare
-    drivers/     Hand API client, Brain API and OpenCode session driver over TestCell
+    drivers/     Hand API client, Brain API and OpenCode session driver over TestBrain
     provider/    scripted model provider, test issuer, live model selection,
                  and the chaos environment providers that read the lane's containers from a file
     server-main.ts  the Ren server with the chaos environment providers in place of Docker

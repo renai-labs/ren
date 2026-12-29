@@ -5,7 +5,7 @@ import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } fr
 import { DateTime, Duration, Effect, Layer, Option, type Scope } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
-import { Cell } from "./cell.js"
+import { Brain } from "./brain.js"
 import { CodeUpdate } from "./code-update.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
@@ -18,8 +18,8 @@ import { Restore } from "./restore.js"
 import { Sync } from "./sync.js"
 
 type Services =
-  | Cell.Info
-  | Cell.Activity
+  | Brain.Info
+  | Brain.Activity
   | Harness.Service
   | ModelStore.Service
   | ModelCatalog.Service
@@ -38,7 +38,7 @@ export const owns = (pathname: string) => pathname === prefix || pathname.starts
 // oxlint-disable-next-line ren/no-comments -- A brain without a valid host token or without a model list pulls and reads the models at once, then answers.
 const check = Effect.gen(function* () {
   const models = yield* ModelCatalog.Service
-  const info = yield* Cell.Info
+  const info = yield* Brain.Info
   const hostToken = yield* HostToken.Service
   if (info.vars.REN_URL && !(yield* hostToken.isValid))
     return Option.some(new ModelsNotConfiguredError({ message: "The brain’s host token is missing or expired" }))
@@ -65,7 +65,7 @@ const configured = Effect.gen(function* () {
   if (Option.isNone(yield* check)) return
   const hotReload = yield* HotReload.Service
   yield* hotReload.pull
-  const harness = yield* Cell.acquire
+  const harness = yield* Brain.acquire
   yield* harness.refreshModels
   const again = yield* check
   if (Option.isSome(again)) return yield* again.value
@@ -99,7 +99,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
         handle(
           Effect.gen(function* () {
             yield* admitted
-            yield* Cell.holdInFlight(request.payload.sessionId)
+            yield* Brain.holdInFlight(request.payload.sessionId)
             const hotReload = yield* HotReload.Service
             yield* hotReload.pull
             yield* configured
@@ -113,7 +113,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
                   ),
                 ),
               )
-            const harness = yield* Cell.acquire
+            const harness = yield* Brain.acquire
             return yield* harness.start(request.payload)
           }),
         ),
@@ -122,7 +122,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
         handle(
           Effect.gen(function* () {
             yield* admitted
-            yield* Cell.holdInFlight(request.params.id)
+            yield* Brain.holdInFlight(request.params.id)
             const hotReload = yield* HotReload.Service
             yield* hotReload.pull
             yield* configured
@@ -136,7 +136,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
                   ),
                 ),
               )
-            const harness = yield* Cell.acquire
+            const harness = yield* Brain.acquire
             return yield* harness.send({ ...request.payload, sessionId: request.params.id })
           }),
         ),
@@ -144,7 +144,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
       .handle("brain.setModel", (request) =>
         handle(
           Effect.gen(function* () {
-            yield* Cell.holdInFlight(request.params.id)
+            yield* Brain.holdInFlight(request.params.id)
             yield* configured
             const restore = yield* Restore.Service
             yield* restore
@@ -156,7 +156,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
                   ),
                 ),
               )
-            const harness = yield* Cell.acquire
+            const harness = yield* Brain.acquire
             yield* harness.setModel(request.params.id, Option.fromNullishOr(request.payload.model))
           }),
         ),
@@ -220,18 +220,18 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
           }),
         ),
       )
-      .handle("brain.state", () => handle(Cell.state))
+      .handle("brain.state", () => handle(Brain.state))
   }),
 )
 
 export const layer = Layer.effect(
-  Cell.BrainRoutes,
+  Brain.Routes,
   Effect.gen(function* () {
     const app = yield* HttpRouter.toHttpEffect(
       HttpApiBuilder.layer(BrainApi).pipe(Layer.provide(handlers), Layer.provide(HttpServer.layerServices)),
     )
     const context = yield* Effect.context<Services>()
-    return Cell.BrainRoutes.of({
+    return Brain.Routes.of({
       owns,
       fetch: HttpEffect.toWebHandlerWith<Services, HttpServerRequest.HttpServerRequest | Scope.Scope>(context)(app),
     })

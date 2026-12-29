@@ -124,7 +124,7 @@ const setup = Effect.fnUntraced(function* () {
         Effect.gen(function* () {
           const expected = yield* local
           expect(yield* SyncTest.remote(id)).toEqual(expected)
-          return yield* Effect.die(new Error("Postgres did not become equal to the cell"))
+          return yield* Effect.die(new Error("Postgres did not become equal to the brain"))
         }),
       ),
     )
@@ -162,95 +162,95 @@ const status = Effect.fnUntraced(function* (proxy: Effect.Success<ReturnType<typ
   return Deferred.await(answered)
 })
 
-describe("cell sync", () => {
-  it.live("a turn, then flush: Postgres is equal to the cell", () =>
+describe("brain sync", () => {
+  it.live("a turn, then flush: Postgres is equal to the brain", () =>
     Effect.gen(function* () {
-      const cell = yield* setup()
-      yield* cell.create(`go ${stub.script().marker}`)
-      yield* cell.idle
-      expect(yield* cell.brain.flush(cell.id)).toEqual({ drained: true })
-      const expected = yield* cell.local
-      expect(yield* SyncTest.remote(cell.id)).toEqual(expected)
+      const subject = yield* setup()
+      yield* subject.create(`go ${stub.script().marker}`)
+      yield* subject.idle
+      expect(yield* subject.brain.flush(subject.id)).toEqual({ drained: true })
+      const expected = yield* subject.local
+      expect(yield* SyncTest.remote(subject.id)).toEqual(expected)
       expect(types(expected)).toEqual(["user", "assistant", "idle"])
     }),
   )
 
   it.live(
-    "stop the Ren server during a turn. Start it after the turn. Postgres becomes equal to the cell with no client request",
+    "stop the Ren server during a turn. Start it after the turn. Postgres becomes equal to the brain with no client request",
     () =>
       Effect.gen(function* () {
-        const cell = yield* setup()
+        const subject = yield* setup()
         const script = stub.script({ hold: true })
-        yield* cell.held(script)
-        yield* cell.create(`go ${script.marker}`)
+        yield* subject.held(script)
+        yield* subject.create(`go ${script.marker}`)
         yield* Effect.promise(() => script.called())
-        yield* Effect.promise(cell.proxy.down)
+        yield* Effect.promise(subject.proxy.down)
         script.release()
-        yield* cell.idle
-        expect(types(yield* SyncTest.remote(cell.id))).not.toContain("idle")
-        cell.proxy.up()
-        yield* cell.converged((rows) => types(rows).includes("idle"))
+        yield* subject.idle
+        expect(types(yield* SyncTest.remote(subject.id))).not.toContain("idle")
+        subject.proxy.up()
+        yield* subject.converged((rows) => types(rows).includes("idle"))
       }),
   )
 
   it.live(
-    "Ren cannot reach Postgres during a turn. After Postgres is back, Postgres becomes equal to the cell with no client request",
+    "Ren cannot reach Postgres during a turn. After Postgres is back, Postgres becomes equal to the brain with no client request",
     () =>
       Effect.gen(function* () {
-        const cell = yield* setup()
+        const subject = yield* setup()
         const allow = yield* connections
         const script = stub.script({ hold: true })
-        yield* cell.held(script)
-        yield* cell.create(`go ${script.marker}`)
+        yield* subject.held(script)
+        yield* subject.create(`go ${script.marker}`)
         yield* Effect.promise(() => script.called())
         yield* allow(false)
-        const refused = yield* status(cell.proxy, checkpoints)
+        const refused = yield* status(subject.proxy, checkpoints)
         script.release()
-        yield* cell.idle
+        yield* subject.idle
         expect(yield* refused).toBeGreaterThanOrEqual(500)
         yield* allow(true)
-        yield* cell.converged((rows) => types(rows).includes("idle"))
+        yield* subject.converged((rows) => types(rows).includes("idle"))
       }),
   )
 
-  it.live("kill the cell during a turn. Start it again. Postgres becomes equal to the cell", () =>
+  it.live("kill the brain during a turn. Start it again. Postgres becomes equal to the brain", () =>
     Effect.gen(function* () {
-      const cell = yield* setup()
+      const subject = yield* setup()
       const script = stub.script({ hold: true })
-      yield* cell.held(script)
-      yield* cell.create(`go ${script.marker}`)
+      yield* subject.held(script)
+      yield* subject.create(`go ${script.marker}`)
       yield* Effect.promise(() => script.called())
       yield* restart
       script.release()
-      yield* cell.converged((rows) => types(rows).includes("idle"))
+      yield* subject.converged((rows) => types(rows).includes("idle"))
     }),
   )
 
   it.live(
-    "kill the cell during a pass. Start it again. Postgres becomes equal to the cell, and a late batch of the old upload gets StaleUploadError",
+    "kill the brain during a pass. Start it again. Postgres becomes equal to the brain, and a late batch of the old upload gets StaleUploadError",
     () =>
       Effect.gen(function* () {
-        const cell = yield* setup()
-        yield* cell.create(`go ${stub.script().marker}`)
-        yield* cell.idle
-        yield* cell.converged()
+        const subject = yield* setup()
+        yield* subject.create(`go ${stub.script().marker}`)
+        yield* subject.idle
+        yield* subject.converged()
         const entered = yield* Deferred.make<void>()
         const held = Promise.withResolvers<void>()
         yield* Effect.addFinalizer(() => Effect.sync(held.resolve))
         const late = yield* Deferred.make<{ readonly status: number; readonly body: unknown }>()
-        cell.proxy.once({
-          match: (request) => request.path.startsWith(uploads(cell.id)) && request.path.endsWith("/messages"),
+        subject.proxy.once({
+          match: (request) => request.path.startsWith(uploads(subject.id)) && request.path.endsWith("/messages"),
           before: () => Effect.runPromise(Deferred.succeed(entered, undefined)).then(() => held.promise),
           after: async (response) =>
             Effect.runPromise(Deferred.succeed(late, { status: response.status, body: await response.json() })),
         })
-        yield* cell.driver.rename(cell.id, "Renamed")
+        yield* subject.driver.rename(subject.id, "Renamed")
         yield* Deferred.await(entered)
         yield* restart
-        const synced = yield* cell.converged((rows) => rows.sessions.every((session) => session.title === "Renamed"))
+        const synced = yield* subject.converged((rows) => rows.sessions.every((session) => session.title === "Renamed"))
         held.resolve()
         expect(yield* Deferred.await(late)).toMatchObject({ status: 409, body: { _tag: "StaleUploadError" } })
-        expect(yield* SyncTest.remote(cell.id)).toEqual(synced)
+        expect(yield* SyncTest.remote(subject.id)).toEqual(synced)
       }),
   )
 
@@ -258,17 +258,19 @@ describe("cell sync", () => {
     "a brain whose host token expired cannot sync, and the next call from Ren brings a token that completes it",
     () =>
       Effect.gen(function* () {
-        const cell = yield* setup()
-        yield* Seed.session(cell.owner, { sessionId: cell.id })
-        const expired = yield* hostToken(cell.brainId, cell.owner.organizationId, { exp: seconds(-120) })
+        const subject = yield* setup()
+        yield* Seed.session(subject.owner, { sessionId: subject.id })
+        const expired = yield* hostToken(subject.brainId, subject.owner.organizationId, { exp: seconds(-120) })
         const greeted = yield* Effect.promise(() =>
-          fetch(`${wrangler().url}/ren/state`, { headers: { authorization: cell.client, [hostTokenHeader]: expired } }),
+          fetch(`${wrangler().url}/ren/state`, {
+            headers: { authorization: subject.client, [hostTokenHeader]: expired },
+          }),
         )
         expect(greeted.status).toBe(200)
-        yield* cell.driver.create({ id: cell.id })
-        expect(yield* SyncTest.remote(cell.id)).toEqual({ sessions: [], messages: [] })
-        expect(yield* cell.brain.flush(cell.id)).toEqual({ drained: true })
-        expect(yield* SyncTest.remote(cell.id)).toEqual(yield* cell.local)
+        yield* subject.driver.create({ id: subject.id })
+        expect(yield* SyncTest.remote(subject.id)).toEqual({ sessions: [], messages: [] })
+        expect(yield* subject.brain.flush(subject.id)).toEqual({ drained: true })
+        expect(yield* SyncTest.remote(subject.id)).toEqual(yield* subject.local)
       }),
   )
 })

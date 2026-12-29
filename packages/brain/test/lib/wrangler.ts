@@ -4,7 +4,7 @@ import fs from "fs/promises"
 import os from "os"
 import path from "path"
 
-const cell = path.resolve(import.meta.dir, "../..")
+const brain = path.resolve(import.meta.dir, "../..")
 
 export interface Instance {
   readonly url: string
@@ -23,11 +23,11 @@ export const make = async (
   main = "src/durable-object/worker.ts",
 ): Promise<Instance> => {
   const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ren-wrangler-")))
-  const config = await Bun.file(path.join(cell, "wrangler.jsonc")).text()
+  const config = await Bun.file(path.join(brain, "wrangler.jsonc")).text()
   const configure = async (nextVars: Readonly<Record<string, string>>, nextMain: string) => {
     await Bun.write(
       path.join(project, "wrangler.jsonc"),
-      config.replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(cell, nextMain))),
+      config.replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(brain, nextMain))),
     )
     await Bun.write(
       path.join(project, ".dev.vars"),
@@ -63,7 +63,7 @@ export const make = async (
     const child = Bun.spawn(
       [
         "node",
-        path.join(cell, "node_modules/wrangler/wrangler-dist/cli.js"),
+        path.join(brain, "node_modules/wrangler/wrangler-dist/cli.js"),
         "dev",
         "--config",
         path.join(project, "wrangler.jsonc"),
@@ -78,7 +78,7 @@ export const make = async (
         path.join(project, "state"),
       ],
       {
-        cwd: cell,
+        cwd: brain,
         env: { ...process.env, WRANGLER_SEND_METRICS: "false", BROWSER: "none" },
         stdin: "ignore",
         stdout: "pipe",

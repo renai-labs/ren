@@ -3,7 +3,7 @@ import { ManagedRuntime, Schema } from "effect"
 import { Session } from "@ren/schema/session"
 import { FakeRen } from "./lib/ren.js"
 import { Shared } from "./lib/shared.js"
-import { TestCell } from "./lib/test-cell.js"
+import { TestBrain } from "./lib/test-brain.js"
 import { TestToken } from "./lib/token.js"
 
 setDefaultTimeout(30_000)
@@ -15,12 +15,12 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(() => runtime.dispose())
 const stub = Shared.stub()
-const idle = TestCell.idle
-const cell = () => TestCell.make(shared)
+const idle = TestBrain.idle
+const brain = () => TestBrain.make(shared)
 
-describe("cell contract", () => {
+describe("brain contract", () => {
   test("answers 401 without a token, to a malformed token and to a host token, with OpenCode's body", async () => {
-    const opened = await cell()
+    const opened = await brain()
     const headers = [
       {},
       { authorization: TestToken.basic("not-a-token") },
@@ -46,7 +46,7 @@ describe("cell contract", () => {
   })
 
   test("client tokens reach only the Chat API, with CORS; server tokens reach every path", async () => {
-    const opened = await cell()
+    const opened = await brain()
     const client = TestToken.basic(opened.client)
     const paths = [
       "/ren",
@@ -81,7 +81,7 @@ describe("cell contract", () => {
   })
 
   test("the worker bounds request bodies even without Content-Length", async () => {
-    const opened = await cell()
+    const opened = await brain()
     const state = { chunks: 0 }
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
@@ -104,7 +104,7 @@ describe("cell contract", () => {
   })
 
   test("the deployed Brain API creates, sends and reports the same host under server authorization", async () => {
-    const opened = await cell()
+    const opened = await brain()
     expect((await opened.models()).status).toBe(204)
     const initial = stub.script()
     const startedResponse = await opened.brain("/ren/sessions", {
@@ -134,10 +134,10 @@ describe("cell contract", () => {
   })
 
   test.skipIf(Shared.kind() === "bun")(
-    "two brain ids reach two separate cells: a session created in one is not in the other",
+    "two brain ids reach two separate brains: a session created in one is not in the other",
     async () => {
-      const first = await cell()
-      const second = await cell()
+      const first = await brain()
+      const second = await brain()
       await first.start()
       expect((await second.opencode.session.list()).data).toEqual([])
       await expect(second.opencode.session.get({ sessionID: first.id })).rejects.toMatchObject({
@@ -148,7 +148,7 @@ describe("cell contract", () => {
   )
 
   test("forwards the method, path, query and body of any route, and passes OpenCode's status codes and bodies through", async () => {
-    const opened = await cell()
+    const opened = await brain()
     await opened.start()
     await opened.opencode.session.create({ id: `${opened.id}_second` })
     const renamed = await opened.request(`/api/session/${opened.id}`, {
@@ -174,7 +174,7 @@ describe("cell contract", () => {
   })
 
   test("streams a session's events to a client token as they happen", async () => {
-    const opened = await cell()
+    const opened = await brain()
     const controller = new AbortController()
     const response = await fetch(`${shared.url}/chat/event`, {
       headers: { authorization: TestToken.basic(opened.client) },
@@ -195,7 +195,7 @@ describe("cell contract", () => {
   })
 
   test("an open event stream holds the harness until the client disconnects", async () => {
-    const opened = await cell()
+    const opened = await brain()
     const stream = await opened.stream()
     expect(await opened.state()).toMatchObject({ isOpen: true, holders: idle.holders + 1 })
     stream.close()
@@ -205,7 +205,7 @@ describe("cell contract", () => {
   test.skipIf(Shared.kind() === "bun")(
     "the idle alarm closes the harness with no alarm left, sync is drained, and a request after it sees the same sessions and messages",
     async () => {
-      const opened = await cell()
+      const opened = await brain()
       await opened.start()
       await opened.prompt(`remember ${stub.script().marker}`)
       await opened.opencode.experimental.session.wait({ sessionID: opened.id })

@@ -109,7 +109,7 @@ const mediaGateway = Effect.gen(function* () {
   return { calls, endpoints: [endpoint("key"), endpoint("subscription")] }
 })
 
-describe("settings in the cell", () => {
+describe("settings in the brain", () => {
   it.live("a gateway endpoint sends its callable model ID upstream under its registered name", () =>
     Effect.gen(function* () {
       const models: ReadonlyArray<Models.Endpoint> = [

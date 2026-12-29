@@ -24,15 +24,15 @@ const expectStatus = async (response: Response, status: number, label: string) =
     throw new Error(`${label} answered ${response.status}, not ${status}: ${await response.text()}`)
 }
 
-export const start = async (options: { readonly cellVars?: Readonly<Record<string, string>> } = {}) => {
+export const start = async (options: { readonly brainVars?: Readonly<Record<string, string>> } = {}) => {
   const provider = await ModelProvider.start()
   const providerProxy = await FaultProxy.make(new URL(provider.url).origin)
   const ren = FakeRen.start()
   const renProxy = await FaultProxy.make(ren.url)
   const baseUrl = `${providerProxy.url}/v1`
-  const cell = await Wrangler.make({ ...Shared.vars(baseUrl), REN_URL: renProxy.url, ...options.cellVars })
-  const forgetCell = Process.onInterrupt(cell.crash)
-  const cellProxy = await FaultProxy.make(cell.url)
+  const worker = await Wrangler.make({ ...Shared.vars(baseUrl), REN_URL: renProxy.url, ...options.brainVars })
+  const forgetWorker = Process.onInterrupt(worker.crash)
+  const brainProxy = await FaultProxy.make(worker.url)
   const brain = Brain.ID.create()
   const environments: Array<{ readonly instance: ExecutorAdapter.Instance; readonly proxy: FaultProxy.Instance }> = []
 
@@ -72,10 +72,10 @@ export const start = async (options: { readonly cellVars?: Readonly<Record<strin
     Shared.access({ stub: Shared.apiKey(key, expiresAtMs) }, baseUrl)
 
   const dispose = async () => {
-    forgetCell()
+    forgetWorker()
     await Promise.all(environments.map((entry) => Promise.all([entry.proxy.stop(), entry.instance.dispose()])))
-    await cellProxy.stop()
-    await cell.dispose()
+    await brainProxy.stop()
+    await worker.dispose()
     await Promise.all([providerProxy.stop(), renProxy.stop(), provider.stop(), ren.stop()])
   }
 
@@ -84,12 +84,12 @@ export const start = async (options: { readonly cellVars?: Readonly<Record<strin
     providerProxy,
     ren,
     renProxy,
-    cell,
-    cellProxy,
+    worker,
+    brainProxy,
     access,
     session: async (options: SessionOptions = {}) => {
       const driver = await SessionDriver.make(
-        { kind: "wrangler", url: cellProxy.url, ren, brain: Brain.ID.create },
+        { kind: "wrangler", url: brainProxy.url, ren, brain: Brain.ID.create },
         provider,
       )
       const sessionId = driver.sessionId
@@ -106,9 +106,9 @@ export const start = async (options: { readonly cellVars?: Readonly<Record<strin
       const container = await ExecutorAdapter.dockerContainer({ label })
       return { ...(await attach(container)), container }
     },
-    restartCell: async () => {
-      await cell.crash()
-      await cell.start()
+    restartBrain: async () => {
+      await worker.crash()
+      await worker.start()
     },
     dispose,
   }

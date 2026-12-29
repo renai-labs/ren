@@ -29,7 +29,7 @@ import { BrainRoutes } from "../brain-routes.js"
 import { BrainTelemetry } from "./brain-telemetry.js"
 import { BrainKeys } from "../brain-keys.js"
 import { BrainStorage } from "../brain-storage.js"
-import { Cell } from "../cell.js"
+import { Brain } from "../brain.js"
 import { Chat } from "../chat.js"
 import { CredentialEnv } from "../credential-env.js"
 import { ChatSettings } from "../chat-settings.js"
@@ -100,8 +100,8 @@ const reader = Effect.sync((): OpenCodeSync.Reader => {
 })
 
 const info = Layer.succeed(
-  Cell.Info,
-  Cell.Info.of({
+  Brain.Info,
+  Brain.Info.of({
     alarm: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
     brainId,
     generation: vars.REN_BRAIN_GENERATION,
@@ -125,7 +125,7 @@ const forwarderEvents = forwarderFolder
     )
   : Layer.empty
 
-const base = Layer.mergeAll(Cell.activityLayer, Cell.hostLayer, forwarderEvents).pipe(
+const base = Layer.mergeAll(Brain.activityLayer, Brain.servicesLayer, forwarderEvents).pipe(
   Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
   Layer.provideMerge(info),
   Layer.provide(decryptListWriter),
@@ -189,7 +189,7 @@ const boot = Effect.gen(function* () {
     .pipe(Scope.provide(scope))
   const health = yield* MachineHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
   yield* scheduler.job("health", health.pipe(Effect.as(interval))).pipe(Scope.provide(scope))
-  const activity = yield* Cell.Activity
+  const activity = yield* Brain.Activity
   // oxlint-disable-next-line ren/no-comments -- Until the first pull reaches Ren, the brain tries every second: Ren makes it ready only after one.
   yield* scheduler
     .job(
@@ -275,7 +275,7 @@ const handle = (request: Request): Promise<Response> => {
           generation: vars.REN_BRAIN_GENERATION,
         })
         if (checked instanceof Response) return checked
-        return yield* Cell.fetch(checked.request)
+        return yield* Brain.fetch(checked.request)
       }),
     )
     .then((response) => (isChat ? Entry.withCors(response) : response))

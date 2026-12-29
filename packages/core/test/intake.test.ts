@@ -148,7 +148,7 @@ describe("Intake", () => {
       expect(yield* ChannelFixture.accepted(1)).toMatchObject([
         { kind: "start", sessionId: item.sessionId, messageId: item.messageId },
       ])
-      expect((yield* ChannelFixture.Cell).accepted).toHaveLength(1)
+      expect((yield* ChannelFixture.FakeBrain).accepted).toHaveLength(1)
       expect(seen.outcomes).toEqual([
         { _tag: "started", sessionId: item.sessionId },
         { _tag: "started", sessionId: item.sessionId },

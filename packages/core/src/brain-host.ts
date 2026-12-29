@@ -16,14 +16,14 @@ export class BrainUnavailable extends Schema.TaggedError<BrainUnavailable>()("Br
 export class BrainFailed extends Schema.TaggedError<BrainFailed>()("BrainFailed", { reason: Schema.String }) {}
 
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- Whether Ren manages the host's machines, so a brain applies its space's settings at its start and wake. A cell has no wake of its own.
+  // oxlint-disable-next-line ren/no-comments -- Whether Ren manages the brains' machines, so a brain applies its space's settings at its start and wake. A Cloudflare brain has no wake of its own.
   readonly isManaged: boolean
   readonly target: (brainId: Brain.ID) => Effect.Effect<BrainClient.Target, BrainUnavailable | BrainFailed>
   readonly access: (brainId: Brain.ID) => Effect.Effect<BrainLifecycle.Access>
   readonly ensure: (brainId: Brain.ID) => Effect.Effect<void>
   readonly observe: (brainId: Brain.ID, sessions: PullRequest["sessions"]) => Effect.Effect<void>
   readonly hand: (brainId: Brain.ID) => Effect.Effect<Option.Option<Hands.Hand>>
-  // oxlint-disable-next-line ren/no-comments -- Sends an awake brain's machine its new host list. A cell has none.
+  // oxlint-disable-next-line ren/no-comments -- Sends an awake brain's machine its new host list. A Cloudflare brain has none.
   readonly refreshNetwork: (brainId: Brain.ID) => Effect.Effect<void>
   readonly unavailable: (brainId: Brain.ID) => Effect.Effect<void>
   readonly retry: (brainId: Brain.ID) => Effect.Effect<void>
@@ -59,7 +59,7 @@ const pushTo = (
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainHost") {}
 
-export const layerCell = Layer.effect(
+export const layerCloudflare = Layer.effect(
   Service,
   Effect.gen(function* () {
     const url = (yield* Config.URL("CELL_URL")).origin
@@ -76,7 +76,7 @@ export const layerCell = Layer.effect(
         .where(eq(Database.Schema.brain.id, brainId))
         .pipe(Effect.orDie)).at(0)
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      // oxlint-disable-next-line ren/no-comments -- A cell has no egress in front of it: its brains always hold their own keys.
+      // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no egress in front of it: it always holds its own keys.
       return {
         brainId,
         generation: row.generation,
@@ -97,8 +97,8 @@ export const layerCell = Layer.effect(
       unavailable: () => Effect.void,
       retry: () => Effect.void,
       notify: (brainId) => pushTo(client, brainId, Effect.map(target(brainId), Option.some)),
-      // oxlint-disable-next-line ren/no-comments -- A cell has no machine of its own that Ren can stop or destroy.
-      stop: (brainId) => Effect.succeed([`Brain ${brainId} runs in a cell, which Ren cannot shut down`]),
+      // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no machine of its own that Ren can stop or destroy.
+      stop: (brainId) => Effect.succeed([`Brain ${brainId} runs on Cloudflare, which Ren cannot shut down`]),
       onInterrupted: () => Effect.void,
     })
   }),

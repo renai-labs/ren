@@ -11,7 +11,7 @@ import { Pid } from "./lib/pid.js"
 import { FakeRen } from "./lib/ren.js"
 import { Shared } from "./lib/shared.js"
 import type { StubModel } from "./lib/stub-model.js"
-import { TestCell } from "./lib/test-cell.js"
+import { TestBrain } from "./lib/test-brain.js"
 import { Wrangler } from "./lib/wrangler.js"
 
 setDefaultTimeout(120_000)
@@ -52,7 +52,7 @@ const restartable = async () => {
   }
 }
 
-const signalCell = (instance: Wrangler.Instance, signal: "STOP" | "CONT") => {
+const signalWorker = (instance: Wrangler.Instance, signal: "STOP" | "CONT") => {
   const descendants = (pid: number): ReadonlyArray<number> => {
     const children = new TextDecoder()
       .decode(Bun.spawnSync(["pgrep", "-P", String(pid)]).stdout)
@@ -72,7 +72,7 @@ const lastToolResult = (call: StubModel.Call) =>
 
 let first: Sandbox
 let replacement: Sandbox
-let cell: Wrangler.Instance
+let brain: Wrangler.Instance
 let ren: FakeRen.Instance
 let withRen: Record<string, string>
 let renDown: Record<string, string>
@@ -98,7 +98,7 @@ const place = async (
 }
 
 const connect = async () => {
-  const opened = await TestCell.make({ kind: "wrangler", url: cell.url, ren, brain: Brain.ID.create })
+  const opened = await TestBrain.make({ kind: "wrangler", url: brain.url, ren, brain: Brain.ID.create })
   const sessionId = Session.ID.make(opened.id)
   const configure = async () =>
     expect((await opened.models(Shared.access(), await FakeRen.hostToken(opened.brainId))).status).toBe(204)
@@ -145,7 +145,7 @@ const pwdOf = async (session: Awaited<ReturnType<typeof begin>>) =>
 const reachedBy = async (session: Awaited<ReturnType<typeof begin>>) =>
   lastToolResult(await session.turn(stub.script(shell(`echo reached-$(basename "$PWD")`))))
 
-describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a cell's lifecycle", () => {
+describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("environments across a brain's lifecycle", () => {
   beforeAll(async () => {
     ren = FakeRen.start()
     first = await sandbox()
@@ -154,11 +154,11 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     renDown = { ...Shared.vars(stub.url), REN_URL: closed.url.origin }
     await closed.stop(true)
     withRen = { ...Shared.vars(stub.url), REN_URL: ren.url }
-    cell = await Wrangler.make(withRen)
+    brain = await Wrangler.make(withRen)
   }, 180_000)
 
   afterAll(async () => {
-    await cell.dispose()
+    await brain.dispose()
     await Promise.all([first, replacement].map((each) => each.dispose()))
     await ren.stop()
   })
@@ -171,7 +171,7 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(ren.accessCalls(session.sessionId)).toBe(1)
   })
 
-  test("the cell keeps its own alarm while a command runs, so a crash then is recovered with no request", async () => {
+  test("the brain keeps its own alarm while a command runs, so a crash then is recovered with no request", async () => {
     const session = await begin()
     const pidFile = join(first.directory, `${crypto.randomUUID()}.pid`)
     const running = stub.script(shell(`echo $$ > ${pidFile}; sleep 4`))
@@ -200,7 +200,7 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     const job = stub.script({ tool: { name: "shell", input: { command: "seq 1 30000; sleep 1", background: true } } })
     const background = savedTo(lastToolResult(await session.turn(job)))
     expect(background).toStartWith("/tmp/opencode-shell-")
-    // oxlint-disable-next-line ren/no-comments -- An idle cell parks after 2 seconds here and cancels its background jobs, so a foreground command keeps it awake.
+    // oxlint-disable-next-line ren/no-comments -- An idle brain parks after 2 seconds here and cancels its background jobs, so a foreground command keeps it awake.
     await session.send(stub.script(shell("sleep 4")))
     await stub.waitFor((call) => JSON.stringify(call.body.messages).includes('state=\\"completed\\"'))
     expect(lastToolResult(await session.turn(stub.script(shell(`tail -n 1 ${background}`))))).toContain("30000")
@@ -221,7 +221,7 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
         .map(Number)
       return [...children, ...children.flatMap(descendants)]
     }
-    const workerd = descendants(cell.pid() ?? 0).filter((pid) =>
+    const workerd = descendants(brain.pid() ?? 0).filter((pid) =>
       new TextDecoder().decode(Bun.spawnSync(["ps", "-o", "comm=", "-p", String(pid)]).stdout).includes("workerd"),
     )
     const rssMiB = () =>
@@ -241,13 +241,13 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(Math.max(...samples) - idle).toBeLessThan(32)
   })
 
-  test("after the cell sleeps and wakes, a session's tools run on its sandbox, and one without has none", async () => {
+  test("after the brain sleeps and wakes, a session's tools run on its sandbox, and one without has none", async () => {
     const onSandbox = await begin()
     const local = await begin(false)
     expect(await pwdOf(onSandbox)).toContain(join(first.directory, onSandbox.sessionId))
     await Promise.all(
       [onSandbox, local].map((session) =>
-        session.opened.until((state) => Bun.deepEquals(state, TestCell.idle), 30_000),
+        session.opened.until((state) => Bun.deepEquals(state, TestBrain.idle), 30_000),
       ),
     )
     expect(await pwdOf(onSandbox)).toContain(join(first.directory, onSandbox.sessionId))
@@ -264,16 +264,16 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(Date.now() - started).toBeGreaterThanOrEqual(20_000)
   })
 
-  test("after the cell is killed and restarted, the next tool call asks Ren again and reaches the same folder", async () => {
+  test("after the brain is killed and restarted, the next tool call asks Ren again and reaches the same folder", async () => {
     const session = await begin()
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
-    await cell.crash()
-    await cell.start()
+    await brain.crash()
+    await brain.start()
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
     expect(ren.accessCalls(session.sessionId)).toBe(2)
   })
 
-  test("a cell killed while it creates a session on a sandbox ends with one session where a retried start puts it", async () => {
+  test("a brain killed while it creates a session on a sandbox ends with one session where a retried start puts it", async () => {
     const delays = [0, 15, 40, 80, 150, 300]
     const outcomes = await delays.reduce<Promise<ReadonlyArray<string>>>(async (previous, delay) => {
       const done = await previous
@@ -283,9 +283,9 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
       const starting = session.start(first).catch(() => undefined)
       // ast-grep-ignore: no-test-sleep -- the crash must land at each point of the start
       await Bun.sleep(delay)
-      await cell.crash()
+      await brain.crash()
       await starting
-      await cell.start()
+      await brain.start()
       await session.configure()
       const retried = await session.start(first)
       const pwd = await pwdOf(session)
@@ -294,18 +294,18 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(outcomes).toEqual(delays.map((delay) => `${delay}ms:200:sandbox`))
   }, 300_000)
 
-  test("a sandbox replaced while the cell is down is the one the next command reaches", async () => {
+  test("a sandbox replaced while the brain is down is the one the next command reaches", async () => {
     const original = await sandbox()
     const session = await begin(true, original)
     expect(await pwdOf(session)).toContain(original.directory)
-    await cell.crash()
+    await brain.crash()
     await original.dispose()
     await place(session.sessionId, replacement, { generation: 2 })
-    await cell.start()
+    await brain.start()
     expect(await reachedBy(session)).toContain(`reached-${session.sessionId}`)
   })
 
-  test("a sandbox replaced while the cell runs is the one the next command reaches", async () => {
+  test("a sandbox replaced while the brain runs is the one the next command reaches", async () => {
     const original = await sandbox()
     const session = await begin(true, original)
     expect(await pwdOf(session)).toContain(original.directory)
@@ -314,67 +314,67 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(await reachedBy(session)).toContain(`reached-${session.sessionId}`)
   })
 
-  test("killing the cell mid-command stops the command on the sandbox, and the session works after the restart", async () => {
+  test("killing the brain mid-command stops the command on the sandbox, and the session works after the restart", async () => {
     const session = await begin()
     const pidFile = join(first.directory, `${crypto.randomUUID()}.pid`)
     const running = stub.script(shell(`echo $$ > ${pidFile}; exec sleep 120`))
     await session.send(running)
     const pid = await Effect.runPromise(Pid.read(pidFile))
-    await cell.crash()
+    await brain.crash()
     const killedAt = await waitUntil(() => !Processes.running(pid), 60_000)
     if (killedAt === undefined) process.kill(pid, "SIGKILL")
     running.set({ reply: "stopped" })
-    await cell.start()
+    await brain.start()
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
     expect(killedAt).toBeLessThan(45_000)
   }, 180_000)
 
-  test("an environment token that expires while the cell sleeps is renewed at the next tool call", async () => {
+  test("an environment token that expires while the brain sleeps is renewed at the next tool call", async () => {
     const session = await connect()
     await place(session.sessionId, first, { lifetimeMs: 20_000 })
     await session.configure()
     expect((await session.start(first)).status).toBe(200)
     expect(await pwdOf(session)).toContain(session.sessionId)
-    await session.opened.until((state) => Bun.deepEquals(state, TestCell.idle), 30_000)
-    // ast-grep-ignore: no-test-sleep -- the real environment token must expire while the cell sleeps
+    await session.opened.until((state) => Bun.deepEquals(state, TestBrain.idle), 30_000)
+    // ast-grep-ignore: no-test-sleep -- the real environment token must expire while the brain sleeps
     await Bun.sleep(21_000)
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
     expect(ren.accessCalls(session.sessionId)).toBeGreaterThanOrEqual(2)
   }, 120_000)
 
-  test("Ren down when the cell wakes with an expired token gives Ren does not answer, and works once Ren is back", async () => {
+  test("Ren down when the brain wakes with an expired token gives Ren does not answer, and works once Ren is back", async () => {
     const session = await connect()
     await place(session.sessionId, first, { lifetimeMs: 20_000 })
     await session.configure()
     expect((await session.start(first)).status).toBe(200)
     expect(await pwdOf(session)).toContain(session.sessionId)
-    await cell.crash()
-    // ast-grep-ignore: no-test-sleep -- the real environment token must expire while the cell is down
+    await brain.crash()
+    // ast-grep-ignore: no-test-sleep -- the real environment token must expire while the brain is down
     await Bun.sleep(21_000)
     ren.answer(session.sessionId, () => ({ type: "unavailable", message: "Ren is restarting" }))
-    await cell.start()
+    await brain.start()
     expect(await pwdOf(session)).toContain("Ren does not answer")
     expect(ren.accessCalls(session.sessionId)).toBe(2)
     await place(session.sessionId, first)
-    await cell.crash()
-    await cell.start()
+    await brain.crash()
+    await brain.start()
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
     expect(ren.accessCalls(session.sessionId)).toBe(3)
   }, 180_000)
 
-  test("a cell restarted while Ren is down keeps a sandbox session's conversation and answers, and Ren back restores its tools", async () => {
+  test("a brain restarted while Ren is down keeps a sandbox session's conversation and answers, and Ren back restores its tools", async () => {
     const session = await begin()
     expect(await pwdOf(session)).toContain(first.directory)
-    await cell.restart(renDown)
+    await brain.restart(renDown)
     const without = stub.script({ reply: "no tools" })
     // ast-grep-ignore: no-test-sleep -- a turn while Ren is down must answer within a deadline, not hang
     const answered = await Promise.race([session.turn(without, 1), Bun.sleep(30_000).then(() => undefined)])
     expect(JSON.stringify(answered?.body.messages)).toContain(first.directory)
-    await cell.restart(withRen)
+    await brain.restart(withRen)
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
   })
 
-  test("a cell killed while it asks Ren for access gets it at the next tool call after the restart", async () => {
+  test("a brain killed while it asks Ren for access gets it at the next tool call after the restart", async () => {
     const session = await connect()
     const calls = { count: 0 }
     const access = await Effect.runPromise(
@@ -391,16 +391,16 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect((await session.start(first)).status).toBe(200)
     await session.send(stub.script(shell("pwd")))
     await ren.reached(session.sessionId)
-    await cell.crash()
-    await cell.start()
+    await brain.crash()
+    await brain.start()
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
   })
 
-  test("an executor restarted while the cell sleeps is reached by the next tool call", async () => {
+  test("an executor restarted while the brain sleeps is reached by the next tool call", async () => {
     const restarting = await restartable()
     const session = await begin(true, restarting)
     expect(await pwdOf(session)).toContain(restarting.directory)
-    await session.opened.until((state) => Bun.deepEquals(state, TestCell.idle), 30_000)
+    await session.opened.until((state) => Bun.deepEquals(state, TestBrain.idle), 30_000)
     await restarting.restart()
     expect(await pwdOf(session)).toContain(join(restarting.directory, session.sessionId))
     await restarting.dispose()
@@ -421,22 +421,22 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     await restarting.dispose()
   }, 120_000)
 
-  test("a frozen cell sends no heartbeats, so the executor stops its command within 35 seconds", async () => {
+  test("a frozen brain sends no heartbeats, so the executor stops its command within 35 seconds", async () => {
     const session = await begin()
     const pidFile = join(first.directory, `${crypto.randomUUID()}.pid`)
     const running = stub.script(shell(`echo $$ > ${pidFile}; exec sleep 120`))
     await session.send(running)
     const pid = await Effect.runPromise(Pid.read(pidFile))
-    signalCell(cell, "STOP")
+    signalWorker(brain, "STOP")
     const stoppedAfter = await waitUntil(() => !Processes.running(pid), 60_000)
-    signalCell(cell, "CONT")
+    signalWorker(brain, "CONT")
     running.set({ reply: "stopped" })
     if (stoppedAfter === undefined) process.kill(pid, "SIGKILL")
     expect(stoppedAfter).toBeLessThan(35_000)
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
   }, 150_000)
 
-  test("a background job stops on the sandbox when the cell closes the session's harness", async () => {
+  test("a background job stops on the sandbox when the brain closes the session's harness", async () => {
     const session = await begin()
     const pidFile = join(first.directory, `${crypto.randomUUID()}.pid`)
     const job = stub.script({
@@ -444,30 +444,30 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     })
     await session.turn(job)
     const pid = await Effect.runPromise(Pid.read(pidFile))
-    await session.opened.until((state) => Bun.deepEquals(state, TestCell.idle), 60_000)
+    await session.opened.until((state) => Bun.deepEquals(state, TestBrain.idle), 60_000)
     const stoppedAfter = await waitUntil(() => !Processes.running(pid), 45_000)
     if (stoppedAfter === undefined) process.kill(pid, "SIGKILL")
     expect(stoppedAfter).toBeDefined()
   }, 150_000)
 
-  test("a cell restarted during the 30-second wait after Ren failed asks Ren once at the next tool call", async () => {
+  test("a brain restarted during the 30-second wait after Ren failed asks Ren once at the next tool call", async () => {
     const session = await connect()
     ren.answer(session.sessionId, () => ({ type: "unavailable", message: "Ren is restarting" }))
     await session.configure()
     expect((await session.start(first)).status).toBe(200)
     expect(await pwdOf(session)).toContain("Ren is restarting")
     await place(session.sessionId, first)
-    await cell.crash()
-    await cell.start()
+    await brain.crash()
+    await brain.start()
     const before = ren.accessCalls(session.sessionId)
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
     expect(ren.accessCalls(session.sessionId) - before).toBe(1)
   })
 
-  test("killing one cell leaves the commands of another cell on the same sandbox running", async () => {
+  test("killing one brain leaves the commands of another brain on the same sandbox running", async () => {
     const other = await Wrangler.make(withRen)
     const survivor = await begin()
-    const opened = await TestCell.make({ kind: "wrangler", url: other.url, ren, brain: Brain.ID.create })
+    const opened = await TestBrain.make({ kind: "wrangler", url: other.url, ren, brain: Brain.ID.create })
     const victimId = Session.ID.make(opened.id)
     await place(victimId, first)
     expect((await opened.models(Shared.access(), await FakeRen.hostToken(opened.brainId))).status).toBe(204)

@@ -23,7 +23,7 @@ export interface Desired {
   readonly revision: number
 }
 
-// oxlint-disable-next-line ren/no-comments -- The machine a brain runs on now. None for a new machine, or a host with no machine of its own, such as a cell: either runs the desired settings as they are.
+// oxlint-disable-next-line ren/no-comments -- The machine a brain runs on now. None for a new machine, or a brain with no machine of its own, such as one on Cloudflare: either runs the desired settings as they are.
 export interface Machine {
   readonly provider: string | null
   // oxlint-disable-next-line ren/no-comments -- The brain was made for a remote hand: OpenCode's saved output, file panel, git and snapshots go to the hand. It is fixed for the life of the process.

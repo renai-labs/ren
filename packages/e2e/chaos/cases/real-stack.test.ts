@@ -57,7 +57,7 @@ const savedTo = (result: string) =>
   /(?:full output saved to|Output is streaming to:) ([^\]\s]+)/.exec(result)?.[1] ?? ""
 
 describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined)(
-  "the real Ren server, a Wrangler cell and Docker sandboxes",
+  "the real Ren server, a Wrangler brain and Docker sandboxes",
   () => {
     const lane: { stack?: RealStack.Instance } = {}
     const stack = () => {
@@ -192,7 +192,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(await session.tool("shell", { command: "echo back" })).toBe("back\n")
     }, 600_000)
 
-    test("a network cut between the cell and the container during a command does not lose the command", async () => {
+    test("a network cut between the brain and the container during a command does not lose the command", async () => {
       const session = await stack().session()
       const turn = await session.turn([
         ModelProvider.tool("shell", { command: "echo $$ > cut.pid; sleep 4; echo $((40 + 2))" }),
@@ -248,13 +248,13 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(stack().issued() - before).toBeGreaterThanOrEqual(1)
     }, 600_000)
 
-    test("a cell that crashes during a command: the command stops within the orphan time, and a start without the environment keeps it", async () => {
+    test("a brain that crashes during a command: the command stops within the orphan time, and a start without the environment keeps it", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
       await session.turn([ModelProvider.tool("shell", { command: "echo $$ > crash.pid; exec sleep 120" })])
       const pid = await pidOf(session, "crash.pid")
       const crashedAt = Date.now()
-      await stack().restartCell()
+      await stack().restartBrain()
       await stops(pid, 45_000)
       expect(Date.now() - crashedAt).toBeLessThan(35_000)
       await session.start({ withoutEnvironment: true })
@@ -434,7 +434,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(await second.tool("shell", { command: `cat ${log}` })).toBe("tools\nsuite\n")
     }, 600_000)
 
-    test("the alarm syncs a turn with a tool call to Postgres, and again after the cell dies during a pass, with no request to the cell", async () => {
+    test("the alarm syncs a turn with a tool call to Postgres, and again after the brain dies during a pass, with no request to the brain", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo synced" })).toBe("synced\n")
       expect((await session.synced()).messages.some((row) => row.endsWith(" idle"))).toBe(true)
@@ -445,17 +445,17 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       await session.opencode.session.update({ sessionID: session.sessionId, title: "Renamed" })
       const expected = await session.local()
       await batch.committed
-      await stack().restartCell()
+      await stack().restartBrain()
       batch.release()
       expect((await session.synced(expected)).title).toBe("Renamed")
     }, 600_000)
 
-    test("a session whose cell lost its storage continues on its next message from the copy in Postgres", async () => {
+    test("a session whose brain lost its storage continues on its next message from the copy in Postgres", async () => {
       const session = await stack().session({ environment: false })
       await session.turn([ModelProvider.text("first")])
       await session.settled()
       const before = await session.synced()
-      await stack().loseCellStorage()
+      await stack().loseBrainStorage()
       const second = await session.turn([ModelProvider.text("second")], "next")
       await second.called(1)
       const after = await session.settled()
@@ -464,12 +464,12 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       await session.synced()
     }, 600_000)
 
-    // oxlint-disable-next-line ren/no-comments -- OpenCode's import API takes only a directory, so a restored session has no workspace yet (the TODO in the cell's OpenCode harness).
-    test.todo("P5-08 a session with an environment whose cell lost its storage restores, and its next tool call runs in the same container folder", async () => {
+    // oxlint-disable-next-line ren/no-comments -- OpenCode's import API takes only a directory, so a restored session has no workspace yet (the TODO in the brain's OpenCode harness).
+    test.todo("P5-08 a session with an environment whose brain lost its storage restores, and its next tool call runs in the same container folder", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
       await session.synced()
-      await stack().loseCellStorage()
+      await stack().loseBrainStorage()
       expect(await session.tool("shell", { command: "cat kept.txt; pwd" })).toBe(
         `kept\n/workspace/${session.sessionId}\n`,
       )

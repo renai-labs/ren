@@ -1,22 +1,22 @@
-export * as Lease from "./lease.js"
+export * as HarnessUsers from "./harness-users.js"
 
 import { Deferred, Effect, Exit, Option } from "effect"
 
 interface State<A, E> {
-  leases: number
+  users: number
   current: Deferred.Deferred<A, E> | undefined
   closing: Deferred.Deferred<void> | undefined
 }
 
 export const make = <A, E>(open: Effect.Effect<A, E>, close: (value: A) => Effect.Effect<void>) => {
-  const state: State<A, E> = { leases: 0, current: undefined, closing: undefined }
+  const state: State<A, E> = { users: 0, current: undefined, closing: undefined }
   return {
-    state: () => ({ open: Boolean(state.current), leases: state.leases }),
+    state: () => ({ open: Boolean(state.current), count: state.users }),
     acquire: Effect.gen(function* () {
-      state.leases += 1
+      state.users += 1
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          state.leases -= 1
+          state.users -= 1
         }),
       )
       if (state.closing) yield* Deferred.await(state.closing)
@@ -37,10 +37,10 @@ export const make = <A, E>(open: Effect.Effect<A, E>, close: (value: A) => Effec
     acquireIfOpen: Effect.gen(function* () {
       const current = state.current
       if (!current) return Option.none<A>()
-      state.leases += 1
+      state.users += 1
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
-          state.leases -= 1
+          state.users -= 1
         }),
       )
       return Option.some(yield* Deferred.await(current))
@@ -48,7 +48,7 @@ export const make = <A, E>(open: Effect.Effect<A, E>, close: (value: A) => Effec
     close: Effect.uninterruptible(
       Effect.gen(function* () {
         const current = state.current
-        if (state.leases > 0 || !current) return
+        if (state.users > 0 || !current) return
         const closing = Deferred.makeUnsafe<void>()
         state.current = undefined
         state.closing = closing
