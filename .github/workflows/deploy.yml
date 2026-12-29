@@ -33,6 +33,16 @@ jobs:
       egress: ${{ steps.diff.outputs.egress }}
       bundles: ${{ steps.diff.outputs.bundles }}
     steps:
+      - &check-main
+        name: Require the current commit of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          test "$head" = "$GITHUB_SHA" || { echo 'This deploy is out of date. Deploy main instead.' >&2; exit 1; }
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -41,7 +51,6 @@ jobs:
       - name: Setup Bun
         uses: ./.github/actions/setup-bun
 
-      # The base is the last successful deploy, so a failed or cancelled run never drops a change.
       - name: Find changed parts
         id: diff
         env:
@@ -49,8 +58,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
-          if [ "$EVENT" != "push" ] || [ -z "$base" ] || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA" \
+          base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main --limit 2 --json databaseId,headSha,conclusion \
+            | jq -r --arg run "$GITHUB_RUN_ID" 'map(select((.databaseId | tostring) != $run)) | .[0] | select(.conclusion == "success") | .headSha')
+          if [ "$EVENT" != "push" ] || [ "$GITHUB_RUN_ATTEMPT" != 1 ] || [ -z "$base" ] || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA" \
             || ! git diff --quiet "$base" "$GITHUB_SHA" -- .github/workflows/deploy.yml; then
             printf '%s=true\n' template server app site egress bundles >>"$GITHUB_OUTPUT"
             exit 0
@@ -78,6 +88,8 @@ jobs:
     outputs:
       tag: ${{ steps.build.outputs.tag }}
     steps:
+      - *check-main
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -118,7 +130,11 @@ jobs:
     runs-on: ubuntu-latest
     environment: v2-prod
     timeout-minutes: 30
+    outputs:
+      revision: ${{ steps.verify.outputs.revision }}
     steps:
+      - *check-main
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -138,6 +154,7 @@ jobs:
         run: |
           set -euo pipefail
           running=$(aws ecs describe-services --cluster "$DEPLOY" --services server --query 'services[0].taskDefinition' --output text)
+          echo "revision=$running" >>"$GITHUB_OUTPUT"
           aws ecs describe-task-definition --task-definition "$running" --query taskDefinition >running.json
           aws ecs describe-task-definition --task-definition "$DEPLOY-server" --query taskDefinition >current.json
           {
@@ -167,6 +184,7 @@ jobs:
           echo "image=$image" >>"$GITHUB_OUTPUT"
 
       - name: Roll out
+        id: rollout
         if: steps.image.outputs.image != '' || (needs.template.outputs.tag != '' && steps.current.outputs.template != needs.template.outputs.tag) || steps.current.outputs.settings == 'true'
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
@@ -181,6 +199,27 @@ jobs:
           ' current.json >next.json
           revision=$(aws ecs register-task-definition --cli-input-json file://next.json --query taskDefinition.taskDefinitionArn --output text)
           aws ecs update-service --cluster "$DEPLOY" --service server --task-definition "$revision" --query service.serviceName --output text
+          echo "revision=$revision" >>"$GITHUB_OUTPUT"
+
+      - name: Verify the server rollout
+        id: verify
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          EXPECTED: ${{ steps.rollout.outputs.revision || steps.current.outputs.revision }}
+        run: &verify-server |
+          set -euo pipefail
+          test -n "$EXPECTED"
+          if [[ "$EXPECTED" != arn:* ]]; then
+            EXPECTED=$(aws ecs describe-task-definition --task-definition "$EXPECTED" --query taskDefinition.taskDefinitionArn --output text)
+          fi
+          aws ecs wait services-stable --cluster "$DEPLOY" --services server
+          aws ecs describe-services --cluster "$DEPLOY" --services server \
+            | jq -e --arg expected "$EXPECTED" '
+                .services[0] | .desiredCount > 0 and .runningCount == .desiredCount and
+                .taskDefinition == $expected and (.deployments | length) == 1 and
+                (.deployments[0] | .status == "PRIMARY" and .taskDefinition == $expected and .rolloutState == "COMPLETED")
+              ' || { echo "Server is not running $EXPECTED. Check the rollout and desired count before retrying." >&2; exit 1; }
+          echo "revision=${EXPECTED##*/}" >>"$GITHUB_OUTPUT"
 
   bundles:
     name: bundles
@@ -190,6 +229,8 @@ jobs:
     environment: v2-prod
     timeout-minutes: 30
     steps:
+      - *check-main
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -206,6 +247,12 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
 
+      - name: Verify the server still runs this revision
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          EXPECTED: ${{ needs.server.outputs.revision }}
+        run: *verify-server
+
       - name: Upload and make current
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
@@ -214,7 +261,6 @@ jobs:
           set -euo pipefail
           BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
           export BUNDLE_BUCKET
-          aws ecs wait services-stable --cluster "$DEPLOY" --services server
           bun packages/core/script/publish-bundles.ts "$RUNNER_TEMP/bundles"
 
   app:
@@ -225,6 +271,8 @@ jobs:
     environment: v2-prod
     timeout-minutes: 20
     steps:
+      - *check-main
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -285,6 +333,8 @@ jobs:
     environment: v2-prod
     timeout-minutes: 20
     steps:
+      - *check-main
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -326,6 +376,8 @@ jobs:
     environment: v2-prod
     timeout-minutes: 20
     steps:
+      - *check-main
+
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
