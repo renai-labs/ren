@@ -9,6 +9,7 @@ import { Testing } from "@ren/db/testing"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
+import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { eq, inArray, sql } from "drizzle-orm"
 import {
@@ -169,12 +170,23 @@ describe("Hands", () => {
         expect([access.directory, access.generation]).toEqual([`/workspace/${session.sessionId}`, 1])
         expect(again.url.href).toBe(access.url.href)
         const claims = yield* HandToken.verify([keys[0].publicKey], Redacted.value(access.token))
-        expect(Option.map(claims, (found) => [found.kid, found.machine, found.brain])).toEqual(
-          Option.some(["new", ...provisions, Brain.ofSession(session.sessionId)]),
+        expect(Option.map(claims, (found) => [found.kid, HandToken.machineOf(found), found.brain])).toEqual(
+          Option.some(["new", ...provisions.map(Machine.ofHand), Brain.ofSession(session.sessionId)]),
         )
         expect(DateTime.toEpochMillis(access.expiresAt) - before).toBeGreaterThan(14 * 60_000)
         expect(DateTime.toEpochMillis(access.expiresAt) - after).toBeLessThanOrEqual(15 * 60_000)
       }),
+  )
+
+  it.live("a hand token never lives longer than a hand refuses a retired brain, whatever the setting", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith({ ENVIRONMENT_TOKEN_LIFETIME: "1 hour" })
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const access = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect(DateTime.toEpochMillis(access.expiresAt) - Date.now()).toBeLessThanOrEqual(15 * 60_000)
+    }),
   )
 
   it.live(

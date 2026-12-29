@@ -5,7 +5,8 @@ import { Testing } from "@ren/db/testing"
 import { TestHand } from "@ren/executor/testing"
 import { Artifact } from "@ren/schema/artifact"
 import { Brain } from "@ren/schema/brain"
-import type { Machine } from "@ren/schema/machine"
+import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { eq } from "drizzle-orm"
 import { Cache, Duration, Effect, Layer, Schedule } from "effect"
@@ -50,8 +51,8 @@ const hands = Layer.unwrap(
     const scope = yield* Effect.scope
     const executors = yield* Cache.make({
       capacity: 16,
-      lookup: (machineId: Machine.ID) =>
-        Layer.buildWithScope(TestHand.layer({ machineId, workspace: remote }), scope).pipe(
+      lookup: (machineId: Hand.ID) =>
+        Layer.buildWithScope(TestHand.layer({ machineId: Machine.ofHand(machineId), workspace: remote }), scope).pipe(
           Effect.flatMap((context) => Effect.provideContext(TestHand.url, context)),
           Effect.orDie,
         ),

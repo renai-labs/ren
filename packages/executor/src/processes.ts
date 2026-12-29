@@ -228,5 +228,13 @@ export const make = Effect.fnUntraced(function* (options: {
       )
   })
 
-  return { spawn, output, writeStdin, heartbeat, kill }
+  const stop = Effect.fnUntraced(function* (brain: Brain.ID) {
+    yield* Effect.forEach(
+      [...processes.values()].filter((entry) => entry.brain === brain),
+      release,
+      { concurrency: "unbounded", discard: true },
+    )
+  })
+
+  return { spawn, output, writeStdin, heartbeat, kill, stop }
 })

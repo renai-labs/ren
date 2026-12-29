@@ -237,7 +237,7 @@ export const team = Effect.fnUntraced(function* (organizationId: Auth.Organizati
 })
 
 // oxlint-disable-next-line ren/no-comments -- The version of a seeded template that a brain applies: no image, the seeded config.
-export const version = (environmentTemplateId: MachineTemplate.ID): Machine.Version => ({
+export const version = (environmentTemplateId: MachineTemplate.ID): Machine.OldVersion => ({
   environmentTemplateId,
   image: null,
   config: { label: "seeded" },

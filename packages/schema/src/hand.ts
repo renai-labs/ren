@@ -1,6 +1,15 @@
 export * as Hand from "./hand.js"
 
 import { Effect, Schema } from "effect"
+import { Brain } from "./brain.js"
+import { Identifier } from "./identifier.js"
+
+// oxlint-disable-next-line ren/no-comments -- The id of a hand from before Machine.ID, with the same end part. Its row, its token, its labels and its egress login still use it.
+export const ID = Identifier.make("env", "Hand.ID")
+export type ID = typeof ID.Type
+
+// oxlint-disable-next-line ren/no-comments -- The brain that runs on this machine too, when the hand is a brain's own machine.
+export const brainOf = (handId: ID) => Brain.ID.make(`brn_${Identifier.suffix(handId)}`)
 
 export const Directory = Schema.String.check(Schema.isStartingWith("/")).annotate({
   identifier: "Hand.Directory",

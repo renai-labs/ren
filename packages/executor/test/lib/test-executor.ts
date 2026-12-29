@@ -18,7 +18,7 @@ export const layer = Executor.layer.pipe(
   Layer.provide(
     ConfigProvider.layer(
       ConfigProvider.fromUnknown({
-        EXECUTOR_ENVIRONMENT_ID: Machine.ID.create(),
+        EXECUTOR_MACHINE_ID: Machine.ID.create(),
         EXECUTOR_WORKSPACE: workspace,
         EXECUTOR_SETUP_DIRECTORY: await mkdtemp(join(tmpdir(), "ren-setup-")),
         ...(process.env.SHELL && { SHELL: process.env.SHELL }),

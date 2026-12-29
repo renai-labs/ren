@@ -80,7 +80,10 @@ interface Bound {
 
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Binds a new chat to the template version of the hand its brain applied.
-  readonly bind: (placement: Subject & Placement, version: Machine.Version) => Effect.Effect<Bound, NotFound | Changed>
+  readonly bind: (
+    placement: Subject & Placement,
+    version: Machine.OldVersion,
+  ) => Effect.Effect<Bound, NotFound | Changed>
   readonly findDirectory: (subject: Subject, applied: Applied) => Effect.Effect<Option.Option<Hand.Directory>>
   readonly capabilities: (
     organizationId: Auth.OrganizationID,
@@ -138,7 +141,7 @@ export const reservation = Duration.days(3)
 
 // oxlint-disable-next-line ren/no-comments -- The payload is stored, and a server of another version can run it, so its field keeps its name.
 const HandRun = DurableRunner.make("HandRun", {
-  payload: { environmentId: Machine.ID, epoch: Schema.Int },
+  payload: { environmentId: Hand.ID, epoch: Schema.Int },
   idempotencyKey: (payload) => `hand:${payload.environmentId}:${payload.epoch}`,
 })
 
@@ -153,7 +156,7 @@ const isAvailable = (organizationId: Auth.OrganizationID) =>
 
 // oxlint-disable-next-line ren/no-comments -- Where Ren reaches a remote hand's machine; its generation tells the brain when the files are new.
 interface Target {
-  readonly machineId: Machine.ID
+  readonly machineId: Hand.ID
   readonly url: string
   readonly generation: number
   readonly egress: boolean
@@ -166,6 +169,12 @@ export const layer = Layer.effect(
       lifetime: Config.Duration("ENVIRONMENT_TOKEN_LIFETIME").pipe(Config.withDefault(Duration.minutes(15))),
       directory: Config.String("ENVIRONMENT_DIRECTORY").pipe(Config.withDefault("/workspace")),
     })
+    const longest = Duration.seconds(HandToken.lifetimeSeconds.hand)
+    if (Duration.isGreaterThan(config.lifetime, longest))
+      yield* Effect.logWarning(
+        `ENVIRONMENT_TOKEN_LIFETIME is ${Duration.format(config.lifetime)}; Ren signs hand tokens for ${Duration.format(longest)}, because a hand refuses a retired brain only for that long`,
+      )
+    const lifetime = Duration.min(config.lifetime, longest)
     const database = yield* Database.Service
     const isSessionOf = (subject: Subject) =>
       and(
@@ -195,12 +204,10 @@ export const layer = Layer.effect(
       Effect.map((publicKeys) => ({ publicKeys })),
       Effect.orDie,
     )
-    const signToken = (claims: Omit<HandToken.Claims, "typ" | "kid">) =>
-      signer.sign("hand", HandToken.payload(claims)).pipe(Effect.orDie)
+    const signToken = (subject: Parameters<typeof HandToken.payload>[0]) =>
+      signer.sign("hand", HandToken.payload(subject)).pipe(Effect.orDie)
 
-    const expiry = Effect.map(Clock.currentTimeMillis, (now) =>
-      Math.floor((now + Duration.toMillis(config.lifetime)) / 1000),
-    )
+    const expiry = Effect.map(Clock.currentTimeMillis, (now) => Math.floor((now + Duration.toMillis(lifetime)) / 1000))
 
     const handDirectory = (hand: Hand, sessionId: Session.ID) => `${hand.workspace}/${sessionId}`
 
@@ -288,7 +295,7 @@ export const layer = Layer.effect(
             ? current.id
             : (machines.find(hasRoom)?.id ??
               (yield* Effect.gen(function* () {
-                const id = Machine.ID.create()
+                const id = Hand.ID.create()
                 yield* transaction.insert(table).values({
                   id,
                   environment_template_id: template.id,
@@ -325,9 +332,9 @@ export const layer = Layer.effect(
     const network = yield* MachineNetwork.Service
     const renUrl = yield* Deployment.renUrl
 
-    type Row = MachineLifecycle.Row<Machine.ID> & {
+    type Row = MachineLifecycle.Row<Hand.ID> & {
       readonly environment_template_id: MachineTemplate.ID
-      readonly target: Machine.Version
+      readonly target: Machine.OldVersion
       readonly bundles: Readonly<Record<"dependencies" | "executor", string>> | null
     }
 
@@ -341,7 +348,7 @@ export const layer = Layer.effect(
       return { dependencies: versions.dependencies, executor: versions.executor }
     }
 
-    const find = (machineId: Machine.ID) =>
+    const find = (machineId: Hand.ID) =>
       database.db
         .select({ machine: table, organizationId: templates.organization_id, provider: templates.provider })
         .from(table)
@@ -363,7 +370,7 @@ export const layer = Layer.effect(
           }),
         )
 
-    const read = (machineId: Machine.ID) =>
+    const read = (machineId: Hand.ID) =>
       Effect.flatMap(
         find(machineId),
         Option.match({
@@ -374,9 +381,9 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- The provider and the labels of a hand come from its template and space, so only its own columns change.
     const update = (
-      machineId: Machine.ID,
-      values: Partial<MachineLifecycle.Row<Machine.ID>>,
-      only?: Pick<MachineLifecycle.Row<Machine.ID>, "phase" | "generation">,
+      machineId: Hand.ID,
+      values: Partial<MachineLifecycle.Row<Hand.ID>>,
+      only?: Pick<MachineLifecycle.Row<Hand.ID>, "phase" | "generation">,
     ) =>
       database.db
         .update(table)
@@ -423,7 +430,7 @@ export const layer = Layer.effect(
     const engine = yield* WorkflowEngine.WorkflowEngine
 
     // oxlint-disable-next-line ren/no-comments -- A remote hand's machine: the state machine of a brain's, with the executor's answer as its ready check.
-    const hands = MachineLifecycle.make<Machine.ID, Row, Target, never>({
+    const hands = MachineLifecycle.make<Hand.ID, Row, Target, never>({
       kind: "hand",
       egress: machineEgress,
       workload: (row) => ({ kind: "hand", id: row.id, generation: row.generation }),
@@ -465,7 +472,7 @@ export const layer = Layer.effect(
         const keys = yield* signingKeys
         const bundles = yield* currentBundles
         const variables = {
-          ...ExecutorVariables.make(row.id, keys.publicKeys, { generation: row.generation }),
+          ...ExecutorVariables.make(Machine.ofHand(row.id), keys.publicKeys, { generation: row.generation }),
           ...machineVariables({ "ren.organization.id": row.organization_id, "ren.space.id": row.space_id }),
           REN_HAND: "1",
           ...Option.match(renUrl, { onNone: () => ({}), onSome: (url) => ({ REN_URL: url }) }),
@@ -572,7 +579,7 @@ export const layer = Layer.effect(
     })
 
     // oxlint-disable-next-line ren/no-comments -- An access waits up to startingAfter for the machine's run that it started, then reads the machine again.
-    const ready = Effect.fnUntraced(function* (machineId: Machine.ID) {
+    const ready = Effect.fnUntraced(function* (machineId: Hand.ID) {
       const first = yield* hands.access(machineId)
       if (first._tag === "Ready") return first.target
       if (first._tag === "Failed") return yield* new Unavailable({ message: first.reason })
@@ -650,7 +657,7 @@ export const layer = Layer.effect(
         url: new URL(target.url),
         token: Redacted.make(
           yield* signToken({
-            machine: assigned.machineId,
+            machine: Machine.ofHand(assigned.machineId),
             brain: assigned.brainId,
             generation: target.generation,
             exp,
@@ -664,7 +671,7 @@ export const layer = Layer.effect(
       } satisfies Hand.Access
     })
 
-    const bind = Effect.fn("Hands.bind")(function* (placement: Subject & Placement, version: Machine.Version) {
+    const bind = Effect.fn("Hands.bind")(function* (placement: Subject & Placement, version: Machine.OldVersion) {
       const environmentTemplateId = version.environmentTemplateId
       return yield* database.transaction((transaction) =>
         Effect.gen(function* () {
@@ -864,7 +871,7 @@ export const layer = Layer.effect(
             .where(
               inArray(
                 table.id,
-                ids.map((id) => Machine.ID.make(id)),
+                ids.map((id) => Hand.ID.make(id)),
               ),
             )
             .pipe(
