@@ -18,8 +18,8 @@
     },
     "packages/brain": {
       "entry": [
-        "src/worker.ts",
-        "src/bun.ts",
+        "src/durable-object/worker.ts",
+        "src/process/main.ts",
         "e2b/stage.ts",
         "machine/bundle.ts",
         "test/lib/sync-storage-worker.ts",

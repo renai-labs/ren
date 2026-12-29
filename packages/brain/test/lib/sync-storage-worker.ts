@@ -1,8 +1,8 @@
 import { Sync } from "@ren/schema/sync"
 import { Effect, Exit, Result, Schedule, Schema } from "effect"
 import { Harness } from "../../src/harness/harness.js"
-import { SessionCell } from "../../src/session-cell.js"
-import worker from "../../src/worker.js"
+import { SessionCell } from "../../src/durable-object/brain-object.js"
+import worker from "../../src/durable-object/worker.js"
 import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import { OpenCodeSnapshot } from "./opencode-snapshot.js"
 

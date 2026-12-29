@@ -125,7 +125,7 @@ const brainProviders = Layer.unwrap<
     if (provider === "self-host") return BrainProvider.layer([SelfHostDocker.provider])
     const root = yield* Config.String("LOCAL_BRAIN_ROOT").pipe(Config.withDefault(join(tmpdir(), "ren-brains")))
     const entry = yield* Config.String("LOCAL_BRAIN_ENTRY").pipe(
-      Config.withDefault(join(import.meta.dir, "../../brain/src/bun.ts")),
+      Config.withDefault(join(import.meta.dir, "../../brain/src/process/main.ts")),
     )
     const executor = yield* Config.String("LOCAL_EXECUTOR_ENTRY").pipe(
       Config.withDefault(join(import.meta.dir, "../../executor/src/main.ts")),

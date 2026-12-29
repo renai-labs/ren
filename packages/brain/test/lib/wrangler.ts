@@ -18,13 +18,16 @@ export interface Instance {
   readonly pid: () => number | undefined
 }
 
-export const make = async (vars: Readonly<Record<string, string>>, main = "src/worker.ts"): Promise<Instance> => {
+export const make = async (
+  vars: Readonly<Record<string, string>>,
+  main = "src/durable-object/worker.ts",
+): Promise<Instance> => {
   const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ren-wrangler-")))
   const config = await Bun.file(path.join(cell, "wrangler.jsonc")).text()
   const configure = async (nextVars: Readonly<Record<string, string>>, nextMain: string) => {
     await Bun.write(
       path.join(project, "wrangler.jsonc"),
-      config.replace('"src/worker.ts"', JSON.stringify(path.join(cell, nextMain))),
+      config.replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(cell, nextMain))),
     )
     await Bun.write(
       path.join(project, ".dev.vars"),

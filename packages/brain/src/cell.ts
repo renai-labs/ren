@@ -15,16 +15,13 @@ import {
   Layer,
   Option,
   Ref,
-  Schema,
   Semaphore,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
 import type { State as BrainApiState } from "@ren/brain-api/brain-api"
-import manifest from "../package.json"
 import { AppStore } from "./app-store.js"
 import { ChannelStore } from "./channel-store.js"
 import { MemoryStore } from "./memory-store.js"
-import { BrainStorage } from "./brain-storage.js"
 import { Env } from "./env.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
@@ -38,10 +35,15 @@ import { Reconcile } from "./reconcile.js"
 import { Sync } from "./sync.js"
 import { RenAddress } from "./ren-address.js"
 
+export interface Alarm {
+  readonly getAlarm: () => Promise<number | null>
+  readonly setAlarm: (time: number) => Promise<void>
+}
+
 export class Info extends Context.Service<
   Info,
   {
-    readonly storage: Pick<DurableObjectStorage, "getAlarm" | "setAlarm">
+    readonly alarm: Alarm
     readonly brainId: Brain.ID
     readonly generation: number
     readonly version: string
@@ -79,9 +81,9 @@ export const acquire = Effect.gen(function* () {
   const activity = yield* Activity
   const harness = yield* Harness.Service
   yield* Ref.update(activity.requests, (count) => count + 1)
-  if (!(yield* Effect.promise(() => info.storage.getAlarm()))) {
+  if (!(yield* Effect.promise(() => info.alarm.getAlarm()))) {
     const now = yield* Clock.currentTimeMillis
-    yield* Effect.promise(() => info.storage.setAlarm(now + info.vars.ALARM_INTERVAL_MS))
+    yield* Effect.promise(() => info.alarm.setAlarm(now + info.vars.ALARM_INTERVAL_MS))
   }
   return yield* harness.get
 })
@@ -99,7 +101,7 @@ export const state = Effect.gen(function* () {
   const activity = yield* Activity
   const harness = yield* Harness.Service
   const opened = yield* harness.state
-  const alarm = yield* Effect.promise(() => info.storage.getAlarm())
+  const alarm = yield* Effect.promise(() => info.alarm.getAlarm())
   return {
     brain: info.brainId,
     generation: info.generation,
@@ -150,7 +152,7 @@ export const alarm = Effect.fn("Cell.alarm")(function* () {
   const pending = yield* sync.step
   const schedule = (delay: Duration.Duration) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Effect.promise(() => info.storage.setAlarm(now + Duration.toMillis(delay))),
+      Effect.promise(() => info.alarm.setAlarm(now + Duration.toMillis(delay))),
     )
   const interval = Duration.millis(info.vars.ALARM_INTERVAL_MS)
   const rearm = schedule(
@@ -249,30 +251,3 @@ export const hostLayer = Layer.unwrap(
     )
   }),
 )
-
-export const layer = (storage: DurableObjectStorage, name: string | undefined, env: unknown) => {
-  const info = Layer.effect(
-    Info,
-    Effect.gen(function* () {
-      if (!name) return yield* Effect.die(new Error("A brain cell has no name, so no brain id"))
-      return {
-        storage,
-        brainId: yield* Schema.decodeUnknownEffect(Brain.ID)(name).pipe(Effect.orDie),
-        generation: 1,
-        version: manifest.version,
-        vars: yield* Schema.decodeUnknownEffect(Env.Vars)(env).pipe(Effect.orDie),
-      }
-    }),
-  )
-  const sync = Layer.unwrap(
-    Effect.gen(function* () {
-      const cell = yield* Info
-      return Sync.layer(storage, cell.vars.REN_URL)
-    }),
-  )
-  return Layer.mergeAll(activityLayer, sync).pipe(
-    Layer.provideMerge(hostLayer),
-    Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
-    Layer.provideMerge(info),
-  )
-}

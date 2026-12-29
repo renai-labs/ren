@@ -4,7 +4,7 @@ import { Observability } from "@ren/schema/observability"
 import { Telemetry } from "@ren/telemetry/telemetry"
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Cell } from "./cell.js"
+import { Cell } from "../cell.js"
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
