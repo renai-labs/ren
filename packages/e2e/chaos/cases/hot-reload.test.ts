@@ -116,9 +116,15 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
 
     test("C6: after the server's LISTEN connection is cut, the server listens again and pushes the next write", async () => {
       const session = await started()
-      await current().sql`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'LISTEN %'`
+      const stopped = await current().sql<{ ended: boolean }[]>`
+        SELECT pg_terminate_backend(pid, 5000) AS ended FROM pg_stat_activity
+        WHERE datname = current_database() AND query LIKE 'LISTEN %'`
+      expect(stopped.some((row) => row.ended)).toBe(true)
       await Wait.until("the server to listen again", 30_000, async () =>
-        (await current().sql`SELECT pid FROM pg_stat_activity WHERE query LIKE 'LISTEN %'`).length > 0
+        (
+          await current()
+            .sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'LISTEN %'`
+        ).length > 0
           ? true
           : undefined,
       )
