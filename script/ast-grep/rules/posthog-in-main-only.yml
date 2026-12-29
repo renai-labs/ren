@@ -7,7 +7,7 @@ files:
 ignores:
   - packages/telemetry/**
   - packages/server/src/main.ts
-  - packages/brain/src/bun.ts
+  - packages/brain/src/process/main.ts
   - packages/executor/src/main.ts
 rule:
   kind: string_fragment

@@ -16,7 +16,7 @@ export interface Instance {
   readonly dispose: () => Promise<void>
 }
 
-const entry = path.resolve(import.meta.dir, "../../src/bun.ts")
+const entry = path.resolve(import.meta.dir, "../../src/process/main.ts")
 const startup = 60_000
 const Ready = Schema.Struct({ type: Schema.Literal("brain-ready"), port: Schema.Int })
 

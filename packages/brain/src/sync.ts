@@ -78,7 +78,7 @@ const restoringKey = "ren:restoring"
 
 const Restoring = Schema.fromJsonString(Schema.Array(Session.ID))
 
-export const layerWith = (reader: Effect.Effect<OpenCodeSync.Reader, never, Scope.Scope>, url: string | undefined) =>
+export const layer = (reader: Effect.Effect<OpenCodeSync.Reader, never, Scope.Scope>, url: string | undefined) =>
   Layer.effect(
     Service,
     Effect.gen(function* () {
@@ -109,6 +109,3 @@ export const layerWith = (reader: Effect.Effect<OpenCodeSync.Reader, never, Scop
       return yield* make(Option.some(opened))
     }),
   )
-
-export const layer = (storage: DurableObjectStorage, url: string | undefined) =>
-  layerWith(Effect.succeed({ read: (read) => read((query, ...bindings) => storage.sql.exec(query, ...bindings)) }), url)

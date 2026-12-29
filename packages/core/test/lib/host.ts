@@ -37,7 +37,7 @@ import { Seed } from "./seed.js"
 import { Signer } from "../../src/signer.js"
 import { CredentialEnv } from "../../src/credential-env.js"
 
-const entry = join(import.meta.dir, "../../../brain/src/bun.ts")
+const entry = join(import.meta.dir, "../../../brain/src/process/main.ts")
 const executor = join(import.meta.dir, "../../../executor/src/main.ts")
 
 export const keys = [await Effect.runPromise(Signature.generate("test"))] as const
@@ -375,7 +375,7 @@ export const restart = Effect.fnUntraced(function* (brainId: Brain.ID, change: (
   const binding = Schema.decodeUnknownSync(LocalBinding)(found.binding)
   const brains = () =>
     new TextDecoder()
-      .decode(Bun.spawnSync(["pgrep", "-g", String(binding.pid), "-f", "^bun .*brain/src/bun\\.ts"]).stdout)
+      .decode(Bun.spawnSync(["pgrep", "-g", String(binding.pid), "-f", "^bun .*brain/src/process/main\\.ts"]).stdout)
       .split("\n")
       .filter(Boolean)
   process.kill(binding.pid, "SIGSTOP")

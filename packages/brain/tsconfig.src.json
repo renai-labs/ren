@@ -14,7 +14,7 @@
     "tsBuildInfoFile": "node_modules/.ts-dist/source.tsbuildinfo"
   },
   "include": ["src"],
-  "exclude": ["src/bun.ts"],
+  "exclude": ["src/process/main.ts"],
   "references": [
     { "path": "../hand-api/tsconfig.src.json" },
     { "path": "../executor/tsconfig.src.json" },

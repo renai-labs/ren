@@ -1,6 +1,6 @@
 {
   "name": "ren-cell-opencode",
-  "main": "src/worker.ts",
+  "main": "src/durable-object/worker.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat", "delete_all_deletes_alarm", "enable_request_signal"],
   "durable_objects": {

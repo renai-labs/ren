@@ -14,13 +14,7 @@ import {
   StaleUploadError,
   UnauthorizedError,
 } from "@ren/brain-api/errors"
-import {
-  CurrentHost,
-  HostAuthentication,
-  type PullChat,
-  type PullRequest,
-  RenHostApi,
-} from "@ren/brain-api/ren-api"
+import { CurrentHost, HostAuthentication, type PullChat, type PullRequest, RenHostApi } from "@ren/brain-api/ren-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"

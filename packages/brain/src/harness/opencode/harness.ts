@@ -511,7 +511,7 @@ type Opener = (
   host: { readonly egress: boolean; readonly isRemoteHand: boolean; readonly sources: GitSources.Interface },
 ) => Effect.Effect<OpenCodeServer.Instance, Error, Scope.Scope>
 
-const layerWith = (opener: Opener) =>
+export const layerWith = (opener: Opener) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const cell = yield* Cell.Info
@@ -570,19 +570,6 @@ const layerWith = (opener: Opener) =>
           ),
         ),
       )
-    }),
-  )
-
-export const layer = (storage: DurableObjectStorage) =>
-  layerWith((endpoints, refreshKey, connections, config, settings, apps, channels, ren, host) =>
-    OpenCodeServer.open(storage, config, endpoints, refreshKey, connections, {
-      saved: Option.map(settings, (each) => each.saved),
-      apps,
-      channels,
-      ren,
-      egress: host.egress,
-      sources: host.sources,
-      directoryOf: (sessionId) => `/workspace/${sessionId}`,
     }),
   )
 

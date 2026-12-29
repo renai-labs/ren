@@ -71,7 +71,7 @@ const setup = Effect.gen(function* () {
       CHAT_IDLE_MS: 120_000,
       CHAT_HEARTBEAT_MS: 15_000,
     },
-    storage: {
+    alarm: {
       getAlarm: () => Promise.resolve(current.alarm),
       setAlarm: (at: number | Date) => {
         current.alarm = Number(at)

@@ -204,7 +204,7 @@ const open = Effect.fnUntraced(function* (
       ...TestToken.vars,
       ...(options.pullIntervalMs !== undefined && { PULL_INTERVAL_MS: String(options.pullIntervalMs) }),
     }),
-    storage: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
+    alarm: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
   })
   const resets = { count: 0 }
   // oxlint-disable-next-line ren/no-comments -- The brain's real connections, which count their resets; no session reaches a hand in these tests.
