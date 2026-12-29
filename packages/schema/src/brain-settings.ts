@@ -1,12 +1,12 @@
-export * as BrainSettings from "./settings.js"
+export * as BrainSettings from "./brain-settings.js"
 
-import { Drive } from "@ren/schema/drive"
-import { ModelTypes } from "@ren/schema/model-types"
-import { Permission } from "@ren/schema/permission"
-import { Reference } from "@ren/schema/reference"
-import { Session } from "@ren/schema/session"
-import type { SessionSettings } from "@ren/schema/session/settings"
-import { Settings } from "@ren/schema/settings"
+import { Drive } from "./drive.js"
+import { ModelTypes } from "./model-types.js"
+import { Permission } from "./permission.js"
+import { Reference } from "./reference.js"
+import { Session } from "./session.js"
+import type { SessionSettings } from "./session/settings.js"
+import { Settings } from "./settings.js"
 import { Array, Effect, Option, Result, Schema, Struct } from "effect"
 
 export class Unconfigured extends Schema.TaggedError<Unconfigured>()("BrainSettings.Unconfigured", {
