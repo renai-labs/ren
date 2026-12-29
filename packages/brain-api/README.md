@@ -1,29 +1,30 @@
 # @ren/brain-api
 
-Internal contracts between Ren and a session's host. Not public: not in `openapi.json` or the generated clients.
+The calls between Ren and a brain, in both directions. Not public: not in `openapi.json` or the generated clients.
 
-- `BrainApi`: the host serves it, Ren calls it.
-- `RenHostApi`: Ren serves it, the host calls it.
+- `BrainApi`: a brain serves it, Ren calls it.
+- `RenApi` and `SyncApi`: Ren serves them, a brain calls them.
 
 ## What belongs here
 
 - `src/brain-api.ts`: the `BrainApi` and its one group, `brain`.
-- `src/ren-api.ts`: the `RenHostApi`, which Ren serves and a host calls with its host token: `models.refresh` for its brain's model keys, `environments.access` for its session's environment, directory and environment token, `environments.release` when the session goes idle, and `host.refresh` for a new host token (`Host.Refreshed`). Model access comes as `Brain.ModelGrant` from `@ren/schema/brain`.
-- `src/host.ts`: `Host`, the shapes of the Ren Host API that belong to no other module (`Host.Refreshed`).
-- `src/errors.ts`: the errors the Brain API and Ren Host API endpoints declare, with HTTP statuses.
-- `src/session-token.ts`: the token that authorises a call for one session (`SessionToken.Claims`), its signing keys, and `sign`/`verify`. Core signs, the host verifies, and both use this one implementation.
+- `src/ren-api.ts`: the `RenApi`, which a brain calls with its brain token: `pull` for settings and apps, `models.refresh` for its model keys, `hands.access` for a session's hand, `hands.renew` at the end of a turn, `token.refresh`, and the artifacts. `CallingBrain` is the brain that the token names.
+- `src/sync-api.ts`: the `SyncApi`, which saves chats to Ren and gives them back.
+- `src/brain-token.ts`: `BrainToken`, the tokens of these calls, with their lifetimes, `sign` and `verify`: the Ren token (Ren to a brain), the brain token (a brain to Ren) and the client token (a client to the Chat API).
+- `src/brain-mcp.ts`: `BrainMcp`, the paths and headers of Ren's MCP servers for a brain.
+- `src/errors.ts`: the errors of these calls, with HTTP statuses.
 
 ## What does not
 
-- Request and answer shapes (`Session.StartInput`, `Session.Started`, …). They live in `@ren/schema`, because hosts and Ren use them outside HTTP too.
+- Request and answer shapes that others use too (`Session.StartInput`, `Session.Started`, …). They live in `@ren/schema`.
 - Ren's public endpoints (`@ren/protocol`).
 - The Hand API, its client and the hand token (`@ren/hand-api`).
 
 ## Notes
 
 - Brain API paths sit under `/ren/`, because the harness's own API shares the origin and owns `/api/*` (OpenCode).
-- Both sides build on the same value: the host with `HttpApiBuilder` and core with `HttpApiClient`. A change here changes both.
-- The Ren server and a host deploy separately, so a change must work with the previous version on the other side.
+- Both sides build on the same value: the brain with `HttpApiBuilder` and core with `HttpApiClient`. A change here changes both.
+- The Ren server and a brain deploy separately, so a change must work with the previous version on the other side. So the values on the wire keep older names than the code: the paths under `/host/`, the token scopes `host` and `server`, the header `ren-host-token`, the field `hostToken` and the tags of the hand errors.
 
 ## Dependencies
 
@@ -32,6 +33,5 @@ Internal contracts between Ren and a session's host. Not public: not in `openapi
 ## Commands
 
 ```sh
-bun run test
 bun typecheck
 ```

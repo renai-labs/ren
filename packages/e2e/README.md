@@ -9,11 +9,11 @@ End-to-end tests across server, client, CLI and app (Playwright), and the chaos 
 
 ## What does not
 
-- Unit and focused regression tests. Those live in each package's `test/` directory, beside the code they protect. The executor, brain, cell and core suites own executor behaviour, environment connections, turns, alarms, leases, crash recovery and model refresh, including the brain on real workerd.
+- Unit and focused regression tests. Those live in each package's `test/` directory, beside the code they protect. The executor, brain and core suites own executor behaviour, hand connections, turns, alarms, crash recovery and model refresh, including the brain on real workerd.
 
 ## Dependencies
 
-Any package, test-only. Chaos reuses `@ren/brain/testing` (`Wrangler`, `TestBrain`, `Shared`, `TestToken`) and `@ren/executor/testing` (`TestHand` keys), and runs the production cell Worker with `REN_URL` set to the test issuer, which also answers the Ren Host API's `environments.access` and `host.refresh` for the environment each session was placed on. The issuer keeps no sessions: it answers the sync checkpoints and restore with no sessions, and refuses each upload. The real-stack cases run the real Ren server with Postgres instead, so sessions sync and restore there.
+Any package, test-only. Chaos reuses `@ren/brain/testing` (`Wrangler`, `TestBrain`, `Shared`, `TestToken`) and `@ren/executor/testing` (`TestHand` keys), and runs the production brain worker with `REN_URL` set to the test issuer, which also answers the Ren API's `hands.access` and `token.refresh` for the hand each session was placed on. The issuer keeps no sessions: it answers the sync checkpoints and restore with no sessions, and refuses each upload. The real-stack cases run the real Ren server with Postgres instead, so sessions sync and restore there.
 
 ## Two runners
 
@@ -39,13 +39,12 @@ chaos/
   cases/         plain bun:test files, named by behaviour
   lib/
     stack.ts     one local lane: control server, model provider, test issuer, Wrangler brain, executors
-    control.ts   GET /environments/:id and the /environments/changes long poll the brain reads
     faults/      the fault proxy that sits on every link
     adapters/    executor (local process, Docker), E2B, Cloudflare
     drivers/     Hand API client, Brain API and OpenCode session driver over TestBrain
     provider/    scripted model provider, test issuer, live model selection,
-                 and the chaos environment providers that read the lane's containers from a file
-    server-main.ts  the Ren server with the chaos environment providers in place of Docker
+                 and the chaos hand providers that read the lane's containers from a file
+    server-main.ts  the Ren server with the chaos hand providers in place of Docker
     platform.ts  one skip reason per platform or credential, computed once
     preload.ts   refuses non-loopback requests outside the selected mode; tears down on SIGINT
   infra/         the E2B template (the executor image is packages/executor/Dockerfile)
@@ -53,7 +52,7 @@ script/chaos/    template.ts builds the E2B template
 .runs/           ignored executor logs, one directory per run
 ```
 
-`Stack.start` composes one local lane. Each link (core and user to brain, brain to environment, brain to core, brain to provider) goes through its own fault proxy, so a case can refuse a request before delivery, drop the reply after the upstream committed it, answer with a status, hold it, cut the reply after some bytes or lines, partition the link or cut every open connection. `cases/fault-proxy.test.ts` checks where each fault lands.
+`Stack.start` composes one local lane. Each link (core and user to brain, brain to hand, brain to core, brain to provider) goes through its own fault proxy, so a case can refuse a request before delivery, drop the reply after the upstream committed it, answer with a status, hold it, cut the reply after some bytes or lines, partition the link or cut every open connection. `cases/fault-proxy.test.ts` checks where each fault lands.
 
 The scripted model provider answers each call of a turn with the next step of its script: text, a tool call, a status with headers, a cut stream, a malformed frame or malformed tool arguments. `StubModel` from `@ren/brain/testing` gives one behaviour per script, and the provider and stream-fault cases need a different answer for each call of one turn.
 
@@ -79,6 +78,6 @@ bun typecheck
 | `CHAOS_LIVE_BASE_URL`                                                                                            | The inference host the test process may call in live mode.                                                                                        |
 | `CHAOS_LIVE_CONFIG_DIR`                                                                                          | A folder whose `opencode.json` defines the live model's provider, such as a local inference service.                                              |
 | `CHAOS_LIVE_API_KEY`                                                                                             | The live model's key, when the OpenCode config holds it as a literal that `opencode debug config` masks.                                          |
-| `E2B_API_KEY`, `E2B_VCPU_SECOND_MICRO_USD`, `E2B_GIB_SECOND_MICRO_USD`, `CHAOS_E2B_TEMPLATE`, `CHAOS_E2B_DOMAIN` | Deployed environments.                                                                                                                            |
+| `E2B_API_KEY`, `E2B_VCPU_SECOND_MICRO_USD`, `E2B_GIB_SECOND_MICRO_USD`, `CHAOS_E2B_TEMPLATE`, `CHAOS_E2B_DOMAIN` | Deployed machines.                                                                                                                                |
 | `CHAOS_EGRESS_PUBLIC`, `CHAOS_EGRESS_PORT`                                                                       | A public TCP address (for example an ngrok TCP tunnel) that reaches the egress's tunnel port (default 4222); runs the E2B case behind the egress. |
 | `CHAOS_CLOUDFLARE_URL`                                                                                           | The deployed Worker URL, with `{name}` for the per-run Worker name.                                                                               |

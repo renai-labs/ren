@@ -1,13 +1,14 @@
 # @ren/hand-api
 
-The Hand API: the internal contract between a brain and the executor on its hand (a container, a laptop, a phone). A brain (`packages/brain`) calls it; an executor (`packages/executor`) serves it; Ren (`packages/core`) signs the token that lets one brain use the executor of one hand.
+The Hand API: the internal contract between a brain and the executor on its hand (a sandbox, a container). A brain (`packages/brain`) calls it; an executor (`packages/executor`) serves it; Ren (`packages/core`) signs the token that lets one brain use the executor of one hand.
 
 ## What belongs here
 
 - `src/hand-api.ts`: `HandApi`. `HandApi.Rpcs` is the Effect `RpcGroup` that an executor serves at `POST /v1/rpc` and a brain calls with a hand token. Its shapes, its errors, the `Authentication` middleware and the `Caller` live beside it.
 - `src/hand-client.ts`: `HandClient`, the typed client of `HandApi.Rpcs` (`make`, `Client`) and the RPC `path`.
-- `src/hand-token.ts`: the token that lets one brain use the executor of one hand (`HandToken.Claims`). Its `typ` stays `environment`, the value that executors already check.
-- `src/signature.ts`: Ed25519 keys, their variables (`ENVIRONMENT_KEYS` for Ren, `ENVIRONMENT_PUBLIC_KEYS` for executors), `sign`, `verify` and `generate`. Only Ren holds the private key; brains and executors verify with public keys, so a brain that can read its own files still cannot sign.
+- `src/hand-token.ts`: the token that lets one brain use the executor of one hand (`HandToken.Claims`). On the wire its `typ` is `environment` and its claim for the machine is `environment`, the values that executors already check. Ren signs it with `ENVIRONMENT_KEYS`, and executors verify it with `ENVIRONMENT_PUBLIC_KEYS`, so a brain that can read its own files still cannot sign.
+- `src/executor-variables.ts`: the variables that Ren gives an executor.
+- `src/forwarder.ts`: the files that the brain and the executor share with the egress forwarder of their machine.
 - `src/signal.ts`: the signal names a process can get or exit by.
 
 ## Notes
@@ -18,12 +19,11 @@ The Hand API: the internal contract between a brain and the executor on its hand
 
 ## Dependencies
 
-`@ren/schema`, `effect`, `jose`.
+`@ren/schema`, `effect`.
 
 ## Commands
 
 ```sh
 bun run test
 bun typecheck
-bun run keys [id]   # print a new Ed25519 key pair for development
 ```
