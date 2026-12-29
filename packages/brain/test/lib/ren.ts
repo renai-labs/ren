@@ -5,16 +5,16 @@ import {
   ArtifactConflictError,
   ArtifactInvalidError,
   ArtifactNotFoundError,
-  EnvironmentNotFoundError,
-  EnvironmentStartingError,
-  EnvironmentUnavailableError,
+  HandNotFoundError,
+  HandStartingError,
+  HandUnavailableError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsUnavailableError,
   StaleUploadError,
   UnauthorizedError,
 } from "@ren/brain-api/errors"
-import { CurrentHost, HostAuthentication, type PullChat, type PullRequest, RenHostApi } from "@ren/brain-api/ren-api"
+import { CallingBrain, BrainAuthentication, type PullChat, type PullRequest, RenApi } from "@ren/brain-api/ren-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
@@ -43,16 +43,16 @@ export type Answer =
   | { readonly type: "hold" }
 
 export interface Call {
-  readonly endpoint: "environments.access" | "environments.release" | "host.refresh" | "models.refresh" | "pull"
+  readonly endpoint: "hands.access" | "hands.renew" | "token.refresh" | "models.refresh" | "pull"
   readonly sessionId: Session.ID | undefined
   readonly brainId: Brain.ID
-  readonly hostToken: string
+  readonly brainToken: string
   readonly status: number
 }
 
 const organizationId = Auth.OrganizationID.create()
 
-export const hostToken = (
+export const brainToken = (
   brainId: Brain.ID = TestToken.brain,
   lifetimeSeconds = 7200,
   options: { readonly key?: Signature.PrivateKey; readonly generation?: number } = {},
@@ -149,16 +149,16 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
   const renewed = Effect.fnUntraced(function* (brainId: Brain.ID) {
     if (state.rotate) state.revoked.add(presented.token)
     state.issued += 1
-    return Redacted.make(yield* Effect.promise(() => hostToken(brainId, 7200 + state.issued)))
+    return Redacted.make(yield* Effect.promise(() => brainToken(brainId, 7200 + state.issued)))
   })
   const presented = { token: "" }
   const listeners = new Set<() => void>()
   const record = (endpoint: Call["endpoint"], brainId: Brain.ID, sessionId: Session.ID | undefined, status: number) => {
-    calls.push({ endpoint, brainId, sessionId, hostToken: presented.token, status })
+    calls.push({ endpoint, brainId, sessionId, brainToken: presented.token, status })
     for (const listener of listeners) listener()
   }
   const handlers = Layer.mergeAll(
-    HttpApiBuilder.group(RenHostApi, "artifacts", (group) =>
+    HttpApiBuilder.group(RenApi, "artifacts", (group) =>
       Effect.succeed(
         group
           .handle("artifacts.upload", () =>
@@ -250,63 +250,63 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
           ),
       ),
     ),
-    HttpApiBuilder.group(RenHostApi, "environments", (group) =>
+    HttpApiBuilder.group(RenApi, "hands", (group) =>
       Effect.succeed(
         group
-          .handle("environments.access", (request) =>
+          .handle("hands.access", (request) =>
             Effect.gen(function* () {
-              const host = yield* CurrentHost
+              const caller = yield* CallingBrain
               const sessionId = request.params.id
               const answer = yield* Effect.promise(async (): Promise<Answer> =>
                 (answers.get(sessionId) ?? (() => ({ type: "not_found" }) as const))(),
               )
               if (answer.type === "hold") {
-                record("environments.access", host.brainId, sessionId, 0)
+                record("hands.access", caller.brainId, sessionId, 0)
                 return yield* Effect.callback<never>((resume) => {
                   held.push(() => resume(Effect.never))
                 })
               }
               if (answer.type === "not_found") {
-                record("environments.access", host.brainId, sessionId, 404)
-                return yield* new EnvironmentNotFoundError({ message: `Session ${sessionId} has no environment` })
+                record("hands.access", caller.brainId, sessionId, 404)
+                return yield* new HandNotFoundError({ message: `Session ${sessionId} has no environment` })
               }
               if (answer.type === "unavailable") {
-                record("environments.access", host.brainId, sessionId, 503)
-                return yield* new EnvironmentUnavailableError({ message: answer.message })
+                record("hands.access", caller.brainId, sessionId, 503)
+                return yield* new HandUnavailableError({ message: answer.message })
               }
               if (answer.type === "starting") {
-                record("environments.access", host.brainId, sessionId, 503)
-                return yield* new EnvironmentStartingError({ message: `The environment of ${sessionId} is creating` })
+                record("hands.access", caller.brainId, sessionId, 503)
+                return yield* new HandStartingError({ message: `The environment of ${sessionId} is creating` })
               }
-              record("environments.access", host.brainId, sessionId, 200)
+              record("hands.access", caller.brainId, sessionId, 200)
               return answer.access
             }),
           )
-          .handle("environments.release", (request) =>
-            Effect.map(CurrentHost, (host) => record("environments.release", host.brainId, request.params.id, 204)),
+          .handle("hands.renew", (request) =>
+            Effect.map(CallingBrain, (caller) => record("hands.renew", caller.brainId, request.params.id, 204)),
           ),
       ),
     ),
-    HttpApiBuilder.group(RenHostApi, "host", (group) =>
+    HttpApiBuilder.group(RenApi, "token", (group) =>
       Effect.succeed(
-        group.handle("host.refresh", () =>
+        group.handle("token.refresh", () =>
           Effect.gen(function* () {
-            const host = yield* CurrentHost
-            record("host.refresh", host.brainId, undefined, 200)
+            const caller = yield* CallingBrain
+            record("token.refresh", caller.brainId, undefined, 200)
             yield* Effect.promise(() => state.refreshGate?.() ?? Promise.resolve())
-            return { hostToken: yield* renewed(host.brainId) }
+            return { brainToken: yield* renewed(caller.brainId) }
           }),
         ),
       ),
     ),
-    HttpApiBuilder.group(RenHostApi, "pull", (group) =>
+    HttpApiBuilder.group(RenApi, "pull", (group) =>
       Effect.succeed(
         group.handle("pull", (request) =>
           Effect.gen(function* () {
-            const host = yield* CurrentHost
+            const caller = yield* CallingBrain
             pulls.push(request.payload)
-            record("pull", host.brainId, undefined, 200)
-            const access = modelsOf(host.brainId)
+            record("pull", caller.brainId, undefined, 200)
+            const access = modelsOf(caller.brainId)
             return {
               publicKeys: [...TestToken.publicKeys],
               ...(access && { providers: Models.registrations(Models.catalog(access)) }),
@@ -320,21 +320,21 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
         ),
       ),
     ),
-    HttpApiBuilder.group(RenHostApi, "models", (group) =>
+    HttpApiBuilder.group(RenApi, "models", (group) =>
       Effect.succeed(
         group.handle("models.refresh", () =>
           Effect.gen(function* () {
-            const host = yield* CurrentHost
-            const granted = modelsOf(host.brainId)
+            const caller = yield* CallingBrain
+            const granted = modelsOf(caller.brainId)
             const fallback: Refresh =
               granted && granted.endpoints.length > 0 ? { type: "grant", access: granted } : { type: "unavailable" }
             const reply = state.refresh ? state.refresh() : fallback
             if (reply.type === "unavailable") {
-              record("models.refresh", host.brainId, undefined, 503)
+              record("models.refresh", caller.brainId, undefined, 503)
               return yield* new ModelsUnavailableError({ message: "The fake Ren grants no models" })
             }
-            record("models.refresh", host.brainId, undefined, 200)
-            return { access: reply.access, hostToken: yield* renewed(host.brainId) }
+            record("models.refresh", caller.brainId, undefined, 200)
+            return { access: reply.access, brainToken: yield* renewed(caller.brainId) }
           }),
         ),
       ),
@@ -421,24 +421,26 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
     ),
   )
   const authentication = Layer.succeed(
-    HostAuthentication,
-    HostAuthentication.of({
+    BrainAuthentication,
+    BrainAuthentication.of({
       bearer: (httpEffect, options) =>
         Effect.gen(function* () {
           presented.token = Redacted.value(options.credential)
           const claims = yield* BrainToken.verify(TestToken.publicKeys, Redacted.value(options.credential))
-          const host = Option.flatMap(claims, (found) => (found.scope === "host" ? Option.some(found) : Option.none()))
-          if (Option.isNone(host)) return yield* new UnauthorizedError({ message: "The host token is not valid" })
+          const caller = Option.flatMap(claims, (found) =>
+            found.scope === "host" ? Option.some(found) : Option.none(),
+          )
+          if (Option.isNone(caller)) return yield* new UnauthorizedError({ message: "The brain token is not valid" })
           if (state.refuseHosts || state.revoked.has(presented.token))
             return yield* new ForbiddenError({ message: "The brain is gone" })
-          if (host.value.gen !== state.generation)
-            return yield* new GenerationRetiredError({ message: `Generation ${host.value.gen} is retired` })
+          if (caller.value.gen !== state.generation)
+            return yield* new GenerationRetiredError({ message: `Generation ${caller.value.gen} is retired` })
           return yield* httpEffect.pipe(
-            Effect.provideService(CurrentHost, {
-              brainId: host.value.brain,
-              organizationId: host.value.org,
+            Effect.provideService(CallingBrain, {
+              brainId: caller.value.brain,
+              organizationId: caller.value.org,
               spaceId: Space.ID.create(),
-              generation: host.value.gen,
+              generation: caller.value.gen,
             }),
           )
         }),
@@ -446,7 +448,7 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
   )
   const api = HttpRouter.toWebHandler(
     Layer.mergeAll(
-      HttpApiBuilder.layer(RenHostApi).pipe(Layer.provide(handlers)),
+      HttpApiBuilder.layer(RenApi).pipe(Layer.provide(handlers)),
       HttpApiBuilder.layer(SyncApi).pipe(Layer.provide(sync)),
     ).pipe(Layer.provide(authentication), Layer.provide(HttpServer.layerServices)),
     { disableLogger: true },
@@ -521,7 +523,7 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
       state.deleted.add(sessionId)
     },
     accessCalls: (sessionId: Session.ID) =>
-      calls.filter((call) => call.endpoint === "environments.access" && call.sessionId === sessionId).length,
+      calls.filter((call) => call.endpoint === "hands.access" && call.sessionId === sessionId).length,
     reached: (id: Session.ID | Brain.ID, count = 1) =>
       new Promise<void>((resolve) => {
         const check = () => {

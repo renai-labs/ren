@@ -4,12 +4,12 @@ import { Actor } from "@ren/core/actor"
 import { Brains } from "@ren/core/brains"
 import { SlackBot } from "@ren/core/slack-bot"
 import { SlackGuides } from "@ren/core/slack-guides"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { McpProtocol, McpSchema, McpServer } from "effect/ai"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 
-export const path = HostMcp.channelPath("slack")
+export const path = BrainMcp.channelPath("slack")
 
 const instructions = [
   "Slack tools act as Ren’s bot in the Slack workspace of this space, not as a person.",
@@ -93,12 +93,12 @@ const authentication = HttpRouter.middleware(
     const actors = yield* Actor.Service
     const callerOf = Effect.fnUntraced(function* (headers: Headers) {
       const token = /^Bearer\s+(\S+)$/iu.exec(headers.get("authorization") ?? "")?.at(1)
-      const chat = HostMcp.chatOf(headers)
+      const chat = BrainMcp.chatOf(headers)
       if (!token || Option.isNone(chat)) return Option.none()
-      const host = yield* brains.authenticateHost(Redacted.make(token)).pipe(Effect.option)
-      if (Option.isNone(host)) return Option.none()
+      const caller = yield* brains.authenticateBrain(Redacted.make(token)).pipe(Effect.option)
+      if (Option.isNone(caller)) return Option.none()
       return yield* actors
-        .fromSession({ ...chat.value, organizationId: host.value.organizationId, brainId: host.value.brainId })
+        .fromSession({ ...chat.value, organizationId: caller.value.organizationId, brainId: caller.value.brainId })
         .pipe(Effect.option)
     })
     return (httpEffect) =>

@@ -2,7 +2,7 @@ export * as RenMcp from "./ren-mcp.js"
 
 import { Actor } from "@ren/core/actor"
 import { Brains } from "@ren/core/brains"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import { Mcp } from "@ren/protocol/mcp"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { McpProtocol, McpSchema, McpServer } from "effect/ai"
@@ -58,7 +58,7 @@ const part = (location: "path" | "query" | "body", schema: Schema.Top) => {
 
 const toTool = (endpoint: HttpApiEndpoint.Top, router: HttpRouter.HttpRouter) => {
   const name = endpoint.identifier.replaceAll(/[.-]/gu, "_")
-  if (HostMcp.brainTools.some((tool) => tool === name)) {
+  if (BrainMcp.brainTools.some((tool) => tool === name)) {
     throw new Error(`Ren MCP tool ${name} has the name of a tool that a brain serves in the ren namespace`)
   }
   const payload = [...endpoint.payload.values()].at(0)?.schemas.at(0)
@@ -177,12 +177,12 @@ const authentication = HttpRouter.middleware(
     const actors = yield* Actor.Service
     const brainCaller = Effect.fnUntraced(function* (headers: Headers) {
       const token = /^Bearer\s+(\S+)$/iu.exec(headers.get("authorization") ?? "")?.at(1)
-      const chat = HostMcp.chatOf(headers)
+      const chat = BrainMcp.chatOf(headers)
       if (!token || Option.isNone(chat)) return Option.none()
-      const host = yield* brains.authenticateHost(Redacted.make(token)).pipe(Effect.option)
-      if (Option.isNone(host)) return Option.none()
+      const caller = yield* brains.authenticateBrain(Redacted.make(token)).pipe(Effect.option)
+      if (Option.isNone(caller)) return Option.none()
       const actor = yield* actors
-        .fromSession({ ...chat.value, organizationId: host.value.organizationId, brainId: host.value.brainId })
+        .fromSession({ ...chat.value, organizationId: caller.value.organizationId, brainId: caller.value.brainId })
         .pipe(Effect.option)
       if (Option.isNone(actor)) return Option.none()
       const agent = actor.value.agent

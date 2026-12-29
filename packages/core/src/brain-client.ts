@@ -1,6 +1,6 @@
 export * as BrainClient from "./brain-client.js"
 
-import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"
+import { BrainApi, brainTokenHeader } from "@ren/brain-api/brain-api"
 import { BrainToken } from "@ren/brain-api/brain-token"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
@@ -21,7 +21,7 @@ export interface Target {
   readonly egress: boolean
 }
 
-export interface Host {
+export interface Subject {
   readonly brainId: Brain.ID
   readonly generation: number
   readonly organizationId: Auth.OrganizationID
@@ -31,7 +31,7 @@ export interface Interface {
   readonly renUrl: string
   readonly publicKeys: Array.NonEmptyReadonlyArray<Signature.PublicKey>
   readonly brain: (target: Target) => Effect.Effect<HttpApiClient.ForApi<typeof BrainApi>>
-  readonly hostToken: (host: Host) => Effect.Effect<string>
+  readonly brainToken: (subject: Subject) => Effect.Effect<string>
   readonly clientToken: (
     target: Target,
     claims: {
@@ -57,23 +57,23 @@ export const layer = Layer.effect(
     const publicKeys = yield* signer.publicKeys("brain").pipe(Effect.orDie)
     const http = yield* HttpClient.HttpClient
     const now = Effect.map(Clock.currentTimeMillis, (millis) => Math.floor(millis / 1000))
-    const hostToken = Effect.fnUntraced(function* (host: Host) {
+    const brainToken = Effect.fnUntraced(function* (subject: Subject) {
       const iat = yield* now
       return yield* signer
         .sign("brain", {
           scope: "host",
-          brain: host.brainId,
-          gen: host.generation,
-          org: host.organizationId,
+          brain: subject.brainId,
+          gen: subject.generation,
+          org: subject.organizationId,
           iat,
-          exp: iat + BrainToken.lifetimes.host,
+          exp: iat + BrainToken.lifetimes.brain,
         })
         .pipe(Effect.orDie)
     })
     return Service.of({
       renUrl: config.renUrl,
       publicKeys,
-      hostToken,
+      brainToken,
       brain: (target) =>
         HttpApiClient.makeWith(BrainApi, {
           baseUrl: target.url,
@@ -90,8 +90,8 @@ export const layer = Layer.effect(
                         scope: "server",
                         brain: target.brainId,
                         gen: target.generation,
-                        exp: issued + BrainToken.lifetimes.server,
-                        // oxlint-disable-next-line ren/no-comments -- A brain behind the egress holds no host token and keeps REN_URL as Ren's address: the egress injects the token on calls to that host.
+                        exp: issued + BrainToken.lifetimes.ren,
+                        // oxlint-disable-next-line ren/no-comments -- A brain behind the egress holds no brain token and keeps REN_URL as Ren's address: the egress injects the token on calls to that host.
                         ...Option.match(target.egress ? Option.none() : config.address, {
                           onNone: () => ({}),
                           onSome: (ren) => ({ ren }),
@@ -101,7 +101,7 @@ export const layer = Layer.effect(
                     )
                     .pipe(Effect.orDie),
                 ),
-                target.egress ? identity : HttpClientRequest.setHeader(hostTokenHeader, yield* hostToken(target)),
+                target.egress ? identity : HttpClientRequest.setHeader(brainTokenHeader, yield* brainToken(target)),
               )
             }),
           ),

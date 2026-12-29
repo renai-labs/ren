@@ -45,7 +45,7 @@ export const Vars = Schema.Struct({
   }),
   REN_URL: Schema.optional(Schema.String),
   REN_EGRESS: Schema.optional(Schema.Literal("1")).annotate({
-    description: "The brain runs behind Ren’s egress: it holds no host token and keeps REN_URL (C8, C49).",
+    description: "The brain runs behind Ren’s egress: it holds no brain token and keeps REN_URL (C8, C49).",
   }),
   REN_HAND_PLACEMENT: Schema.optional(Schema.Literal("remote")).annotate({
     description:

@@ -101,7 +101,7 @@ const connect = async () => {
   const opened = await TestBrain.make({ kind: "wrangler", url: brain.url, ren, brain: Brain.ID.create })
   const sessionId = Session.ID.make(opened.id)
   const configure = async () =>
-    expect((await opened.models(Shared.access(), await FakeRen.hostToken(opened.brainId))).status).toBe(204)
+    expect((await opened.models(Shared.access(), await FakeRen.brainToken(opened.brainId))).status).toBe(204)
   const start = (target: Sandbox | undefined) =>
     opened.brain("/ren/sessions", {
       sessionId,
@@ -470,7 +470,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("environments across a
     const opened = await TestBrain.make({ kind: "wrangler", url: other.url, ren, brain: Brain.ID.create })
     const victimId = Session.ID.make(opened.id)
     await place(victimId, first)
-    expect((await opened.models(Shared.access(), await FakeRen.hostToken(opened.brainId))).status).toBe(204)
+    expect((await opened.models(Shared.access(), await FakeRen.brainToken(opened.brainId))).status).toBe(204)
     expect(
       (
         await opened.brain("/ren/sessions", {

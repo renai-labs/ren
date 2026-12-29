@@ -3,7 +3,7 @@ import { Sync } from "@ren/schema/sync"
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { StaleUploadError } from "./errors.js"
-import { HostAuthentication } from "./ren-api.js"
+import { BrainAuthentication } from "./ren-api.js"
 
 const SessionParams = { id: Session.ID }
 
@@ -25,7 +25,7 @@ const SyncGroup = HttpApiGroup.make("sync")
       OpenApi.annotations({
         identifier: "sync.checkpoints",
         summary: "Read the checkpoints",
-        description: "Read the Ren copy of each session in the scope of the host token.",
+        description: "Read the Ren copy of each session in the scope of the brain token.",
       }),
     ),
   )
@@ -116,7 +116,7 @@ const SyncGroup = HttpApiGroup.make("sync")
       }),
     ),
   )
-  .middleware(HostAuthentication)
+  .middleware(BrainAuthentication)
   .annotateMerge(OpenApi.annotations({ title: "sync" }))
 
 export const SyncApi = HttpApi.make("sync")
@@ -125,6 +125,6 @@ export const SyncApi = HttpApi.make("sync")
     OpenApi.annotations({
       title: "Ren Sync API",
       version: "0.0.0",
-      description: `Internal API a session host calls to upload and restore its sessions. Ren refuses a body larger than ${Sync.maxBodyBytes} bytes.`,
+      description: `Internal API a brain calls to upload and restore its sessions. Ren refuses a body larger than ${Sync.maxBodyBytes} bytes.`,
     }),
   )

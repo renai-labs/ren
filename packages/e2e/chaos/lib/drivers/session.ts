@@ -51,7 +51,7 @@ export const make = async (target: TestBrain.Target, provider?: ModelProvider.In
     })
     return { messageId, status: response.status, body: await response.text() }
   }
-  const configureModels = (access: Models.Access, hostToken?: string) => worker.models(access, hostToken)
+  const configureModels = (access: Models.Access, brainToken?: string) => worker.models(access, brainToken)
   const send = (text: string, options: SendOptions = {}) =>
     post(text, options.messageId ?? Session.MessageID.create(), options)
   const read = () => messages(worker.opencode, worker.id)

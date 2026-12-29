@@ -27,7 +27,7 @@ import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { CredentialEnv } from "./credential-env.js"
 import { GitSources } from "./git-sources.js"
-import { HostToken } from "./host-token.js"
+import { CurrentToken } from "./current-token.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { ModelStore } from "./model-store.js"
 import { ModelRefresh } from "./model-refresh.js"
@@ -234,7 +234,7 @@ export const servicesLayer = Layer.unwrap(
     const brain = yield* Info
     const behindEgress = brain.vars.REN_EGRESS === "1"
     return (behindEgress ? ModelRefresh.layerEgress : ModelRefresh.layer(brain.vars.REN_URL)).pipe(
-      Layer.provideMerge(behindEgress ? HostToken.layerEgress : HostToken.layer(brain.vars.REN_URL)),
+      Layer.provideMerge(behindEgress ? CurrentToken.layerEgress : CurrentToken.layer(brain.vars.REN_URL)),
       Layer.provideMerge(GitSources.layer),
       Layer.provideMerge(
         Layer.mergeAll(

@@ -3,7 +3,7 @@ export * as ModelRefresh from "./model-refresh.js"
 import { Models } from "@ren/schema/models"
 import { Context, DateTime, Duration, Effect, Layer, Option, Redacted, Semaphore } from "effect"
 import type { Harness } from "./harness/harness.js"
-import { HostToken } from "./host-token.js"
+import { CurrentToken } from "./current-token.js"
 import { ModelStore } from "./model-store.js"
 
 export class Service extends Context.Service<Service, Harness.Refresh>()("@ren/brain/ModelRefresh") {}
@@ -20,9 +20,9 @@ export const layerEgress = Layer.succeed(
 
 const make = Effect.fn("ModelRefresh.make")(function* (url: string | undefined) {
   const store = yield* ModelStore.Service
-  const hostToken = yield* HostToken.Service
+  const brainToken = yield* CurrentToken.Service
   const refreshing = yield* Semaphore.make(1)
-  const client = url ? Option.some(yield* HostToken.client(url)) : Option.none()
+  const client = url ? Option.some(yield* CurrentToken.client(url)) : Option.none()
   const fresh = (apiKey: Models.ApiKey, now: DateTime.Utc) =>
     Option.match(Option.fromNullishOr(apiKey.expiresAt), {
       onNone: () => true,
@@ -45,15 +45,15 @@ const make = Effect.fn("ModelRefresh.make")(function* (url: string | undefined) 
         const current = keyOf(stored, endpointId)
         if (current && fresh(current, now)) return Option.some(current)
         if (Option.isNone(client)) return usable(current, now)
-        const token = yield* hostToken.current
+        const token = yield* brainToken.current
         if (Option.isNone(token)) return usable(current, now)
         const body = yield* client.value.models["models.refresh"]().pipe(
-          HostToken.withToken(token.value),
-          Effect.timeout(HostToken.renAnswersWithin),
-          Effect.tapErrorTag("ForbiddenError", () => store.removeHostTokenIfUnchanged(token.value)),
+          CurrentToken.withToken(token.value),
+          Effect.timeout(CurrentToken.renAnswersWithin),
+          Effect.tapErrorTag("ForbiddenError", () => store.removeBrainTokenIfUnchanged(token.value)),
         )
         if (
-          !(yield* store.writeIfUnchanged(token.value, body.access, body.hostToken && Redacted.value(body.hostToken)))
+          !(yield* store.writeIfUnchanged(token.value, body.access, body.brainToken && Redacted.value(body.brainToken)))
         )
           return Option.none()
         return Option.fromNullishOr(keyOf(body.access, endpointId))

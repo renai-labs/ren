@@ -48,7 +48,7 @@ export const published = Effect.fnUntraced(function* (
   )
 })
 
-// oxlint-disable-next-line ren/no-comments -- The owner of a brain's host token: a space, and the brain that calls.
+// oxlint-disable-next-line ren/no-comments -- The owner of a brain's token: a space, and the brain that calls.
 export const owner = Effect.fnUntraced(function* () {
   return { ...(yield* Seed.owner()), brainId: Brain.ID.create() }
 })
