@@ -124,6 +124,7 @@ describe("Intake", () => {
       const second = eventOf(owner, "Jane upgraded")
       expect(yield* intake.receive("webhook", request(first))).toEqual({ status: 202 })
       yield* ChannelFixture.done(Intake.queueIdOf(itemOf(first)))
+      yield* ChannelFixture.accepted(1)
       expect(yield* intake.receive("webhook", request(second))).toEqual({ status: 202 })
       yield* ChannelFixture.done(Intake.queueIdOf(itemOf(second)))
       const accepted = yield* ChannelFixture.accepted(2)
