@@ -1,7 +1,7 @@
 export * as GitHubApp from "./github-app.js"
 
 import { Database } from "@ren/db/database"
-import type { PullEnv } from "@ren/host-api/ren-host-api"
+import type { PullEnv } from "@ren/brain-api/ren-api"
 import { GitHost } from "@ren/schema/git-host"
 import type { Auth } from "@ren/schema/auth"
 import { Credential } from "@ren/schema/credential"

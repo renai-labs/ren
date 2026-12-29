@@ -1,5 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test"
-import { hostTokenHeader } from "@ren/host-api/brain-api"
+import { hostTokenHeader } from "@ren/brain-api/brain-api"
 import { Brain } from "@ren/schema/brain"
 import { BunBrain } from "./lib/bun-brain.js"
 import { FakeRen } from "./lib/ren.js"

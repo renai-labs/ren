@@ -1,7 +1,7 @@
 export * as HostToken from "./host-token.js"
 
-import { BrainToken } from "@ren/host-api/brain-token"
-import { RenHostApi } from "@ren/host-api/ren-host-api"
+import { BrainToken } from "@ren/brain-api/brain-token"
+import { RenHostApi } from "@ren/brain-api/ren-api"
 import { Clock, Context, Duration, Effect, Layer, Option, Redacted, Semaphore } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"

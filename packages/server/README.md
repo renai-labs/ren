@@ -1,6 +1,6 @@
 # @ren/server
 
-The API process. Serves `Api` (`@ren/protocol`) to users and `RenHostApi` (`@ren/host-api`) to session hosts.
+The API process. Serves `Api` (`@ren/protocol`) to users and `RenHostApi` (`@ren/brain-api`) to session hosts.
 
 ## What belongs here
 

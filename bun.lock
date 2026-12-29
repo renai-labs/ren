@@ -100,8 +100,8 @@
         "@opencode/schema": "catalog:",
         "@opencode/server": "catalog:",
         "@opencode/util": "catalog:",
+        "@ren/brain-api": "workspace:*",
         "@ren/hand-api": "workspace:*",
-        "@ren/host-api": "workspace:*",
         "@ren/opencode-transcript": "workspace:*",
         "@ren/protocol": "workspace:*",
         "@ren/schema": "workspace:*",
@@ -116,6 +116,18 @@
         "e2b": "2.19.4",
         "tsrs": "catalog:",
         "wrangler": "catalog:",
+      },
+    },
+    "packages/brain-api": {
+      "name": "@ren/brain-api",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ren/schema": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "tsrs": "catalog:",
       },
     },
     "packages/chat": {
@@ -207,9 +219,9 @@
         "@effect/sql-pg": "catalog:",
         "@modelcontextprotocol/client": "catalog:",
         "@noble/hashes": "catalog:",
+        "@ren/brain-api": "workspace:*",
         "@ren/db": "workspace:*",
         "@ren/hand-api": "workspace:*",
-        "@ren/host-api": "workspace:*",
         "@ren/schema": "workspace:*",
         "@ren/telemetry": "workspace:*",
         "@ren/util": "workspace:*",
@@ -255,12 +267,12 @@
         "@opencode/client": "catalog:",
         "@playwright/test": "catalog:",
         "@ren/brain": "workspace:*",
+        "@ren/brain-api": "workspace:*",
         "@ren/client": "workspace:*",
         "@ren/core": "workspace:*",
         "@ren/db": "workspace:*",
         "@ren/executor": "workspace:*",
         "@ren/hand-api": "workspace:*",
-        "@ren/host-api": "workspace:*",
         "@ren/opencode-transcript": "workspace:*",
         "@ren/schema": "workspace:*",
         "@ren/server": "workspace:*",
@@ -299,18 +311,6 @@
     },
     "packages/hand-api": {
       "name": "@ren/hand-api",
-      "version": "0.0.0",
-      "dependencies": {
-        "@ren/schema": "workspace:*",
-        "effect": "catalog:",
-      },
-      "devDependencies": {
-        "@types/bun": "catalog:",
-        "tsrs": "catalog:",
-      },
-    },
-    "packages/host-api": {
-      "name": "@ren/host-api",
       "version": "0.0.0",
       "dependencies": {
         "@ren/schema": "workspace:*",
@@ -459,10 +459,10 @@
         "@better-auth/mcp": "catalog:",
         "@better-auth/oauth-provider": "catalog:",
         "@effect/platform-bun": "catalog:",
+        "@ren/brain-api": "workspace:*",
         "@ren/core": "workspace:*",
         "@ren/db": "workspace:*",
         "@ren/egress-api": "workspace:*",
-        "@ren/host-api": "workspace:*",
         "@ren/opencode-transcript": "workspace:*",
         "@ren/protocol": "workspace:*",
         "@ren/schema": "workspace:*",
@@ -1986,6 +1986,8 @@
 
     "@ren/brain": ["@ren/brain@workspace:packages/brain"],
 
+    "@ren/brain-api": ["@ren/brain-api@workspace:packages/brain-api"],
+
     "@ren/chat": ["@ren/chat@workspace:packages/chat"],
 
     "@ren/client": ["@ren/client@workspace:packages/client"],
@@ -2003,8 +2005,6 @@
     "@ren/executor": ["@ren/executor@workspace:packages/executor"],
 
     "@ren/hand-api": ["@ren/hand-api@workspace:packages/hand-api"],
-
-    "@ren/host-api": ["@ren/host-api@workspace:packages/host-api"],
 
     "@ren/httpapi-codegen": ["@ren/httpapi-codegen@workspace:packages/httpapi-codegen"],
 

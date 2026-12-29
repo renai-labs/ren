@@ -1,7 +1,7 @@
 export * as Brain from "./brain.js"
 
-import { BrainApi, hostTokenHeader } from "@ren/host-api/brain-api"
-import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } from "@ren/host-api/errors"
+import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"
+import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } from "@ren/brain-api/errors"
 import { DateTime, Duration, Effect, Layer, Option, type Scope } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"

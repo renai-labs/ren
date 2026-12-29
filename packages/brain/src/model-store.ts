@@ -1,6 +1,6 @@
 export * as ModelStore from "./model-store.js"
 
-import { BrainToken } from "@ren/host-api/brain-token"
+import { BrainToken } from "@ren/brain-api/brain-token"
 import { Models } from "@ren/schema/models"
 import { Context, Effect, Layer, Option, SynchronizedRef } from "effect"
 import { KeyValueStore } from "effect/persistence"

@@ -1,7 +1,7 @@
 export * as CredentialSource from "./credential-source.js"
 
 import { Database } from "@ren/db/database"
-import { BrainToken } from "@ren/host-api/brain-token"
+import { BrainToken } from "@ren/brain-api/brain-token"
 import type { AppProfile } from "@ren/schema/app-profile"
 import { Credential } from "@ren/schema/credential"
 import { Workload } from "@ren/schema/workload"
