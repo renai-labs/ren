@@ -224,6 +224,40 @@ test("inconsistent chat ownership stops the migration before the copy and can be
   )
 }, 20_000)
 
+const preflight = (await Bun.file(new URL("../script/check-machine-owners.sql", import.meta.url)).text())
+  .split(/;$/mu)
+  .find((statement) => statement.includes("SELECT"))
+
+test("an assignment older than its chat stops the copy for investigation without deleting either row", async () => {
+  await Migration.before(expand, (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      yield* sql`update session_environment set created_at = now() - interval '39 days' where session_id = 'ses_shared_2'`
+      yield* sql`delete from agent_session where id = 'ses_shared_2'`
+      yield* chat(sql, "ses_shared_2", "spc_remote", "brn_remote")
+      if (!preflight) return yield* Effect.die(new Error("Missing preflight query"))
+      expect(yield* sql.unsafe(preflight)).toEqual([
+        {
+          mismatched_chat_owners: 0n,
+          conflicting_machines: 0n,
+          mismatched_hand_owners: 0n,
+          orphaned_assignments: 1n,
+          assignments_before_chat: 1n,
+        },
+      ])
+      expect((yield* Effect.exit(run))._tag).toBe("Failure")
+      expect(
+        yield* sql`select h.environment_id from session_environment h join agent_session s on s.id = h.session_id
+        where h.session_id = 'ses_shared_2' and h.created_at < s.created_at`,
+      ).toEqual([{ environment_id: "env_shared" }])
+      yield* sql`update session_environment h set created_at = s.created_at from agent_session s where s.id = h.session_id and s.id = 'ses_shared_2'`
+      yield* run
+      yield* same(sql)
+    }),
+  )
+}, 20_000)
+
 test("the copy refuses a hand assigned to another space but skips an assignment without a chat", async () => {
   await Migration.before(expand, (run) =>
     Effect.gen(function* () {
@@ -231,14 +265,15 @@ test("the copy refuses a hand assigned to another space but skips an assignment 
       yield* seed(sql)
       yield* sql`delete from agent_session where id = 'ses_shared_1'`
       yield* chat(sql, "ses_shared_1", "spc_other", "brn_other")
-      const check = (yield* Effect.promise(() =>
-        Bun.file(new URL("../script/check-machine-owners.sql", import.meta.url)).text(),
-      ))
-        .split(/;$/mu)
-        .find((statement) => statement.includes("SELECT"))
-      if (!check) return yield* Effect.die(new Error("Missing preflight query"))
-      expect(yield* sql.unsafe(check)).toEqual([
-        { mismatched_chat_owners: 0n, conflicting_machines: 0n, mismatched_hand_owners: 1n, orphaned_assignments: 1n },
+      if (!preflight) return yield* Effect.die(new Error("Missing preflight query"))
+      expect(yield* sql.unsafe(preflight)).toEqual([
+        {
+          mismatched_chat_owners: 0n,
+          conflicting_machines: 0n,
+          mismatched_hand_owners: 1n,
+          orphaned_assignments: 1n,
+          assignments_before_chat: 1n,
+        },
       ])
       expect((yield* Effect.exit(run))._tag).toBe("Failure")
       expect(

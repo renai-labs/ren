@@ -10,7 +10,8 @@ SELECT
     h.space_id <> s.space_id OR t.organization_id <> s.organization_id OR
     e.space_id <> s.space_id OR e.environment_template_id <> h.environment_template_id
   )) AS mismatched_hand_owners,
-  count(*) FILTER (WHERE s.id IS NULL) AS orphaned_assignments
+  count(*) FILTER (WHERE s.id IS NULL) AS orphaned_assignments,
+  count(*) FILTER (WHERE h.created_at < s.created_at) AS assignments_before_chat
 FROM session_environment h
 LEFT JOIN agent_session s ON s.id = h.session_id
 JOIN environment_template t ON t.id = h.environment_template_id
