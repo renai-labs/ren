@@ -178,7 +178,7 @@ const usePicker = (
   }
 }
 
-const chipClass = "min-w-0 justify-start font-normal text-muted-foreground"
+const chipClass = "min-w-0 justify-start font-normal text-muted-foreground @max-md/toolbar:px-1.5"
 
 function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOpen: () => void }) {
   const current = props.picker.current
@@ -195,8 +195,10 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
     >
       {/* oxlint-disable-next-line ren/no-comments -- Provider / Model: the provider shrinks first, so the model's name stays whole on a narrow composer. */}
       <span className="flex min-w-0 items-center whitespace-nowrap">
-        <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
-        <span aria-hidden className="mx-1 text-muted-foreground/40">
+        <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60 @max-md/toolbar:hidden">
+          {providerOf(current)}
+        </bdi>
+        <span aria-hidden className="mx-1 text-muted-foreground/40 @max-md/toolbar:hidden">
           /
         </span>
         <bdi className="min-w-0 truncate text-foreground/90">
@@ -205,7 +207,7 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
         </bdi>
         {props.picker.listed ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
       </span>
-      <IconChevronDown className="-mr-1 -ml-0.5" />
+      <IconChevronDown className="-mr-1 -ml-0.5 @max-md/toolbar:hidden" />
     </InputGroupButton>
   )
 }
@@ -221,7 +223,7 @@ function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
         render={<InputGroupButton size="sm" aria-label="Choose effort" className={chipClass} />}
       >
         <span className="truncate">{variant ? ModelChoice.effortLabel(variant) : "Default"}</span>
-        <IconChevronDown className="-mr-1 -ml-0.5" />
+        <IconChevronDown className="-mr-1 -ml-0.5 @max-md/toolbar:hidden" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-auto min-w-36">
         <DropdownMenuRadioGroup
@@ -610,7 +612,7 @@ export function ModelPicker(props: {
     )
   if (!picker) return null
   return (
-    <span className="ml-auto flex min-w-0 items-center gap-0.5">
+    <span className="flex min-w-0 items-center gap-0.5">
       <ModelChip picker={picker} disabled={props.disabled} onOpen={() => setOpen(true)} />
       <EffortChip picker={picker} disabled={props.disabled} />
       <ModelDialog models={props.models} picker={picker} open={open} onOpenChange={setOpen} />

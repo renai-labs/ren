@@ -48,7 +48,6 @@ export function HomePage(props: {
   const spaceId =
     draft.chat?.spaceId ?? spaces.find((space) => space.id === (search.spaceId ?? remembered))?.id ?? spaces.at(0)?.id
   const [sessionId, setSessionId] = useState(() => draft.chat?.sessionId ?? Session.ID.create())
-  const [sent, setSent] = useState<Composer.Draft>()
   const [picking, setPicking] = useState(false)
   const history = Drafts.useHistory()
   const models = useModels(sessionId, spaceId)
@@ -59,6 +58,12 @@ export function HomePage(props: {
     models: models.models,
     fallback: models.fallback,
   })
+  const [sent, setSent] = useState<{
+    readonly draft: Composer.Draft
+    readonly agent: string
+    readonly model: typeof selection.model
+  }>()
+  const shown = sent ?? { draft, agent: selection.agent, model: selection.model }
   const prepare = useMutation(api.chat.prepare.mutationOptions())
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set())
   const create = useMutation(api.session.create.mutationOptions())
@@ -129,7 +134,7 @@ export function HomePage(props: {
       )
       return
     }
-    setSent(draft)
+    setSent(shown)
     ComposerMotion.leave()
     open(sessionId)
     created.catch((error: unknown) => {
@@ -167,7 +172,7 @@ export function HomePage(props: {
               </>
             }
             spaceId={spaceId}
-            value={sent ?? draft}
+            value={shown.draft}
             onChange={type}
             onSubmit={send}
             alternative="Start the chat in the background"
@@ -190,14 +195,14 @@ export function HomePage(props: {
               <>
                 <AgentPicker
                   agents={loading ? [] : selection.agents}
-                  value={selection.agent}
+                  value={shown.agent}
                   disabled={starting}
                   onChange={selection.chooseAgent}
                   onCycle={selection.cycleAgent}
                 />
                 <ModelPicker
                   models={models.models}
-                  value={selection.model}
+                  value={shown.model}
                   loading={loading}
                   disabled={starting}
                   onChange={selection.chooseModel}

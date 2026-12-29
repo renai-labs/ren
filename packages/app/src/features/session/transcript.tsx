@@ -53,6 +53,7 @@ import { MarkdownScroll } from "../../components/markdown-link.js"
 import { ImageSet } from "../../components/image-set.js"
 import { TurnProblem, TurnRetrying } from "./turn-problem.js"
 import { MessagesSpinner } from "../../components/chat-skeleton.js"
+import { Agents } from "../../lib/agents.js"
 import { ReducedMotion } from "../../lib/reduced-motion.js"
 import { TranscriptScroll } from "../../lib/transcript-scroll.js"
 import { useNow } from "../../lib/use-now.js"
@@ -196,6 +197,7 @@ function NoticeRow(props: { messageID: string; context: Context }) {
   const message = props.context.byId.get(props.messageID)
   if (!message) return null
   if (message.type === "compaction") return <Separator>{TimelineText.compaction(message)}</Separator>
+  if (message.type === "agent-switched") return <Separator>{Agents.label(message.agent)}</Separator>
   if (message.type === "model-switched") return <ModelSwitched message={message} context={props.context} />
   if (isShellNotice(message))
     return (

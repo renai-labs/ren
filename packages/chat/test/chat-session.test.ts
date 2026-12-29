@@ -1393,7 +1393,10 @@ test("a message switches the chat's agent, then its model, and the pick goes onc
       const switches = ChatState.messages(done, made.brain.id).filter((message) => message.type.endsWith("-switched"))
       expect(switches.map((message) => message.type)).toEqual(["agent-switched", "model-switched"])
       expect(done.info[made.brain.id]).toMatchObject({ agent: "expert", model: other })
-      expect(made.entry().pick).toBeUndefined()
+      const released = yield* Effect.sync(made.entry).pipe(
+        Effect.repeat({ until: (entry) => !entry.pick, schedule: Schedule.spaced("10 millis") }),
+      )
+      expect(released).toEqual({ choices: {} })
     }),
   ))
 

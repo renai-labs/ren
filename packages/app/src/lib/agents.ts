@@ -19,3 +19,5 @@ export const archiveConfirmation = (agent: AgentInfo) => ({
     "Schedules that use it pause, webhook requests to it are skipped, open chats fall back to Ren, it leaves the factory.",
   action: "Archive",
 })
+
+export const label = (name: string) => (name === "ren" ? "Ren" : name)
