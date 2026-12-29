@@ -33,6 +33,12 @@ BEGIN
       ) THEN
         RAISE EXCEPTION 'A chat and its hand have different owners. Check ownership before migrating.';
       END IF;
+      IF EXISTS (
+        SELECT 1 FROM session_environment h JOIN agent_session s ON s.id = h.session_id
+        WHERE h.created_at < s.created_at
+      ) THEN
+        RAISE EXCEPTION 'A hand assignment predates its chat. Investigate the timestamps before migrating.';
+      END IF;
       RETURN;
     EXCEPTION WHEN lock_not_available THEN
       PERFORM pg_sleep(0.5);
