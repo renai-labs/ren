@@ -7,9 +7,9 @@ import { TestCell } from "./lib/test-cell.js"
 setDefaultTimeout(60_000)
 
 const runtime = ManagedRuntime.make(Shared.layer)
-let celld: Shared.Runtime
+let shared: Shared.Runtime
 beforeAll(async () => {
-  celld = await runtime.runPromise(Shared.Service)
+  shared = await runtime.runPromise(Shared.Service)
 }, 120_000)
 afterAll(() => runtime.dispose())
 const stub = Shared.stub()
@@ -18,7 +18,7 @@ const run = (code: string) => ({ name: "execute", input: { code } })
 
 describe("artifacts", () => {
   test("a chat publishes, reads, updates and deletes an artifact through Ren with OpenCode's artifact tools", async () => {
-    const opened = await TestCell.make(celld)
+    const opened = await TestCell.make(shared)
     await opened.models()
     await opened.start()
     const created = stub.script({
@@ -28,10 +28,10 @@ describe("artifacts", () => {
     })
     await opened.prompt(created.marker)
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
-    const published = [...celld.ren.artifacts.keys()]
+    const published = [...shared.ren.artifacts.keys()]
     expect(published).toHaveLength(1)
     const id = published.at(0) ?? Artifact.ID.make("art_missing")
-    const first = celld.ren.artifacts.get(id)
+    const first = shared.ren.artifacts.get(id)
     if (!first) throw new Error("Artifact was not stored")
     expect(new TextDecoder().decode(first.files["index.html"])).toBe("<h1>v1</h1>")
     expect(first.config.durableObjects).toEqual({ STATE: "SampleState" })
@@ -67,12 +67,12 @@ describe("artifacts", () => {
       status: "ready",
     })
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
-    const second = celld.ren.artifacts.get(id)
+    const second = shared.ren.artifacts.get(id)
     if (!second) throw new Error("Updated artifact was not stored")
     expect(Object.keys(second.files).toSorted()).toEqual(["_worker.js", "app.js", "index.html", "ren-artifact.json"])
     expect(second.config.durableObjects).toEqual(first.config.durableObjects)
     expect(second.info.url).toBe(first.info.url)
-    expect(celld.ren.artifacts.size).toBe(1)
+    expect(shared.ren.artifacts.size).toBe(1)
     expect<string | undefined>(second.baseDeploymentId).toBe(deploymentId)
     const outputs = JSON.stringify(await opened.messages())
     expect(outputs).toContain("Deployment accepted")
@@ -87,28 +87,28 @@ describe("artifacts", () => {
     )
     expect(JSON.parse(stopped)).toEqual({ id, status: "stopping" })
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
-    expect(celld.ren.artifacts.get(id)?.deployed).toBe(false)
-    expect(celld.ren.artifacts.get(id)?.files).toEqual(second.files)
+    expect(shared.ren.artifacts.get(id)?.deployed).toBe(false)
+    expect(shared.ren.artifacts.get(id)?.files).toEqual(second.files)
   })
 
   test("a deploy whose answer is lost is sent again as the same deployment", async () => {
-    const opened = await TestCell.make(celld)
+    const opened = await TestCell.make(shared)
     await opened.models()
     await opened.start()
-    celld.ren.loseDeployAnswer()
+    shared.ren.loseDeployAnswer()
     const created = stub.script({
       tool: run('return await tools.ren.artifact_create({ title: "Retried", files: { "index.html": "again" } })'),
     })
     await opened.prompt(created.marker)
     await created.called(2)
-    const published = [...celld.ren.artifacts.values()].find((artifact) => artifact.info.title === "Retried")
+    const published = [...shared.ren.artifacts.values()].find((artifact) => artifact.info.title === "Retried")
     const deployments = [...(published?.deployments.keys() ?? [])]
     expect(deployments).toHaveLength(1)
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
   })
 
   test("artifact_update needs no base for an artifact that has no published deployment", async () => {
-    const opened = await TestCell.make(celld)
+    const opened = await TestCell.make(shared)
     await opened.models()
     await opened.start()
     const created = stub.script({
@@ -118,11 +118,11 @@ describe("artifacts", () => {
     await created.called(2)
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
     const id = Artifact.ID.make(
-      [...celld.ren.artifacts.entries()].find((entry) => entry[1].info.title === "Reset")?.[0] ?? "art_missing",
+      [...shared.ren.artifacts.entries()].find((entry) => entry[1].info.title === "Reset")?.[0] ?? "art_missing",
     )
-    const stored = celld.ren.artifacts.get(id)
+    const stored = shared.ren.artifacts.get(id)
     if (!stored) throw new Error("Artifact was not stored")
-    celld.ren.artifacts.set(id, { ...stored, info: Struct.assign(stored.info, { publishedDeploymentId: null }) })
+    shared.ren.artifacts.set(id, { ...stored, info: Struct.assign(stored.info, { publishedDeploymentId: null }) })
     const updated = stub.script({
       tool: run(`return await tools.ren.artifact_update({ id: "${id}", files: { "index.html": "v2" } })`),
     })
@@ -132,11 +132,11 @@ describe("artifacts", () => {
     )
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
     expect(answer).toContain("Deployment accepted")
-    expect(celld.ren.artifacts.get(id)?.deployments.size).toBe(stored.deployments.size + 1)
+    expect(shared.ren.artifacts.get(id)?.deployments.size).toBe(stored.deployments.size + 1)
   })
 
   test("Ren refuses an update that does not name the published deployment it starts from", async () => {
-    const opened = await TestCell.make(celld)
+    const opened = await TestCell.make(shared)
     await opened.models()
     await opened.start()
     const created = stub.script({
@@ -145,8 +145,9 @@ describe("artifacts", () => {
     await opened.prompt(created.marker)
     await created.called(2)
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
-    const id = [...celld.ren.artifacts.entries()].find((entry) => entry[1].info.title === "Based")?.[0] ?? "art_missing"
-    const before = celld.ren.artifacts.get(Artifact.ID.make(id))?.deployments.size
+    const id =
+      [...shared.ren.artifacts.entries()].find((entry) => entry[1].info.title === "Based")?.[0] ?? "art_missing"
+    const before = shared.ren.artifacts.get(Artifact.ID.make(id))?.deployments.size
     const updated = stub.script({
       tool: run(`return await tools.ren.artifact_update({ id: "${id}", files: { "index.html": "v2" } })`),
     })
@@ -156,6 +157,6 @@ describe("artifacts", () => {
     )
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
     expect(answer).toContain("Read the artifact and apply your change to it again")
-    expect(celld.ren.artifacts.get(Artifact.ID.make(id))?.deployments.size).toBe(before)
+    expect(shared.ren.artifacts.get(Artifact.ID.make(id))?.deployments.size).toBe(before)
   })
 })

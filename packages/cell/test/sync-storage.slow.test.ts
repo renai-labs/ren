@@ -6,7 +6,7 @@ import { SyncStorage } from "./lib/sync-storage.js"
 setDefaultTimeout(120_000)
 
 const files = Bun.serve({
-  hostname: "0.0.0.0",
+  hostname: "127.0.0.1",
   port: 0,
   fetch: (request) =>
     new Response("a".repeat(Number(new URL(request.url).pathname.slice(1))), {
@@ -37,9 +37,6 @@ const Sizes = Schema.Struct({
 const largest = (sizes: typeof Sizes.Type) => Math.max(...sizes.messages.map((message) => message.bytes))
 
 const large = async (behaviour: Parameters<ReturnType<typeof Shared.stub>["script"]>[0]) => {
-  // oxlint-disable-next-line ren/no-comments -- Each case runs in a new process, because in celld the large strings of an earlier case can leave the isolate over its V8 heap limit.
-  await cell.kill()
-  await cell.start()
   const opened = await SyncStorage.turn(cell, behaviour)
   return Schema.decodeUnknownSync(Sizes)(await (await opened.request(`/test/sizes?session=${opened.id}`)).json())
 }
@@ -48,7 +45,7 @@ const fetched = (bytes: number) => ({
   tool: {
     name: "webfetch",
     input: {
-      url: `http://${SyncStorage.wrangler ? "127.0.0.1" : "host.docker.internal"}:${files.port}/${bytes}`,
+      url: `http://127.0.0.1:${files.port}/${bytes}`,
       format: "text",
     },
   },
@@ -72,24 +69,16 @@ describe("S4-04: large message rows in a Durable Object", () => {
     }).toEqual({ outcome: "succeeded", types: ["user", "assistant", "idle"], written: true })
   })
 
-  test("model text of 3 MB: celld cannot write the row, so the turn fails; Wrangler writes it", async () => {
+  test("model text of 3 MB: OpenCode writes a 3 MB row, and the turn succeeds", async () => {
     const sizes = await large({ reply: "b".repeat(3_000_000) })
     expect({
       session: sizes.session,
       types: sizes.messages.map((message) => message.type),
       written: largest(sizes) > 3_000_000,
-    }).toEqual(
-      SyncStorage.wrangler
-        ? {
-            session: { time_suspended: null, idle_outcome: "succeeded" },
-            types: ["user", "assistant", "idle"],
-            written: true,
-          }
-        : {
-            session: { time_suspended: null, idle_outcome: "failed" },
-            types: ["user", "assistant", "idle"],
-            written: false,
-          },
-    )
+    }).toEqual({
+      session: { time_suspended: null, idle_outcome: "succeeded" },
+      types: ["user", "assistant", "idle"],
+      written: true,
+    })
   })
 })

@@ -22,14 +22,13 @@
         "src/bun.ts",
         "e2b/stage.ts",
         "machine/bundle.ts",
-        "test/lib/environment-worker.ts",
         "test/lib/sync-storage-worker.ts",
         "test/lib/crash-host.ts",
         "test/lib/mcp-stdio.ts",
         "test/**/*.test.ts",
         "test/lib/preload.ts"
       ],
-      "ignoreBinaries": ["celld", "e2b", "mktemp"],
+      "ignoreBinaries": ["e2b", "mktemp"],
       "ignoreDependencies": ["cloudflare"]
     },
     "packages/chat": {
