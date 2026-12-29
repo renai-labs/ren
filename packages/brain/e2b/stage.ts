@@ -19,7 +19,7 @@ const Options = Schema.Struct({
   E2B_TEMPLATE_OWNER: Schema.optionalKey(Schema.String),
   E2B_TEMPLATE_SEED: Schema.optionalKey(Schema.String).annotate({
     description:
-      "A folder for Ren’s bundles, built there when it has none. The image then holds a copy of the big ones, so a new machine downloads only what changed since. The copy is not part of the template’s tag.",
+      "A folder of bundles already built by machine/bundle.ts. The image holds a copy of the big ones, so a new machine downloads only what changed since. The copy is not part of the template’s tag.",
   }),
 })
 
@@ -60,10 +60,19 @@ const copied: ReadonlySet<Bundle.Kind> = new Set(["starter", "dependencies", "cl
 
 const code = "/home/user/.ren/code"
 
-// oxlint-disable-next-line ren/no-comments -- The smoke run checks what the image gives: start.sh, Bun and the copy of the bundles.
-const smoke = async (tag: string, owner: string, folders: ReadonlyArray<string>) => {
+// oxlint-disable-next-line ren/no-comments -- A tag can outlive a failed smoke run. Recheck its own copies, which can be older than the downloads we are publishing.
+export const seedChecks = [
+  ...Array.from(copied, (kind) => `test -f ${kind}/*/.ready`),
+  "test -s starter/*/start.js",
+  "test -x starter/*/iron-proxy",
+  "test -d dependencies/*/node_modules",
+  "test -x claude/*/claude",
+].join(" && ")
+
+const smoke = async (tag: string, owner: string, seed: string | undefined) => {
   const sandbox = await Sandbox.create(tag, { metadata: { owner, smoke: "true" }, timeoutMs: 300_000 })
-  const checks = ["test -x /opt/ren/start.sh", "bun --version", ...folders.map((folder) => `test -e ${folder}/.ready`)]
+  const checks = ["test -x /opt/ren/start.sh", "bun --version"]
+  if (seed !== undefined) checks.push(`cd ${code}`, seedChecks)
   const checked = await sandbox.commands.run(checks.join(" && "), { timeoutMs: 60_000 }).then(
     (result) => result.exitCode === 0,
     () => false,
@@ -80,53 +89,47 @@ if (import.meta.main) {
   const image = await imageOf(root, { tools: options.E2B_TEMPLATE_TOOLS ?? "base", size })
   const tag = `${name}:${image.version}`
   const tags = (await Template.exists(name)) ? await Template.getTags(name) : []
-  if (tags.some((each) => each.tag === image.version)) {
-    process.stdout.write(`${tag} exists; nothing to build\n`)
-    process.exit(0)
-  }
-  const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
-  const context = await mkdtemp(join(tmpdir(), "ren-image-"))
-  await Bun.write(join(context, "start.sh"), image.start)
   const seed = options.E2B_TEMPLATE_SEED
-  if (seed !== undefined && !(await Bun.file(join(seed, Bundle.manifestKey)).exists()))
-    await BundleBuild.build(root, seed)
-  const parts =
-    seed === undefined
-      ? []
-      : Schema.decodeUnknownSync(Bundle.Manifest)(await Bun.file(join(seed, Bundle.manifestKey)).json()).parts.flatMap(
-          (part) =>
+  const exists = tags.some((each) => each.tag === image.version)
+  if (!exists) {
+    const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
+    const context = await mkdtemp(join(tmpdir(), "ren-image-"))
+    await Bun.write(join(context, "start.sh"), image.start)
+    const parts =
+      seed === undefined
+        ? []
+        : Schema.decodeUnknownSync(Bundle.Manifest)(
+            await Bun.file(join(seed, Bundle.manifestKey)).json(),
+          ).parts.flatMap((part) =>
             copied.has(part.kind)
               ? [
                   {
                     archive: `${part.kind}.tar.gz`,
+                    sha256: part.sha256,
                     file: join(seed, Bundle.keyOf(part)),
                     folder: `${code}/${part.kind}/${part.version}`,
                   },
                 ]
               : [],
-        )
-  await Promise.all(parts.map((part) => Bun.write(join(context, part.archive), Bun.file(part.file))))
-  const copies = parts.flatMap((part) => [
-    `COPY ${part.archive} /tmp/${part.archive}`,
-    `RUN mkdir -p ${part.folder} && tar -xzf /tmp/${part.archive} -C ${part.folder} && touch ${part.folder}/.ready && rm /tmp/${part.archive} && chown -R user:user /home/user/.ren`,
-  ])
-  await Template.build(
-    Template({ fileContextPath: context })
-      .fromDockerfile(`${[image.dockerfile, ...copies].join("\n")}\n`)
-      .setStartCmd("/opt/ren/start.sh", "pgrep -f /opt/ren/start.sh"),
-    tag,
-    { ...size, onBuildLogs: defaultBuildLogger() },
-  )
-  await rm(context, { recursive: true, force: true })
-  if (
-    !(await smoke(
+          )
+    await Promise.all(parts.map((part) => Bun.write(join(context, part.archive), Bun.file(part.file))))
+    const copies = parts.flatMap((part) => [
+      `COPY ${part.archive} /tmp/${part.archive}`,
+      `RUN echo '${part.sha256}  /tmp/${part.archive}' | sha256sum -c - && mkdir -p ${part.folder} && tar -xzf /tmp/${part.archive} -C ${part.folder} && touch ${part.folder}/.ready && rm /tmp/${part.archive} && chown -R user:user /home/user/.ren`,
+    ])
+    await Template.build(
+      Template({ fileContextPath: context })
+        .fromDockerfile(`${[image.dockerfile, ...copies].join("\n")}\n`)
+        .setStartCmd("/opt/ren/start.sh", "pgrep -f /opt/ren/start.sh"),
       tag,
-      options.E2B_TEMPLATE_OWNER ?? "ren-v2-dev",
-      parts.map((part) => part.folder),
-    ))
-  ) {
+      { ...size, onBuildLogs: defaultBuildLogger() },
+    )
+    await rm(context, { recursive: true, force: true })
+    if (dirty) process.stderr.write(`${tag} was built from a tree with uncommitted files\n`)
+  }
+  if (!(await smoke(tag, options.E2B_TEMPLATE_OWNER ?? "ren-v2-dev", seed))) {
     process.stderr.write(`The smoke sandbox of ${tag} did not have start.sh, Bun and the copies; do not use this tag\n`)
     process.exit(1)
   }
-  process.stdout.write(`E2B_TEMPLATE=${tag}${dirty ? " (built from a tree with uncommitted files)" : ""}\n`)
+  process.stdout.write(`E2B_TEMPLATE=${tag}\n`)
 }
