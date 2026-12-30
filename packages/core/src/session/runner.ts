@@ -6,6 +6,7 @@ import type { Agent } from "@ren/schema/agent"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import { Session } from "@ren/schema/session"
+import type { SessionHand } from "@ren/schema/session-hand"
 import type { Space } from "@ren/schema/space"
 import { and, eq, isNull, sql } from "drizzle-orm"
 import { Context, DateTime, Effect, Layer, Schema, Struct } from "effect"
@@ -14,7 +15,7 @@ import { BrainHost } from "../brain-host.js"
 import { Brains } from "../brains.js"
 import { BrainRegistry } from "../brain-registry.js"
 import type { Primitive } from "../primitive.js"
-import { SpaceQueries } from "../space/queries.js"
+import { SessionHands } from "../session-hands.js"
 import { OpenCodeStore } from "./opencode-store.js"
 
 export class NotFound extends Schema.TaggedError<NotFound>()("SessionRunner.NotFound", { message: Schema.String }) {}
@@ -47,12 +48,20 @@ export interface Info extends Owner {
   readonly updatedAt: DateTime.Utc | null
 }
 
+type CreateError = AlreadyExists | Primitive.Conflict | NotFound | AgentNotFound | Brains.BrainRejectedError
+
 export interface Interface {
   readonly create: (
     owner: Owner,
-    input: Omit<Session.StartInput, "hand">,
+    input: Session.StartInput,
     options?: { readonly agentId?: Agent.ID },
-  ) => Effect.Effect<void, AlreadyExists | Primitive.Conflict | NotFound | AgentNotFound | Brains.BrainRejectedError>
+  ) => Effect.Effect<void, CreateError>
+  // oxlint-disable-next-line ren/no-comments -- A chat that a person starts with a hand. Ren refuses each one but the default of the space.
+  readonly createOn: (
+    owner: Owner,
+    input: Session.StartInput,
+    options: { readonly agentId?: Agent.ID; readonly hand: SessionHand.Choice },
+  ) => Effect.Effect<void, CreateError | Primitive.Invalid>
   readonly send: (
     input: Session.SendInput,
   ) => Effect.Effect<Session.Accepted, NotFound | BrainHost.BrainUnavailable | Brains.BrainRejectedError>
@@ -75,69 +84,71 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const brain = yield* Brains.Service
     const registry = yield* BrainRegistry.Service
+    const hands = yield* SessionHands.Service
+
+    const create = Effect.fnUntraced(function* (
+      owner: Owner,
+      input: Session.StartInput,
+      options: { readonly agentId?: Agent.ID; readonly hand?: SessionHand.Choice } = {},
+    ) {
+      const space = yield* database.db
+        .select({ id: Database.Schema.space.id })
+        .from(Database.Schema.space)
+        .where(eq(Database.Schema.space.id, owner.spaceId))
+        .pipe(Effect.orDie)
+      if (space.length === 0) return yield* new NotFound({ message: "Space not found." })
+      const startInput = yield* Schema.encodeEffect(Session.StartInput)(input).pipe(Effect.orDie)
+      // oxlint-disable-next-line ren/no-comments -- One transaction, so a chat that is not created leaves no brain and no machine.
+      const brainId = yield* database.transaction((transaction) =>
+        Effect.gen(function* () {
+          const assigned = yield* registry.assign({ ...owner, sessionId: input.sessionId })
+          if (
+            options.agentId &&
+            (yield* transaction
+              .select({ id: Database.Schema.agent.id })
+              .from(Database.Schema.agent)
+              .where(
+                and(
+                  eq(Database.Schema.agent.id, options.agentId),
+                  eq(Database.Schema.agent.organization_id, owner.organizationId),
+                  eq(Database.Schema.agent.is_subagent, false),
+                  isNull(Database.Schema.agent.archived_at),
+                  AgentQueries.isInSpace(owner.spaceId),
+                ),
+              )
+              .for("share")).length === 0
+          )
+            return yield* new AgentNotFound({ message: "Agent not found." })
+          const made = yield* transaction
+            .insert(Database.Schema.agent_session)
+            .values({
+              id: input.sessionId,
+              organization_id: owner.organizationId,
+              space_id: owner.spaceId,
+              created_by: owner.createdBy,
+              origin: owner.origin,
+              root_id: input.sessionId,
+              brain_id: assigned,
+              harness: input.harness,
+              agent_id: options.agentId,
+              start_input: startInput,
+              started_at: null,
+            })
+            .onConflictDoNothing()
+            .returning({ id: Database.Schema.agent_session.id })
+          if (made.length === 0) return yield* alreadyExists
+          yield* hands.start(transaction, { ...owner, sessionId: input.sessionId }, options.hand)
+          return assigned
+        }),
+      )
+      yield* brain.start(input, { ...owner, brainId })
+    })
 
     return Service.of({
-      create: Effect.fn("SessionRunner.create")(function* (
-        owner: Owner,
-        input: Omit<Session.StartInput, "hand">,
-        options: { readonly agentId?: Agent.ID } = {},
-      ) {
-        // oxlint-disable-next-line ren/no-comments -- Space settings rule 4: the chat keeps the hand that its space has now.
-        const space = (yield* database.db
-          .select({
-            hand_placement: Database.Schema.space.hand_placement,
-            hand_template_id: Database.Schema.space.hand_template_id,
-          })
-          .from(Database.Schema.space)
-          .where(eq(Database.Schema.space.id, owner.spaceId))
-          .pipe(Effect.orDie)).at(0)
-        if (!space) return yield* new NotFound({ message: "Space not found." })
-        const start = { ...input, hand: SpaceQueries.hand(space) }
-        const startInput = yield* Schema.encodeEffect(Session.StartInput)(start).pipe(Effect.orDie)
-        // oxlint-disable-next-line ren/no-comments -- One transaction, so a chat that is not created leaves no brain and no machine.
-        const brainId = yield* database.transaction((transaction) =>
-          Effect.gen(function* () {
-            const assigned = yield* registry.assign({ ...owner, sessionId: input.sessionId })
-            if (
-              options.agentId &&
-              (yield* transaction
-                .select({ id: Database.Schema.agent.id })
-                .from(Database.Schema.agent)
-                .where(
-                  and(
-                    eq(Database.Schema.agent.id, options.agentId),
-                    eq(Database.Schema.agent.organization_id, owner.organizationId),
-                    eq(Database.Schema.agent.is_subagent, false),
-                    isNull(Database.Schema.agent.archived_at),
-                    AgentQueries.isInSpace(owner.spaceId),
-                  ),
-                )
-                .for("share")).length === 0
-            )
-              return yield* new AgentNotFound({ message: "Agent not found." })
-            const created = yield* transaction
-              .insert(Database.Schema.agent_session)
-              .values({
-                id: input.sessionId,
-                organization_id: owner.organizationId,
-                space_id: owner.spaceId,
-                created_by: owner.createdBy,
-                origin: owner.origin,
-                root_id: input.sessionId,
-                brain_id: assigned,
-                harness: input.harness,
-                agent_id: options.agentId,
-                start_input: startInput,
-                started_at: null,
-              })
-              .onConflictDoNothing()
-              .returning({ id: Database.Schema.agent_session.id })
-            if (created.length === 0) return yield* alreadyExists
-            return assigned
-          }),
-        )
-        yield* brain.start(start, { ...owner, brainId })
-      }),
+      create: Effect.fn("SessionRunner.create")((owner, input, options = {}) =>
+        create(owner, input, options).pipe(Effect.catchTag("Primitive.Invalid", Effect.die)),
+      ),
+      createOn: Effect.fn("SessionRunner.createOn")((owner, input, options) => create(owner, input, options)),
       send: Effect.fn("SessionRunner.send")(function* (input: Session.SendInput) {
         yield* Effect.annotateCurrentSpan("ren.session.id", input.sessionId)
         const row = (yield* database.transaction((transaction) =>
@@ -228,4 +239,4 @@ export const layer = Layer.effect(
       }),
     })
   }),
-)
+).pipe(Layer.provide(SessionHands.layer))

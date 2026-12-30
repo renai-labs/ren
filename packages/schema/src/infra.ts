@@ -2,6 +2,7 @@ export * as Infra from "./infra.js"
 
 import { Effect, Schema, Struct } from "effect"
 import { Agent } from "./agent.js"
+import { Auth } from "./auth.js"
 import { App } from "./app.js"
 import { AppProfile } from "./app-profile.js"
 import { Brain } from "./brain.js"
@@ -94,14 +95,14 @@ const renamedKey = (key: keyof typeof renamed) =>
 
 export interface MachineDeclaration extends Schema.Schema.Type<typeof MachineDeclaration> {}
 export const MachineDeclaration = MachineTemplate.CreateInput.mapFields((fields) => ({
-  ...Struct.omit(fields, ["name", "sessionsPerEnvironment"]),
+  ...Struct.omit(fields, ["name", "sessionsPerMachine", "sessionsPerEnvironment"]),
   description: Schema.optionalKey(Schema.String),
   chatsPerMachine: Schema.Int.check(
     Schema.isBetween(
-      { minimum: 1, maximum: MachineTemplate.maximumSessionsPerEnvironment },
-      { message: `Use 1 to ${MachineTemplate.maximumSessionsPerEnvironment} chats per machine.` },
+      { minimum: 1, maximum: MachineTemplate.maximumSessionsPerMachine },
+      { message: `Use 1 to ${MachineTemplate.maximumSessionsPerMachine} chats per machine.` },
     ),
-  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed(MachineTemplate.defaultSessionsPerEnvironment))),
+  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed(MachineTemplate.defaultSessionsPerMachine))),
   sessionsPerEnvironment: renamedKey("sessionsPerEnvironment"),
 })).annotate({ identifier: "Infra.MachineDeclaration" })
 
@@ -400,12 +401,19 @@ export const Spec = Schema.Struct({
   .check(Schema.makeFilter((spec) => declarationIssues(spec.spaces, spec.machines, spec.org)))
   .annotate({ identifier: "Infra.Spec" })
 
+export interface BoundHand extends Schema.Schema.Type<typeof BoundHand> {}
+export const BoundHand = Schema.Struct({ device: Primitive.Name, owner: Auth.Email }).annotate({
+  identifier: "Infra.BoundHand",
+  description: "The `hand` of a space in deploy.yaml. It wins over the `hand` in space.yaml.",
+})
+
 export interface SpaceBindings extends Schema.Schema.Type<typeof SpaceBindings> {}
 export const SpaceBindings = Schema.Struct({
   channels: Schema.Record(Primitive.Slug, Channel.Target).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({}))),
   profiles: Schema.Record(Primitive.Slug, Schema.Array(AppProfile.Slug))
     .pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({})))
     .annotate({ description: "For each app, the slugs of its shared profiles that list this space." }),
+  hand: Schema.optionalKey(BoundHand),
 }).annotate({ identifier: "Infra.SpaceBindings" })
 
 export interface ProfileDeclaration extends Schema.Schema.Type<typeof ProfileDeclaration> {}
@@ -633,6 +641,7 @@ export interface PulledBindings extends Schema.Schema.Type<typeof PulledBindings
 export const PulledBindings = Schema.Struct({
   channels: SpaceBindings.fields.channels,
   profiles: SpaceBindings.fields.profiles,
+  hand: SpaceBindings.fields.hand,
 }).annotate({ identifier: "Infra.PulledBindings" })
 
 export interface Pulled extends Schema.Schema.Type<typeof Pulled> {}

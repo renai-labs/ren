@@ -29,6 +29,28 @@ describe("environment templates over HTTP", () => {
       hand: { placement: "remote", environmentTemplateId: template.id },
     })
     expect(updated.status).toBe(200)
-    expect((await updated.json()).hand).toEqual({ placement: "remote", environmentTemplateId: template.id })
+    expect(await updated.json()).toMatchObject({
+      hand: { placement: "remote", environmentTemplateId: template.id, machineTemplateId: template.id },
+      defaultHand: { placement: "remote", machineTemplateId: template.id },
+    })
+  })
+
+  test("an app from before the machine names and a new one see the same template and providers", async () => {
+    const cookie = sessionCookie(await signUp(app, "names@gmail.com", "Ada"))
+    const made = await call(app, cookie, "POST", "/machine-templates", {
+      name: "Python",
+      provider: "docker",
+      config: { image: "ren-executor:latest" },
+      sessionsPerMachine: 3,
+    })
+    const template = await made.json()
+    expect(template).toMatchObject({ sessionsPerMachine: 3, sessionsPerEnvironment: 3 })
+    const read = async (path: string) => (await call(app, cookie, "GET", path)).json()
+    expect(await read(`/environment-templates/${template.id}`)).toEqual(template)
+    expect(await read("/environment-providers")).toEqual(await read("/machine-providers"))
+    const changed = await call(app, cookie, "PATCH", `/environment-templates/${template.id}`, {
+      sessionsPerEnvironment: 5,
+    })
+    expect(await changed.json()).toMatchObject({ sessionsPerMachine: 5 })
   })
 })

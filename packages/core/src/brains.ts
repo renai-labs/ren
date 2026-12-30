@@ -29,6 +29,8 @@ import {
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
+import type { MachineProvider } from "@ren/schema/machine-provider"
 import { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
@@ -225,6 +227,9 @@ const replacedMachine = {
     "Files that were only on the old sandbox can be gone. Check what is there before you continue.",
 }
 
+// oxlint-disable-next-line ren/no-comments -- Ren has no standard machine yet, so a chat with that hand has no tools.
+const withoutTools: ReadonlySet<MachineProvider.Placement> = new Set(["none", "standard"])
+
 const failedAsUnavailable = (cause: BrainHost.BrainFailed) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))
 
 export const layer = Layer.effect(
@@ -322,53 +327,38 @@ export const layer = Layer.effect(
         return yield* new BrainRejectedError({ message: "A message’s inline files total more than 20 MiB" })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- Where the chats of a brain run their tools, from the hand it applied: its own machine, a remote hand or none.
-    const appliedOf = (brainId: Brain.ID, hand: Space.AppliedHand) => {
-      if (hand.placement === "colocated")
-        return Effect.map(brainHost.hand(brainId), (own): Hands.Applied => ({ _tag: "Own", hand: own }))
-      return Effect.succeed<Hands.Applied>(hand.placement === "remote" ? { _tag: "Remote" } : { _tag: "None" })
-    }
+    // oxlint-disable-next-line ren/no-comments -- The brain's own machine as the hand of a chat. An older Ren made some machines that cannot be one: the brain's next wake replaces it.
+    const ownHand = (brainId: Brain.ID) =>
+      Effect.flatMap(
+        brainHost.hand(brainId),
+        Option.match({
+          onSome: (own): Effect.Effect<Hands.Hand, Hands.NotFound | Hands.Starting> => Effect.succeed(own),
+          onNone: () =>
+            brainHost.isManaged
+              ? Effect.flatMap(DateTime.now, (since) =>
+                  Effect.fail(
+                    new Hands.Starting({
+                      message: `Ren must update brain ${brainId} before a chat can use its machine`,
+                      since,
+                    }),
+                  ),
+                )
+              : Effect.fail(
+                  new Hands.NotFound({
+                    reason: "noHand",
+                    message: `Brain ${brainId} has no machine of its own`,
+                  }),
+                ),
+        }),
+      )
 
-    // oxlint-disable-next-line ren/no-comments -- The hand that the brain applied; one that applied none yet takes the space's when it starts.
-    const handOf = Effect.fnUntraced(function* (brainId: Brain.ID) {
-      const row = (yield* database.db
-        .select({
-          applied: Database.Schema.brain.hand,
-          placement: Database.Schema.space.hand_placement,
-          templateId: Database.Schema.space.hand_template_id,
-        })
-        .from(Database.Schema.brain)
-        .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.brain.space_id))
-        .where(eq(Database.Schema.brain.id, brainId))
-        .pipe(Effect.orDie)).at(0)
-      if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      if (!row.applied) return { placement: row.placement, templateId: row.templateId }
-      return {
-        placement: row.applied.placement,
-        templateId: row.applied.placement === "remote" ? row.applied.version.environmentTemplateId : null,
-      }
-    })
-
-    const handInfo = Effect.fn("Brains.handInfo")(function* (
-      sessionId: Session.ID,
-    ): Effect.fn.Return<SessionHand.Info> {
+    const handInfo = Effect.fn("Brains.handInfo")(function* (sessionId: Session.ID) {
       const session = yield* brainOf(sessionId)
-      const hand = yield* handOf(session.brainId)
-      const rest = { folder: null, move: null, failedMove: null, checkpoint: null }
-      if (hand.placement === "remote" && hand.templateId)
-        return {
-          ...rest,
-          hand: { placement: "remote", machineTemplateId: hand.templateId },
-          ...(yield* hands.describe(sessionId, hand.templateId)),
-        }
-      if (hand.placement === "colocated" && brainHost.isManaged)
-        return {
-          ...rest,
-          hand: { placement: "colocated" },
-          name: "Space device",
-          state: yield* hands.ownStatus(session.brainId),
-        }
-      return { ...rest, hand: { placement: "none" }, name: "No device", state: { status: "ready" } }
+      yield* compute.giveHands(session.brainId).pipe(Effect.ignore)
+      return yield* hands.describe(
+        sessionId,
+        brainHost.isManaged ? Option.some(Machine.ofBrain(session.brainId)) : Option.none(),
+      )
     })
 
     const creatorSees = Effect.fnUntraced(function* (sessionId: Session.ID, placement: Placement) {
@@ -407,48 +397,25 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie, Effect.asVoid)
 
     const startNow = Effect.fn("Brains.startNow")(function* (input: Session.StartInput, placement: Placement) {
-      const subject = { sessionId: input.sessionId, organizationId: placement.organizationId }
       if (!(yield* creatorSees(input.sessionId, placement)))
         return yield* new BrainRejectedError({
           message: `The creator of ${input.sessionId} can no longer see its space`,
         })
       const target = yield* brainHost.target(placement.brainId)
-      // oxlint-disable-next-line ren/no-comments -- A chat starts with its brain's applied hand, not the space's newer setting: a brain that is awake keeps one coherent setup until its next wake. A host with no wake of its own applies the space's setting at each start.
+      // oxlint-disable-next-line ren/no-comments -- A host with no wake of its own applies the space's settings at each start.
       if (!brainHost.isManaged) yield* compute.applySettings(placement.brainId, { machine: "none" })
-      const hand = (yield* compute.appliedOrApply(placement.brainId)).hand
-      const own = (yield* hands.ofChats(
-        placement.organizationId,
-        [input.sessionId],
-        yield* appliedOf(placement.brainId, hand),
-      )).get(input.sessionId)
-      const binding =
-        hand.placement === "remote" && !own?.folder
-          ? Option.some(
-              yield* hands
-                .bind({ ...subject, spaceId: placement.spaceId }, hand.version)
-                .pipe(
-                  Effect.catchTag(["Hands.NotFound", "Hands.Changed"], (error) =>
-                    Effect.fail(new BrainRejectedError({ message: error.message })),
-                  ),
-                ),
-            )
-          : Option.none()
-      const directory = Option.orElse(
-        Option.map(binding, (found) => found.directory),
-        () => Option.fromNullishOr(own?.folder),
-      )
-      const payload = {
-        ...Struct.omit(input, ["hand"]),
-        ...Option.match(directory, { onNone: () => ({}), onSome: (found) => ({ directory: found }) }),
-      } satisfies StartBody
+      yield* compute.giveHands(placement.brainId)
+      const hand = (yield* hands.find([input.sessionId], yield* brainHost.hand(placement.brainId))).get(input.sessionId)
+      if (hand?.placement === "remote") {
+        if (!hand.folder) return yield* new BrainRejectedError({ message: "This chat’s device type was removed." })
+        yield* brainHost.refreshNetwork(placement.brainId)
+      }
+      const payload: StartBody = Struct.assign(input, hand?.folder ? { directory: hand.folder } : {})
       const api = yield* client.brain(target)
       yield* call(api.brain["brain.start"]({ payload })).pipe(
         Effect.andThen(markStarted(input.sessionId)),
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(placement.brainId)),
-        Effect.tapErrorTag("BrainRejectedError", () =>
-          Option.isSome(binding) && binding.value.isNew ? hands.unbind(subject, binding.value.handId) : Effect.void,
-        ),
       )
     })
 
@@ -830,12 +797,10 @@ export const layer = Layer.effect(
           ),
           Effect.option,
         )
-        // oxlint-disable-next-line ren/no-comments -- Every answer comes from the hand the brain applied at its start or wake, never from a newer space setting: tools, folders and drives change together at the next wake.
-        const applied = yield* compute.appliedOrApply(caller.brainId)
-        const handOf = yield* hands.ofChats(
-          caller.organizationId,
+        yield* compute.giveHands(caller.brainId)
+        const found = yield* hands.find(
           pulled.chats.map((chat) => chat.id),
-          yield* appliedOf(caller.brainId, applied.hand),
+          yield* brainHost.hand(caller.brainId),
         )
         const channels = yield* database
           .transaction((transaction) =>
@@ -858,26 +823,20 @@ export const layer = Layer.effect(
           channels,
           layers: pulled.layers,
           memory: yield* Memory.roots(database.db, caller).pipe(Effect.orDie),
-          computeRevision: applied.revision,
+          computeRevision: yield* compute.revision(caller.brainId),
           chats: pulled.chats.map((chat) => {
-            const found = { id: chat.id, agent: chat.agent, archived: chat.archived }
-            const hand = handOf.get(chat.id)
-            if (!hand) return found
+            const hand = found.get(chat.id)
+            const row = { id: chat.id, agent: chat.agent, archived: chat.archived }
+            if (!hand) return Object.assign(row, { hasHand: false })
             const capability = Option.getOrUndefined(hand.capability)
+            const hasHand = !withoutTools.has(hand.placement)
             return Object.assign(
-              found,
+              row,
               {
-                hasHand: hand.placement !== "none",
+                hasHand,
                 hand: {
-                  ...Struct.pick(hand, [
-                    "placement",
-                    "name",
-                    "machineId",
-                    "generation",
-                    "folder",
-                    "canGetKeys",
-                    "status",
-                  ]),
+                  ...Struct.pick(hand, ["name", "machineId", "generation", "folder", "canGetKeys", "status"]),
+                  placement: hasHand ? hand.placement : "none",
                   changedAt: DateTime.fromDateUnsafe(hand.changedAt),
                 },
               },
@@ -909,8 +868,8 @@ export const layer = Layer.effect(
         options: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> } = {},
       ) {
         const subject = yield* inBrain(caller, sessionId)
-        const applied = yield* compute
-          .appliedOrApply(caller.brainId)
+        yield* compute
+          .giveHands(caller.brainId)
           .pipe(
             Effect.catch((error) =>
               Effect.flatMap(DateTime.now, (since) =>
@@ -918,8 +877,7 @@ export const layer = Layer.effect(
               ),
             ),
           )
-        const tools = yield* appliedOf(caller.brainId, applied.hand)
-        return yield* hands.access(subject, tools, options).pipe(
+        return yield* hands.access(subject, ownHand(caller.brainId), options).pipe(
           Effect.catchTags({
             "Hands.NotFound": (error) =>
               Effect.fail(
@@ -942,11 +900,8 @@ export const layer = Layer.effect(
       }),
       directoryOf: Effect.fn("Brains.directoryOf")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
         const subject = yield* inBrain(caller, sessionId)
-        const found = yield* hands.ofChats(
-          caller.organizationId,
-          [subject.sessionId],
-          yield* appliedOf(caller.brainId, (yield* compute.appliedOrApply(caller.brainId)).hand),
-        )
+        yield* compute.giveHands(caller.brainId)
+        const found = yield* hands.find([subject.sessionId], yield* brainHost.hand(caller.brainId))
         return Option.fromNullishOr(found.get(subject.sessionId)?.folder)
       }),
       renewHand: Effect.fn("Brains.renewHand")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {

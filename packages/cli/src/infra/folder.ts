@@ -567,6 +567,36 @@ const relisted = (before: unknown, names: ReadonlyArray<string>, listed: (name: 
   ...names.filter(listed),
 ]
 
+// oxlint-disable-next-line ren/no-comments -- A default device is in deploy.yaml and wins there, so space.yaml keeps the hand that it had.
+const spaceFile = (
+  current: Record<string, unknown>,
+  space: PulledSpace,
+  options: { readonly isHandBound: boolean },
+): Record<string, unknown> => ({
+  ...without(current, ["name", "description", "brainScope", "brain", "hand", "settings", "factory"]),
+  name: space.name,
+  ...(Predicate.isString(space.description) && { description: space.description }),
+  ...filled({
+    brainScope: space.brainScope,
+    brain: space.brain,
+    hand: options.isHandBound ? current["hand"] : space.hand,
+  }),
+  ...compact(space.settings),
+  ...(space.factory && { factory: space.factory }),
+})
+
+// oxlint-disable-next-line ren/no-comments -- The spaces whose default device pull writes or takes away. It is part of the space's resource, but deploy.yaml holds it.
+const boundHands = (
+  writes: ReadonlySet<string>,
+  deploy: Record<string, unknown>,
+  pulled: typeof Infra.Pulled.Encoded,
+) =>
+  [...writes].flatMap((path) => {
+    const slug = /^spaces\/([^/]+)$/u.exec(path)?.at(1)
+    if (!slug) return []
+    return "hand" in fields(fields(deploy["spaces"])[slug]) || pulled.bindings.spaces[slug]?.hand ? [slug] : []
+  })
+
 export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) => {
   await mkdir(root, { recursive: true })
   const writes = new Set(pulled.write)
@@ -610,12 +640,11 @@ export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) =
   const bound = await parsed(deploy)
   const bindings = under("deploy.yaml/spaces/")
   const catalogue = under("deploy.yaml/profiles/")
+  const handBindings = boundHands(writes, bound, pulled)
   const channelBindings = paths.filter((path) => /^spaces\/[^/]+\/channels\//u.test(path))
   if (
     !(await Bun.file(deploy).exists()) ||
-    bindings.length > 0 ||
-    catalogue.length > 0 ||
-    channelBindings.length > 0 ||
+    [bindings, catalogue, channelBindings, handBindings].some((found) => found.length > 0) ||
     bound["organization"] !== pulled.bindings.organization
   ) {
     const spaces = fields(bound["spaces"])
@@ -623,6 +652,7 @@ export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) =
       ...new Set([
         ...bindings.map((path) => path.split("/").at(0) ?? ""),
         ...channelBindings.map((path) => path.split("/").at(1) ?? ""),
+        ...handBindings,
       ]),
     ]
     const written = Object.fromEntries(
@@ -647,7 +677,8 @@ export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) =
           )
           return kept.length > 0 ? kept : undefined
         })
-        const kept = filled({ ...space, channels, profiles })
+        const hand = handBindings.includes(slug) ? pulled.bindings.spaces[slug]?.hand : space["hand"]
+        const kept = filled({ ...space, channels, profiles, hand })
         return Object.keys(kept).length > 0 ? [[slug, kept]] : []
       }),
     )
@@ -690,14 +721,7 @@ export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) =
         const current = await parsed(file)
         const base =
           writes.has(folder) && space
-            ? {
-                ...without(current, ["name", "description", "brainScope", "brain", "hand", "settings", "factory"]),
-                name: space.name,
-                ...(Predicate.isString(space.description) && { description: space.description }),
-                ...filled({ brainScope: space.brainScope, brain: space.brain, hand: space.hand }),
-                ...compact(space.settings),
-                ...(space.factory && { factory: space.factory }),
-              }
+            ? spaceFile(current, space, { isHandBound: Boolean(pulled.bindings.spaces[slug]?.hand) })
             : current
         const listed = relisted(fields(base["uses"])["agents"], uses, (name) =>
           writes.has(`${folder}/uses/agents/${name}`),

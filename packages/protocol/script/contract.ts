@@ -81,12 +81,12 @@ const exceptions = new Map([
     "Previews and accepts an organization invite link by its token, for a person who may not have an account yet: the token names the organization, which no primitive operation does.",
   ],
   [
-    "machineTemplate",
+    "machineTemplatePreview",
     "Previews a change of a machine: a computed read over its running copies that takes the input of an update, which no primitive operation is.",
   ],
   [
-    "environmentProvider",
-    "The environment providers of the deployment and the config schema of each, for the environment template form.",
+    "machineProvider",
+    "The machine providers of the deployment and the config schema of each, for the machine template form.",
   ],
   [
     "channel-connect",
@@ -126,7 +126,7 @@ const exceptions = new Map([
   ],
   [
     "chat",
-    "Short-lived access to a session's brain for the Chat API, the session's saved messages while the brain is not ready, the state of its device, and the models a new session may use.",
+    "Short-lived access to a session's brain for the Chat API, the session's saved messages while the brain is not ready, the state of its device, and the models and hands a new session may use.",
   ],
 ])
 

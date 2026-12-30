@@ -222,7 +222,6 @@ const start = async (
           sessionId,
           harness: "opencode",
           interactive: false,
-          hand: { placement: "remote", environmentTemplateId },
           ...(input.first && {
             initialMessage: {
               messageId: Session.MessageID.create(),

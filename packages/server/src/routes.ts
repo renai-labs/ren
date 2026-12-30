@@ -58,6 +58,7 @@ import { TaskActivity } from "@ren/core/task/activity"
 import { TaskComment } from "@ren/core/task/comment"
 import { Usage } from "@ren/core/usage"
 import { View } from "@ren/core/view"
+import { OldApi } from "@ren/protocol/old-api"
 import { UsageIngestApi } from "@ren/protocol/usage-ingest"
 import { Effect, Layer } from "effect"
 import { HttpEffect, HttpMiddleware, HttpPlatform, HttpRouter } from "effect/http"
@@ -104,6 +105,7 @@ import {
   MachineTemplateHandler,
   MachineTemplatePreviewHandler,
   MachineProviderHandler,
+  OldNamesHandler,
 } from "./handlers/api/machine-template.js"
 import { OnboardingHandler } from "./handlers/api/onboarding.js"
 import { OrganizationSettingsHandler } from "./handlers/api/organization-settings.js"
@@ -330,6 +332,11 @@ export const layer = Layer.mergeAll(
         ChannelMappings.layer,
         CredentialRequirements.layer,
       ]),
+    ),
+    HttpApiBuilder.layer(OldApi).pipe(
+      Layer.provide(OldNamesHandler),
+      Layer.provide([ActiveOrganizationLayer, AuthenticationLayer, Compression]),
+      Layer.provide(MachineTemplates.layer),
     ),
     HttpApiBuilder.layer(RenApi).pipe(
       Layer.provide([

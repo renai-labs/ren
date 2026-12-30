@@ -740,41 +740,47 @@ export const CredentialRemove = {
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
-export const EnvironmentTemplateList = {
+export const MachineTemplateList = {
   page: Flag.Finite("page").pipe(Flag.optional),
   pageSize: Flag.Finite("page-size").pipe(Flag.optional),
 }
 
-export const EnvironmentTemplateGet = {
+export const MachineTemplateGet = {
   idOrSlug: Argument.String("template").pipe(Argument.withDescription("Template ID")),
 }
 
-export const EnvironmentTemplateCreate = {
+export const MachineTemplateCreate = {
   name: Flag.String("name").pipe(Flag.optional),
   description: Flag.String("description").pipe(Flag.optional),
   provider: Flag.String("provider").pipe(Flag.optional),
-  sessionsPerEnvironment: Flag.Finite("sessions-per-environment").pipe(Flag.optional),
+  sessionsPerMachine: Flag.Finite("sessions-per-machine").pipe(Flag.optional),
+  sessionsPerEnvironment: Flag.Finite("sessions-per-environment").pipe(
+    Flag.optional,
+    Flag.withDescription("The old name of `sessionsPerMachine`, which wins."),
+  ),
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
-export const EnvironmentTemplateUpdate = {
+export const MachineTemplateUpdate = {
   id: Argument.String("template").pipe(Argument.withDescription("Template ID")),
   name: Flag.String("name").pipe(Flag.optional),
   description: Flag.String("description").pipe(Flag.optional),
-  sessionsPerEnvironment: Flag.Finite("sessions-per-environment").pipe(Flag.optional),
+  sessionsPerMachine: Flag.Finite("sessions-per-machine").pipe(Flag.optional),
+  sessionsPerEnvironment: Flag.Finite("sessions-per-environment").pipe(
+    Flag.optional,
+    Flag.withDescription("The old name of `sessionsPerMachine`, which wins."),
+  ),
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
-export const EnvironmentTemplateArchive = {
-  id: Argument.String("template").pipe(Argument.withDescription("Template ID")),
-}
+export const MachineTemplateArchive = { id: Argument.String("template").pipe(Argument.withDescription("Template ID")) }
 
-export const EnvironmentTemplateRetryBuild = {
+export const MachineTemplateRetryBuild = {
   id: Argument.String("template").pipe(Argument.withDescription("Template ID")),
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
-export const EnvironmentTemplateAffectedSpaces = {
+export const MachineTemplateAffectedSpaces = {
   id: Argument.String("template").pipe(Argument.withDescription("Template ID")),
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
@@ -1005,9 +1011,9 @@ export const McpInspect = {
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
-export const EnvironmentProviderList = {}
+export const MachineProviderList = {}
 
-export const EnvironmentProviderBrains = {}
+export const MachineProviderBrains = {}
 
 export const ChannelProviderList = {}
 
@@ -1894,70 +1900,70 @@ export const commands = [
       ),
     ]),
   ),
-  Command.make("environment").pipe(
-    Command.withDescription("Manage environments"),
+  Command.make("machine").pipe(
+    Command.withDescription("Manage machines"),
     Command.withSubcommands([
       Command.make("template").pipe(
-        Command.withDescription("Manage environment templates"),
+        Command.withDescription("Manage machine templates"),
         Command.withAlias("templates"),
         Command.withSubcommands([
-          Command.make("list", EnvironmentTemplateList).pipe(
-            Command.withDescription("List environment templates"),
+          Command.make("list", MachineTemplateList).pipe(
+            Command.withDescription("List machine templates"),
             Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentTemplateList(input)),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineTemplateList(input)),
             ),
           ),
-          Command.make("get", EnvironmentTemplateGet).pipe(
-            Command.withDescription("Show an environment template"),
+          Command.make("get", MachineTemplateGet).pipe(
+            Command.withDescription("Show a machine template"),
             Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentTemplateGet(input)),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineTemplateGet(input)),
             ),
           ),
-          Command.make("create", EnvironmentTemplateCreate).pipe(
-            Command.withDescription("Create an environment template"),
+          Command.make("create", MachineTemplateCreate).pipe(
+            Command.withDescription("Create a machine template"),
             Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentTemplateCreate(input)),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineTemplateCreate(input)),
             ),
           ),
-          Command.make("update", EnvironmentTemplateUpdate).pipe(
-            Command.withDescription("Update an environment template"),
+          Command.make("update", MachineTemplateUpdate).pipe(
+            Command.withDescription("Update a machine template"),
             Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentTemplateUpdate(input)),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineTemplateUpdate(input)),
             ),
           ),
-          Command.make("archive", EnvironmentTemplateArchive).pipe(
-            Command.withDescription("Archive an environment template"),
+          Command.make("archive", MachineTemplateArchive).pipe(
+            Command.withDescription("Archive a machine template"),
             Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentTemplateArchive(input)),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineTemplateArchive(input)),
             ),
           ),
-          Command.make("retry-build", EnvironmentTemplateRetryBuild).pipe(
+          Command.make("retry-build", MachineTemplateRetryBuild).pipe(
             Command.withDescription("Retry the saved configuration’s failed build"),
             Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentTemplateRetryBuild(input)),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineTemplateRetryBuild(input)),
             ),
           ),
-          Command.make("affected-spaces", EnvironmentTemplateAffectedSpaces).pipe(
+          Command.make("affected-spaces", MachineTemplateAffectedSpaces).pipe(
             Command.withDescription("List the spaces that use a machine or still run on it"),
             Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentTemplateAffectedSpaces(input)),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineTemplateAffectedSpaces(input)),
             ),
           ),
         ]),
       ),
       Command.make("provider").pipe(
-        Command.withDescription("Manage environment providers"),
+        Command.withDescription("Manage machine providers"),
         Command.withSubcommands([
-          Command.make("list", EnvironmentProviderList).pipe(
-            Command.withDescription("List environment providers"),
+          Command.make("list", MachineProviderList).pipe(
+            Command.withDescription("List machine providers"),
             Command.withHandler(() =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentProviderList()),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineProviderList()),
             ),
           ),
-          Command.make("brains", EnvironmentProviderBrains).pipe(
+          Command.make("brains", MachineProviderBrains).pipe(
             Command.withDescription("List brain providers"),
             Command.withHandler(() =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.EnvironmentProviderBrains()),
+              Effect.flatMap(Effect.promise(operations), (module) => module.MachineProviderBrains()),
             ),
           ),
         ]),

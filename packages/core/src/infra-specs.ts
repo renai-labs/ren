@@ -8,6 +8,7 @@ import { Factory } from "@ren/schema/factory"
 import { Infra } from "@ren/schema/infra"
 import { Settings } from "@ren/schema/settings"
 import type { MachineProvider } from "@ren/schema/machine-provider"
+import type { SessionHand } from "@ren/schema/session-hand"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import { and, asc, eq, isNull } from "drizzle-orm"
 import { Context, Effect, Equal, Layer, Option, Predicate, Schema, Struct } from "effect"
@@ -15,9 +16,11 @@ import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { Agent } from "./agent.js"
 import { AgentMembership } from "./agent/membership.js"
+import { HandChoices } from "./hand-choices.js"
 import { Machines } from "./machines.js"
 import { InfraApps } from "./infra-specs/apps.js"
 import { InfraChannels } from "./infra-specs/channels.js"
+import { InfraDevices } from "./infra-specs/devices.js"
 import { InfraMachines } from "./infra-specs/machines.js"
 import { InfraMemory } from "./infra-specs/memory.js"
 import { InfraPlan } from "./infra-specs/plan.js"
@@ -57,8 +60,8 @@ interface LiveSpace {
   readonly factory: Factory.Info
   readonly isMember: boolean
   readonly brainScope: Brain.Scope
-  readonly brain: SpaceSchema.BrainMachine
-  readonly hand: SpaceSchema.Hand
+  readonly brain: SpaceQueries.BrainMachine
+  readonly hand: SessionHand.Choice
 }
 
 interface LiveAgent {
@@ -84,12 +87,13 @@ interface Live {
   readonly profiles: InfraProfiles.Live
   readonly memory: InfraMemory.Live
   readonly machines: InfraMachines.Live
+  readonly devices: InfraDevices.Live
 }
 
 interface Runtime {
   readonly brainScope: Brain.Scope
   readonly brain: { readonly provider: MachineProvider.ID | null; readonly machine?: string }
-  readonly hand: Infra.SpaceHand
+  readonly hand: Infra.SpaceHand | Infra.BoundHand
 }
 
 type Step = InfraPlan.Step
@@ -240,31 +244,44 @@ export const layer = Layer.effect(
           ...(runtime.brain.machine && { machine: runtime.brain.machine }),
         },
       }),
-      ...(runtime.hand.placement !== "colocated" && { hand: runtime.hand }),
+      ...(!("placement" in runtime.hand && runtime.hand.placement === "colocated") && { hand: runtime.hand }),
     })
 
-    const declaredRuntime = (declaration: Infra.SpaceDeclaration): Runtime => ({
+    // oxlint-disable-next-line ren/no-comments -- What space.yaml holds: a default device is in deploy.yaml.
+    const spaceRuntimeOf = (runtime: Runtime) => {
+      const found = runtimeOf(runtime)
+      const hand = found.hand
+      return { ...Struct.omit(found, ["hand"]), ...(hand && !("device" in hand) && { hand }) }
+    }
+
+    const declaredRuntime = (
+      declaration: Infra.SpaceDeclaration,
+      bindings: Infra.SpaceBindings | undefined,
+    ): Runtime => ({
       brainScope: declaration.brainScope ?? "space",
       brain: {
         provider: declaration.brain?.provider ?? deploymentProvider,
         ...(declaration.brain?.machine && { machine: declaration.brain.machine }),
       },
-      hand: declaration.hand ?? { placement: "colocated" },
+      hand: bindings?.hand ? InfraDevices.canonical(bindings.hand) : (declaration.hand ?? { placement: "colocated" }),
     })
 
     const liveRuntime = (space: LiveSpace, live: Live): Runtime => {
       const names = new Map<string, string>(live.machines.templates.map((template) => [template.id, template.name]))
       const name = (id: string) => names.get(id) ?? id
+      const handOf = (hand: SessionHand.Choice): Runtime["hand"] => {
+        if (hand.placement === "remote") return { placement: "remote", machine: name(hand.machineTemplateId) }
+        if (hand.placement === "none") return { placement: "none" }
+        const bound = hand.placement === "device" ? InfraDevices.boundTo(live.devices, hand.deviceId) : undefined
+        return bound ?? { placement: "colocated" }
+      }
       return {
         brainScope: space.brainScope,
         brain: {
           provider: space.brain.provider,
-          ...(space.brain.environmentTemplateId && { machine: name(space.brain.environmentTemplateId) }),
+          ...(space.brain.machineTemplateId && { machine: name(space.brain.machineTemplateId) }),
         },
-        hand:
-          space.hand.placement === "remote"
-            ? { placement: "remote", machine: name(space.hand.environmentTemplateId) }
-            : space.hand,
+        hand: handOf(space.hand),
       }
     }
 
@@ -292,6 +309,7 @@ export const layer = Layer.effect(
                 space: Database.Schema.space,
                 settings: Database.Schema.settings,
                 membershipId: SpaceQueries.membership.id,
+                isDefaultDeviceGone: SpaceQueries.isDefaultDeviceGone,
               })
               .from(Database.Schema.space)
               .leftJoin(Database.Schema.settings, eq(Database.Schema.settings.owner_id, Database.Schema.space.id))
@@ -369,7 +387,11 @@ export const layer = Layer.effect(
                   factory: row.space.factory,
                   isMember: Boolean(row.membershipId),
                   brainScope: row.space.brain_scope,
-                  ...SpaceQueries.machines(row.space, deploymentProvider),
+                  brain: SpaceQueries.brainMachine(row.space, deploymentProvider),
+                  hand: SpaceQueries.defaultHand(
+                    { ...row.space, isDefaultDeviceGone: row.isDefaultDeviceGone },
+                    HandChoices.kindOf(registry, row.space.brain_provider),
+                  ),
                 })),
               ),
               agents: yield* Effect.forEach(
@@ -396,6 +418,7 @@ export const layer = Layer.effect(
               profiles,
               memory,
               machines,
+              devices: yield* InfraDevices.load(transaction, actor.organizationId),
             } satisfies Live
           }),
         )
@@ -432,8 +455,10 @@ export const layer = Layer.effect(
             inScope.shared.flatMap((space) => {
               const channels = kinds.channels.pullBindings(live.channels, space.id, aliases)
               const profiles = kinds.profiles.pull(live.profiles, space.id)
-              return Object.keys(channels).length + Object.keys(profiles).length > 0
-                ? [[space.slug, { channels, profiles }]]
+              const hand = liveRuntime(space, live).hand
+              const bound = "device" in hand ? { hand } : {}
+              return Object.keys(channels).length + Object.keys(profiles).length + Object.keys(bound).length > 0
+                ? [[space.slug, { channels, profiles, ...bound }]]
                 : []
             }),
           ),
@@ -448,7 +473,7 @@ export const layer = Layer.effect(
               {
                 name: space.name,
                 ...(Predicate.isNotNull(space.description) && { description: space.description }),
-                ...runtimeOf(liveRuntime(space, live)),
+                ...spaceRuntimeOf(liveRuntime(space, live)),
                 settings: space.settings,
                 ...factoryOf(space.factory),
                 agents: Object.fromEntries(
@@ -487,7 +512,12 @@ export const layer = Layer.effect(
         org: pulled.spec.org,
         memory: pulled.spec.memory,
         machines: pulled.spec.machines,
-        spaces: pulled.spec.spaces,
+        spaces: Object.fromEntries(
+          Object.entries(pulled.spec.spaces).map(([slug, space]) => {
+            const hand = pulled.bindings.spaces[slug]?.hand
+            return [slug, { ...space, ...(hand && { hand }) }]
+          }),
+        ),
         profiles: pulled.bindings.profiles,
         bindings: pulled.bindings.spaces,
       })
@@ -502,7 +532,10 @@ export const layer = Layer.effect(
           spaces: Object.fromEntries(
             Object.entries(spec.spaces).map(([slug, space]) => [
               slug,
-              { ...Struct.omit(space, ["brainScope", "brain", "hand"]), ...runtimeOf(declaredRuntime(space)) },
+              {
+                ...Struct.omit(space, ["brainScope", "brain", "hand"]),
+                ...runtimeOf(declaredRuntime(space, bindings.spaces[slug])),
+              },
             ]),
           ),
           profiles: bindings.profiles,
@@ -634,14 +667,23 @@ export const layer = Layer.effect(
               space.kind === "shared"
                 ? []
                 : [
-                    space.brain.environmentTemplateId,
-                    space.hand.placement === "remote" ? space.hand.environmentTemplateId : null,
+                    space.brain.machineTemplateId,
+                    space.hand.placement === "remote" ? space.hand.machineTemplateId : null,
                   ].filter(Predicate.isNotNull),
           })),
       )
 
+      const handOf = Effect.fnUntraced(function* (wanted: Runtime["hand"], liveId: SpaceSchema.ID | undefined) {
+        if ("device" in wanted) {
+          const deviceId = InfraDevices.find(live.devices, wanted, liveId)
+          if (!deviceId) return yield* Effect.die(new Error(`Device ${wanted.device} has no id`))
+          return { placement: "device" as const, deviceId }
+        }
+        if (wanted.placement !== "remote") return wanted
+        return { placement: "remote" as const, machineTemplateId: yield* machines.templateId(wanted.machine) }
+      })
       const runtimes = spaceMatches.map((match) => {
-        const wanted = declaredRuntime(match.declaration)
+        const wanted = declaredRuntime(match.declaration, input.bindings.spaces[match.slug])
         const folderRuntime = runtimeOf(wanted)
         const renRuntime = match.live ? runtimeOf(liveRuntime(match.live, live)) : {}
         const fields = changed({
@@ -659,18 +701,10 @@ export const layer = Layer.effect(
               ...(fields.includes("brain") && {
                 brain: {
                   provider: wanted.brain.provider,
-                  environmentTemplateId: wanted.brain.machine ? yield* machines.templateId(wanted.brain.machine) : null,
+                  machineTemplateId: wanted.brain.machine ? yield* machines.templateId(wanted.brain.machine) : null,
                 },
               }),
-              ...(fields.includes("hand") && {
-                hand:
-                  wanted.hand.placement === "remote"
-                    ? {
-                        placement: "remote" as const,
-                        environmentTemplateId: yield* machines.templateId(wanted.hand.machine),
-                      }
-                    : wanted.hand,
-              }),
+              ...(fields.includes("hand") && { hand: yield* handOf(wanted.hand, match.live?.id) }),
             }
           }),
         }
@@ -707,6 +741,7 @@ export const layer = Layer.effect(
             : []
         }),
         ...changedRuntimes.flatMap((changed) =>
+          "placement" in changed.wanted.hand &&
           changed.wanted.hand.placement === "colocated" &&
           Option.exists(changed.brain, (found) => found.brain._tag !== "HasOwnHand")
             ? [
@@ -723,8 +758,13 @@ export const layer = Layer.effect(
         }),
         ...changedRuntimes.flatMap((changed) => {
           const hand = changed.wanted.hand
-          const unready = hand.placement === "remote" && machines.unready(hand.machine)
+          const unready = "placement" in hand && hand.placement === "remote" && machines.unready(hand.machine)
           return unready ? [{ path: `${changed.path}/hand`, message: unready }] : []
+        }),
+        ...spaceMatches.flatMap((match) => {
+          const bound = input.bindings.spaces[match.slug]?.hand
+          const message = bound && InfraDevices.problem(live.devices, bound, { slug: match.slug, id: match.live?.id })
+          return message ? [{ path: `deploy.yaml/spaces/${match.slug}/hand`, message }] : []
         }),
       )
 

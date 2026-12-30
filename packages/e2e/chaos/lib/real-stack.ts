@@ -36,7 +36,7 @@ import { MachineTemplate } from "@ren/schema/machine-template"
 import type { Agent as AgentSchema } from "@ren/schema/agent"
 import type { Auth } from "@ren/schema/auth"
 import type { Session as SessionSchema } from "@ren/schema/session"
-import { Space } from "@ren/schema/space"
+import type { SessionHand } from "@ren/schema/session-hand"
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Option, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { SqlClient } from "effect/sql"
@@ -87,9 +87,7 @@ interface Sandbox {
   readonly replaceAtSameUrl: () => Promise<void>
 }
 
-interface StartOptions extends Omit<SessionDriver.StartOptions, "hand"> {
-  readonly withoutHand?: boolean
-}
+interface StartOptions extends Omit<SessionDriver.StartOptions, "hand"> {}
 
 interface Local {
   readonly title: string | null
@@ -186,7 +184,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
             name: sandbox.hand.label,
             provider: ChaosHands.providerId,
             config: { environmentTemplateId: sandbox.environmentTemplateId },
-            sessions_per_machine: MachineTemplate.maximumSessionsPerEnvironment,
+            sessions_per_machine: MachineTemplate.maximumSessionsPerMachine,
           })),
         )
         .pipe(
@@ -303,7 +301,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
               .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
               .pipe(Layer.provide(Machines.layer(ChaosHands.providers))),
           ),
-          Layer.provide(Machines.layer([])),
+          Layer.provideMerge(Machines.layer([])),
           Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(
@@ -376,29 +374,22 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
       await ChaosModels.write(modelsFile, grants)
     }
     const chosen = sessionOptions.hand === false ? undefined : (sessionOptions.hand ?? first)
-    const hand: Space.Hand = chosen
-      ? { placement: "remote", environmentTemplateId: chosen.environmentTemplateId }
-      : Space.defaultHand
-    const input = (startOptions: StartOptions = {}): Omit<SessionSchema.StartInput, "hand"> => ({
+    const hand: SessionHand.Choice = chosen
+      ? { placement: "remote", machineTemplateId: chosen.environmentTemplateId }
+      : { placement: "colocated" }
+    const input = (startOptions: StartOptions = {}): SessionSchema.StartInput => ({
       sessionId,
       harness: "opencode",
       interactive: startOptions.interactive ?? false,
       ...(startOptions.model && { model: startOptions.model }),
     })
     const startSession = (startOptions?: StartOptions) =>
-      core(
-        Brains.Service.use((brain) =>
-          brain.start(
-            { ...input(startOptions), hand: startOptions?.withoutHand ? Space.defaultHand : hand },
-            { ...owner, brainId },
-          ),
-        ),
-      )
+      core(Brains.Service.use((brain) => brain.start(input(startOptions), { ...owner, brainId })))
     // oxlint-disable-next-line ren/no-comments -- A chat takes the hand of its space at creation, so the space has this session's hand while it is created; one creation at a time.
     const created = creating
       .then(
         () =>
-          direct`UPDATE space SET hand_placement = ${hand.placement}, hand_template_id = ${hand.placement === "remote" ? hand.environmentTemplateId : null} WHERE id = ${owner.spaceId}`,
+          direct`UPDATE space SET hand_placement = ${hand.placement}, hand_template_id = ${hand.placement === "remote" ? hand.machineTemplateId : null} WHERE id = ${owner.spaceId}`,
       )
       .then(() =>
         core(

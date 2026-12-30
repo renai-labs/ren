@@ -50,7 +50,7 @@ export const machine_template = pgTable(
     ),
     check(
       "machine_template_sessions_per_machine_check",
-      sql`${table.sessions_per_machine} between 1 and ${sql.raw(String(MachineTemplate.maximumSessionsPerEnvironment))}`,
+      sql`${table.sessions_per_machine} between 1 and ${sql.raw(String(MachineTemplate.maximumSessionsPerMachine))}`,
     ),
   ],
 )

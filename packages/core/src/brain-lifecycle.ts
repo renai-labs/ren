@@ -6,7 +6,6 @@ import type { CallingBrain, PullSession } from "@ren/brain-api/ren-api"
 import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
-import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
 import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, lte, notExists, or, sql, type SQL } from "drizzle-orm"
@@ -293,13 +292,10 @@ export const layer = Layer.effect(
       return yield* registry.get(chosen).pipe(Effect.orDie)
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A brain with a host list reaches the machines of its remote hand's template too.
-    const withHandHosts = Effect.fnUntraced(function* (
-      limited: Option.Option<ReadonlyArray<string>>,
-      handTemplate: Option.Option<MachineTemplate.ID>,
-    ) {
+    // oxlint-disable-next-line ren/no-comments -- A brain with a host list reaches the machines of its chats' hands too.
+    const withHandHosts = Effect.fnUntraced(function* (limited: Option.Option<ReadonlyArray<string>>, row: Row) {
       if (Option.isNone(limited)) return limited
-      const handHosts = Option.isSome(handTemplate) ? yield* hands.handHosts(handTemplate.value) : []
+      const handHosts = yield* hands.handHosts(row.id, row.space_id)
       return Option.some([...new Set([...limited.value, ...handHosts])].toSorted())
     })
 
@@ -313,8 +309,6 @@ export const layer = Layer.effect(
           config: templates.image_config,
           system: templates.image_system,
           networking: templates.networking,
-          placement: Database.Schema.space.hand_placement,
-          handTemplate: Database.Schema.space.hand_template_id,
         })
         .from(Database.Schema.space)
         .leftJoin(
@@ -328,7 +322,7 @@ export const layer = Layer.effect(
       const template = { machineTemplateId: found.id, config: found.config }
       const hosts = yield* withHandHosts(
         yield* network.hostsOf({ kind: "brain", id: row.id, generation: row.generation }, found.networking),
-        found.placement === "remote" ? Option.fromNullishOr(found.handTemplate) : Option.none(),
+        row,
       )
       return {
         config: {},
@@ -347,7 +341,7 @@ export const layer = Layer.effect(
       } satisfies MachineLifecycle.DesiredSetup
     })
 
-    // oxlint-disable-next-line ren/no-comments -- The live host list of the template and the hand the brain applied, not of a newer setting that waits for its wake.
+    // oxlint-disable-next-line ren/no-comments -- The live host list of the template the brain applied, not of a newer setting that waits for its wake.
     const appliedHosts = Effect.fnUntraced(function* (row: Row) {
       const templateId = row.image_template?.machineTemplateId
       if (!templateId) return Option.none<ReadonlyArray<string>>()
@@ -359,7 +353,7 @@ export const layer = Layer.effect(
       if (!found) return Option.none<ReadonlyArray<string>>()
       return yield* withHandHosts(
         yield* network.hostsOf({ kind: "brain", id: row.id, generation: row.generation }, found.networking),
-        row.hand?.placement === "remote" ? Option.some(row.hand.version.environmentTemplateId) : Option.none(),
+        row,
       )
     })
 
@@ -405,7 +399,6 @@ export const layer = Layer.effect(
         compute.applySettings(row.id, { machine: "running" }).pipe(Effect.map((plan) => plan._tag === "Apply")),
       startup: Effect.fnUntraced(function* (row, format) {
         const bundles = yield* code[format]
-        // oxlint-disable-next-line ren/no-comments -- A new machine applies the space's hand before it starts, so its first pull already has it.
         yield* compute.applySettings(row.id, { machine: "new" })
         const variables = {
           REN_URL: client.renUrl,
@@ -887,7 +880,8 @@ export const layer = Layer.effect(
       }),
       hand: Effect.fn("BrainLifecycle.hand")(function* (brainId: Brain.ID) {
         const row = yield* read(brainId)
-        if (!row.binding) return Option.none()
+        // oxlint-disable-next-line ren/no-comments -- An older Ren made some brains without an executor, so their own machine is no hand until its next wake replaces it.
+        if (!row.binding || row.hand_placement === "remote") return Option.none()
         const provider = yield* providerOf(row)
         if (provider.brain?._tag !== "HasOwnHand") return Option.none()
         const own = provider.brain.ownHand(row.binding)

@@ -2,7 +2,7 @@ import { MachineProvider } from "../src/machine-provider.js"
 import { describe, expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
-import { SessionHand } from "@ren/schema/session-hand"
+import type { SessionHand } from "@ren/schema/session-hand"
 import { Machine } from "@ren/schema/machine"
 import { Brain } from "@ren/schema/brain"
 import type { MachineTemplate } from "@ren/schema/machine-template"
@@ -14,6 +14,7 @@ import { SqlClient, Statement } from "effect/sql"
 import { Machines } from "../src/machines.js"
 import { Bundles } from "../src/bundles.js"
 import { MachineNetwork } from "../src/machine-network.js"
+import { HandChoices } from "../src/hand-choices.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { MachineEgress } from "../src/machine-egress.js"
@@ -43,78 +44,120 @@ const compute = Effect.gen(function* () {
   return Context.get(context, SpaceCompute.Service)
 })
 
-const remoteOn = (environmentTemplateId: MachineTemplate.ID): Space.AppliedHand => ({
-  placement: "remote",
-  version: { environmentTemplateId, image: null, config: {}, system: null },
-})
-
-// oxlint-disable-next-line ren/no-comments -- A space with one brain and two top chats on it, bound to `bound`. The brain's machine was made for a remote hand or not, and the brain applied `applied`.
+// oxlint-disable-next-line ren/no-comments -- A space with one brain and two top chats on it. Their hands are `hands`; a chat without one is from an older Ren.
 const seeded = Effect.fnUntraced(function* (options: {
   readonly provider?: string
-  readonly isRemote: boolean
-  readonly applied: (template: MachineTemplate.ID) => Space.AppliedHand
+  readonly madeFor?: "remote" | "colocated"
+  readonly applied?: (template: MachineTemplate.ID) => Space.AppliedHand
+  readonly hands?: "remote" | "colocated"
 }) {
   const database = yield* Database.Service
+  const sql = yield* SqlClient.SqlClient
   const owner = yield* Seed.owner()
-  const first = yield* Seed.machineTemplate(owner.organizationId)
-  const second = yield* Seed.machineTemplate(owner.organizationId)
+  const template = yield* Seed.machineTemplate(owner.organizationId)
   const brainId = Brain.ID.create()
   const chats = [yield* Seed.session({ ...owner, brainId }), yield* Seed.session({ ...owner, brainId })] as const
-  const applied = options.applied(first)
   yield* database.db
     .update(Database.Schema.brain)
-    .set({
-      hand_placement: options.isRemote ? "remote" : "colocated",
-      hand: applied,
-    })
+    .set({ hand_placement: options.madeFor ?? "colocated", hand: options.applied?.(template) ?? null })
     .where(eq(Database.Schema.brain.id, brainId))
   yield* Seed.updateMachine(brainId, {
     provider: options.provider ? MachineProvider.ID.make(options.provider) : null,
   })
-  if (applied.placement === "remote")
-    yield* database.db.insert(Database.Schema.session_hand).values(
-      chats.map((sessionId) => ({
-        id: SessionHand.ID.create(),
-        session_id: sessionId,
-        template_id: first,
-        target: Machine.versionOf(Seed.version(first)),
-      })),
-    )
-  const desire = (hand: Space.Hand, provider?: string) =>
+  if (options.hands === "remote") yield* Effect.forEach(chats, (sessionId) => Seed.bind({ sessionId }, template))
+  if (options.hands === "colocated")
+    yield* database.transaction((transaction) => HandChoices.give(transaction, chats, { placement: "colocated" }))
+  const desire = (hand: SessionHand.Choice, provider?: string) =>
     database.db
       .update(Database.Schema.space)
       .set({
         hand_placement: hand.placement,
-        hand_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
+        hand_template_id: hand.placement === "remote" ? hand.machineTemplateId : null,
         brain_provider: provider ? MachineProvider.ID.make(provider) : null,
         compute_revision: 1,
       })
       .where(eq(Database.Schema.space.id, owner.spaceId))
+  const build = (image: string) => sql`update machine_template set image = ${image} where id = ${template}`
   const state = Effect.gen(function* () {
-    const brain = (yield* database.db
-      .select({ hand: Database.Schema.brain.hand, revision: Database.Schema.brain.compute_revision })
+    const revision = (yield* database.db
+      .select({ revision: Database.Schema.brain.compute_revision })
       .from(Database.Schema.brain)
-      .where(eq(Database.Schema.brain.id, brainId))).at(0)
-    const bound = yield* Effect.forEach(chats, (sessionId) =>
+      .where(eq(Database.Schema.brain.id, brainId))).at(0)?.revision
+    const hands = yield* Effect.forEach(chats, (sessionId) =>
       database.db
-        .select({ template: Database.Schema.session_hand.template_id })
+        .select({ placement: Database.Schema.session_hand.placement, target: Database.Schema.session_hand.target })
         .from(Database.Schema.session_hand)
         .where(eq(Database.Schema.session_hand.session_id, sessionId))
-        .pipe(Effect.map((rows) => rows.at(0)?.template ?? null)),
+        .pipe(Effect.map((rows) => [rows.at(0)?.placement ?? null, rows.at(0)?.target?.image ?? null])),
     )
-    const template = brain?.hand?.placement === "remote" ? brain.hand.version.environmentTemplateId : null
-    return { placement: brain?.hand?.placement, template, revision: brain?.revision, bound }
+    return { revision, hands }
   })
-  return { brainId, chats, first, second, desire, state }
+  return { ...owner, brainId, chats, template, desire, build, state }
 })
 
 describe("SpaceCompute", () => {
+  it.live("a brain that wakes gives none of its chats the new default of the space", () =>
+    Effect.gen(function* () {
+      const service = yield* compute
+      const subject = yield* seeded({ hands: "colocated" })
+      yield* subject.desire({ placement: "remote", machineTemplateId: subject.template })
+      expect((yield* service.applySettings(subject.brainId, { machine: "running" }))._tag).toBe("Apply")
+      yield* subject.desire({ placement: "none" })
+      expect((yield* service.applySettings(subject.brainId, { machine: "running" }))._tag).toBe("Apply")
+      expect(yield* subject.state).toEqual({
+        revision: 1,
+        hands: [
+          ["colocated", null],
+          ["colocated", null],
+        ],
+      })
+    }),
+  )
+
+  it.live(
+    "a chat that an older Ren started gets the hand that its brain used, once, also when the default changed",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* compute
+        const subject = yield* seeded({
+          applied: (environmentTemplateId) => ({
+            placement: "remote",
+            version: { environmentTemplateId, image: "used", config: {}, system: null },
+          }),
+        })
+        yield* subject.desire({ placement: "none" })
+        yield* Effect.all([service.giveHands(subject.brainId), service.giveHands(subject.brainId)], { concurrency: 2 })
+        expect((yield* subject.state).hands).toEqual([
+          ["remote", "used"],
+          ["remote", "used"],
+        ])
+      }),
+  )
+
+  it.live(
+    "the revision changes when a chat gets another hand than the one it started with, and not for a new chat",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const service = yield* compute
+        const subject = yield* seeded({ hands: "colocated" })
+        yield* sql`update session_hand h set created_at = c.created_at from agent_session c where c.id = h.session_id`
+        const before = yield* service.revision(subject.brainId)
+        const added = yield* Seed.session({ ...subject, brainId: subject.brainId })
+        yield* Seed.bind({ sessionId: added }, subject.template)
+        yield* sql`update session_hand h set created_at = c.created_at from agent_session c where c.id = h.session_id`
+        expect(yield* service.revision(subject.brainId)).toBe(before)
+        yield* sql`update session_hand set created_at = now() + interval '1 second' where session_id = ${added}`
+        expect(yield* service.revision(subject.brainId)).not.toBe(before)
+      }),
+  )
+
   it.live("retention waits for the brain to finish changing the hands of the chats it selected", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const service = yield* compute
-      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
-      yield* subject.desire({ placement: "none" })
+      const subject = yield* seeded({ hands: "remote" })
+      yield* subject.build("next")
       const selected = yield* Latch.make()
       const resume = yield* Latch.make()
       const apply = yield* service.applySettings(subject.brainId, { machine: "running" }).pipe(
@@ -141,12 +184,13 @@ describe("SpaceCompute", () => {
     }),
   )
 
-  it.live("exhausted hand locks roll back both the applied revision and the assignments", () =>
+  it.live("exhausted hand locks roll back both the applied revision and the new versions", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const service = yield* compute
-      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
+      const subject = yield* seeded({ hands: "remote" })
       yield* subject.desire({ placement: "none" })
+      yield* subject.build("next")
       const before = yield* subject.state
       const held = yield* Latch.make()
       const release = yield* Latch.make()
@@ -165,38 +209,13 @@ describe("SpaceCompute", () => {
       expect(failure._tag).toBe("MachineRows.Contended")
       expect(yield* subject.state).toEqual(before)
       yield* apply
-      expect(yield* subject.state).toMatchObject({ revision: 1, bound: [null, null] })
-    }),
-  )
-
-  it.live("a settings change retries when renewal holds the chats", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      const service = yield* compute
-      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
-      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.first })
-      yield* sql`create sequence applications`
-      yield* sql`create function record_application() returns trigger language plpgsql as $$
-        begin perform nextval('applications'); return new; end $$`
-      yield* sql`create trigger record_application before update of compute_revision on brain
-        for each row execute function record_application()`
-      const held = yield* Latch.make()
-      const renewal = sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`select id from agent_session order by id for no key update`
-          yield* held.open
-          yield* sql<{ started: boolean }>`select last_value > 1 as started from applications`.pipe(
-            Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.started) }),
-          )
-          yield* sql`update session_hand set reserved_until = now() where state = 'current'`
-        }),
-      )
-      const apply = held.await.pipe(Effect.andThen(service.applySettings(subject.brainId, { machine: "running" })))
-      yield* Effect.all([renewal, apply], { concurrency: 2 }).pipe(Effect.timeout("4 seconds"))
-      expect((yield* subject.state).revision).toBe(1)
-      expect(yield* sql`select count(*)::int as held from session_hand where reserved_until is not null`).toEqual([
-        { held: 2 },
-      ])
+      expect(yield* subject.state).toEqual({
+        revision: 1,
+        hands: [
+          ["remote", "next"],
+          ["remote", "next"],
+        ],
+      })
     }),
   )
 
@@ -204,9 +223,10 @@ describe("SpaceCompute", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const service = yield* compute
-      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
+      const subject = yield* seeded({ hands: "remote" })
       yield* sql`delete from agent_session where id = ${subject.chats[1]}`
-      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.first })
+      yield* subject.desire({ placement: "remote", machineTemplateId: subject.template })
+      yield* subject.build("next")
       const isAssigning = yield* Latch.make()
       const hasTemplate = yield* Latch.make()
       const assignment = sql.withTransaction(
@@ -214,7 +234,7 @@ describe("SpaceCompute", () => {
           yield* sql`select id from agent_session where id = ${subject.chats[0]} for no key update`
           yield* isAssigning.open
           yield* hasTemplate.await
-          yield* sql`select id from machine_template where id = ${subject.first} for update`
+          yield* sql`select id from machine_template where id = ${subject.template} for update`
         }),
       )
       const apply = isAssigning.await.pipe(
@@ -235,8 +255,8 @@ describe("SpaceCompute", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const service = yield* compute
-      const subject = yield* seeded({ provider: "local", isRemote: true, applied: remoteOn })
-      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.first }, "test")
+      const subject = yield* seeded({ provider: "local", hands: "colocated" })
+      yield* subject.desire({ placement: "colocated" }, "test")
       const held = yield* Latch.make()
       const replace = sql.withTransaction(
         Effect.gen(function* () {
@@ -255,25 +275,12 @@ describe("SpaceCompute", () => {
     }),
   )
 
-  it.live("a woken remote brain applies another remote template: its chats move to it, with the revision", () =>
-    Effect.gen(function* () {
-      const service = yield* compute
-      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
-      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.second })
-      const plan = yield* service.applySettings(subject.brainId, { machine: "running" })
-      expect([plan._tag, yield* subject.state]).toEqual([
-        "Apply",
-        { placement: "remote", template: subject.second, revision: 1, bound: [subject.second, subject.second] },
-      ])
-    }),
-  )
-
-  it.live("a chat that is deleted while its brain applies a hand does not fail the brain", () =>
+  it.live("a chat that is deleted while its brain applies a new version does not fail the brain", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const service = yield* compute
-      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
-      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.second })
+      const subject = yield* seeded({ hands: "remote" })
+      yield* subject.build("next")
       const isDeleted = yield* Latch.make()
       const mayCommit = yield* Latch.make()
       const deletion = sql.withTransaction(
@@ -295,70 +302,36 @@ describe("SpaceCompute", () => {
         Effect.andThen(service.applySettings(subject.brainId, { machine: "running" })),
       )
       const plan = (yield* Effect.all([applied, deletion, commit], { concurrency: "unbounded" }))[0]
-      expect([plan._tag, (yield* subject.state).bound]).toEqual(["Apply", [null, subject.second]])
-    }),
-  )
-
-  it.live("a woken brain applies no tools in place: its chats lose their remote bindings", () =>
-    Effect.gen(function* () {
-      const service = yield* compute
-      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
-      yield* subject.desire({ placement: "none" })
-      const plan = yield* service.applySettings(subject.brainId, { machine: "running" })
-      expect([plan._tag, yield* subject.state]).toEqual([
+      expect([plan._tag, (yield* subject.state).hands]).toEqual([
         "Apply",
-        { placement: "none", template: null, revision: 1, bound: [null, null] },
+        [
+          [null, null],
+          ["remote", "next"],
+        ],
       ])
     }),
   )
 
-  it.live("a woken brain whose machine cannot run the space's settings is replaced, and keeps what it applied", () =>
+  it.live("a wake replaces a machine of another provider, and one that cannot run the tools of a chat", () =>
     Effect.gen(function* () {
       const service = yield* compute
-      const colocated = (): Space.AppliedHand => ({ placement: "colocated" })
-      const cases: ReadonlyArray<{
-        readonly name: string
-        readonly isRemote: boolean
-        readonly applied: (template: MachineTemplate.ID) => Space.AppliedHand
-        readonly to: "colocated" | "remote"
-        readonly provider?: string
-        readonly desiredProvider?: string
-      }> = [
-        { name: "remote to co-located", isRemote: true, applied: remoteOn, to: "colocated" },
-        { name: "co-located to remote", isRemote: false, applied: colocated, to: "remote" },
-        { name: "no tools to remote", isRemote: true, applied: () => ({ placement: "none" }), to: "remote" },
-        {
-          name: "another brain provider",
-          isRemote: false,
-          applied: colocated,
-          to: "colocated",
-          provider: "e2b",
-          desiredProvider: "local",
-        },
-      ]
-      const outcomes = yield* Effect.forEach(cases, (each) =>
+      const planOf = (options: Parameters<typeof seeded>[0], provider?: string) =>
         Effect.gen(function* () {
-          const subject = yield* seeded({
-            isRemote: each.isRemote,
-            applied: each.applied,
-            ...(each.provider && { provider: each.provider }),
-          })
+          const subject = yield* seeded(options)
+          yield* subject.desire({ placement: "colocated" }, provider)
           const before = yield* subject.state
-          yield* subject.desire(
-            each.to === "remote"
-              ? { placement: "remote", environmentTemplateId: subject.second }
-              : { placement: each.to },
-            each.desiredProvider,
-          )
           const plan = yield* service.applySettings(subject.brainId, { machine: "running" })
-          return {
-            name: each.name,
-            plan: plan._tag,
-            isKept: Equal.equals(yield* subject.state, before),
-          }
-        }),
-      )
-      expect(outcomes).toEqual(cases.map((each) => ({ name: each.name, plan: "Replace", isKept: true })))
+          return [plan._tag, Equal.equals(yield* subject.state, before)]
+        })
+      expect([
+        yield* planOf({ hands: "colocated", provider: "e2b" }, "local"),
+        yield* planOf({ hands: "remote", madeFor: "remote" }),
+        yield* planOf({ hands: "remote", madeFor: "colocated" }),
+      ]).toEqual([
+        ["Replace", true],
+        ["Replace", true],
+        ["Apply", false],
+      ])
     }),
   )
 })

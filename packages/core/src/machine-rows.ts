@@ -51,7 +51,7 @@ export const lockHands = (
     .for("no key update", options.noWait ? { noWait: true } : {})
 }
 
-// oxlint-disable-next-line ren/no-comments -- NOWAIT on chats or a template can fail with 55P03. Release every lock before retrying the transaction.
+// oxlint-disable-next-line ren/no-comments -- NOWAIT on chats can fail with 55P03. Release every lock before retrying the transaction.
 export const writeHands = <A, E>(
   database: Database.Interface,
   write: (transaction: Database.Transaction) => Effect.Effect<A, E>,
@@ -63,7 +63,7 @@ export const writeHands = <A, E>(
       (error) => {
         if (
           !(error instanceof EffectDrizzleQueryError) ||
-          !(error.query.endsWith("for no key update nowait") || error.query.endsWith("for share nowait")) ||
+          !error.query.endsWith("for no key update nowait") ||
           !Cause.isCause(error.cause)
         )
           return Effect.die(error)

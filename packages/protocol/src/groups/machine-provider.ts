@@ -4,25 +4,25 @@ import { Exposure } from "../exposure.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
 
-export const MachineProviderGroup = HttpApiGroup.make("environmentProvider")
+export const MachineProviderGroup = HttpApiGroup.make("machineProvider")
   .add(
-    HttpApiEndpoint.get("environmentProvider.list", "/environment-providers", {
+    HttpApiEndpoint.get("machineProvider.list", "/machine-providers", {
       success: MachineProvider.Infos,
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "environmentProvider.list",
-        summary: "List environment providers",
+        identifier: "machineProvider.list",
+        summary: "List machine providers",
         description:
-          "Return the environment providers this deployment has, each with a JSON Schema of the config that an environment template of that provider takes.",
+          "Return the machine providers this deployment has, each with a JSON Schema of the config that a machine template of that provider takes.",
       }),
     ),
   )
   .add(
-    HttpApiEndpoint.get("environmentProvider.brains", "/brain-providers", {
+    HttpApiEndpoint.get("machineProvider.brains", "/brain-providers", {
       success: MachineProvider.Infos,
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "environmentProvider.brains",
+        identifier: "machineProvider.brains",
         summary: "List brain providers",
         description:
           "Return the providers this deployment runs brains on. A space picks one for its brains, and a template of it for their machine.",
@@ -32,4 +32,4 @@ export const MachineProviderGroup = HttpApiGroup.make("environmentProvider")
   .middleware(ActiveOrganization)
   .middleware(Authentication)
   .annotate(Exposure, "sdk")
-  .annotateMerge(OpenApi.annotations({ title: "environmentProvider" }))
+  .annotateMerge(OpenApi.annotations({ title: "machineProvider" }))

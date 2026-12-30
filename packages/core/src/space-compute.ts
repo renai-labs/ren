@@ -1,156 +1,123 @@
 export * as SpaceCompute from "./space-compute.js"
 
-import type { MachineProvider } from "./machine-provider.js"
 import { Database } from "@ren/db/database"
 import type { Brain } from "@ren/schema/brain"
-import type { MachineTemplate } from "@ren/schema/machine-template"
+import { Machine } from "@ren/schema/machine"
+import type { SessionHand } from "@ren/schema/session-hand"
 import type { Space } from "@ren/schema/space"
-import { eq } from "drizzle-orm"
-import { Context, Effect, Layer, Option } from "effect"
-import { Machines } from "./machines.js"
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { Context, Effect, Layer, Option, Struct } from "effect"
+import { HandChoices } from "./hand-choices.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
+import { Machines } from "./machines.js"
 
 // oxlint-disable-next-line ren/no-comments -- What a brain's start or wake does with the space's settings: apply them to the running machine, or replace the machine first because it cannot run them.
-export type Plan =
-  | { readonly _tag: "Apply"; readonly hand: Space.AppliedHand }
-  | { readonly _tag: "Replace"; readonly reason: string }
-
-export interface Desired {
-  readonly provider: MachineProvider.ID | null
-  readonly hand: Space.AppliedHand
-  // oxlint-disable-next-line ren/no-comments -- The folder of a remote hand's chats on its provider; none for another hand.
-  readonly workspace: Option.Option<string>
-  readonly revision: number
-}
+export type Plan = { readonly _tag: "Apply" } | { readonly _tag: "Replace"; readonly reason: string }
 
 // oxlint-disable-next-line ren/no-comments -- The machine a brain runs on now. None for a new machine, or a brain with no machine of its own, such as one on Cloudflare: either runs the desired settings as they are.
-export interface Machine {
+export interface Running {
   readonly provider: string | null
-  // oxlint-disable-next-line ren/no-comments -- The brain was made for a remote hand: OpenCode's saved output, file panel, git and snapshots go to the hand. It is fixed for the life of the process.
-  readonly isRemote: boolean
-  readonly hand: Space.AppliedHand | null
-  readonly workspace: Option.Option<string>
+  // oxlint-disable-next-line ren/no-comments -- An older Ren made the machine for a brain whose chats all ran their tools elsewhere, so it has no executor and cannot be the hand of a chat.
+  readonly hasNoHand: boolean
 }
 
-// oxlint-disable-next-line ren/no-comments -- A chat gets a folder on a remote hand only when its brain restores it: a remote brain whose chats had no tools, or whose hand keeps folders elsewhere, starts again.
-const remoteProblem = (running: Machine, desired: Desired): string | undefined => {
-  if (running.hand?.placement === "none") return "the chats get a remote hand"
-  if (Option.isSome(running.workspace) && Option.isSome(desired.workspace))
-    return running.workspace.value === desired.workspace.value
-      ? undefined
-      : "the remote hand keeps its chats’ folders in another place"
-  return undefined
-}
-
-export const plan = (machine: Option.Option<Machine>, desired: Desired): Plan => {
-  if (Option.isNone(machine)) return { _tag: "Apply", hand: desired.hand }
+export const plan = (machine: Option.Option<Running>, provider: string | null): Plan => {
+  if (Option.isNone(machine)) return { _tag: "Apply" }
   const running = machine.value
-  if (running.provider && desired.provider && running.provider !== desired.provider)
-    return { _tag: "Replace", reason: `the brain provider changed from ${running.provider} to ${desired.provider}` }
-  if (desired.hand.placement === "none") return { _tag: "Apply", hand: desired.hand }
-  if (running.isRemote !== (desired.hand.placement === "remote"))
-    return {
-      _tag: "Replace",
-      reason: running.isRemote ? "the tools move to the brain’s machine" : "the tools move to a remote hand",
-    }
-  const problem = desired.hand.placement === "remote" ? remoteProblem(running, desired) : undefined
-  return problem ? { _tag: "Replace", reason: problem } : { _tag: "Apply", hand: desired.hand }
+  if (running.provider && provider && running.provider !== provider)
+    return { _tag: "Replace", reason: `the brain provider changed from ${running.provider} to ${provider}` }
+  return running.hasNoHand
+    ? { _tag: "Replace", reason: "its machine cannot run the tools of a chat" }
+    : { _tag: "Apply" }
 }
 
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- Applies the space's settings to the brain, in one transaction with the bindings of its chats, unless the plan is to replace its machine. A new machine also takes the space's hand as its kind.
+  // oxlint-disable-next-line ren/no-comments -- Applies the space's settings to the brain, in one transaction with the machine versions of its chats' hands, unless the plan is to replace its machine. No chat gets another hand.
   readonly applySettings: (
     brainId: Brain.ID,
     options: { readonly machine: "new" | "running" | "none" },
   ) => Effect.Effect<Plan, MachineRows.Contended>
   readonly check: (brainId: Brain.ID) => Effect.Effect<Plan>
-  // oxlint-disable-next-line ren/no-comments -- The hand the brain's chats use now, and the space revision it applied. A brain that has applied none yet applies the space's now, when its machine can run it.
-  readonly appliedOrApply: (brainId: Brain.ID) => Effect.Effect<Applied, MachineRows.Contended>
-}
-
-export interface Applied {
-  readonly hand: Space.AppliedHand
-  readonly revision: number
+  // oxlint-disable-next-line ren/no-comments -- Gives a hand to each chat of the brain that has none that works: the one that it used until now, if an older Ren started it, or the default of the space, if an admin archived its machine template.
+  readonly giveHands: (brainId: Brain.ID) => Effect.Effect<void, MachineRows.Contended>
+  // oxlint-disable-next-line ren/no-comments -- A number that changes when a chat of the brain gets another hand than the one it started with, or when the brain applies a new setting. A brain from before each chat had its own hand then drops its connections.
+  readonly revision: (brainId: Brain.ID) => Effect.Effect<number>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/SpaceCompute") {}
 
 const spaces = Database.Schema.space
 const brains = Database.Schema.brain
+const chats = Database.Schema.agent_session
+const hands = Database.Schema.session_hand
 const templates = Database.Schema.machine_template
+
+const choiceOf = (applied: Space.AppliedHand): SessionHand.Choice =>
+  applied.placement === "remote"
+    ? { placement: "remote", machineTemplateId: applied.version.environmentTemplateId }
+    : applied
 
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
-    const hands = yield* Hands.Service
+    const handService = yield* Hands.Service
     const registry = yield* Machines.Registry
     const deploymentProvider = Option.getOrNull(Option.map(registry.defaultBrain, (provider) => provider.id))
 
-    const versionOf = Effect.fnUntraced(function* (
-      transaction: Database.Transaction,
-      environmentTemplateId: MachineTemplate.ID,
-    ) {
-      const template = (yield* transaction
-        .select({
-          provider: templates.provider,
-          config: templates.config,
-          image: templates.image,
-          imageConfig: templates.image_config,
-          system: templates.image_system,
-        })
-        .from(templates)
-        .where(eq(templates.id, environmentTemplateId))
-        .for("share")).at(0)
-      if (!template) return yield* Effect.die(new Error(`Environment template ${environmentTemplateId} does not exist`))
-      return {
-        version: {
-          environmentTemplateId,
-          image: template.image,
-          config: template.imageConfig ?? template.config,
-          system: template.system,
-        },
-        workspace: hands.workspaceOf(template.provider),
-      }
+    const lockBrain = Effect.fnUntraced(function* (transaction: Database.Transaction, brainId: Brain.ID) {
+      const brain = (yield* transaction
+        .select({ spaceId: brains.space_id, machineId: brains.machine_id, hand: brains.hand })
+        .from(brains)
+        .where(eq(brains.id, brainId))
+        .for("no key update")).at(0)
+      if (!brain) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
+      return brain
     })
 
-    const desiredOf = Effect.fnUntraced(function* (transaction: Database.Transaction, spaceId: Space.ID) {
-      const space = (yield* transaction
-        .select({
-          provider: spaces.brain_provider,
-          placement: spaces.hand_placement,
-          templateId: spaces.hand_template_id,
-          revision: spaces.compute_revision,
-        })
-        .from(spaces)
-        .where(eq(spaces.id, spaceId))
-        .for("share")).at(0)
-      if (!space) return yield* Effect.die(new Error(`Space ${spaceId} does not exist`))
-      const provider = space.provider ?? deploymentProvider
-      if (space.placement === "remote" && space.templateId) {
-        const found = yield* versionOf(transaction, space.templateId)
-        return {
-          provider,
-          hand: { placement: "remote", version: found.version },
-          workspace: found.workspace,
-          revision: space.revision,
-        } satisfies Desired
-      }
-      return {
-        provider,
-        hand: { placement: space.placement === "none" ? "none" : "colocated" },
-        workspace: Option.none(),
-        revision: space.revision,
-      } satisfies Desired
-    })
+    const isWithoutHand = (brainId: Brain.ID) =>
+      and(
+        eq(chats.brain_id, brainId),
+        isNull(chats.parent_id),
+        or(isNull(hands.id), and(eq(hands.placement, "remote"), isNotNull(templates.archived_at))),
+      )
 
-    const workspaceOfHand = Effect.fnUntraced(function* (
+    const withoutHand = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) =>
+      client
+        .select({ id: chats.id, archived: templates.name })
+        .from(chats)
+        .leftJoin(hands, and(eq(hands.session_id, chats.id), eq(hands.state, "current")))
+        .leftJoin(templates, eq(templates.id, hands.template_id))
+        .where(isWithoutHand(brainId))
+
+    const giveMissing = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
-      hand: Space.AppliedHand | null,
+      brainId: Brain.ID,
+      brain: { readonly spaceId: Space.ID; readonly hand: Space.AppliedHand | null },
     ) {
-      if (hand?.placement !== "remote") return Option.none<string>()
-      return (yield* versionOf(transaction, hand.version.environmentTemplateId)).workspace
+      const found = yield* withoutHand(transaction, brainId).for("key share", { of: chats })
+      const archived = Map.groupBy(
+        found.filter((chat) => chat.archived),
+        (chat) => chat.archived ?? "",
+      )
+      const next = yield* HandChoices.defaultOf(registry, transaction, brain.spaceId)
+      yield* Effect.forEach(
+        archived,
+        Effect.fnUntraced(function* ([replacedName, chatsOn]) {
+          const ids = chatsOn.map((chat) => chat.id)
+          yield* MachineRows.lockHands(transaction, ids, { noWait: true })
+          yield* transaction.delete(hands).where(and(inArray(hands.session_id, ids), eq(hands.state, "current")))
+          yield* HandChoices.give(transaction, ids, next, { replacedName })
+        }),
+        { discard: true },
+      )
+      const missing = found.filter((chat) => !chat.archived).map((chat) => chat.id)
+      if (missing.length === 0) return
+      const used = brain.hand
+      yield* HandChoices.give(transaction, missing, used ? choiceOf(used) : next, {
+        ...(used?.placement === "remote" && { version: Machine.versionOf(used.version) }),
+      })
     })
 
     const decide = Effect.fnUntraced(function* (
@@ -158,80 +125,84 @@ export const layer = Layer.effect(
       brainId: Brain.ID,
       machine: "new" | "running" | "none",
     ) {
-      yield* transaction.select({ id: brains.id }).from(brains).where(eq(brains.id, brainId)).for("no key update")
+      const brain = yield* lockBrain(transaction, brainId)
       const row = (yield* transaction
-        .select({
-          spaceId: brains.space_id,
-          provider: Database.Schema.machine.provider,
-          placement: brains.hand_placement,
-          hand: brains.hand,
-        })
+        .select({ provider: Database.Schema.machine.provider, placement: brains.hand_placement })
         .from(brains)
         .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, brains.machine_id))
         .where(eq(brains.id, brainId))
         .for("no key update", { of: Database.Schema.machine })).at(0)
-      if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      const desired = yield* desiredOf(transaction, row.spaceId)
+      const space = (yield* transaction
+        .select({ provider: spaces.brain_provider, revision: spaces.compute_revision })
+        .from(spaces)
+        .where(eq(spaces.id, brain.spaceId))
+        .for("share")).at(0)
+      if (!row || !space) return yield* Effect.die(new Error(`Brain ${brainId} has no machine or no space`))
       const running =
         machine === "running"
-          ? Option.some({
-              provider: row.provider,
-              isRemote: row.placement === "remote",
-              hand: row.hand,
-              workspace: yield* workspaceOfHand(transaction, row.hand),
-            } satisfies Machine)
-          : Option.none<Machine>()
-      return { plan: plan(running, desired), revision: desired.revision }
+          ? Option.some({ provider: row.provider, hasNoHand: row.placement === "remote" })
+          : Option.none<Running>()
+      return { brain, plan: plan(running, space.provider ?? deploymentProvider), revision: space.revision }
     })
 
-    const applySettings = Effect.fn("SpaceCompute.applySettings")(function* (
-      brainId: Brain.ID,
-      options: { readonly machine: "new" | "running" | "none" },
-    ) {
-      return yield* MachineRows.writeHands(database, (transaction) =>
-        Effect.gen(function* () {
-          const found = yield* decide(transaction, brainId, options.machine)
-          const decided = found.plan
-          const desired = { revision: found.revision }
-          if (decided._tag === "Replace") return decided
-          yield* transaction
-            .update(brains)
-            .set({
-              hand: decided.hand,
-              compute_revision: desired.revision,
-              ...(options.machine === "new" && { hand_placement: decided.hand.placement }),
-            })
-            .where(eq(brains.id, brainId))
-          yield* hands.apply(transaction, brainId, decided.hand)
-          return decided
-        }),
-      )
+    // oxlint-disable-next-line ren/no-comments -- The default of the space, as a server from before each chat had its own hand reads it. It knows no device.
+    const oldHandOf = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      hand: SessionHand.Choice,
+    ): Effect.fn.Return<Space.AppliedHand, Effect.Error<ReturnType<typeof HandChoices.versionOf>>> {
+      if (hand.placement !== "remote") return { placement: hand.placement === "none" ? "none" : "colocated" }
+      const version = yield* HandChoices.versionOf(transaction, hand.machineTemplateId)
+      return {
+        placement: "remote",
+        version: { ...Struct.omit(version, ["machineTemplateId"]), environmentTemplateId: version.machineTemplateId },
+      }
     })
 
     return Service.of({
-      applySettings,
-      check: Effect.fn("SpaceCompute.check")(function* (brainId: Brain.ID) {
+      applySettings: Effect.fn("SpaceCompute.applySettings")(function* (brainId, options) {
+        return yield* MachineRows.writeHands(database, (transaction) =>
+          Effect.gen(function* () {
+            const decided = yield* decide(transaction, brainId, options.machine)
+            if (decided.plan._tag === "Replace") return decided.plan
+            yield* giveMissing(transaction, brainId, decided.brain)
+            const hand = yield* HandChoices.defaultOf(registry, transaction, decided.brain.spaceId)
+            yield* transaction
+              .update(brains)
+              .set({
+                hand: yield* oldHandOf(transaction, hand),
+                compute_revision: decided.revision,
+                ...(options.machine === "new" && { hand_placement: "colocated" }),
+              })
+              .where(eq(brains.id, brainId))
+            yield* handService.updateVersions(transaction, brainId)
+            return decided.plan
+          }),
+        )
+      }),
+      check: Effect.fn("SpaceCompute.check")(function* (brainId) {
         return (yield* database.transaction((transaction) => decide(transaction, brainId, "running"))).plan
       }),
-      appliedOrApply: Effect.fn("SpaceCompute.appliedOrApply")(function* (brainId: Brain.ID) {
-        const read = database.db
-          .select({ hand: brains.hand, revision: brains.compute_revision })
+      giveHands: Effect.fn("SpaceCompute.giveHands")(function* (brainId) {
+        const missing = yield* withoutHand(database.db, brainId).limit(1).pipe(Effect.orDie)
+        if (missing.length === 0) return
+        yield* MachineRows.writeHands(database, (transaction) =>
+          Effect.flatMap(lockBrain(transaction, brainId), (brain) => giveMissing(transaction, brainId, brain)),
+        )
+      }),
+      revision: Effect.fn("SpaceCompute.revision")(function* (brainId) {
+        const found = yield* database.db
+          .select({
+            revision: sql<number>`${brains.compute_revision} + coalesce((
+              select hashtext(string_agg(${hands.id}, ',' order by ${hands.id})) from ${hands}
+              join ${chats} on ${chats.id} = ${hands.session_id}
+              where ${chats.brain_id} = ${brains.id} and ${hands.state} = 'current'
+                and ${hands.created_at} > ${chats.created_at}
+            ), 0)::bigint`.mapWith(Number),
+          })
           .from(brains)
           .where(eq(brains.id, brainId))
-          .pipe(
-            Effect.orDie,
-            Effect.flatMap((rows) => {
-              const row = rows.at(0)
-              return row ? Effect.succeed(row) : Effect.die(new Error(`Brain ${brainId} does not exist`))
-            }),
-          )
-        const row = yield* read
-        if (row.hand) return { hand: row.hand, revision: row.revision } satisfies Applied
-        // oxlint-disable-next-line ren/no-comments -- A brain made before applied hands were kept: its machine keeps its kind, so it takes the space's hand only when it can run it, and no tools until its next wake otherwise.
-        const decided = yield* applySettings(brainId, { machine: "running" })
-        if (decided._tag === "Replace") return { hand: { placement: "none" }, revision: row.revision } satisfies Applied
-        const published = yield* read
-        return { hand: decided.hand, revision: published.revision } satisfies Applied
+          .pipe(Effect.orDie)
+        return found.at(0)?.revision ?? 0
       }),
     })
   }),

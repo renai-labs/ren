@@ -340,7 +340,7 @@ export const cloudflareLayerWith =
       Layer.provide(Settings.layer),
       Layer.provide(models),
       Layer.provide(hands),
-      Layer.provide(Machines.layer([])),
+      Layer.provideMerge(Machines.layer([])),
       Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(

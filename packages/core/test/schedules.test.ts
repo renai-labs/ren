@@ -64,6 +64,7 @@ const runner = Layer.effect(
     const unavailable = new BrainHost.BrainUnavailable({ cause: new Error("The brain is starting") })
     const rejected = new Brains.BrainRejectedError({ message: "The brain is starting." })
     return SessionRunner.Service.of({
+      createOn: () => Effect.die(new Error("A schedule picks no hand")),
       create: (owner, input, options) =>
         Effect.gen(function* () {
           yield* Queue.offer(recorded.calls, {

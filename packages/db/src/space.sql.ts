@@ -1,6 +1,7 @@
 import { Auth } from "@ren/schema/auth"
 import { Primitive } from "@ren/schema/primitive"
 import type { Brain } from "@ren/schema/brain"
+import type { Device } from "@ren/schema/device"
 import type { MachineProvider } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Factory } from "@ren/schema/factory"
@@ -41,10 +42,12 @@ export const space = pgTable(
     // oxlint-disable-next-line ren/no-comments -- Null: the deployment's first brain provider.
     brain_provider: text().$type<MachineProvider.ID>(),
     brain_template_id: text().$type<MachineTemplate.ID>(),
-    hand_placement: text().$type<Space.Hand["placement"]>().notNull().default("colocated"),
+    hand_placement: text().$type<MachineProvider.Placement>().notNull().default("colocated"),
     // oxlint-disable-next-line ren/no-comments -- No foreign key: environment.sql.ts already references space. Templates are archived, never deleted, and archiving one that a space uses is refused.
     hand_template_id: text().$type<MachineTemplate.ID>(),
-    // oxlint-disable-next-line ren/no-comments -- The number of the brain and hand settings. Each change of them takes the next; a brain records the number it applied at its last start or wake.
+    // oxlint-disable-next-line ren/no-comments -- No foreign key, for the same reason: device.sql.ts references machine, and that references space. A device that is gone, or that no longer allows the space, reads as no default.
+    hand_device_id: text().$type<Device.ID>(),
+    // oxlint-disable-next-line ren/no-comments -- The number of the brain's settings. Each change of them takes the next; a brain records the number it applied at its last start or wake.
     compute_revision: integer().notNull().default(0),
     // oxlint-disable-next-line ren/no-comments -- "running" while a shutdown runs. Each shutdown takes the next epoch, the key of its durable run.
     shutdown_state: text().$type<"running">(),
@@ -67,7 +70,7 @@ export const space = pgTable(
     index("space_brain_template_id_idx").on(table.brain_template_id),
     check(
       "space_hand_check",
-      sql`case ${table.hand_placement} when 'remote' then ${table.hand_template_id} is not null when 'colocated' then ${table.hand_template_id} is null when 'none' then ${table.hand_template_id} is null else false end`,
+      sql`case ${table.hand_placement} when 'remote' then ${table.hand_template_id} is not null when 'colocated' then ${table.hand_template_id} is null when 'none' then ${table.hand_template_id} is null when 'device' then ${table.hand_template_id} is null when 'standard' then ${table.hand_template_id} is null else false end`,
     ),
     check("space_owner_check", sql`(${table.kind} = 'private') = (${table.owner_user_id} is not null)`),
     check(
