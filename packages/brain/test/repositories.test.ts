@@ -102,9 +102,8 @@ it.live("a chat starts while GitHub holds the lookup; ready waits for it and giv
         path: `github.com/acme/docs/${commit.slice(0, 12)}`,
         copy: {
           type: "archive",
+          lookup: yield* repositories.resolve({ repository: github.url }),
           unpack: {
-            url: `${github.hosts.api}/repos/acme/docs/tarball/${commit}`,
-            headers: {},
             folder: ".",
             maxBytes: HandApi.maxReferenceBytes,
             maxFiles: HandApi.maxReferenceFiles,

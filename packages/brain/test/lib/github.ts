@@ -45,6 +45,7 @@ export const make = Effect.fnUntraced(function* (
     bodies: [] as Array<ReadonlyArray<string>>,
     failing: false,
     broken: undefined as string | undefined,
+    expired: 0,
     isPrivate: options.isPrivate ?? false,
     placeholder: "accepted" as Placeholder,
     held: undefined as PromiseWithResolvers<void> | undefined,
@@ -97,7 +98,11 @@ export const make = Effect.fnUntraced(function* (
     return Promise.resolve(null)
   }
   const refused = (pathname: string, authorization: string | null) => {
-    if (pathname.startsWith("/codeload/")) return null
+    if (pathname.startsWith("/codeload/")) {
+      if (state.expired === 0) return null
+      state.expired -= 1
+      return new Response("Not Found", { status: 404 })
+    }
     if (authorization === null)
       return state.isPrivate ? new Response("", { status: pathname.startsWith("/git/") ? 401 : 404 }) : null
     if (state.placeholder === "no_egress") return new Response("Bad credentials", { status: 401 })
@@ -166,6 +171,11 @@ export const make = Effect.fnUntraced(function* (
     breakArchive: (commit: string | undefined) =>
       Effect.sync(() => {
         state.broken = commit
+      }),
+    // oxlint-disable-next-line ren/no-comments -- The next `count` temporary links have expired when they are used: GitHub answers 404.
+    expire: (count: number) =>
+      Effect.sync(() => {
+        state.expired = count
       }),
     answer: (placeholder: Placeholder) =>
       Effect.sync(() => {

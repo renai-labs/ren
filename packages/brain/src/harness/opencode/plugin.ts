@@ -512,7 +512,7 @@ export const make = (
         const refreshSkills = yield* Ref.make<Effect.Effect<void>>(Effect.void)
         const copies = Option.map(
           Option.filter(connections, () => Boolean(workspaceID)),
-          (each) => HandCopies.make(each, Session.ID.make(sessionId)),
+          (each) => HandCopies.make(each, Session.ID.make(sessionId), sources.hosts),
         )
         const hasWorkspace = Option.isSome(copies)
         const skills = yield* OpenCodeSkills.make({

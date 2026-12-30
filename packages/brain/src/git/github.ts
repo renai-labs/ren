@@ -2,7 +2,7 @@ export * as GitHubHost from "./github.js"
 
 import { GitHost } from "@ren/schema/git-host"
 import { Effect, Option } from "effect"
-import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
 import { GitHosts } from "./hosts.js"
 import { LsRefs } from "./ls-refs.js"
 
@@ -102,6 +102,23 @@ export const make = Effect.fnUntraced(function* (hosts: Effect.Effect<Hosts>) {
           })
         return Option.some(new TextDecoder().decode(yield* bytes(response, url)))
       }).pipe(GitHosts.within(name), Effect.withSpan("GitHubHost.read"))
+    },
+    // oxlint-disable-next-line ren/no-comments -- GitHub answers with a redirect to an address that works for 5 minutes. The brain does not follow it.
+    link: (lookup) => {
+      const name = GitHosts.nameOf(lookup.repository)
+      return send(name)(
+        HttpClientRequest.get(lookup.archive.url).pipe(HttpClientRequest.setHeaders(lookup.archive.headers)),
+      ).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+        Effect.flatMap((response) => {
+          const location = response.headers.location
+          return response.status === 302 && location
+            ? Effect.succeed(location)
+            : Effect.fail(GitHosts.failed(reasonOf(response, name, name)))
+        }),
+        GitHosts.within(name),
+        Effect.withSpan("GitHubHost.link"),
+      )
     },
   } satisfies GitHosts.Host
 })
