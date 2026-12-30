@@ -8,6 +8,7 @@ import { HandConnections } from "../src/hand/connections.js"
 import { HandAccess } from "../src/hand/access.js"
 import { HandError } from "../src/hand/error.js"
 import { TestHand, Processes, Relay, testEffect } from "@ren/executor/testing"
+import { RelayFrames } from "@ren/hand-api/relay-frames"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
@@ -563,7 +564,7 @@ it.live(
       })
       expect([missingTurn.ran, missingTurn.result]).toEqual([
         false,
-        expect.stringContaining("This chat has no device. The command did not run. Do not retry."),
+        expect.stringContaining("This chat has no device. Do not retry."),
       ])
       expect(missingTurn.result.match(/This chat has no device\./gu)).toHaveLength(1)
       const page = yield* opened.harness.chat.messages(missing, {})
@@ -1195,6 +1196,44 @@ it.live("a tool call fails clearly while the sandbox is down, and the next one w
       back: JSON.stringify("back\n"),
     })
     expect(yield* opened.opens).toBe(2)
+  }),
+)
+
+it.live("a shell call whose output cannot be read any more does not say that its command did not run", () =>
+  Effect.gen(function* () {
+    const target = yield* TestHand.url
+    const device = { isOffline: false }
+    const relay = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        Bun.serve({
+          port: 0,
+          hostname: "127.0.0.1",
+          fetch: async (request) => {
+            const body = await request.text()
+            if (device.isOffline && !/"process\.(output|heartbeat)"/u.test(body))
+              return Response.json(
+                { _tag: "RelayRefusal", reason: "deviceOffline", wasSent: false, offlineSince: null },
+                { status: RelayFrames.refusalStatus.deviceOffline },
+              )
+            if (body.includes(">> runs")) device.isOffline = true
+            return fetch(new URL(new URL(request.url).pathname, target), {
+              method: "POST",
+              headers: request.headers,
+              body,
+            })
+          },
+        }),
+      ),
+      (server) => Effect.promise(() => server.stop(true)),
+    )
+    const opened = yield* open()
+    const session = yield* begin(opened, { url: relay.url.origin })
+    const result = lastToolResult(yield* session.turn(stub.script(shell("echo ran >> runs; echo done"))))
+    expect(yield* text(join(folder(session.sessionId), "runs"))).toBe("ran\n")
+    expect(result).toContain("The device is offline. Try again when the device is online.")
+    expect(result).not.toContain("did not run")
+    const refused = yield* refusedTurn(session)
+    expect(refused).toEqual({ ran: false, result: expect.stringContaining("Unable to execute command") })
   }),
 )
 

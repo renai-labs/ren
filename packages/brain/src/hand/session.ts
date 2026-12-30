@@ -78,7 +78,7 @@ export const make = (
       connection: connections.connect(sessionId),
       env: connections.env ?? Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {} }),
     }).pipe(
-      Effect.mapError(HandSpawner.childProcessError("spawn")),
+      Effect.mapError(HandSpawner.spawnError),
       Effect.flatMap((found) =>
         HandSpawner.make(found.connection, killedBySignal, environmentOf(found.connection, found.env)).spawn(command),
       ),

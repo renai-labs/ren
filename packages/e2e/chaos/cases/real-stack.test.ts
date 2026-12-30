@@ -310,7 +310,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
         1,
       )
       const refused = await session.tool("shell", { command: "echo refused" })
-      expect([rule.applied(), refused.includes("The command did not run."), refused.includes("refused\n")]).toEqual([
+      expect([rule.applied(), refused.includes("Unable to execute command"), refused.includes("refused\n")]).toEqual([
         true,
         true,
         false,
