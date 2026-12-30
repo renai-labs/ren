@@ -26,7 +26,7 @@ const decodeRenew = HttpApiClient.decodeResponse(RenApi, { group: "hands", endpo
 const missingRoute = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
   if (response.status !== 404) return false
   const body = yield* response.json
-  return body === null || (Predicate.isObject(body) && !Array.isArray(body) && !Predicate.hasProperty(body, "_tag"))
+  return !body || (Predicate.isObject(body) && !Array.isArray(body) && !Predicate.hasProperty(body, "_tag"))
 })
 
 // oxlint-disable-next-line ren/no-comments -- The type of an error's `name` hides that Ren can send null: `Error.name` is a string.
