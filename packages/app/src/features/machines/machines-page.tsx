@@ -21,6 +21,7 @@ import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
 import { Switch } from "@ren/ui/switch"
 import { Textarea } from "@ren/ui/textarea"
+import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { Page, Row, Rows, RowsSample } from "../../components/page.js"
 import { RowMenu } from "../../components/row-menu.js"
@@ -121,9 +122,11 @@ function TemplateDialog(props: {
   const create = useMutation(api["environment-template"].create.mutationOptions())
   const update = useMutation(api["environment-template"].update.mutationOptions())
   const [draft, setDraft] = useState<Draft>(() => MachineForm.draftOf(props.template, props.providers))
+  const preview = useMutation(api.machineTemplate.previewUpdate.mutationOptions())
   const [error, setError] = useState("")
+  const [replaced, setReplaced] = useState(0)
   const provider = props.providers.find((each) => each.id === draft.provider)
-  const pending = create.isPending || update.isPending
+  const pending = create.isPending || update.isPending || preview.isPending
   const networking = MachineForm.cleanedNetworking(draft.networking)
   const config = MachineForm.cleaned(draft.config)
   const save = () =>
@@ -142,21 +145,42 @@ function TemplateDialog(props: {
           sessionsPerEnvironment: draft.sessionsPerEnvironment,
           networking,
         })
+  const finish = () =>
+    save().then(
+      () => {
+        toast.success(props.template ? "Machine saved" : "Machine created")
+        props.onOpenChange(false)
+      },
+      (failure: unknown) => setError(errorMessage(failure)),
+    )
+  const submit = async () => {
+    setError("")
+    if (!props.template) return finish()
+    return preview.mutateAsync({ id: props.template.id, config }).then(
+      (found) => (found.replaced > 0 ? setReplaced(found.replaced) : finish()),
+      (failure: unknown) => setError(errorMessage(failure)),
+    )
+  }
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
+        <ConfirmDialog
+          open={replaced > 0}
+          onOpenChange={(open) => {
+            if (!open) setReplaced(0)
+          }}
+          confirmation={{
+            title: `Save ${draft.name}`,
+            description: `${replaced === 1 ? "1 running copy is" : `${replaced} running copies are`} replaced at the next use. Files there that aren’t on GitHub are deleted.`,
+            action: "Save machine",
+          }}
+          onConfirm={finish}
+        />
         <form
           className="contents"
           onSubmit={(event) => {
             event.preventDefault()
-            setError("")
-            void save().then(
-              () => {
-                toast.success(props.template ? "Machine saved" : "Machine created")
-                props.onOpenChange(false)
-              },
-              (failure: unknown) => setError(errorMessage(failure)),
-            )
+            void submit()
           }}
         >
           <DialogHeader>

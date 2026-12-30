@@ -496,6 +496,7 @@ const elsewhere = new Map([
   ],
   ["infra.plan", "ren infra plan"],
   ["infra.apply", "ren infra apply"],
+  ["machineTemplate.previewUpdate", "ren infra plan"],
   ["infra.pull", "ren infra pull"],
   ["session.create", "A new session needs an ID the client makes; it comes with the chat commands."],
   ["chat.access", "Chat commands, which stream."],

@@ -21,6 +21,10 @@ export const applyOptions = {
     Flag.withDescription("Allow archives noninteractively"),
     Flag.withDefault(false),
   ),
+  allowFileLoss: Flag.Boolean("allow-file-loss").pipe(
+    Flag.withDescription("Allow noninteractively that replaced machines lose files that are not on GitHub"),
+    Flag.withDefault(false),
+  ),
   force: Flag.Boolean("force").pipe(
     Flag.withDescription("Apply the folder over each resource that also changed in Ren"),
     Flag.withDefault(false),

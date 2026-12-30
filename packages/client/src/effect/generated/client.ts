@@ -375,6 +375,32 @@ const adaptGroupEnvironmentTemplate = (raw: RawClient["environment-template"]) =
   affectedSpaces: EndpointEnvironmentTemplateAffectedSpaces(raw),
 })
 
+type MachineTemplatePreviewUpdateRequest = Parameters<RawClient["machineTemplate"]["machineTemplate.previewUpdate"]>[0]
+type MachineTemplatePreviewUpdateInput = {
+  readonly id: MachineTemplatePreviewUpdateRequest["params"]["id"]
+  readonly name?: MachineTemplatePreviewUpdateRequest["payload"]["name"]
+  readonly description?: MachineTemplatePreviewUpdateRequest["payload"]["description"]
+  readonly config?: MachineTemplatePreviewUpdateRequest["payload"]["config"]
+  readonly sessionsPerEnvironment?: MachineTemplatePreviewUpdateRequest["payload"]["sessionsPerEnvironment"]
+  readonly networking?: MachineTemplatePreviewUpdateRequest["payload"]["networking"]
+}
+const EndpointMachineTemplatePreviewUpdate =
+  (raw: RawClient["machineTemplate"]) => (input: MachineTemplatePreviewUpdateInput) =>
+    raw["machineTemplate.previewUpdate"]({
+      params: { id: input["id"] },
+      payload: {
+        name: input["name"],
+        description: input["description"],
+        config: input["config"],
+        sessionsPerEnvironment: input["sessionsPerEnvironment"],
+        networking: input["networking"],
+      },
+    }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupMachineTemplate = (raw: RawClient["machineTemplate"]) => ({
+  previewUpdate: EndpointMachineTemplatePreviewUpdate(raw),
+})
+
 const EndpointEnvironmentProviderList = (raw: RawClient["environmentProvider"]) => () =>
   raw["environmentProvider.list"]({}).pipe(Effect.mapError(mapClientError))
 
@@ -2529,6 +2555,7 @@ const adaptClient = (raw: RawClient) => ({
   "organization-invite-link": adaptGroupOrganizationInviteLink(raw["organization-invite-link"]),
   "organization-join-link": adaptGroupOrganizationJoinLink(raw["organization-join-link"]),
   "environment-template": adaptGroupEnvironmentTemplate(raw["environment-template"]),
+  machineTemplate: adaptGroupMachineTemplate(raw["machineTemplate"]),
   environmentProvider: adaptGroupEnvironmentProvider(raw["environmentProvider"]),
   "space-settings": adaptGroupSpaceSettings(raw["space-settings"]),
   "organization-settings": adaptGroupOrganizationSettings(raw["organization-settings"]),

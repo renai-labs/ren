@@ -100,7 +100,11 @@ import { MemoryHandler } from "./handlers/api/memory.js"
 import { DriveHandler } from "./handlers/api/drive.js"
 import { IconHandler } from "./handlers/api/icon.js"
 import { FilesHandler } from "./handlers/api/files.js"
-import { MachineTemplateHandler, MachineProviderHandler } from "./handlers/api/machine-template.js"
+import {
+  MachineTemplateHandler,
+  MachineTemplatePreviewHandler,
+  MachineProviderHandler,
+} from "./handlers/api/machine-template.js"
 import { OnboardingHandler } from "./handlers/api/onboarding.js"
 import { OrganizationSettingsHandler } from "./handlers/api/organization-settings.js"
 import { ProviderHandler } from "./handlers/api/provider.js"
@@ -208,6 +212,7 @@ export const layer = Layer.mergeAll(
         OrganizationInviteLinkHandler,
         OrganizationJoinLinkHandler,
         MachineTemplateHandler,
+        MachineTemplatePreviewHandler,
         MachineProviderHandler,
         SpaceSettingsHandler,
         OrganizationSettingsHandler,

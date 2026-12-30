@@ -48,6 +48,8 @@ export type EnvironmentTemplateBuildStatus = "queued" | "building" | "ready" | "
 
 export type EnvironmentTemplateAffectedSpaces = { spaces: Array<{ id: string; name: string }> }
 
+export type MachineTemplateUpdatePreview = { updated: number; replaced: number; files: "deleted" | "moved" }
+
 export type MachineProviderBrainKind = "HasOwnHand" | "NeedsHand"
 
 export type SessionModel = { endpointId: string; modelId: string; variant?: string }
@@ -605,6 +607,12 @@ export type InfraKind =
   | "memory"
 
 export type InfraValue = { field: string; ren?: string; folder?: string }
+
+export type InfraConsequence =
+  | { type: "brainSwitches"; from: string; to: string; chats: number; working: number }
+  | { type: "filesMove"; chats: number; to: string }
+  | { type: "machinesReplaced"; machines: number; files: "deleted" | "moved" }
+  | { type: "machinesUpdated"; machines: number }
 
 export type InfraProblem = { path: string; message: string }
 
@@ -1396,6 +1404,7 @@ export type InfraChange = {
   from?: string
   fields: Array<string>
   values?: Array<InfraValue>
+  consequences?: Array<InfraConsequence>
 }
 
 export type InsightsRow = {
@@ -2965,6 +2974,97 @@ export type EnvironmentTemplateRetryBuildOutput = EnvironmentTemplateInfo
 export type EnvironmentTemplateAffectedSpacesInput = { readonly id: { readonly id: string }["id"] }
 
 export type EnvironmentTemplateAffectedSpacesOutput = EnvironmentTemplateAffectedSpaces
+
+export type MachineTemplatePreviewUpdateInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly name?: {
+    readonly name?: string | undefined
+    readonly description?: string | null | undefined
+    readonly config?: JsonValue | undefined
+    readonly sessionsPerEnvironment?: number | undefined
+    readonly networking?:
+      | (
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+        )
+      | undefined
+  }["name"]
+  readonly description?: {
+    readonly name?: string | undefined
+    readonly description?: string | null | undefined
+    readonly config?: JsonValue | undefined
+    readonly sessionsPerEnvironment?: number | undefined
+    readonly networking?:
+      | (
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+        )
+      | undefined
+  }["description"]
+  readonly config?: {
+    readonly name?: string | undefined
+    readonly description?: string | null | undefined
+    readonly config?: JsonValue | undefined
+    readonly sessionsPerEnvironment?: number | undefined
+    readonly networking?:
+      | (
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+        )
+      | undefined
+  }["config"]
+  readonly sessionsPerEnvironment?: {
+    readonly name?: string | undefined
+    readonly description?: string | null | undefined
+    readonly config?: JsonValue | undefined
+    readonly sessionsPerEnvironment?: number | undefined
+    readonly networking?:
+      | (
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+        )
+      | undefined
+  }["sessionsPerEnvironment"]
+  readonly networking?: {
+    readonly name?: string | undefined
+    readonly description?: string | null | undefined
+    readonly config?: JsonValue | undefined
+    readonly sessionsPerEnvironment?: number | undefined
+    readonly networking?:
+      | (
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+        )
+      | undefined
+  }["networking"]
+}
+
+export type MachineTemplatePreviewUpdateOutput = MachineTemplateUpdatePreview
 
 export type EnvironmentProviderListOutput = EnvironmentProviderInfos
 

@@ -121,7 +121,7 @@ Help me move my agent setup to Ren (useren.ai) as infrastructure as code. Work i
    Run `ren infra plan <folder> --output pretty`. In this chat, summarize the spaces, agents, repository references, apps, which skills are referenced and which are copied, and every update or archive of something Ren already has. List the profiles and secrets I must add myself. Ask me to confirm. Don't apply until I say yes.
 
 6. Apply and check
-   - Run `ren infra apply <folder> --plan <digest>` with the digest from the plan. Add --allow-archive or --force only if I approved those exact changes.
+   - Run `ren infra apply <folder> --plan <digest>` with the digest from the plan. Add --allow-archive, --allow-file-loss or --force only if I approved those exact changes.
    - Run `ren infra plan <folder>` again. It should print "No changes."
    - Run `ren space agent list <space>` and `ren app skills <app>`, and show me that they match the plan.
    - Commit <folder>, including ren.lock, on a new branch, and show me the diff.

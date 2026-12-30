@@ -95,9 +95,53 @@ describe("InfraCommand.render of long values", () => {
   })
 })
 
+describe("InfraCommand of a machine that changes", () => {
+  const machine = {
+    action: "update",
+    kind: "machine",
+    path: "machines/Node build",
+    fields: ["config"],
+    consequences: [
+      { type: "machinesUpdated", machines: 1 },
+      { type: "machinesReplaced", machines: 3, files: "deleted" },
+    ],
+  } satisfies Infra.Change
+
+  test("the plan says what happens to the running copies and their files", () => {
+    expect(InfraCommand.render(plan([machine]))).toEqual([
+      "~ update machine machines/Node build: config",
+      "    1 machine runs the added steps and keeps its files.",
+      "    3 machines are replaced. Files that are not on GitHub are deleted.",
+    ])
+  })
+
+  test("without a terminal, apply deletes files only with --allow-file-loss", () => {
+    const options = { interactive: false, digest: "abc", allowArchive: true, force: false }
+    expect(InfraCommand.gate(plan([machine]), { ...options, allowFileLoss: false })).toEqual({
+      kind: "refuse",
+      message: "This replaces 3 machines and deletes files that are not on GitHub. Pass --allow-file-loss to apply it.",
+    })
+    expect(InfraCommand.gate(plan([machine]), { ...options, allowFileLoss: true })).toEqual({ kind: "apply" })
+    const kept = { ...machine, consequences: machine.consequences.slice(0, 1) }
+    expect(InfraCommand.gate(plan([kept]), { ...options, allowFileLoss: false })).toEqual({ kind: "apply" })
+    expect(
+      InfraCommand.gate(plan([{ ...machine, status: "changed" }, kept]), { ...options, allowFileLoss: false }),
+    ).toEqual({
+      kind: "apply",
+    })
+  })
+})
+
 describe("InfraCommand.gate", () => {
   test("a plan with no changes, or only changes in Ren, has nothing to apply", () => {
-    expect(InfraCommand.gate(plan([changed]), { interactive: true, allowArchive: false, force: false })).toEqual({
+    expect(
+      InfraCommand.gate(plan([changed]), {
+        interactive: true,
+        allowArchive: false,
+        allowFileLoss: false,
+        force: false,
+      }),
+    ).toEqual({
       kind: "done",
       message: "Nothing to apply.",
     })
@@ -105,14 +149,24 @@ describe("InfraCommand.gate", () => {
 
   test("a conflict refuses apply without --force", () => {
     expect(
-      InfraCommand.gate(plan([conflict, create]), { interactive: true, allowArchive: false, force: false }),
+      InfraCommand.gate(plan([conflict, create]), {
+        interactive: true,
+        allowArchive: false,
+        allowFileLoss: false,
+        force: false,
+      }),
     ).toEqual({
       kind: "refuse",
       message:
         "1 resource changed in Ren and in the folder. Pull and merge them with git, or pass --force to apply the folder over them.",
     })
     expect(
-      InfraCommand.gate(plan([conflict, create]), { interactive: true, allowArchive: false, force: true }),
+      InfraCommand.gate(plan([conflict, create]), {
+        interactive: true,
+        allowArchive: false,
+        allowFileLoss: false,
+        force: true,
+      }),
     ).toEqual({
       kind: "confirm",
     })
@@ -121,7 +175,13 @@ describe("InfraCommand.gate", () => {
   test("--force applies a deleted resource that changed in Ren only with --allow-archive, and says it archives", () => {
     const deleted = { ...archive, status: "conflict" as const }
     expect(
-      InfraCommand.gate(plan([deleted]), { interactive: false, digest: "abc", allowArchive: false, force: true }).kind,
+      InfraCommand.gate(plan([deleted]), {
+        interactive: false,
+        digest: "abc",
+        allowArchive: false,
+        allowFileLoss: false,
+        force: true,
+      }).kind,
     ).toBe("refuse")
     expect(InfraCommand.render(plan([deleted]), { force: true })).toEqual([
       "! force archive agent spaces/engineering/agents/lint",
@@ -129,24 +189,49 @@ describe("InfraCommand.gate", () => {
   })
 
   test("without a terminal, apply takes only the digest of an earlier plan, and archives need --allow-archive", () => {
-    expect(InfraCommand.gate(plan([create]), { interactive: false, allowArchive: false, force: false })).toEqual({
+    expect(
+      InfraCommand.gate(plan([create]), {
+        interactive: false,
+        allowArchive: false,
+        allowFileLoss: false,
+        force: false,
+      }),
+    ).toEqual({
       kind: "refuse",
       message: "Without a terminal, apply needs --plan <digest> from ren infra plan.",
     })
     expect(
-      InfraCommand.gate(plan([create]), { interactive: false, digest: "old", allowArchive: false, force: false }),
+      InfraCommand.gate(plan([create]), {
+        interactive: false,
+        digest: "old",
+        allowArchive: false,
+        allowFileLoss: false,
+        force: false,
+      }),
     ).toEqual({
       kind: "refuse",
       message: "The plan has changed since digest old. Run ren infra plan again.",
     })
     expect(
-      InfraCommand.gate(plan([archive]), { interactive: false, digest: "abc", allowArchive: false, force: false }),
+      InfraCommand.gate(plan([archive]), {
+        interactive: false,
+        digest: "abc",
+        allowArchive: false,
+        allowFileLoss: false,
+        force: false,
+      }),
     ).toEqual({
       kind: "refuse",
       message: "The plan archives 1 row. Pass --allow-archive to apply it.",
     })
     expect(
-      InfraCommand.gate(plan([archive]), { interactive: false, digest: "abc", allowArchive: true, force: false }),
+      InfraCommand.gate(plan([archive]), {
+        interactive: false,
+        digest: "abc",
+        allowArchive: true,
+        allowFileLoss: false,
+        force: false,
+      }),
     ).toEqual({
       kind: "apply",
     })

@@ -31,6 +31,7 @@ import type {
   EnvironmentTemplateArchiveInput,
   EnvironmentTemplateRetryBuildInput,
   EnvironmentTemplateAffectedSpacesInput,
+  MachineTemplatePreviewUpdateInput,
   SpaceSettingsGetInput,
   SpaceSettingsUpdateInput,
   OrganizationSettingsGetInput,
@@ -512,6 +513,16 @@ export function make(client: ReturnType<typeof Ren.make>) {
             mutationKey: ["environment-template", "affectedSpaces"] as const,
             mutationFn: (input: EnvironmentTemplateAffectedSpacesInput) =>
               client["environment-template"]["affectedSpaces"](input),
+          }),
+      },
+    },
+    machineTemplate: {
+      previewUpdate: {
+        mutationKey: () => ["machineTemplate", "previewUpdate"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["machineTemplate", "previewUpdate"] as const,
+            mutationFn: (input: MachineTemplatePreviewUpdateInput) => client["machineTemplate"]["previewUpdate"](input),
           }),
       },
     },

@@ -81,6 +81,10 @@ const exceptions = new Map([
     "Previews and accepts an organization invite link by its token, for a person who may not have an account yet: the token names the organization, which no primitive operation does.",
   ],
   [
+    "machineTemplate",
+    "Previews a change of a machine: a computed read over its running copies that takes the input of an update, which no primitive operation is.",
+  ],
+  [
     "environmentProvider",
     "The environment providers of the deployment and the config schema of each, for the environment template form.",
   ],
