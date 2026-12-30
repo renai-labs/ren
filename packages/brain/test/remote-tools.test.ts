@@ -29,7 +29,7 @@ import {
   Stream,
 } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
-import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm, stat, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Env } from "../src/env.js"
@@ -196,6 +196,15 @@ const lastToolResult = (call: StubModel.Call) =>
   JSON.stringify(call.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
 
 const shell = (command: string) => ({ tool: { name: "shell", input: { command } } })
+
+const execute = (code: string) => ({ tool: { name: "execute", input: { code } } })
+
+const longLines = (name: string) =>
+  execute(`return Array.from({ length: 3000 }, (_, line) => \`${name} \${line}\`).join('\\n')`)
+
+const savedTo = (result: string) => /full output saved to ([^\]\\]+)\]/.exec(result)?.[1] ?? ""
+
+const isFile = (path: string) => Effect.promise(() => Bun.file(path).exists())
 
 const ShellID = Schema.Struct({ shellID: Shell.ID })
 
@@ -364,7 +373,7 @@ it.live("two sessions on one sandbox work in their own folders", () =>
   }),
 )
 
-it.live("two chats on one brain write and browse files on their own hands", () =>
+it.live("two chats on one brain write files, browse them and save long results on their own hands", () =>
   Effect.gen(function* () {
     const opened = yield* open()
     const brainId = Brain.ID.create()
@@ -397,6 +406,19 @@ it.live("two chats on one brain write and browse files on their own hands", () =
     expect((yield* chat.readFile(second.sessionId, "mine.txt")).content).toBe("second file\nsecond shell\n")
     expect(yield* chat.vcs(first.sessionId, undefined)).toMatchObject({ branch: { current: "first" } })
     expect(yield* chat.vcs(second.sessionId, undefined)).toMatchObject({ branch: { current: "second" } })
+    yield* Effect.promise(() => Bun.write(firstFile, "changed on the first hand\n"))
+    yield* Effect.promise(() => Bun.write(onHand(secondFile), "changed on the second hand\n"))
+    expect((yield* chat.readFile(first.sessionId, "mine.txt")).content).toBe("changed on the first hand\n")
+    expect((yield* chat.readFile(second.sessionId, "mine.txt")).content).toBe("changed on the second hand\n")
+    const results = yield* Effect.all(
+      [first.turn(stub.script(longLines("first"))), second.turn(stub.script(longLines("second")))],
+      { concurrency: 2 },
+    )
+    const [firstSaved = "", secondSaved = ""] = results.map((call) => savedTo(lastToolResult(call)))
+    expect(yield* text(firstSaved)).toEndWith("first 2999")
+    expect(yield* text(onHand(secondSaved))).toEndWith("second 2999")
+    expect(yield* isFile(onHand(firstSaved))).toBe(false)
+    expect(yield* isFile(secondSaved)).toBe(false)
   }),
 )
 
@@ -1106,27 +1128,75 @@ it.live("a chat with no hand does not start an app's local server, and gets no n
   }),
 )
 
-hand.live("with a remote hand, a long tool result keeps its full output in a file on the hand, not on the brain", () =>
+hand.live("a long tool result shows its first and last lines and keeps its full output on the hand", () =>
   Effect.gen(function* () {
     const opened = yield* open(Effect.void, { isRemoteHand: true })
     const session = yield* begin(opened, { folderOf: handFolder })
-    yield* opened.harness.configure({ apps: whereServer(crypto.randomUUID()) })
-    yield* Shared.appsSettled(opened.harness)
-    const result = lastToolResult(
-      yield* session.turn(
-        stub.script({
-          tool: {
-            name: "execute",
-            input: { code: "return Array.from({ length: 3000 }, (_, line) => `line ${line}`).join('\\n')" },
-          },
-        }),
-      ),
+    const result = lastToolResult(yield* session.turn(stub.script(longLines("line"))))
+    expect(result).toContain("[lines 1001-2000 of 3000 cut")
+    expect(result).toContain("line 0\\n")
+    expect(result).toContain("line 2999")
+    const file = savedTo(result)
+    expect(yield* text(onHand(file))).toEndWith("line 2999")
+    expect(yield* isFile(file)).toBe(false)
+  }),
+)
+
+const binary = (bytes: Uint8Array) => ({
+  type: "resource",
+  resource: { uri: "file:///report.zip", mimeType: "application/zip", blob: Buffer.from(bytes).toString("base64") },
+})
+
+const withDocs = Effect.fnUntraced(function* (opened: Opened, content: ReadonlyArray<unknown>) {
+  const peer = yield* McpPeer.make({ content })
+  yield* opened.harness.configure({
+    apps: Option.some(McpPeer.catalog(crypto.randomUUID(), [{ slug: "docs", url: peer.url }])),
+  })
+  yield* Shared.appsSettled(opened.harness)
+})
+
+it.live("an app's file larger than one write to the hand is saved whole", () =>
+  Effect.gen(function* () {
+    const bytes = crypto.getRandomValues(Buffer.alloc(65_536)).toString("hex").repeat(160)
+    const opened = yield* open()
+    const session = yield* begin(opened)
+    yield* withDocs(opened, [binary(Buffer.from(bytes))])
+    const result = lastToolResult(yield* session.turn(stub.script(execute("return await tools.docs.marker()"))))
+    const saved = yield* text(/ saved to ([^\]\\]+)\]/.exec(result)?.[1] ?? "")
+    expect([saved.length, saved === bytes]).toEqual([bytes.length, true])
+  }),
+)
+
+it.live("saved results older than a week leave the hand when the chat saves another one", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const session = yield* begin(opened)
+    const first = savedTo(lastToolResult(yield* session.turn(stub.script(longLines("first")))))
+    const old = join(first, "..", "tool_000000000000old")
+    const kept = join(first, "..", "notes.txt")
+    const past = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000)
+    yield* Effect.promise(() =>
+      Promise.all([old, kept].map((path) => Bun.write(path, "old").then(() => utimes(path, past, past)))),
     )
-    const file = /full output saved to ([^\]\\]+)\]/.exec(result)?.[1] ?? ""
-    expect(result).toContain("full output saved to ")
-    expect([
-      (yield* text(onHand(file))).includes("line 2999"),
-      yield* Effect.promise(() => Bun.file(file).exists()),
-    ]).toEqual([true, false])
+    const next = yield* open()
+    const other = yield* begin(next)
+    yield* other.turn(stub.script(longLines("second")))
+    yield* isFile(old).pipe(
+      Effect.repeat({ until: (exists) => !exists, schedule: Schedule.spaced(50) }),
+      Effect.timeout("10 seconds"),
+    )
+    expect([yield* isFile(first), yield* isFile(kept)]).toEqual([true, true])
+  }),
+)
+
+it.live("a chat with no hand keeps the text of an app's result that also has a binary file", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const session = yield* begin(opened, { onHand: false })
+    yield* withDocs(opened, [{ type: "text", text: "the report is ready" }, binary(Buffer.from("zipped"))])
+    const result = lastToolResult(yield* session.turn(stub.script(execute("return await tools.docs.marker()"))))
+    expect(result).toContain("the report is ready")
+    expect(result).toContain("Binary resource file:///report.zip")
+    expect(yield* opened.opens).toBe(0)
   }),
 )
