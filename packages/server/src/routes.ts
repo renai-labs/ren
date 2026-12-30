@@ -137,6 +137,7 @@ import { TaskHandler } from "./handlers/api/task.js"
 import { LinkHandler } from "./handlers/api/link.js"
 import { TaskActivityHandler } from "./handlers/api/task-activity.js"
 import { TaskCommentHandler } from "./handlers/api/task-comment.js"
+import { DeviceRelayRoutes } from "./device-relay-routes.js"
 import { DeviceLinkHandler, DevicePresenceHandler } from "./handlers/device-api.js"
 import { SyncHandler } from "./handlers/sync.js"
 import { BillingChangedHandler, InferenceHandler, UsageAuthenticationLayer, UsageHandler } from "./handlers/usage.js"
@@ -404,6 +405,7 @@ export const layer = Layer.mergeAll(
       ),
     ]),
   ),
+  DeviceRelayRoutes.layer,
   DeviceLine.layerCatchUp,
   Cors,
 ).pipe(

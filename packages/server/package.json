@@ -32,8 +32,10 @@
     "@ren/core": "workspace:*",
     "@ren/db": "workspace:*",
     "@ren/egress-api": "workspace:*",
+    "@ren/hand-api": "workspace:*",
     "@ren/opencode-transcript": "workspace:*",
     "@ren/protocol": "workspace:*",
+    "@ren/relay": "workspace:*",
     "@ren/schema": "workspace:*",
     "@ren/telemetry": "workspace:*",
     "@ren/util": "workspace:*",
@@ -46,7 +48,6 @@
   },
   "devDependencies": {
     "@ren/brain": "workspace:*",
-    "@ren/hand-api": "workspace:*",
     "@ren/executor": "workspace:*",
     "@types/bun": "catalog:",
     "tsrs": "catalog:",
