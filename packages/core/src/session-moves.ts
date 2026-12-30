@@ -17,7 +17,8 @@ import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { SessionFiles } from "@ren/schema/session-files"
 import { SessionHand } from "@ren/schema/session-hand"
-import type { SessionNote } from "@ren/schema/session-note"
+import { SessionNote } from "@ren/schema/session-note"
+import type { SessionMessage } from "@ren/schema/session/message"
 import { and, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import {
@@ -40,6 +41,7 @@ import { HttpClientError } from "effect/http"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
 import { BrainHost } from "./brain-host.js"
+import { Checkpoints } from "./checkpoints.js"
 import { CredentialEnv } from "./credential-env.js"
 import { DurableRunner } from "./durable-runner.js"
 import { HandChoices } from "./hand-choices.js"
@@ -50,6 +52,7 @@ import { MoveProgress } from "./move-progress.js"
 import { ObjectStorage } from "./object-storage.js"
 import { SessionHands } from "./session-hands.js"
 import { SessionNotes } from "./session-notes.js"
+import { OpenCodeStore } from "./session/opencode-store.js"
 import { SpaceCompute } from "./space-compute.js"
 
 const moves = Database.Schema.session_move
@@ -58,6 +61,7 @@ const chats = Database.Schema.agent_session
 const brains = Database.Schema.brain
 const machines = Database.Schema.machine
 const notes = Database.Schema.session_note
+const messages = Database.Schema.opencode_message
 const users = Database.Schema.user
 
 const maxBytes = 500_000_000
@@ -113,7 +117,8 @@ export interface Interface {
   readonly start: (input: {
     readonly sessionId: Session.ID
     readonly to: SessionHand.Choice
-    readonly files: SessionHand.Files
+    // oxlint-disable-next-line ren/no-comments -- Without it: the last copy if the chat's computer is offline and Ren has one, else the files as they are.
+    readonly files?: SessionHand.Files | undefined
     readonly asker: SessionHand.Asker
   }) => Effect.Effect<Option.Option<SessionFiles.MoveID>, Refused | NotFound>
   readonly cancel: (sessionId: Session.ID, moveId: SessionFiles.MoveID) => Effect.Effect<void, Refused>
@@ -192,6 +197,17 @@ const packReason = (error: SessionFilesApi.PackFailedError) => {
   return error.message
 }
 
+// oxlint-disable-next-line ren/no-comments -- The same choice again. An agent whose answer was lost calls again with the same message.
+const isSameMove = (
+  running: { readonly to: unknown; readonly files: SessionHand.Files; readonly asker: unknown },
+  next: { readonly to: SessionHand.Choice; readonly files: SessionHand.Files; readonly asker: SessionHand.Asker },
+) => {
+  if (!Equal.equals(MoveProgress.decodeChoice(running.to), next.to)) return false
+  if (next.asker.type !== "agent") return running.files === next.files
+  const asker = decodeAsker(running.asker)
+  return asker.type === "agent" && asker.messageId === next.asker.messageId
+}
+
 const folderIsGone = (hand: { readonly name: string; readonly folder: string }) =>
   `The folder of this chat is not on ${hand.name} any more: ${hand.folder}. Move it back there, or move the chat without its files.`
 
@@ -220,6 +236,7 @@ export const layer = Layer.effect(
     const brainHost = yield* BrainHost.Service
     const client = yield* BrainClient.Service
     const compute = yield* SpaceCompute.Service
+    const checkpoints = yield* Checkpoints.Service
     const credentialEnv = yield* CredentialEnv.Service
     const storage = yield* ObjectStorage.Service
     // oxlint-disable-next-line ren/no-comments -- By default the client signs the checksum of an empty body into an upload link, and the store then refuses every file.
@@ -494,6 +511,50 @@ export const layer = Layer.effect(
         Effect.repeat({ while: (isPending) => isPending, schedule: Schedule.spaced("1 second") }),
       )
 
+    const isOffline = (hand: Effect.Success<ReturnType<typeof handOf>>) =>
+      hand.placement === "device" && hand.machineId
+        ? database.db
+            .select({ phase: machines.phase })
+            .from(machines)
+            .where(eq(machines.id, hand.machineId))
+            .pipe(
+              Effect.orDie,
+              Effect.map((rows) => rows.at(0)?.phase === "offline"),
+            )
+        : Effect.succeed(false)
+
+    // oxlint-disable-next-line ren/no-comments -- The last copy that the chat's computer sent. The pin keeps it while the move reads it, also when a newer one replaces it.
+    const takeCopy = Effect.fnUntraced(function* (row: Row) {
+      const name = yield* MoveProgress.nameOf(database, choiceOf(yield* handOf(row.session_id)))
+      const isUsable = Option.isSome(yield* checkpoints.find(row.session_id))
+      const pinned = isUsable ? yield* checkpoints.pin(row.session_id) : Option.none()
+      if (Option.isNone(pinned))
+        return yield* new Failed({
+          reason: `Ren has no copy of the files on ${name}. Move the chat without its files, or when ${name} is back.`,
+        })
+      return {
+        pack_key: pinned.value.key,
+        repositories: pinned.value.repositories,
+        left_behind: pinned.value.takenAt
+          ? [SessionNote.changedAfterCopy(name, DateTime.fromDateUnsafe(pinned.value.takenAt))]
+          : [],
+      }
+    })
+
+    const isBack = (row: Row) =>
+      row.files === "checkpoint"
+        ? Effect.map(Effect.flatMap(handOf(row.session_id), isOffline), (isAway) => !isAway)
+        : Effect.succeed(false)
+
+    // oxlint-disable-next-line ren/no-comments -- The computer is back, so its files move and not the older copy. A computer that comes and goes ends the move, because the chat stands still meanwhile.
+    const useFiles = Effect.fnUntraced(function* (row: Row, values: Partial<typeof moves.$inferInsert>) {
+      if (row.restarts >= maxRestarts) {
+        const name = yield* MoveProgress.nameOf(database, choiceOf(yield* handOf(row.session_id)))
+        return yield* new Failed({ reason: `${name} goes offline again and again. Try again when it stays online.` })
+      }
+      yield* advance(row, { ...values, files: "move", restarts: row.restarts + 1, pack_key: null, left_behind: [] })
+    })
+
     const check = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       yield* workArrived(row.session_id)
       const to = MoveProgress.decodeChoice(row.to_hand)
@@ -504,6 +565,9 @@ export const layer = Layer.effect(
       const old = yield* handOf(row.session_id)
       if (old.placement === "standard")
         return yield* new Failed({ reason: "This Ren cannot move the files of this device yet." })
+      if (yield* isBack(row)) return yield* useFiles(row, { step: "check" })
+      if (row.files === "checkpoint")
+        return yield* advance(row, { ...(yield* takeCopy(row)), step: "prepare", to_folder: target.folder })
       if (row.files !== "move" || !hasFiles(old)) return yield* advance(row, { step: "stop", to_folder: target.folder })
       const found = yield* inspect(chat)
       if (found.sizeBytes > surelyTooLarge)
@@ -575,10 +639,19 @@ export const layer = Layer.effect(
     const stop = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       const held = Option.getOrUndefined(yield* hold(row, chat))
       const old = yield* handOf(row.session_id)
-      yield* advance(row, {
-        step: row.files === "move" && hasFiles(old) ? "pack" : "switch",
+      const stopped = {
         held_since: held ? DateTime.toDateUtc(held.heldSince) : null,
-        was_running: held?.wasRunning ?? false,
+        // oxlint-disable-next-line ren/no-comments -- Also what an earlier stop of this move found: the brain can sleep by now.
+        was_running: row.was_running || (held?.wasRunning ?? false),
+      }
+      if (yield* isBack(row)) return yield* useFiles(row, { ...stopped, step: "pack" })
+      const isCopied = row.files === "checkpoint"
+      const withFiles = isCopied ? ("unpack" as const) : ("pack" as const)
+      yield* advance(row, {
+        ...stopped,
+        // oxlint-disable-next-line ren/no-comments -- The chat stopped, so no newer copy follows this one.
+        ...(isCopied && (yield* takeCopy(row))),
+        step: row.files !== "leave" && hasFiles(old) ? withFiles : "switch",
       })
     })
 
@@ -624,7 +697,7 @@ export const layer = Layer.effect(
       const unpacked = yield* target.client["sessionFiles.unpack"]({
         folder: target.folder,
         moveId: row.id,
-        link: { url: yield* download(packKeyOf(row.id)) },
+        link: { url: yield* download(row.pack_key ?? packKeyOf(row.id)) },
         withinMs: Duration.toMillis(timing.files),
       }).pipe(
         Effect.catchTag("UnpackFailedError", (error) => Effect.fail(new Failed({ reason: unpackReason(error) }))),
@@ -769,14 +842,38 @@ export const layer = Layer.effect(
       return found.at(0)?.generation === placed.generation
     })
 
+    // oxlint-disable-next-line ren/no-comments -- An agent ends its turn after the call that moves its chat, so that turn is often over before the chat is held. It goes on all the same, but not after a person pressed Stop or wrote again.
+    const goesOn = Effect.fnUntraced(function* (sessionId: Session.ID, messageId: SessionMessage.ID) {
+      const saved = yield* database.db
+        .select({ outcome: OpenCodeStore.state.outcome })
+        .from(OpenCodeStore.chat)
+        .where(eq(OpenCodeStore.chat.session_id, sessionId))
+        .pipe(Effect.orDie)
+      const isOfChat = and(eq(messages.session_id, sessionId), eq(messages.type, "user"), isNull(messages.removed_at))
+      const asked = database.db
+        .select({ seq: messages.seq })
+        .from(messages)
+        .where(and(isOfChat, eq(messages.id, messageId)))
+      const later = yield* database.db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(isOfChat, gt(messages.seq, asked)))
+        .limit(1)
+        .pipe(Effect.orDie)
+      return saved.at(0)?.outcome !== "interrupted" && later.length === 0
+    })
+
     const change = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       const held = Option.getOrUndefined(yield* hold(row, chat))
       const heldSince = held ? DateTime.toDateUtc(held.heldSince) : null
       // oxlint-disable-next-line ren/no-comments -- Also when the brain slept at the stop and runs now: it may have written after the files were packed.
       if (hasWorkedSince(row, heldSince)) return yield* restart(row)
-      const wasRunning = row.was_running || (held?.wasRunning ?? false)
       const to = MoveProgress.decodeChoice(row.to_hand)
       const asker = decodeAsker(row.asker)
+      const wasRunning =
+        row.was_running ||
+        held?.wasRunning ||
+        (asker.type === "agent" && (yield* goesOn(row.session_id, asker.messageId)))
       const name = yield* MoveProgress.nameOf(database, to)
       const note = yield* noteOf(row, chat, name, asker)
       // oxlint-disable-next-line ren/no-comments -- Ren can have replaced the new machine since the copy, and the next one is empty.
@@ -892,6 +989,12 @@ export const layer = Layer.effect(
         Duration.millis(Math.max(0, row.created_at.getTime() + Duration.toMillis(timing.total) - at.getTime())),
       )
 
+    // oxlint-disable-next-line ren/no-comments -- The computer that the chat leaves stays away. If it is the one that the chat goes to, no copy helps, and a pack that arrived is newer than the copy.
+    const canTakeCopy = Effect.fnUntraced(function* (row: Row) {
+      if (row.files !== "move" || row.pack_key || !(yield* isOffline(yield* handOf(row.session_id)))) return false
+      return Option.isSome(yield* checkpoints.find(row.session_id))
+    })
+
     const steps = { check, prepare, stop, pack, unpack, switch: change, continue: finish }
 
     const run = (moveId: SessionFiles.MoveID, sessionId: Session.ID): Effect.Effect<void, unknown> =>
@@ -920,6 +1023,8 @@ export const layer = Layer.effect(
           Effect.catchTag("SessionMoves.NotFound", (error) => Effect.fail(new Failed({ reason: error.message }))),
           Effect.catchTag("SessionMoves.Failed", (error) =>
             Effect.gen(function* () {
+              if (error.isOffline && (yield* canTakeCopy(row)))
+                return yield* advance(row, { step: "check", files: "checkpoint" })
               yield* Effect.logInfo(`The move ${row.id} ended at ${row.step}: ${error.reason}`)
               yield* advance(row, { failure: error.reason, failed_at: yield* now })
             }),
@@ -1070,6 +1175,9 @@ export const layer = Layer.effect(
         const chat = yield* rootOf(input.sessionId)
         yield* giveHand(chat)
         const moveId = SessionFiles.MoveID.create()
+        const isAway = yield* isOffline(yield* handOf(chat.sessionId))
+        const hasCopy = isAway && Option.isSome(yield* checkpoints.find(chat.sessionId))
+        const files = input.files ?? (hasCopy ? "checkpoint" : "move")
         const started = yield* database
           .transaction((transaction) =>
             Effect.gen(function* () {
@@ -1092,6 +1200,7 @@ export const layer = Layer.effect(
                   step: moves.step,
                   to: moves.to_hand,
                   files: moves.files,
+                  asker: moves.asker,
                   failedAt: moves.failed_at,
                 })
                 .from(moves)
@@ -1103,15 +1212,11 @@ export const layer = Layer.effect(
                   reason: "running",
                 })
               const isRunning = running && !running.failedAt
+              if (isRunning && isSameMove(running, { ...input, files }))
+                return Option.some({ id: running.id, session_id: chat.sessionId, run_epoch: 0, isNew: false })
               // oxlint-disable-next-line ren/no-comments -- A person changes their mind, and the last choice wins. An agent does not end the move that a person or an earlier call started.
               if (isRunning && input.asker.type === "agent")
                 return yield* new Refused({ message: "This chat is moving already.", reason: "running" })
-              if (
-                isRunning &&
-                Equal.equals(MoveProgress.decodeChoice(running.to), input.to) &&
-                running.files === input.files
-              )
-                return Option.some({ id: running.id, session_id: chat.sessionId, run_epoch: 0, isNew: false })
               if (running) yield* transaction.delete(moves).where(eq(moves.id, running.id))
               if (Equal.equals(choiceOf({ ...from, machineId: null }), input.to)) return Option.none()
               yield* transaction.insert(moves).values({
@@ -1119,7 +1224,7 @@ export const layer = Layer.effect(
                 session_id: chat.sessionId,
                 from_hand_id: from.id,
                 to_hand: encodeChoice(input.to),
-                files: input.files,
+                files,
                 asker: encodeAsker(input.asker),
               })
               return Option.some({ id: moveId, session_id: chat.sessionId, run_epoch: 0, isNew: true })
@@ -1136,44 +1241,51 @@ export const layer = Layer.effect(
         const from = yield* handOf(sessionId)
         if (yield* isWorkPending(sessionId))
           return yield* new Unavailable({ message: "The files of this chat are still on their way to its device." })
-        const nothing = { unpushedCommits: 0, changedFiles: 0, leftBehind: [], allowed: ["move"] as const }
-        const found = !hasFiles(from)
-          ? nothing
-          : yield* inspect(chat).pipe(
-              Effect.scoped,
-              Effect.timeout("25 seconds"),
-              Effect.map((each) => ({
-                unpushedCommits: each.repositories.reduce((total, one) => total + one.unpushedCommits, 0),
-                changedFiles: each.repositories.reduce((total, one) => total + one.changedFiles, each.otherFiles),
-                leftBehind: [...olderFoldersOf(each), ...each.leftBehind],
-                allowed: ["move", "leave"] as const,
-              })),
-              Effect.catchTags({
-                "SessionMoves.Failed": (error) => Effect.fail(new Unavailable({ message: error.reason })),
-                TimeoutError: () =>
-                  Effect.fail(new Unavailable({ message: "The device of this chat did not answer in 25 seconds." })),
-              }),
-              Effect.catchDefect((defect) =>
-                Effect.logError(`The preview of chat ${sessionId} failed`, defect).pipe(
-                  Effect.andThen(
-                    Effect.fail(new Unavailable({ message: "Ren could not read the files of this chat." })),
-                  ),
-                ),
+        const copiedAt = yield* checkpoints.find(sessionId)
+        const nothing = { unpushedCommits: 0, changedFiles: 0, leftBehind: [] }
+        const look = Effect.gen(function* () {
+          if (!hasFiles(from)) return { ...nothing, allowed: ["move"] as const }
+          // oxlint-disable-next-line ren/no-comments -- Nobody can look at a sleeping computer. A person still sees what they can choose.
+          if (yield* isOffline(from))
+            return {
+              ...nothing,
+              allowed: Option.isSome(copiedAt) ? (["checkpoint", "leave"] as const) : (["leave"] as const),
+            }
+          return yield* inspect(chat).pipe(
+            Effect.scoped,
+            Effect.timeout("25 seconds"),
+            Effect.map((each) => ({
+              unpushedCommits: each.repositories.reduce((total, one) => total + one.unpushedCommits, 0),
+              changedFiles: each.repositories.reduce((total, one) => total + one.changedFiles, each.otherFiles),
+              leftBehind: [...olderFoldersOf(each), ...each.leftBehind],
+              allowed: ["move", "leave"] as const,
+            })),
+            Effect.catchTags({
+              "SessionMoves.Failed": (error) => Effect.fail(new Unavailable({ message: error.reason })),
+              TimeoutError: () =>
+                Effect.fail(new Unavailable({ message: "The device of this chat did not answer in 25 seconds." })),
+            }),
+            Effect.catchDefect((defect) =>
+              Effect.logError(`The preview of chat ${sessionId} failed`, defect).pipe(
+                Effect.andThen(Effect.fail(new Unavailable({ message: "Ren could not read the files of this chat." }))),
               ),
-            )
+            ),
+          )
+        })
+        const found = yield* look
         return {
           ...found,
           allowed: to.placement === "none" ? ["leave"] : found.allowed,
           folder: null,
           keysNotAvailable: yield* keysMissingOn(chat, to),
           appsNotAvailable: [],
-          checkpointAt: null,
+          checkpointAt: Option.getOrNull(Option.map(copiedAt, DateTime.fromDateUnsafe)),
           canWaitForDevice: false,
         }
       }),
     })
   }),
-)
+).pipe(Layer.provide(Checkpoints.layer))
 
 // oxlint-disable-next-line ren/no-comments -- A brain from before moves does not have these calls.
 const isTooOld = (error: unknown) =>

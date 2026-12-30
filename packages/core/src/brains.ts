@@ -852,7 +852,7 @@ export const layer = Layer.effect(
           computeRevision: yield* compute.revision(caller.brainId),
           chats: pulled.chats.map((chat) => {
             const hand = found.get(chat.id)
-            const row = { id: chat.id, agent: chat.agent, archived: chat.archived }
+            const row = { id: chat.id, agent: chat.agent, archived: chat.archived, canMove: true }
             if (!hand) return Object.assign(row, { hasHand: false })
             const capability = Option.getOrUndefined(hand.capability)
             const hasHand = hand.placement !== "none" && (hand.placement !== "standard" || StandardHand.isAvailable())

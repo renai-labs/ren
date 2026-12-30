@@ -91,7 +91,7 @@ export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
             yield* moves.start({
               sessionId: id,
               to: request.payload.hand,
-              files: request.payload.files ?? "move",
+              files: request.payload.files,
               asker: { type: "person", userId: actor.userId },
             })
           return yield* sessions.handInfo(actor, id)

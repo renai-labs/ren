@@ -2,15 +2,20 @@ import { CallingBrain, RenApi } from "@ren/brain-api/ren-api"
 import { legacyHandError, MoveRefusedError } from "@ren/brain-api/errors"
 import { AgentMoves } from "@ren/core/agent-moves"
 import { Brains } from "@ren/core/brains"
+import { SessionMoves } from "@ren/core/session-moves"
 import type { Session } from "@ren/schema/session"
-import { Effect } from "effect"
+import { Effect, Struct } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
+
+const refused = (reason: MoveRefusedError["reason"], message: string) =>
+  Effect.fail(new MoveRefusedError({ reason, message }))
 
 export const BrainHandsHandler = HttpApiBuilder.group(RenApi, "hands", (handlers) =>
   Effect.gen(function* () {
     const brain = yield* Brains.Service
     const moves = yield* AgentMoves.Service
+    const sessionMoves = yield* SessionMoves.Service
     const access = (
       id: Session.ID,
       query: { readonly unreachable?: string | undefined; readonly features?: string | undefined },
@@ -35,7 +40,7 @@ export const BrainHandsHandler = HttpApiBuilder.group(RenApi, "hands", (handlers
         Effect.gen(function* () {
           const caller = yield* CallingBrain
           const id = request.params.id
-          yield* moves.check(
+          const allowed = yield* moves.check(
             caller,
             id,
             request.payload,
@@ -44,10 +49,15 @@ export const BrainHandsHandler = HttpApiBuilder.group(RenApi, "hands", (handlers
               Effect.orElseSucceed(() => false),
             ),
           )
-          return yield* new MoveRefusedError({
-            reason: "running",
-            message: "Ren cannot move a chat yet. The person can start a new chat on that device.",
-          })
+          yield* sessionMoves.start({ sessionId: id, ...Struct.pick(allowed, ["to", "files", "asker"]) }).pipe(
+            Effect.catchTags({
+              "SessionMoves.Refused": (error) => refused("running", error.message),
+              "SessionMoves.NotFound": (error) => refused("notInMenu", error.message),
+            }),
+          )
+          const info = yield* brain.handInfo(id)
+          if (!info.move) return yield* refused("running", info.failedMove?.reason ?? "The move has ended already.")
+          return { ...info.move, checkpoint: allowed.checkpoint }
         }),
       )
       .handle("environments.access", (request) =>
