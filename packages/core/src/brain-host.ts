@@ -8,6 +8,7 @@ import { Config, Context, Duration, Effect, Layer, Option, Schema } from "effect
 import { BrainClient } from "./brain-client.js"
 import { BrainLifecycle } from "./brain-lifecycle.js"
 import type { Hands } from "./hands.js"
+import { Setting } from "./setting.js"
 
 export class BrainUnavailable extends Schema.TaggedError<BrainUnavailable>()("BrainUnavailable", {
   cause: Schema.Defect(),
@@ -63,7 +64,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Br
 export const layerCloudflare = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const url = (yield* Config.URL("CELL_URL")).origin
+    const url = (yield* Setting.renamed({ name: "BRAIN_OBJECT_URL", old: "CELL_URL" }, Config.URL)).origin
     const database = yield* Database.Service
     const client = yield* BrainClient.Service
     const target = Effect.fnUntraced(function* (brainId: Brain.ID) {

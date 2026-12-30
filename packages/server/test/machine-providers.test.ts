@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test"
+import { ConfigProvider, Effect } from "effect"
+import { MachineProviders } from "../src/machine-providers.js"
+
+const selected = (settings: Readonly<Record<string, string>>) =>
+  MachineProviders.selected.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(settings))))
+
+test("a deployment names its machine providers in order, and keeps its old setting until it does", async () => {
+  expect(await Effect.runPromise(selected({ MACHINE_PROVIDERS: "e2b, docker", SANDBOX_PROVIDER: "cell" }))).toEqual([
+    "e2b",
+    "docker",
+  ])
+  expect(await Effect.runPromise(selected({ SANDBOX_PROVIDER: "cell" }))).toEqual(["cloudflare", "docker"])
+  expect(await Effect.runPromise(selected({}))).toEqual(["local", "docker"])
+})
+
+test.each(["e2b,unknown", "e2b,e2b", "e2b,cloudflare"])(
+  "a list that Ren cannot run stops the start: %p",
+  async (listed) => {
+    const error = await Effect.runPromise(
+      selected({ MACHINE_PROVIDERS: listed, SANDBOX_PROVIDER: "e2b" }).pipe(Effect.flip),
+    )
+    expect(error._tag).toBe("ConfigError")
+  },
+)

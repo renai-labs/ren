@@ -22,6 +22,7 @@ import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { MachineProvider } from "./machine-provider.js"
+import { Setting } from "./setting.js"
 import { Primitive } from "./primitive.js"
 import { DurableRunner } from "./durable-runner.js"
 
@@ -234,9 +235,10 @@ export const layer = Layer.effect(
         { discard: true },
       )
     yield* queueStale({ readyOnly: false })
-    const checkEvery = yield* Config.Duration("ENVIRONMENT_TEMPLATE_BUILD_CHECK").pipe(
-      Config.withDefault(Duration.seconds(10)),
-    )
+    const checkEvery = yield* Setting.renamed(
+      { name: "MACHINE_TEMPLATE_BUILD_CHECK", old: "ENVIRONMENT_TEMPLATE_BUILD_CHECK" },
+      Config.Duration,
+    ).pipe(Config.withDefault(Duration.seconds(10)))
     yield* DurableRunner.register(BuildRun, (payload) =>
       DurableRunner.supervise(
         `machine-template-build:${payload.id}`,
