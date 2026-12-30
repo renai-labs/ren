@@ -894,7 +894,9 @@ describe("MachineLifecycle updates", () => {
       memory.switches.changeAtWake = "update"
       memory.switches.isBusyProvider = true
       const run = yield* memory.machines.access(id).pipe(Effect.forkChild)
-      yield* TestClock.adjust(Duration.seconds(30))
+      yield* TestClock.adjust(Duration.seconds(1)).pipe(
+        Effect.repeat({ until: () => Boolean(run.pollUnsafe()), times: 60 }),
+      )
       yield* Fiber.join(run)
       expect(yield* memory.read(id)).toMatchObject({ phase: "failed", generation: 1, binding: { number: 1 } })
       expect(memory.log).toEqual([])
