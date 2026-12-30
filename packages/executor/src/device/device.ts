@@ -6,6 +6,7 @@ import { Duration, Effect, Random, type Redacted } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { Executor } from "../executor.js"
+import { ConnectedBrowsers } from "./browsers.js"
 import { DeviceLine } from "./line.js"
 import { DeviceServer } from "./server.js"
 
@@ -20,7 +21,6 @@ export interface Options {
   readonly url: string
   readonly deviceToken: Redacted.Redacted
   readonly root: string
-  readonly browsers: ReadonlyArray<string>
   readonly onStatus: (status: Status) => Effect.Effect<void>
 }
 
@@ -57,7 +57,7 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
         arch: process.arch === "arm64" ? "arm64" : "x64",
         root: options.root,
         abilities,
-        browsers: options.browsers,
+        browsers: yield* ConnectedBrowsers.names(),
       },
     }).pipe(Effect.timeout(connectWithin))
     yield* server.become(connection, connection.refusals)

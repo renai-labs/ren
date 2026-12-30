@@ -91,6 +91,7 @@ test("a person signs in to approve the code of their terminal, shares the device
   await allow.getByRole("button", { name: "Cancel" }).click()
   await expect(engineering).not.toBeChecked()
   await engineering.click()
+  await expect(allow).toContainText("People in Engineering can use sites you’re signed in to in your browser.")
   await allow.getByRole("button", { name: "Allow Engineering" }).click()
   await expect(engineering).toBeChecked()
 

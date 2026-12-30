@@ -74,6 +74,20 @@ it.live("tries again after longer and longer random waits, up to 30 seconds", ()
   }),
 )
 
+it.live("tells Ren at each connection which browsers are connected now, without the name of the computer", () =>
+  Effect.gen(function* () {
+    const connected = ["Chrome on Ada’s MacBook"]
+    const computer = yield* TestRen.computer(yield* TestRen.serve, "http://127.0.0.1:1")
+    const laptop = yield* Laptop.start(computer, { browsers: () => connected })
+    yield* Queue.take(laptop.statuses)
+    expect(computer.browsers).toEqual(["Chrome"])
+    connected.push("Firefox")
+    yield* laptop.advance(1000)
+    yield* Queue.take(laptop.statuses)
+    expect(computer.browsers).toEqual(["Chrome", "Firefox"])
+  }),
+)
+
 it.live("stops when the device was removed or its program is too old", () =>
   Effect.gen(function* () {
     const renUrl = yield* TestRen.serve

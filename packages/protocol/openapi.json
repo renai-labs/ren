@@ -22544,11 +22544,7 @@
             ]
           },
           "browsers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The browsers that are connected to browse, such as Chrome."
+            "$ref": "#/components/schemas/DeviceBrowsers.NamesEncoded"
           },
           "isOnline": {
             "type": "boolean"
@@ -22799,6 +22795,12 @@
           }
         },
         "additionalProperties": false
+      },
+      "DeviceBrowsers.NamesEncoded": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
       },
       "Drive.Disposition": {
         "type": "string",
