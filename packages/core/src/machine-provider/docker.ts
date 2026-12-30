@@ -2,11 +2,11 @@ export * as Docker from "./docker.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Workload } from "@ren/schema/workload"
-import { Config as Setting, Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
+import { Config, Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { MachineProvider } from "../machine-provider.js"
 
-export const Config = Schema.Struct({
+export const Machine = Schema.Struct({
   image: Schema.NonEmptyString.annotate({
     title: "Image",
     description: `A Docker image that runs Ren’s executor on port ${HandApi.port}.`,
@@ -160,9 +160,9 @@ export const listOwned = Effect.fnUntraced(function* (runDocker: Cli, owner: str
 
 export const provider = Effect.gen(function* () {
   const runDocker = yield* cli
-  const config = yield* Setting.all({
-    owner: Setting.option(Setting.String("DOCKER_OWNER")),
-    root: Setting.String("ENVIRONMENT_DIRECTORY").pipe(Setting.withDefault("/workspace")),
+  const config = yield* Config.all({
+    owner: Config.option(Config.String("DOCKER_OWNER")),
+    root: Config.String("ENVIRONMENT_DIRECTORY").pipe(Config.withDefault("/workspace")),
   })
 
   const resume = Effect.fn("Docker.resume")(function* (binding: typeof Binding.Type) {
@@ -192,7 +192,7 @@ export const provider = Effect.gen(function* () {
     egress: [],
     canMount: false,
     hand: { root: config.root, hosts: [] },
-    config: Config,
+    config: Machine,
     binding: Binding,
     life: {
       _tag: "Managed",

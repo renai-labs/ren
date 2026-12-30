@@ -97,7 +97,7 @@ export const provider = Effect.gen(function* () {
         root: workspace,
       }),
     },
-    config: Schema.Struct(Struct.omit(Docker.Config.fields, ["image"])).annotate({ title: "Self-hosted Docker" }),
+    config: Schema.Struct(Struct.omit(Docker.Machine.fields, ["image"])).annotate({ title: "Self-hosted Docker" }),
     binding: Binding,
     life: {
       _tag: "Managed",

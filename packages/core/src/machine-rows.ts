@@ -9,7 +9,7 @@ import type { Space } from "@ren/schema/space"
 import { and, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Cause, Effect, Option, Schedule, Schema } from "effect"
+import { Cause, DateTime, Duration, Effect, Option, Schedule, Schema } from "effect"
 import { SqlError } from "effect/sql"
 import { MachineState } from "./machine-state.js"
 
@@ -96,7 +96,8 @@ export const change = <A, E>(
 
 // oxlint-disable-next-line ren/no-comments -- Whether a machine is on its way for longer than any step takes. Its run can be lost, so it starts again. A machine in `creating` may never have had work, so it does not count.
 export const isOverdue = (at: Date) => {
-  const before = (ms: number) => new Date(at.getTime() - ms)
+  const before = (ms: number) =>
+    DateTime.toDateUtc(DateTime.subtractDuration(DateTime.makeUnsafe(at), Duration.millis(ms)))
   return or(
     lt(table.stopping_since, before(MachineState.limitsMs.stop)),
     and(
