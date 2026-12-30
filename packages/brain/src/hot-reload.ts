@@ -7,6 +7,7 @@ import { Clock, Context, DateTime, Duration, Effect, Equal, Layer, Option, Ref, 
 import { FetchHttpClient } from "effect/http"
 import { AppStore } from "./app-store.js"
 import { ChannelStore } from "./channel-store.js"
+import { ChatHand } from "./chat-hand.js"
 import { BrainKeys } from "./brain-keys.js"
 import { BrainStorage } from "./brain-storage.js"
 import { Brain } from "./brain.js"
@@ -67,6 +68,25 @@ export const layer = Layer.effect(
         Option.getOrElse(Schema.decodeUnknownOption(Since)(text ?? "{}"), (): Readonly<Record<string, number>> => ({})),
       ),
     )
+
+    // oxlint-disable-next-line ren/no-comments -- A chat whose hand is another one now asks Ren for access again, so no call reaches the hand it used before. The other chats keep their connections. An older Ren says only that the hand of the whole brain changed.
+    const closeReplaced = Effect.fnUntraced(function* (reply: PullReply) {
+      if (Option.isNone(connections)) return
+      const known = new Map((yield* settings.chats).map((chat) => [chat.id, chat.hand]))
+      yield* Effect.forEach(
+        reply.chats.filter((chat) => {
+          const before = known.get(chat.id)
+          return before && chat.hand && ChatHand.isReplaced(before, chat.hand)
+        }),
+        (chat) => connections.value.release(chat.id),
+        { discard: true },
+      )
+      const revision = Option.fromNullishOr(reply.computeRevision)
+      const previous = yield* Ref.getAndSet(computeRevision, revision)
+      if (reply.chats.some((chat) => chat.hand)) return
+      if (Option.isSome(previous) && Option.isSome(revision) && previous.value !== revision.value)
+        yield* connections.value.reset
+    })
 
     const keepNotes = (reply: PullReply) => Ref.set(activity.notes, reply.notes ?? [])
 
@@ -147,11 +167,7 @@ export const layer = Layer.effect(
         channels: found.channels || channelsChanged,
         memory: found.memory || memoryChanged,
       }))
-      // oxlint-disable-next-line ren/no-comments -- Ren applied another hand at the brain's wake: each session asks for its hand again, so no call reaches the one it used before.
-      const revision = Option.fromNullishOr(reply.computeRevision)
-      const previous = yield* Ref.getAndSet(computeRevision, revision)
-      if (Option.isSome(previous) && Option.isSome(revision) && previous.value !== revision.value)
-        yield* Option.match(connections, { onNone: () => Effect.void, onSome: (found) => found.reset })
+      yield* closeReplaced(reply)
       yield* keys.save(reply.publicKeys)
       yield* credentialEnv.apply({ ...reply.env, ...(reply.decryptList && { decryptList: reply.decryptList }) })
       if (reply.providers) yield* catalog.register(reply.providers)

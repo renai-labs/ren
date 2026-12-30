@@ -8,14 +8,16 @@ import { HandError } from "../src/hand/error.js"
 import { OpenCodeFixtures } from "@ren/opencode-transcript/testing"
 import { HandConnections } from "../src/hand/connections.js"
 import { GenerationRetiredError } from "@ren/brain-api/errors"
-import { PullReply, PullRequest, type PullApps } from "@ren/brain-api/ren-api"
+import { type PullApps, type PullHand, PullReply, PullRequest } from "@ren/brain-api/ren-api"
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { App } from "@ren/schema/app"
+import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Space } from "@ren/schema/space"
-import { Context, Effect, Fiber, Layer, Option, Ref, Schedule, Schema, Struct, Tracer } from "effect"
+import { Context, DateTime, Effect, Fiber, Layer, Option, Ref, Schedule, Schema, Struct, Tracer } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -213,13 +215,16 @@ const open = Effect.fnUntraced(function* (
     nextAlarm: Effect.succeedNone,
   })
   const resets = { count: 0 }
-  // oxlint-disable-next-line ren/no-comments -- The brain's real connections, which count their resets; no session reaches a hand in these tests.
+  const released: Array<Session.ID> = []
+  // oxlint-disable-next-line ren/no-comments -- The brain's real connections, which record what the pull closes; no session reaches a hand in these tests.
   const connections = Layer.effect(
     HandConnections.Service,
     Effect.map(HandConnections.Service, (real) =>
       HandConnections.Service.of({
         ...real,
         reset: Effect.sync(() => void (resets.count += 1)).pipe(Effect.andThen(real.reset)),
+        release: (sessionId) =>
+          Effect.sync(() => void released.push(sessionId)).pipe(Effect.andThen(real.release(sessionId))),
       }),
     ),
   ).pipe(
@@ -328,6 +333,7 @@ const open = Effect.fnUntraced(function* (
     ),
     writes,
     resets,
+    released,
     activity,
     reload,
     harness,
@@ -439,6 +445,53 @@ it.live("a pull with another compute revision closes the brain's hand connection
       return opened.resets.count
     })
     expect([yield* resetsAt(1), yield* resetsAt(1), yield* resetsAt(2)]).toEqual([0, 0, 1])
+  }),
+)
+
+it.live("a pull closes the hand connection of a chat whose hand is another one now, and of no other chat", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const moved = Session.ID.create()
+    const other = Session.ID.create()
+    const machine = Machine.ID.create()
+    yield* Effect.forEach([moved, other], opened.holdInFlight, { discard: true })
+    const pullWith = Effect.fnUntraced(function* (hand: Partial<PullHand>) {
+      const chatOn = (id: Session.ID, own: Partial<PullHand>) => ({
+        id,
+        agent: null,
+        archived: false,
+        hand: {
+          placement: "remote",
+          name: "Sandbox",
+          machineId: null,
+          generation: null,
+          folder: Hand.Directory.make(`/workspace/${id}`),
+          canGetKeys: true,
+          status: "ready",
+          changedAt: DateTime.makeUnsafe(0),
+          ...own,
+        },
+      })
+      opened.released.length = 0
+      opened.answer(undefined, { computeRevision: Date.now(), chats: [chatOn(moved, hand), chatOn(other, {})] })
+      yield* opened.reload.pull
+      return [...opened.released]
+    })
+    const first = { machineId: machine, generation: 1 }
+    expect(
+      yield* Effect.forEach(
+        [
+          {},
+          first,
+          { ...first, status: "asleep", changedAt: DateTime.makeUnsafe(1) },
+          { ...first, generation: 2 },
+          { ...first, generation: 2, placement: "colocated" },
+          { machineId: Machine.ID.create(), generation: 1, placement: "colocated" },
+        ],
+        pullWith,
+      ),
+    ).toEqual([[], [], [], [moved], [moved], [moved]])
+    expect(opened.resets.count).toBe(0)
   }),
 )
 
