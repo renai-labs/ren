@@ -293,6 +293,12 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       Effect.orDie,
       Effect.map((rows) => new Map(rows.map((row) => [row.id, row.claimed ? "cutOff" : "queued"] as const))),
     ),
+    lastEvents: sql<{ readonly id: string; readonly seq: number }>`
+      select aggregate_id as id, seq from event_sequence
+    `.pipe(
+      Effect.orDie,
+      Effect.map((rows) => new Map(rows.map((row) => [row.id, row.seq]))),
+    ),
     changes: bus
       .subscribe()
       .pipe(Stream.filter((event) => SessionEvent.DurableDefinitions.some((each) => each.type === event.type))),
@@ -407,6 +413,7 @@ export interface Instance {
   readonly client: OpenCodeClient
   readonly interrupt: OpenCodeClient["session"]["interrupt"]
   readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
+  readonly lastEvents: Effect.Effect<ReadonlyMap<string, number>>
   readonly changes: Stream.Stream<unknown>
   readonly needsRecovery: boolean
   readonly continueTurns: Effect.Effect<void>

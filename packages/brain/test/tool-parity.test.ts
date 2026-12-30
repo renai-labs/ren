@@ -61,6 +61,7 @@ const localHarness = Effect.gen(function* () {
           Effect.map((page) => page.data),
         ),
         unfinished: Effect.succeed(new Map()),
+        lastEvents: Effect.succeed(new Map()),
         interrupt: client.session.interrupt,
         changes: Stream.empty,
         needsRecovery: false,

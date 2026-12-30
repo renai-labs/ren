@@ -32,7 +32,21 @@ import { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
-import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema, Struct } from "effect"
+import {
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+  Struct,
+} from "effect"
 import { HttpClientError } from "effect/http"
 import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
@@ -50,6 +64,7 @@ import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
 import { SessionNotes } from "./session-notes.js"
+import { SessionSync } from "./session-sync.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
 import { SpaceCompute } from "./space-compute.js"
@@ -699,6 +714,13 @@ export const layer = Layer.effect(
           .where(eq(Database.Schema.brain.id, caller.brainId))
           .pipe(Effect.orDie)
         yield* brainHost.observe(caller.brainId, request.sessions)
+        yield* SessionSync.recordHeld(
+          database,
+          caller,
+          request.sessions.flatMap((session) =>
+            Predicate.isNumber(session.seq) ? [{ id: session.id, seq: session.seq }] : [],
+          ),
+        ).pipe(Effect.catchTag("ForbiddenError", () => Effect.void))
         // oxlint-disable-next-line ren/no-comments -- A chat in a turn, or whose files or diff a person asked for, keeps its reservation on its hand. A pull alone does not.
         yield* hands.renew(request.sessions.flatMap((session) => (session.busy || session.touched ? [session.id] : [])))
         const roots = request.roots ?? []

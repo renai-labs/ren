@@ -64,6 +64,8 @@ export const agent_session = pgTable(
     sync_upload: integer().notNull().default(0),
     sync_upload_open: boolean().notNull().default(false),
     saved_upload: integer(),
+    saved_at: timestamp(),
+    held_seq: bigint({ mode: "number" }),
     created_at: timestamp().defaultNow().notNull(),
     archived_at: timestamp(),
     started_at: timestamp().defaultNow(),

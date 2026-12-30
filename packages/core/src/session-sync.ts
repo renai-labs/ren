@@ -5,8 +5,8 @@ import type { CallingBrain } from "@ren/brain-api/ren-api"
 import { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
-import { and, asc, eq, ne, sql } from "drizzle-orm"
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm"
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { MachineRows } from "./machine-rows.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
@@ -96,6 +96,42 @@ const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transa
     )
     .for("share")
   if (current.length === 0) return yield* forbidden
+})
+
+export const recordHeld = Effect.fn("SessionSync.recordHeld")(function* (
+  database: Database.Interface,
+  caller: Caller,
+  sessions: ReadonlyArray<{ readonly id: Session.ID; readonly seq: number }>,
+) {
+  if (sessions.length === 0) return
+  const chats = Database.Schema.agent_session
+  const ids = sessions.map((session) => session.id)
+  const known = yield* database.db
+    .select({ id: chats.id, held: sql<number>`coalesce(${chats.held_seq}, -1)`.mapWith(Number) })
+    .from(chats)
+    .where(and(inScope(caller), inArray(chats.id, ids)))
+    .pipe(Effect.orDie)
+  const held = new Map(known.map((chat) => [chat.id, chat.held]))
+  yield* Effect.forEach(
+    sessions.filter((session) => session.seq > (held.get(session.id) ?? Number.POSITIVE_INFINITY)),
+    (session) =>
+      database.transaction((transaction) =>
+        Effect.gen(function* () {
+          yield* lockGeneration(transaction, caller)
+          yield* transaction
+            .update(chats)
+            .set({ held_seq: session.seq })
+            .where(
+              and(
+                eq(chats.id, session.id),
+                inScope(caller),
+                or(isNull(chats.held_seq), lt(chats.held_seq, session.seq)),
+              ),
+            )
+        }),
+      ),
+    { discard: true },
+  )
 })
 
 const lock = Effect.fnUntraced(function* (transaction: Database.Transaction, caller: Caller, sessionId: Session.ID) {
@@ -232,6 +268,7 @@ export const layer = Layer.effect(
               .set({
                 sync_seq: input.seq,
                 saved_upload: upload,
+                saved_at: new Date(yield* Clock.currentTimeMillis),
                 sync_upload_open: false,
                 ...(input.harnessVersion && { harness_version: input.harnessVersion }),
                 // ast-grep-ignore: no-nullish-comparison, -- null clears the revert; undefined is a brain that does not send it
@@ -251,7 +288,7 @@ export const layer = Layer.effect(
             const chat = yield* lock(transaction, caller, sessionId)
             const tree = yield* transaction
               .update(Database.Schema.agent_session)
-              .set({ sync_seq: null, sync_upload_open: false })
+              .set({ sync_seq: null, sync_upload_open: false, held_seq: null })
               .where(and(eq(Database.Schema.agent_session.root_id, chat.root_id), inScope(caller)))
               .returning({
                 id: Database.Schema.agent_session.id,

@@ -1019,6 +1019,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         }),
       )
       const unfinished = yield* server.unfinished
+      const lastEvents = yield* server.lastEvents
       const active = Object.keys(yield* client.session.active().pipe(Effect.orDie)).map((id) => Session.ID.make(id))
       const forms = yield* Effect.forEach(active, (sessionID) =>
         client.session.form.list({ sessionID }).pipe(Effect.orDie),
@@ -1041,6 +1042,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           active: active.includes(session.id),
           progress: session.progress,
           background: session.background,
+          seq: lastEvents.get(session.id) ?? 0,
           unfinished: unfinished.has(session.id),
           questionAgeMs: questionAgesMs.reduce<number | undefined>(
             (oldest, ms) => Math.max(oldest ?? ms, ms),

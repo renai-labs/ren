@@ -7,9 +7,9 @@ import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionNote } from "@ren/schema/session-note"
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
-import { Effect, Option, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { MachineRows } from "./machine-rows.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 
@@ -22,6 +22,8 @@ const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID
   client.select({ id: chats.id }).from(chats).where(eq(chats.brain_id, brainId))
 
 const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'colocated') = 'colocated'`
+
+const encode = Schema.encodeSync(SessionNote.Info)
 
 interface Written {
   readonly sessionId: Session.ID
@@ -40,7 +42,7 @@ const write = Effect.fnUntraced(function* (transaction: Database.Transaction, wr
         id: each.id ?? SessionMessage.ID.create(),
         session_id: each.sessionId,
         sender_id: each.senderId,
-        note: each.note,
+        note: encode(each.note),
         continues: each.continues,
       })),
     )
@@ -89,6 +91,34 @@ export const noteBusyChats = Effect.fn("SessionNotes.noteBusyChats")(function* (
         : [],
     ),
   )
+})
+
+export const noteLostMessages = Effect.fn("SessionNotes.noteLostMessages")(function* (
+  transaction: Database.Transaction,
+  brainId: Brain.ID,
+) {
+  const ofThis = and(eq(chats.brain_id, brainId), isNotNull(chats.held_seq))
+  const lost = yield* transaction
+    .select({ id: chats.id, createdBy: chats.created_by, savedAt: chats.saved_at })
+    .from(chats)
+    .where(and(ofThis, isNull(chats.parent_id), gt(chats.held_seq, chats.sync_seq)))
+    .orderBy(asc(chats.id))
+  yield* write(
+    transaction,
+    lost.flatMap((chat) =>
+      chat.savedAt
+        ? [
+            {
+              sessionId: chat.id,
+              senderId: chat.createdBy,
+              continues: false,
+              note: { type: "messagesLost", after: DateTime.fromDateUnsafe(chat.savedAt) },
+            },
+          ]
+        : [],
+    ),
+  )
+  yield* transaction.update(chats).set({ held_seq: null }).where(ofThis)
 })
 
 export const dropContinuing = (transaction: Database.Transaction, brainId: Brain.ID) =>
@@ -169,7 +199,7 @@ export const pullNote = (note: Effect.Success<ReturnType<typeof waiting>>[number
   id: note.id,
   text: note.text,
   description: note.description,
-  note: note.note,
+  note: encode(note.note),
   continues: note.continues,
 })
 

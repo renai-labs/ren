@@ -337,6 +337,14 @@ it.live("a chat that was busy when its brain was lost restores idle, and Ren sho
       Effect.repeat({ until: (at) => at !== null, schedule: Schedule.spaced("100 millis") }),
       Effect.timeout("30 seconds"),
     )
+    yield* database.db
+      .select({ held: Database.Schema.agent_session.held_seq })
+      .from(Database.Schema.agent_session)
+      .where(eq(Database.Schema.agent_session.id, chat.sessionId))
+      .pipe(
+        Effect.repeat({ until: (rows) => (rows[0]?.held ?? 0) > 0, schedule: Schedule.spaced("100 millis") }),
+        Effect.timeout("30 seconds"),
+      )
     yield* Host.forgetHarness(chat.brainId)
     script.release()
     yield* chat.read

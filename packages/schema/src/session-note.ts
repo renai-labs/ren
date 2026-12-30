@@ -1,6 +1,6 @@
 export * as SessionNote from "./session-note.js"
 
-import { Schema } from "effect"
+import { DateTime, Schema } from "effect"
 import { SessionMessage } from "./session/message.js"
 
 export const source = "ren.note"
@@ -11,6 +11,7 @@ export const Info = Schema.Union([
     stoppedSubagents: Schema.Array(Schema.String),
     isFilesLost: Schema.Boolean,
   }),
+  Schema.Struct({ type: Schema.Literal("messagesLost"), after: Schema.DateTimeUtcFromString }),
   Schema.Struct({
     type: Schema.Literal("turnStopped"),
     reason: Schema.Literals(["machineLostTwice", "tooManyTries"]),
@@ -46,6 +47,13 @@ export const describe = (note: Info): { readonly text: string; readonly descript
       text: replacedText(note),
       description: note.isFilesLost ? "Ren replaced the device" : "Ren restarted this chat",
     }
+  if (note.type === "messagesLost") {
+    const after = `${DateTime.formatUtc(note.after, { locale: "en-GB", dateStyle: "medium", timeStyle: "short" })} UTC`
+    return {
+      text: `Your device was lost before Ren saved your last messages. Messages after ${after} were lost. ${checkFirst}`,
+      description: `Messages after ${after} were lost.`,
+    }
+  }
   if (note.reason === "tooManyTries")
     return {
       text: "Your turn was interrupted too many times, so Ren stopped it. Commands may have run. Check what is there before you continue.",
