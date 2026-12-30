@@ -3,6 +3,7 @@ export * as ReferenceChat from "./reference-chat.js"
 import { SessionID } from "@opencode/schema/session-id"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { HandConnections } from "../../src/hand/connections.js"
+import type { DriveCopy } from "../../src/hand/drive-copy.js"
 import { TestAccess } from "./access.js"
 import type { TestGitHub } from "./github.js"
 import { TestHand } from "@ren/executor/testing"
@@ -50,12 +51,14 @@ export const open = Effect.fnUntraced(function* (
     readonly env?: HandConnections.Env
     readonly access?: Partial<Hand.Access>
     readonly hand?: PullHand
+    readonly device?: { readonly drives: Drive.OnDevice; readonly links: DriveCopy.Ren }
   } = {},
 ) {
   const stub = Shared.stub()
   const sessionId = options.restore ? options.restore.chat.id : Session.ID.create()
   const context = yield* Layer.build(TestAccess.memory(new Map()))
   const memory = Context.get(context, TestAccess.Memory)
+  const device = options.device
   const hands: HandConnections.Interface = {
     ...Context.get(
       yield* Layer.build(
@@ -64,6 +67,7 @@ export const open = Effect.fnUntraced(function* (
       HandConnections.Service,
     ),
     ...(options.env && { env: Effect.succeed(options.env) }),
+    ...(device && { links: () => device.links }),
   }
   const settings = Context.get(
     yield* Layer.build(ChatSettings.layer.pipe(Layer.provide(ModelsTest.storage()))),
@@ -78,6 +82,7 @@ export const open = Effect.fnUntraced(function* (
         archived: false,
         ...(drives && { drives }),
         ...(options.hand && { hand: options.hand }),
+        ...(device && { deviceDrives: device.drives }),
       },
     ],
   )

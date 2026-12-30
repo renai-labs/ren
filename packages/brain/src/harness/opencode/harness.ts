@@ -769,6 +769,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             drives: chat.drives,
             hasHand: hand.hasTools,
             hand: chat.hand,
+            deviceDrives: chat.deviceDrives,
           },
           chatModelLookup,
         )
