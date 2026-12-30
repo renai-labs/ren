@@ -90,7 +90,7 @@ export const purge = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, cuto
 export const ensure = <Name extends string, Payload extends Workflow.AnyStructSchema>(
   run: Run<Name, Payload>,
   payload: Payload["~type.make.in"],
-) => run.execute(payload, { discard: true }).pipe(Effect.asVoid)
+) => run.execute(payload, { discard: true, detached: true }).pipe(Effect.asVoid)
 
 // oxlint-disable-next-line ren/no-comments -- Starts the run of this key if it does not run, and waits for its end. A caller that stops waiting does not stop the run.
 export const join = <Name extends string, Payload extends Workflow.AnyStructSchema>(
