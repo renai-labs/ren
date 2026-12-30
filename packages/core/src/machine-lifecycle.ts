@@ -19,6 +19,7 @@ import {
   Equivalence,
   ErrorReporter,
   Option,
+  Predicate,
   Schedule,
   Schema,
 } from "effect"
@@ -277,7 +278,7 @@ const stateOf = (row: Row<string>, kind: Machine.Kind, provider: MachineProvider
   generation: row.generation,
   attempt: row.attempt,
   connectionId: null,
-  isBound: row.binding !== null,
+  isBound: Predicate.isNotNull(row.binding),
   hasPrevious: false,
   keepsWork: row.keeps_work,
   stopping: row.stopping,

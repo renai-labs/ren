@@ -8,8 +8,8 @@ import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Auth } from "@ren/schema/auth"
 import { Space } from "@ren/schema/space"
-import { ConfigProvider, Effect, Layer, Option } from "effect"
-import { FetchHttpClient } from "effect/http"
+import { ConfigProvider, Duration, Effect, Layer, Option } from "effect"
+import { FetchHttpClient, HttpClient } from "effect/http"
 import { Docker } from "../src/machine-provider/docker.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { testEffect } from "./lib/effect.js"
@@ -54,6 +54,7 @@ describe.skipIf(!hasDocker)("the Docker machine provider", () => {
         yield* Effect.addFinalizer(() => provider.life.destroy(replaced.binding).pipe(Effect.ignore))
         expect(replaced.binding).not.toEqual(binding)
         const url = new URL((yield* provider.life.resume(binding, MachineProvider.unrestricted)).url)
+        yield* MachineProvider.waitForExecutor(yield* HttpClient.HttpClient, url, Duration.seconds(30))
         const token = yield* HandToken.sign(TestHand.keys.privateKey, {
           machine: machineId,
           brain: Brain.ID.create(),
