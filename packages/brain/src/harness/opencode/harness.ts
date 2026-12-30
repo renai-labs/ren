@@ -374,7 +374,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
   input: StartBody,
   catalog: Models.Catalog,
   admit: Harness.Admit,
-  options?: { readonly restoring: boolean; readonly isStopping?: boolean },
+  options?: Harness.Admission,
 ) {
   const sessionID = Session.ID.make(input.sessionId)
   const directory = AbsolutePath.make(server.directoryOf(input.sessionId))
@@ -417,17 +417,24 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
     install: true,
   })
   yield* writeHandInstructions(client, server, sessionID, handDirectory)
-  if (input.initialMessage) {
-    const initial = { ...input.initialMessage, sessionId: input.sessionId }
-    yield* attach(server, initial).pipe(
-      Effect.flatMap((attachments) =>
-        admit(input.sessionId, (mode) => send(client, initial, attachments, mode), options),
-      ),
-      Effect.catchTag("SessionNotStartedError", Effect.die),
-    )
-  }
+  if (input.initialMessage)
+    yield* sendInitial(server, { ...input.initialMessage, sessionId: input.sessionId }, admit, options)
   return { sessionId: input.sessionId, harness: "opencode" as const }
 })
+
+const sendInitial = (
+  server: OpenCodeServer.Instance,
+  initial: Omit<SendInput, "delivery">,
+  admit: Harness.Admit,
+  options?: Harness.Admission,
+) =>
+  attach(server, initial).pipe(
+    Effect.flatMap((attachments) =>
+      admit(initial.sessionId, (mode) => send(server.client, initial, attachments, mode), options),
+    ),
+    Effect.catchTag("SessionNotStartedError", Effect.die),
+    Effect.asVoid,
+  )
 
 const attach = (
   server: Pick<OpenCodeServer.Instance, "activate" | "chats">,
@@ -663,7 +670,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           return yield* new SyncUnavailableError({ message: "This chat is no longer available." })
         if (current?.archived && !options.restoring)
           return yield* new SyncUnavailableError({ message: "This chat is archived. Unarchive it to send a message." })
-        return yield* accept({ resume: !options.isStopping && !current?.archived })
+        return yield* accept({ resume: !options.keepQueued && !current?.archived })
       }),
     )
   const state: {
@@ -824,24 +831,41 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           : Effect.void,
       has: (chat) => findSession(client, Session.ID.make(chat)).pipe(Effect.map(Option.isSome)),
       start: (input, options) =>
-        mutations
-          .withPermit(
-            Effect.suspend(() =>
-              start(
-                client,
-                server,
-                settings,
-                {
-                  ...Struct.omit(input, ["directory"]),
-                  ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
-                },
-                { endpoints: state.models },
-                admit,
-                { restoring: true, ...options },
-              ),
-            ),
-          )
-          .pipe(Effect.asVoid),
+        mutations.withPermit(
+          Effect.gen(function* () {
+            const sessionID = Session.ID.make(input.sessionId)
+            if (Option.isSome(yield* findSession(client, sessionID))) {
+              if (!input.initialMessage) return
+              const messageID = SessionMessage.ID.make(input.initialMessage.messageId)
+              // oxlint-disable-next-line ren/no-comments -- Promotion moves input from inbox to history. Check in that order before preparing attachments again.
+              const inbox = yield* server.sessions.inboxWithRefs(sessionID).pipe(Effect.orDie)
+              if (
+                inbox.some((item) => item.id === messageID) ||
+                (yield* server.sessions.messageWithRefs({ sessionID, messageID }))
+              )
+                return
+              lastApplied.chats.delete(input.sessionId)
+              yield* configure({})
+              // oxlint-disable-next-line ren/no-comments -- A stop may have started the incomplete restore. Repair the inbox without starting a turn or resetting local session settings.
+              return yield* sendInitial(server, { ...input.initialMessage, sessionId: input.sessionId }, admit, {
+                restoring: true,
+                keepQueued: true,
+              })
+            }
+            yield* start(
+              client,
+              server,
+              settings,
+              {
+                ...Struct.omit(input, ["directory"]),
+                ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
+              },
+              { endpoints: state.models },
+              admit,
+              { restoring: true, keepQueued: options?.isStopping ?? false },
+            )
+          }),
+        ),
       // oxlint-disable-next-line ren/no-comments -- The in-process import keeps the chat's workspace link, so its tools stay on its hand; OpenCode's import route drops it.
       restore: (data) =>
         mutations.withPermit(

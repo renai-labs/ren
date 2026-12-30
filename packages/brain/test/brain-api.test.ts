@@ -18,6 +18,36 @@ import { TestToken } from "./lib/token.js"
 const it = testEffect(BrainTest.layer)
 const isolated = testEffect(Layer.empty)
 
+it.live("retrying a partial restore repairs only a missing first message without replacing local work", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.Service
+    const sessionID = SessionID.make(brain.id)
+    const script = Shared.stub().script()
+    const messageId = Session.MessageID.create()
+    const start = {
+      sessionId: brain.id,
+      harness: "opencode" as const,
+      title: "Original",
+      interactive: true,
+      initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
+    }
+    yield* brain.start({ title: "Local" })
+    const local = SessionMessage.ID.create()
+    yield* brain.chat.session["session.prompt"]({
+      params: { sessionID: brain.id },
+      payload: { id: local, text: "unsaved", delivery: "queue", resume: false },
+    })
+    yield* brain.transcript.start(start, {})
+    yield* brain.transcript.start(start, {})
+    expect((yield* brain.opencode.session.get({ sessionID })).title).toBe("Local")
+    expect((yield* brain.opencode.session.inbox.list({ sessionID })).map((entry) => String(entry.id))).toEqual([
+      String(local),
+      String(messageId),
+    ])
+    expect(script.calls).toHaveLength(0)
+  }),
+)
+
 isolated.effect("a chat stop that opens the harness has a deadline before the harness startup limit", () =>
   Effect.gen(function* () {
     const opening = yield* Deferred.make<void>()

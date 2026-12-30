@@ -39,10 +39,15 @@ export class Rejected extends Schema.TaggedError<Rejected>()("Harness.Rejected",
 
 export class Conflict extends Schema.TaggedError<Conflict>()("Harness.Conflict", { message: Schema.String }) {}
 
+export interface Admission {
+  readonly restoring: boolean
+  readonly keepQueued?: boolean
+}
+
 export type Admit = <A, E>(
   chat: string,
   accept: (options: { readonly resume: boolean }) => Effect.Effect<A, E>,
-  options?: { readonly restoring: boolean; readonly isStopping?: boolean },
+  options?: Admission,
 ) => Effect.Effect<A, E | SyncUnavailableError>
 
 interface Submission {

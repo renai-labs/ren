@@ -59,6 +59,7 @@ export const instantRetry = Plugin.define({
 export const make = Effect.fnUntraced(function* (
   options: {
     readonly database?: string
+    readonly directory?: string
     readonly id?: Session.ID
     readonly vars?: Readonly<Record<string, string>>
     readonly plugin?: Plugin.Plugin
@@ -69,13 +70,16 @@ export const make = Effect.fnUntraced(function* (
     readonly cold?: boolean
     readonly opening?: Effect.Effect<void>
     readonly restoring?: Effect.Effect<void>
+    readonly sync?: Layer.Layer<Sync.Service, never, BrainStorage.Service | CurrentToken.Service>
   } = {},
 ) {
   const vars = Schema.decodeUnknownSync(Env.Vars)({ ...Shared.vars(Shared.stub().url), ...options.vars })
-  const directory = yield* Effect.acquireRelease(
-    Effect.promise(() => mkdtemp(join(tmpdir(), "ren-brain-"))),
-    (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-  )
+  const directory =
+    options.directory ??
+    (yield* Effect.acquireRelease(
+      Effect.promise(() => mkdtemp(join(tmpdir(), "ren-brain-"))),
+      (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+    ))
   const issuer = yield* ModelsTest.issuer
   const id = options.id ?? Session.ID.create()
   const alarm: { at: number | null } = { at: null }
@@ -114,15 +118,6 @@ export const make = Effect.fnUntraced(function* (
         setAlarm: (at: number | Date) => Promise.resolve(void (alarm.at = Number(at))),
         deleteAlarm: () => Promise.resolve(void (alarm.at = null)),
       }),
-      Layer.effect(
-        Sync.Service,
-        Effect.map(Sync.make(Option.none()), (sync) =>
-          Sync.Service.of({
-            ...sync,
-            restore: (input) => Effect.andThen(options.restoring ?? Effect.void, sync.restore(input)),
-          }),
-        ),
-      ),
       ChatSettings.layer,
       ModelCatalog.layer,
     ).pipe(Layer.provideMerge(ModelsTest.storage(options.stored))),
@@ -204,6 +199,18 @@ export const make = Effect.fnUntraced(function* (
         Layer.provideMerge(Restore.layer),
         Layer.provideMerge(Reconcile.layer),
         Layer.provideMerge(CodeUpdate.layerNone),
+        Layer.provideMerge(
+          options.sync ??
+            Layer.effect(
+              Sync.Service,
+              Effect.map(Sync.make(Option.none()), (sync) =>
+                Sync.Service.of({
+                  ...sync,
+                  restore: (input) => Effect.andThen(options.restoring ?? Effect.void, sync.restore(input)),
+                }),
+              ),
+            ),
+        ),
         Layer.provideMerge(Layer.succeedContext(services)),
         Layer.provideMerge(Harness.layer(Effect.as(options.opening ?? Effect.void, harness))),
       ),
