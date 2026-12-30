@@ -47,8 +47,6 @@ export const failureOf = (value: unknown): HandError.Failed | undefined => {
 
 export const refreshBefore = Duration.minutes(5)
 
-export const retryRenAfter = Duration.seconds(30)
-
 const isSameHand = (held: Hand.Access, fresh: Hand.Access) =>
   fresh.url.href === held.url.href &&
   fresh.generation === held.generation &&
@@ -108,17 +106,16 @@ export const layer = Layer.effect(
       sessionId: Session.ID,
       mode: "open" | "refresh",
     ) {
-      const request = handAccess.open(sessionId, { unreachable: unanswered.has(sessionId) })
-      const opened = yield* Effect.result(
-        mode === "refresh" ? Effect.timeout(request, CurrentToken.renAnswersWithin) : request,
-      )
-      if (opened._tag === "Success") return opened.success
-      if (opened.failure._tag === "HandAccess.NotFound")
-        return yield* HandError.failed("noHand", "This chat has no device.")
-      return yield* HandError.failed(
-        "renUnreachable",
-        "Ren couldn't get access to the device.",
-        DateTime.addDuration(yield* DateTime.now, retryRenAfter),
+      const request = handAccess.open(sessionId, {
+        unreachable: unanswered.has(sessionId),
+        refresh: mode === "refresh",
+      })
+      if (mode === "open") return yield* request
+      return yield* request.pipe(
+        Effect.timeoutOrElse({
+          duration: CurrentToken.renAnswersWithin,
+          orElse: () => HandError.retryLater("renUnreachable", "Ren can't be reached."),
+        }),
       )
     })
 
@@ -137,7 +134,7 @@ export const layer = Layer.effect(
         const changed = () =>
           new Unavailable({ sessionId, failure: HandError.failed("noAnswer", "The device connection changed.") })
         const retire = (borrowed: Iterable<Borrowed>, result: Result.Result<Hand.Access, HandError.Failed>) => {
-          if (result._tag === "Failure" && result.failure.kind !== "final") return false
+          if (result._tag === "Failure" && result.failure.code === "renUnreachable") return false
           let retired = false
           for (const held of borrowed) {
             if (held.retired || (result._tag === "Success" && isSameHand(held.access, result.success))) continue
@@ -215,7 +212,7 @@ export const layer = Layer.effect(
                 yield* invalidateSelf
                 return yield* new Unavailable({ sessionId, failure: renewed.failure })
               }
-              yield* Ref.set(retryRefreshAtMs, failedAtMs + Duration.toMillis(retryRenAfter))
+              yield* Ref.set(retryRefreshAtMs, failedAtMs + Duration.toMillis(HandError.retryAfter))
               yield* Effect.logWarning(`Could not refresh the access of session ${sessionId}: ${renewed.failure.what}`)
               return latest
             }
@@ -308,15 +305,15 @@ export const layer = Layer.effect(
       }),
       release: Effect.fn("HandConnections.release")(function* (sessionId: Session.ID) {
         const entries = sessions.get(sessionId)
+        const pending = Array.from(entries?.borrowed ?? [])
         if (entries) delete entries.current
         yield* RcMap.invalidate(connections, sessionId)
-        yield* handAccess
-          .renew(sessionId)
-          .pipe(
-            Effect.catch((error) =>
-              Effect.logWarning(`Could not renew the reservation of session ${sessionId}: ${error.message}`),
-            ),
-          )
+        const renewed = yield* handAccess.renew(sessionId).pipe(Effect.result)
+        if (renewed._tag === "Success") return
+        if (renewed.failure.code === "noToken") {
+          for (const held of pending) held.retired ??= new Unavailable({ sessionId, failure: renewed.failure })
+        }
+        yield* Effect.logWarning(`Could not renew the reservation of session ${sessionId}: ${renewed.failure.what}`)
       }),
     })
   }),

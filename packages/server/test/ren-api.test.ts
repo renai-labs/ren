@@ -6,9 +6,11 @@ import { Testing } from "@ren/db/testing"
 import { BrainToken } from "@ren/brain-api/brain-token"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
+import { Machine } from "@ren/schema/machine"
+import { SessionHand } from "@ren/schema/session-hand"
 import { Signature } from "@ren/schema/signature"
 import { eq } from "drizzle-orm"
-import { Clock, Effect, Layer, Option, Schema } from "effect"
+import { Clock, Duration, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { Routes } from "../src/routes.js"
@@ -51,12 +53,20 @@ describe("Ren API: brain token checks", () => {
             ),
           ],
           [`/host/sessions/${other}/environment/access`, yield* brainToken(brainId, owner.organizationId)],
+          [`/host/sessions/${other}/hand/access`, yield* brainToken(brainId, owner.organizationId)],
+          [`/host/sessions/${other}/hand/renew`, yield* brainToken(brainId, owner.organizationId)],
+          [`/host/sessions/${sessionId}/hand/access`, yield* brainToken(brainId, owner.organizationId, { gen: 2 })],
+          [`/host/sessions/${sessionId}/hand/renew`, yield* brainToken(brainId, owner.organizationId, { gen: 2 })],
           ["/host/token/refresh", yield* brainToken(brainId, owner.organizationId, { gen: 2 })],
         ] as const
         const answers = yield* Effect.forEach(cases, (entry) => post(entry[0], entry[1]))
         expect(answers.map((answer) => [answer.status, Option.getOrUndefined(answer.tag)?._tag])).toEqual([
           [401, "UnauthorizedError"],
           [403, "ForbiddenError"],
+          [403, "ForbiddenError"],
+          [403, "ForbiddenError"],
+          [403, "GenerationRetiredError"],
+          [403, "GenerationRetiredError"],
           [403, "GenerationRetiredError"],
         ])
       }),
@@ -124,15 +134,77 @@ describe("Ren API: brain token checks", () => {
       }),
   )
 
-  it.live("a session with no hand gets a typed not found", () =>
+  it.live("old and new hand routes preserve their own missing-device replies and renew without creating a hand", () =>
     Effect.gen(function* () {
       const owner = yield* Seed.owner()
       const sessionId = yield* Seed.session(owner)
-      const answer = yield* post(
-        `/host/sessions/${sessionId}/environment/access`,
-        yield* brainToken(Brain.ofSession(sessionId), owner.organizationId),
-      )
+      const token = yield* brainToken(Brain.ofSession(sessionId), owner.organizationId)
+      const root = `/host/sessions/${sessionId}`
+      const answer = yield* post(`${root}/environment/access`, token)
       expect([answer.status, Option.getOrUndefined(answer.tag)?._tag]).toEqual([404, "EnvironmentNotFoundError"])
+      const http = yield* HttpClient.HttpClient
+      const current = yield* http.execute(
+        HttpClientRequest.post(`${root}/hand/access`).pipe(HttpClientRequest.bearerToken(token)),
+      )
+      expect(current.status).toBe(404)
+      expect(yield* current.json).toMatchObject({ _tag: "HandNotFoundError", reason: "noHand", name: null })
+      expect((yield* post(`${root}/hand/renew`, token)).status).toBe(204)
+      expect((yield* post(`${root}/environment/release`, token)).status).toBe(204)
+    }),
+  )
+
+  it.live("both routes report failed starts without provider details and renew an existing reservation", () =>
+    Effect.gen(function* () {
+      const owner = yield* Seed.owner()
+      const id = yield* Seed.session(owner)
+      const brainId = Brain.ofSession(id)
+      const token = yield* brainToken(brainId, owner.organizationId)
+      const template = yield* Seed.machineTemplate(owner.organizationId, { provider: "docker" })
+      const database = yield* Database.Service
+      const http = yield* HttpClient.HttpClient
+      const machine = yield* Seed.hand(owner.spaceId, template, { phase: "failed" })
+      const retryAt = new Date(Date.now() + 600_000)
+      yield* database.db
+        .update(Database.Schema.brain)
+        .set({ hand: { placement: "remote", version: Seed.version(template) } })
+        .where(eq(Database.Schema.brain.id, brainId))
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({
+          failures: 3,
+          failure: `The executor at https://example.invalid/${machine}?key=private did not answer`,
+          retry_at: retryAt,
+        })
+        .where(eq(Database.Schema.machine.id, machine))
+      const sessions = Database.Schema.session_hand
+      yield* database.db.insert(sessions).values({
+        id: SessionHand.ID.create(),
+        session_id: id,
+        template_id: template,
+        target: Machine.versionOf(Seed.version(template)),
+        machine_id: machine,
+      })
+      const root = `/host/sessions/${id}`
+      for (const version of ["hand", "environment"]) {
+        const response = yield* http.execute(
+          HttpClientRequest.post(`${root}/${version}/access`).pipe(HttpClientRequest.bearerToken(token)),
+        )
+        expect(response.status).toBe(503)
+        const body = yield* response.json
+        expect(JSON.stringify(body)).not.toContain("example.invalid")
+        if (version === "hand")
+          expect(body).toMatchObject({ _tag: "HandFailedError", reason: "failed", retryAt: retryAt.toISOString() })
+        else expect(body).toMatchObject({ _tag: "EnvironmentUnavailableError" })
+        const now = Date.now()
+        yield* database.db
+          .update(sessions)
+          .set({ reserved_until: new Date(now + 60_000) })
+          .where(eq(sessions.session_id, id))
+        const route = version === "hand" ? "hand/renew" : "environment/release"
+        expect((yield* post(`${root}/${route}`, token)).status).toBe(204)
+        const held = (yield* database.db.select().from(sessions).where(eq(sessions.session_id, id))).at(0)
+        expect(held?.reserved_until?.getTime()).toBeGreaterThanOrEqual(now + Duration.toMillis("14 days"))
+      }
     }),
   )
 

@@ -128,7 +128,7 @@ export interface Interface {
     applied: Applied,
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError>
-  // oxlint-disable-next-line ren/no-comments -- A turn, or a file or diff request, of each chat: a chat that holds a reservation on its machine keeps it for 3 more days. An expired reservation is taken again only at the chat's next access, when the machine has room.
+  // oxlint-disable-next-line ren/no-comments -- Renew only held reservations. An expired one is taken again only at the chat's next access, when the machine has room.
   readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void, MachineRows.Contended>
   readonly keepAwake: (sessionIds: ReadonlyArray<Session.ID>, lastProgressAt: Date) => Effect.Effect<void>
   readonly refreshNetworks: (spaceId: Space.ID) => Effect.Effect<void>
@@ -146,21 +146,29 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Hands") {}
 
-export class NotFound extends Schema.TaggedError<NotFound>()("Hands.NotFound", { message: Schema.String }) {}
+export class NotFound extends Schema.TaggedError<NotFound>()("Hands.NotFound", {
+  message: Schema.String,
+  reason: Schema.Literals(["noHand", "typeRemoved"]),
+}) {}
 
 export class Changed extends Schema.TaggedError<Changed>()("Hands.Changed", { message: Schema.String }) {}
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("Hands.Unavailable", {
   message: Schema.String,
+  reason: Schema.Literals(["failed", "capacity"]),
+  retryAt: Schema.NullOr(Schema.DateTimeUtc),
 }) {}
 
-export class Starting extends Schema.TaggedError<Starting>()("Hands.Starting", { message: Schema.String }) {}
+export class Starting extends Schema.TaggedError<Starting>()("Hands.Starting", {
+  message: Schema.String,
+  since: Schema.DateTimeUtc,
+}) {}
 
 // oxlint-disable-next-line ren/no-comments -- An access waits this long for a hand's machine, under the 10 s for which Ren's server keeps a quiet connection (server main.ts, idleTimeout). A hand that takes longer answers Starting, and the brain asks again.
 export const startingAfter = Duration.seconds(5)
 
 // oxlint-disable-next-line ren/no-comments -- How long a chat keeps its reservation on a hand machine after its last turn or file request.
-export const reservation = Duration.days(3)
+export const reservation = Duration.days(14)
 
 // oxlint-disable-next-line ren/no-comments -- The payload is stored, and a server of another version can run it, so its field keeps its name.
 const HandRun = DurableRunner.make("HandRun", {
@@ -262,7 +270,7 @@ export const layer = Layer.effect(
             .from(chats)
             .where(and(eq(chats.id, caller.sessionId), eq(chats.brain_id, caller.brainId)))
             .for("key share")).at(0)
-          if (!chat) return yield* new NotFound({ message: "The chat is no longer on this brain." })
+          if (!chat) return yield* new NotFound({ reason: "noHand", message: "The chat is no longer on this brain." })
           const iat = Math.floor(chat.now / 1000)
           const exp = Math.floor((chat.now + Duration.toMillis(lifetime)) / 1000)
           const claims = {
@@ -296,6 +304,7 @@ export const layer = Layer.effect(
       const provider = Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) => registry.get(row.provider))
       if (Option.isNone(provider))
         return yield* new NotFound({
+          reason: "typeRemoved",
           message: `Environment template ${machineTemplateId} is not available to this session’s space`,
         })
       return provider.value
@@ -331,7 +340,7 @@ export const layer = Layer.effect(
             .for("update", { of: sessions })
           const session = sessionRows.at(0)
           if (!session?.machineTemplateId || !session.target)
-            return yield* new NotFound({ message: `Session ${subject.sessionId} has no environment` })
+            return yield* new NotFound({ reason: "noHand", message: `Session ${subject.sessionId} has no environment` })
           const target = session.target
           // oxlint-disable-next-line ren/no-comments -- The template lock orders every assign and cleanup of its machines, on every Ren: two chats never take the last reservation at once.
           const templateRows = yield* transaction
@@ -342,6 +351,7 @@ export const layer = Layer.effect(
           const template = templateRows.at(0)
           if (!template)
             return yield* new NotFound({
+              reason: "typeRemoved",
               message: `The environment template of session ${subject.sessionId} is archived`,
             })
           // oxlint-disable-next-line ren/no-comments -- The machines of the chat's version in its space, oldest first, with the reservations that other chats hold on each now.
@@ -726,19 +736,37 @@ export const layer = Layer.effect(
     const ready = Effect.fnUntraced(function* (machineId: Machine.ID) {
       const first = yield* hands.access(machineId)
       if (first._tag === "Ready") return first.target
-      if (first._tag === "Failed") return yield* new Unavailable({ message: first.reason })
-      if (first._tag === "Stopped")
-        return yield* new Unavailable({ message: `The environment ${machineId} is stopped` })
       const row = yield* read(machineId)
-      yield* DurableRunner.join(HandRun, runOf(machineId, row.run_epoch)).pipe(
-        Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
-        Effect.timeoutOption(startingAfter),
-      )
-      const next = yield* hands.access(machineId)
-      if (next._tag === "Ready") return next.target
-      if (next._tag === "Failed") return yield* new Unavailable({ message: next.reason })
-      if (next._tag === "Stopped") return yield* new Unavailable({ message: `The environment ${machineId} is stopped` })
-      return yield* new Starting({ message: `The environment ${machineId} is ${next.phase}` })
+      if (first._tag === "Starting" && row.phase !== "capacity") {
+        yield* DurableRunner.join(HandRun, runOf(machineId, row.run_epoch)).pipe(
+          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+          Effect.timeoutOption(startingAfter),
+        )
+        const next = yield* hands.access(machineId)
+        if (next._tag === "Ready") return next.target
+      }
+      const current = first._tag === "Starting" ? yield* read(machineId) : row
+      if (current.phase === "capacity")
+        return yield* new Unavailable({
+          reason: "capacity",
+          message: "No device is available right now.",
+          retryAt: null,
+        })
+      if (current.phase === "stopped")
+        return yield* new Unavailable({ reason: "failed", message: "The device is stopped.", retryAt: null })
+      if (current.phase === "failed")
+        return yield* new Unavailable({
+          reason: "failed",
+          message:
+            current.failures > 1
+              ? `The device failed to start after ${current.failures} attempts.`
+              : "The device failed to start.",
+          retryAt: current.retry_at ? DateTime.makeUnsafe(current.retry_at) : null,
+        })
+      return yield* new Starting({
+        message: "The device is still starting.",
+        since: DateTime.makeUnsafe(current.phase_since),
+      })
     })
 
     const ownAccess = Effect.fnUntraced(function* (subject: Caller, hand: Hand) {
@@ -758,10 +786,14 @@ export const layer = Layer.effect(
       applied: Applied,
       options: { readonly unreachable?: boolean } = {},
     ): Effect.fn.Return<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError> {
-      if (applied._tag === "None") return yield* new NotFound({ message: `Session ${subject.sessionId} has no hand` })
+      if (applied._tag === "None")
+        return yield* new NotFound({ reason: "noHand", message: `Session ${subject.sessionId} has no hand` })
       if (applied._tag === "Own") {
         if (Option.isNone(applied.hand))
-          return yield* new NotFound({ message: `The brain of session ${subject.sessionId} has no machine` })
+          return yield* new NotFound({
+            reason: "noHand",
+            message: `The brain of session ${subject.sessionId} has no machine`,
+          })
         return yield* ownAccess(subject, applied.hand.value)
       }
       const templateRows = yield* database.db
@@ -773,20 +805,13 @@ export const layer = Layer.effect(
       const provider = Option.flatMap(Option.fromNullishOr(templateRows.at(0)), (row) => registry.get(row.provider))
       if (Option.isNone(provider))
         return yield* new NotFound({
+          reason: templateRows.length ? "typeRemoved" : "noHand",
           message: `Session ${subject.sessionId} has no environment template this Ren can run`,
         })
       const assigned = yield* assign(subject)
       // oxlint-disable-next-line ren/no-comments -- The brain could not reach this hand; a gone or frozen machine is replaced, a running one kept.
       if (options.unreachable) yield* hands.check(assigned)
-      const target = yield* ready(assigned).pipe(
-        Effect.catchTag("Hands.Unavailable", (error) =>
-          Effect.fail(
-            new Unavailable({
-              message: `The environment of session ${subject.sessionId} is unavailable: ${error.message}`,
-            }),
-          ),
-        ),
-      )
+      const target = yield* ready(assigned)
       return {
         directory: directoryOf(provider.value, subject.sessionId),
         url: new URL(target.url),
