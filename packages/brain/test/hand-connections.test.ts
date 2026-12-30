@@ -32,6 +32,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { HandConnections } from "../src/hand/connections.js"
 import { HandAccess } from "../src/hand/access.js"
+import { HandError } from "../src/hand/error.js"
 import { HandSession } from "../src/hand/session.js"
 import { HandSpawner } from "../src/hand/session/spawner.js"
 import { Probe } from "./lib/probe.js"
@@ -88,9 +89,9 @@ const machine = (options: Parameters<typeof TestHand.layer>[0]) =>
     Effect.flatMap((context) => Effect.provide(TestHand.url, context)),
   )
 
-const renDown = (id: Session.ID) => new HandAccess.Unavailable({ sessionId: id, message: "connection refused" })
+const renDown = HandError.retryLater("renUnreachable", "Ren can't be reached.")
 
-const noAccess = (id: Session.ID) => new HandAccess.NotFound({ sessionId: id, message: "no binding" })
+const noAccess = HandError.failed("noHand", "This chat has no device.")
 
 const connect = (hands: HandConnections.Interface) => hands.connect(sessionId)
 
@@ -266,9 +267,7 @@ it.effect("a failed first lookup recovers as soon as Ren answers, without a rese
     const access = yield* accessAt(yield* TestHand.url)
     const down = yield* Ref.make(true)
     const hands = yield* handsWith(
-      opening((id) =>
-        Ref.get(down).pipe(Effect.flatMap((isDown) => (isDown ? Effect.fail(renDown(id)) : Effect.succeed(access)))),
-      ),
+      opening(() => Ref.get(down).pipe(Effect.flatMap((isDown) => (isDown ? renDown : Effect.succeed(access))))),
     )
     const error = yield* Effect.flip(connect(hands))
     expect(HandConnections.failureOf(error)).toMatchObject({
@@ -276,9 +275,7 @@ it.effect("a failed first lookup recovers as soon as Ren answers, without a rese
       code: "renUnreachable",
       retryAt: DateTime.makeUnsafe(30_000),
     })
-    expect(error.message).toBe(
-      "Ren couldn't get access to the device. The command did not run. Try again at 1970-01-01T00:00:30.000Z.",
-    )
+    expect(error.message).toBe("Ren can't be reached. The command did not run. Try again at 1970-01-01T00:00:30.000Z.")
     yield* Ref.set(down, false)
     expect(yield* which(yield* connect(hands))).toBe(workspace)
   }),
@@ -290,12 +287,12 @@ it.effect("throttles refresh only while the token works and recovers immediately
     const opens = yield* Ref.make(0)
     const isDown = yield* Ref.make(false)
     const hands = yield* handsWith(
-      opening((id) =>
+      opening(() =>
         Ref.update(opens, (count) => count + 1).pipe(
           Effect.andThen(Ref.get(isDown)),
           Effect.flatMap((down) =>
             down
-              ? Effect.fail(renDown(id))
+              ? renDown
               : Clock.currentTimeMillis.pipe(
                   Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
                 ),
@@ -331,14 +328,14 @@ it.effect("a refresh that Ren answers with no access stops the pending write and
     const opens = yield* Ref.make(0)
     const down = yield* Ref.make(false)
     const hands = yield* handsWith(
-      opening((id) =>
+      opening(() =>
         Ref.getAndUpdate(opens, (count) => count + 1).pipe(
           Effect.flatMap((count) =>
             count === 0
               ? Clock.currentTimeMillis.pipe(
                   Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
                 )
-              : Ref.get(down).pipe(Effect.flatMap((isDown) => Effect.fail(isDown ? renDown(id) : noAccess(id)))),
+              : Ref.get(down).pipe(Effect.flatMap((isDown) => (isDown ? renDown : Effect.fail(noAccess)))),
           ),
         ),
       ),
@@ -429,7 +426,7 @@ it.live("keeps a connection when only its token changes", () =>
 )
 
 const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnType<HandAccess.Interface["open"]>>) {
-  const current = yield* Ref.make<typeof initial | HandAccess.NotFound>(initial)
+  const current = yield* Ref.make<typeof initial | HandError.Failed>(initial)
   const gate = yield* Ref.make(
     Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
   )
@@ -446,7 +443,7 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
               yield* Deferred.succeed(held.value.entered, undefined)
               yield* Deferred.await(held.value.release)
             }
-            if (snapshot instanceof HandAccess.NotFound) return yield* snapshot
+            if (snapshot instanceof HandError.Failed) return yield* snapshot
             return snapshot
           }),
       }),
@@ -483,7 +480,7 @@ for (const change of ["revoked", "replaced"] as const) {
         const pending = yield* Effect.forkScoped(connect(subject.hands))
         yield* Deferred.await(opening.entered)
         const replacement = yield* accessAt(url, { generation: 2, issuedAt })
-        yield* Ref.set(subject.current, change === "revoked" ? noAccess(sessionId) : replacement)
+        yield* Ref.set(subject.current, change === "revoked" ? noAccess : replacement)
         const renewal = yield* subject.holdNextOpen
         const heartbeat = yield* first.client["process.heartbeat"]({ id: HandApi.ProcessID.create() }).pipe(
           Effect.flip,
@@ -523,7 +520,7 @@ for (const change of ["revoked", "replaced"] as const) {
       const pending = yield* Effect.forkScoped(Effect.flip(connect(subject.hands)))
       yield* Deferred.await(gate.entered)
       const replacement = yield* accessAt(url, { generation: 2, issuedAt: yield* Clock.currentTimeMillis })
-      yield* Ref.set(subject.current, change === "revoked" ? noAccess(sessionId) : replacement)
+      yield* Ref.set(subject.current, change === "revoked" ? noAccess : replacement)
       const failure = yield* Effect.flip(first.client["process.heartbeat"]({ id: HandApi.ProcessID.create() }))
       expect(HandConnections.failureOf(failure)?.code).toBe(change === "revoked" ? "noHand" : "replaced")
       if (change === "revoked") {
@@ -547,7 +544,7 @@ it.effect("a delayed refusal for the old device leaves the new generation connec
     const first = yield* connect(subject.hands)
     yield* subject.hands.release(sessionId)
     yield* TestClock.adjust(Duration.seconds(21))
-    yield* Ref.set(subject.current, noAccess(sessionId))
+    yield* Ref.set(subject.current, noAccess)
     const renewal = yield* subject.holdNextOpen
     const heartbeat = yield* first.client["process.heartbeat"]({ id: HandApi.ProcessID.create() }).pipe(
       Effect.flip,
@@ -682,6 +679,33 @@ it.effect("a process keeps access across turns and expiry only while the device 
   }),
 )
 
+it.effect("a refused reservation renewal prevents held clients from reusing a token, then fresh access works", () =>
+  Effect.gen(function* () {
+    const access = yield* accessAt(yield* TestHand.url, { issuedAt: 0 })
+    const link = yield* Probe.link
+    const hands = yield* handsWith(
+      Layer.succeed(
+        HandAccess.Service,
+        HandAccess.Service.of({
+          open: () => Effect.succeed(access),
+          renew: () => HandError.retryLater("noToken", "Ren refused access."),
+        }),
+      ),
+      link.layer,
+    )
+    const first = yield* connect(hands)
+    const command = yield* first.client["process.spawn"]({ command: "cat", arguments: [], hasStdin: true })
+    yield* hands.release(sessionId)
+    const before = yield* Ref.get(link.requests)
+    const heartbeat = yield* Effect.flip(first.client["process.heartbeat"]({ id: command.id }))
+    expect(HandConnections.failureOf(heartbeat)?.code).toBe("noToken")
+    expect(yield* Ref.get(link.requests)).toEqual(before)
+    const recovered = yield* connect(hands)
+    yield* recovered.client["process.kill"]({ id: command.id, signal: "SIGKILL" })
+    expect(yield* which(recovered)).toBe(workspace)
+  }),
+)
+
 it.effect("a renewal for a previous turn that finds a replacement also stops the current turn's writes", () =>
   Effect.gen(function* () {
     const url = yield* TestHand.url
@@ -762,11 +786,11 @@ it.effect("a new generation at the same address stops a pending write before it 
     const next = yield* accessAt(url, { generation: 2, issuedAt: 420_000 })
     const opens = yield* Ref.make(0)
     const hands = yield* handsWith(
-      opening((id) =>
+      opening(() =>
         Effect.gen(function* () {
           const count = yield* Ref.getAndUpdate(opens, (value) => value + 1)
           if (count === 0) return initial
-          if (count === 2) return yield* renDown(id)
+          if (count === 2) return yield* renDown
           return next
         }),
       ),
@@ -917,7 +941,7 @@ it.live("a session that has no access or a dead sandbox leaves the connection of
         Ref.update(asked, (all) => [...all, id]).pipe(
           Effect.andThen(() => {
             const access = accesses.get(id)
-            return access ? Effect.succeed(access) : Effect.fail(noAccess(id))
+            return access ? Effect.succeed(access) : Effect.fail(noAccess)
           }),
         ),
       ),
@@ -1083,9 +1107,9 @@ it.effect("a refused token followed by Ren going down does not resend a spawn wi
     const access = yield* skewed(url, 0)
     const down = yield* Ref.make(false)
     const hands = yield* handsWith(
-      opening((id) =>
+      opening(() =>
         Effect.gen(function* () {
-          if (yield* Ref.get(down)) return yield* renDown(id)
+          if (yield* Ref.get(down)) return yield* renDown
           const now = yield* Clock.currentTimeMillis
           return now === 0 ? access : yield* accessAt(url, { issuedAt: now })
         }),

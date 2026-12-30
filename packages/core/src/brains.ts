@@ -8,7 +8,7 @@ import {
   BrainRejectedError,
   HandNotFoundError,
   HandStartingError,
-  HandUnavailableError,
+  HandFailedError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsNotConfiguredError,
@@ -55,7 +55,7 @@ export {
   BrainRejectedError,
   HandNotFoundError,
   HandStartingError,
-  HandUnavailableError,
+  HandFailedError,
   ForbiddenError,
   ModelsUnavailableError,
   SessionNotStartedError,
@@ -97,7 +97,7 @@ export interface Interface {
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<
     Hand.Access,
-    HandNotFoundError | HandUnavailableError | HandStartingError | ForbiddenError | GenerationRetiredError
+    HandNotFoundError | HandFailedError | HandStartingError | ForbiddenError | GenerationRetiredError
   >
   readonly renewHand: (
     caller: CallingBrain["Service"],
@@ -677,13 +677,33 @@ export const layer = Layer.effect(
         const subject = yield* inBrain(caller, sessionId)
         const applied = yield* compute
           .appliedOrApply(caller.brainId)
-          .pipe(Effect.mapError((error) => new HandStartingError({ message: error.message })))
+          .pipe(
+            Effect.catch((error) =>
+              Effect.flatMap(DateTime.now, (since) =>
+                Effect.fail(new HandStartingError({ message: error.message, since })),
+              ),
+            ),
+          )
         const tools = yield* appliedOf(caller.brainId, applied.hand)
         return yield* hands.access(subject, tools, options).pipe(
           Effect.catchTags({
-            "Hands.NotFound": (error) => Effect.fail(new HandNotFoundError({ message: error.message })),
-            "Hands.Unavailable": (error) => Effect.fail(new HandUnavailableError({ message: error.message })),
-            "Hands.Starting": (error) => Effect.fail(new HandStartingError({ message: error.message })),
+            "Hands.NotFound": (error) =>
+              Effect.fail(
+                new HandNotFoundError({
+                  message:
+                    error.reason === "typeRemoved"
+                      ? "This chat's device type was removed."
+                      : "This chat has no device.",
+                  reason: error.reason,
+                  name: null,
+                }),
+              ),
+            "Hands.Unavailable": (error) =>
+              Effect.fail(
+                new HandFailedError({ message: error.message, reason: error.reason, retryAt: error.retryAt }),
+              ),
+            "Hands.Starting": (error) =>
+              Effect.fail(new HandStartingError({ message: "The device is still starting.", since: error.since })),
           }),
         )
       }),
