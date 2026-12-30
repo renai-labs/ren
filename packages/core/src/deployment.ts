@@ -34,3 +34,6 @@ export const machineVariables = Effect.gen(function* () {
 
 // oxlint-disable-next-line ren/no-comments -- Where machines reach this Ren; none for a Ren that machines do not call.
 export const renUrl = Config.option(Config.String("REN_URL"))
+
+// oxlint-disable-next-line ren/no-comments -- Where people's own computers keep their line to Ren open. Not set: nobody can connect a device.
+export const deviceRelay = Config.option(Config.Literals(["cloudflare", "server"], "DEVICE_RELAY"))

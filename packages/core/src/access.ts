@@ -19,6 +19,7 @@ import { AppPolicy } from "./app/policy.js"
 import { AppProfilePolicy } from "./app/profile-policy.js"
 import { DrivePolicy } from "./drives/policy.js"
 import { MachineTemplatePolicy } from "./machine-templates/policy.js"
+import { DevicePolicy } from "./device/policy.js"
 import { InfraPolicy } from "./infra-specs/policy.js"
 import { GitHubLinkPolicy } from "./github-links/policy.js"
 import { InsightsPolicy } from "./insights/policy.js"
@@ -104,6 +105,7 @@ export const documents = Schema.decodeUnknownEffect(Policy.Documents)([
   ...OrganizationInviteLinkPolicy.documents,
   ...SessionPolicy.documents,
   ...MachineTemplatePolicy.documents,
+  ...DevicePolicy.documents,
   ...SettingsPolicy.documents,
   ...MemoryPolicy.documents,
   ...DrivePolicy.documents,

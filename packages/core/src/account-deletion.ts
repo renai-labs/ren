@@ -4,6 +4,7 @@ import { Database } from "@ren/db/database"
 import { Auth } from "@ren/schema/auth"
 import { eq, inArray } from "drizzle-orm"
 import { Context, Effect, Layer, Schema } from "effect"
+import { DeviceRemoval } from "./device/removal.js"
 import { Mailer } from "./mailer.js"
 
 export interface User {
@@ -89,6 +90,7 @@ export const layer = Layer.effect(
             yield* transaction
               .delete(Database.Schema.oauthAccessToken)
               .where(eq(Database.Schema.oauthAccessToken.userId, user.id))
+            yield* DeviceRemoval.remove(transaction, eq(Database.Schema.device.owner_user_id, user.id))
             if (inserted.length === 0) return false
             yield* options.enqueue
             return true

@@ -10,6 +10,7 @@ import { Access } from "../access.js"
 import { CredentialOffboarding } from "../credential/offboarding.js"
 import { EgressControl } from "../egress-control.js"
 import { Actor } from "../actor.js"
+import { DeviceRemoval } from "../device/removal.js"
 import { Primitive } from "../primitive.js"
 import { SpacePolicy } from "./policy.js"
 import { SpaceQueries } from "./queries.js"
@@ -315,6 +316,20 @@ export const layer = Layer.effect(
               .update(table)
               .set({ archived_at: sql`now()` })
               .where(and(eq(table.id, member.id), isNull(table.archived_at)))
+            if (member.status === "active")
+              yield* DeviceRemoval.unshare(
+                transaction,
+                and(
+                  eq(Database.Schema.device_space.space_id, member.spaceId),
+                  inArray(
+                    Database.Schema.device_space.device_id,
+                    transaction
+                      .select({ id: Database.Schema.device.id })
+                      .from(Database.Schema.device)
+                      .where(eq(Database.Schema.device.owner_user_id, member.userId)),
+                  ),
+                ),
+              )
             const removed =
               member.status === "active"
                 ? Option.some(yield* CredentialOffboarding.forSpaceMember(transaction, member.spaceId, member.userId))

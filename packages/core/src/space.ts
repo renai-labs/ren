@@ -12,6 +12,7 @@ import { alias } from "drizzle-orm/pg-core"
 import { Context, DateTime, Effect, Equal, Layer, Option, Schema } from "effect"
 import { Access } from "./access.js"
 import { CredentialOffboarding } from "./credential/offboarding.js"
+import { DeviceRemoval } from "./device/removal.js"
 import { EgressControl } from "./egress-control.js"
 import { HandChoices } from "./hand-choices.js"
 import { AppQueries } from "./app/queries.js"
@@ -467,6 +468,7 @@ export const layer = Layer.effect(
             yield* transaction
               .delete(Database.Schema.channel_mapping)
               .where(eq(Database.Schema.channel_mapping.space_id, id))
+            yield* DeviceRemoval.unshare(transaction, eq(Database.Schema.device_space.space_id, id))
             yield* transaction
               .update(Database.Schema.schedule)
               .set({ archived_at: sql`now()`, next_run_at: null, updated_at: sql`now()` })
