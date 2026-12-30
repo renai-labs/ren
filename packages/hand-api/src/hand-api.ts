@@ -195,8 +195,13 @@ export class FileTooLargeError extends Schema.TaggedError<FileTooLargeError>()("
 }
 
 export class ArchiveError extends Schema.TaggedError<ArchiveError>()("ArchiveError", {
-  url: Schema.String,
+  url: Schema.String.annotate({
+    description: "Origin and path only. A temporary link is a secret, so its query is left out.",
+  }),
   message: Schema.String,
+  status: Schema.optionalKey(Schema.Int).annotate({
+    description: "What the address answered. 403 or 404 for a temporary link that expired.",
+  }),
 }) {}
 
 export interface UnpackInput extends Schema.Schema.Type<typeof UnpackInput> {}

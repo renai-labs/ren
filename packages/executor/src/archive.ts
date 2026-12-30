@@ -107,11 +107,22 @@ export const stallAfter = Duration.seconds(60)
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
+// oxlint-disable-next-line ren/no-comments -- A temporary link is a secret, so an error names only its origin and path.
+const failingAt = (url: string) => {
+  const target = new URL(url)
+  const address = `${target.origin}${target.pathname}`
+  return (message: string, status?: number) =>
+    new HandApi.ArchiveError({
+      url: address,
+      message: message.replaceAll(url, address).replaceAll(target.href, address),
+      ...(status && { status }),
+    })
+}
+
 export const pack = (workspace: string) =>
   Effect.fnUntraced(function* (input: HandApi.PackInput) {
     const root = resolve(workspace, input.path)
-    const target = new URL(input.url)
-    const failed = (message: string) => new HandApi.ArchiveError({ url: `${target.origin}${target.pathname}`, message })
+    const failed = failingAt(input.url)
     const fileSystem = (path: string) => (cause: unknown) =>
       new HandApi.FileSystemError({ path, message: messageOf(cause) })
     const found = yield* Effect.tryPromise({
@@ -180,7 +191,7 @@ export const unpack = (workspace: string) => {
   const running = new Map<string, Deferred.Deferred<Exit.Exit<void, HandApi.ArchiveError | HandApi.FileSystemError>>>()
   const download = (input: HandApi.UnpackInput, target: string) =>
     Effect.gen(function* () {
-      const failed = (message: string) => new HandApi.ArchiveError({ url: input.url, message })
+      const failed = failingAt(input.url)
       const fileSystem = (path: string) => (cause: unknown) =>
         new HandApi.FileSystemError({ path, message: messageOf(cause) })
       const staging = `${target}.${crypto.randomUUID()}.staging`
@@ -250,7 +261,7 @@ export const unpack = (workspace: string) => {
         Effect.flatMap((response) =>
           response.ok && response.body
             ? Effect.succeed(response.body)
-            : Effect.fail(failed(`The archive answered ${response.status}`)),
+            : Effect.fail(failed(`The archive answered ${response.status}`, response.status)),
         ),
         Effect.flatMap((body) =>
           Stream.fromReadableStream({

@@ -584,9 +584,17 @@ it.live("an archive with a link or a download that fails leaves nothing at the p
       .pipe(Effect.flip)
     expect(linked.message).toBe("The archive has a link at escape, and the executor copies only files")
     const missing = yield* executor
-      .unpack({ url: served.url("missing.tar.gz"), folder: ".", path: "refused/missing" })
+      .unpack({ url: `${served.url("missing.tar.gz")}?token=secret`, folder: ".", path: "refused/missing" })
       .pipe(Effect.flip)
-    expect(missing.message).toBe("The archive answered 404")
+    expect(missing).toMatchObject({
+      url: served.url("missing.tar.gz"),
+      message: "The archive answered 404",
+      status: 404,
+    })
+    const unreachable = yield* executor
+      .unpack({ url: "http://127.0.0.1:1/docs.tar.gz?token=secret", folder: ".", path: "refused/unreachable" })
+      .pipe(Effect.flip)
+    expect(JSON.stringify([unreachable, unreachable.message])).not.toContain("secret")
     expect(yield* Effect.promise(() => readdir(join(workspace, "refused")).catch(() => []))).toEqual([])
   }),
 )
