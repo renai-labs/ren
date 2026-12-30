@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import { Executor } from "@ren/executor/executor"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
@@ -184,8 +185,41 @@ it.live(
     }),
 )
 
-it.live("a person's own device gets no app setup and no drive mount", () =>
+it.live("a person's own device gets no app setup, and no drive mount although it could mount one", () =>
   Effect.gen(function* () {
+    const mounted: Array<string> = []
+    const able = Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (executor) =>
+        Executor.Service.of({
+          ...executor,
+          hello: { ...executor.hello, mount: true },
+          mount: (input) => Effect.sync(() => void mounted.push(input.path)),
+        }),
+      ),
+    ).pipe(Layer.provide(Layer.fresh(Executor.layer)))
+    const computer = yield* Layer.build(Layer.fresh(TestHand.layer({ machineId, workspace, executor: able })))
+    const url = new URL(yield* TestHand.url.pipe(Effect.provide(computer)))
+    const drive: HandCopies.Item = {
+      path: join(workspace, crypto.randomUUID()),
+      copy: {
+        type: "mount",
+        remote: {
+          type: "s3",
+          bucket: "drives",
+          prefix: "org_1/drives/org/",
+          region: "us-east-1",
+          placeholder: "ren:DRIVE",
+        },
+        access: "read",
+      },
+    }
+    const cloud = yield* copiesOf({ access: { url } })
+    expect(yield* cloud.copies.ensure([drive])).toEqual([])
+    expect(mounted).toEqual([drive.path])
+    const own = yield* copiesOf({ access: { url, egress: false, canGetKeys: false, abilities: ["shell", "files"] } })
+    expect((yield* own.copies.ensure([drive])).map((failure) => failure.item)).toEqual([drive])
+    expect(mounted).toEqual([drive.path])
     const session = yield* copiesOf({ access: { egress: false, canGetKeys: false, abilities: ["shell", "files"] } })
     const ran = join(workspace, crypto.randomUUID())
     const setup: HandCopies.Item = {

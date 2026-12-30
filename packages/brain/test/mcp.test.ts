@@ -136,6 +136,33 @@ it.effect(
     }),
 )
 
+it.effect(
+  "on a person's own device a server that names a placeholder is left out, and an optional key stays behind",
+  () =>
+    Effect.sync(() => {
+      const catalog = McpPeer.catalog("device", [
+        { slug: "literal", transport: { type: "local", command: ["run"], env: { TOKEN: "ren:STRIPE_API_KEY" } } },
+        { slug: "argument", transport: { type: "local", command: ["run", "--key=ren:STRIPE_API_KEY"] } },
+        {
+          slug: "optional",
+          transport: { type: "local", command: ["run"], env: { MODE: "read" } },
+          env: { NOTES_KEY: "ren:NOTES_KEY" },
+        },
+      ])
+      const on = (isDevice: boolean) =>
+        OpenCodeMcp.servers(Option.some(catalog), { local: true, isDevice, speakerHeaders: {} }).map((server) => [
+          server.name,
+          server.config.type === "local" ? server.config.environment : undefined,
+        ])
+      expect(on(true)).toEqual([["optional", { MODE: "read" }]])
+      expect(on(false)).toEqual([
+        ["literal", { TOKEN: "ren:STRIPE_API_KEY" }],
+        ["argument", undefined],
+        ["optional", { MODE: "read", NOTES_KEY: "ren:NOTES_KEY" }],
+      ])
+    }),
+)
+
 it.effect("a provider MCP names its credential only in its path, so the egress can route it", () =>
   Effect.sync(() => {
     const catalog = McpPeer.catalog("provider", [
@@ -188,6 +215,7 @@ it.effect("the env note: one line per app with connected env items, in catalog o
     expect(OpenCodeMcp.notes(Option.some(catalog))).toEqual([
       "google profiles: Acme client → keys end in `__ACME` (`GOOGLE_PROJECT_ID__ACME`); Globex client → `__GLOBEX`. Env keys exist only with the suffix.",
     ])
+    expect(OpenCodeMcp.notes(Option.some(catalog), { isDevice: true })).toEqual([])
   }),
 )
 

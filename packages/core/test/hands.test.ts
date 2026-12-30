@@ -20,6 +20,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
+import type { Space } from "@ren/schema/space"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import {
   ConfigProvider,
@@ -644,6 +645,36 @@ describe("Hands", () => {
         ["Hands.NotFound", "Ada’s MacBook was removed from Ren."],
         "removed",
       ])
+    }),
+  )
+
+  it.live("a new hand of the brain goes to its other chats, and a chat on a person's own device keeps the device", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const client = yield* SqlClient.SqlClient
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const brainId = Brain.ID.create()
+      const cloud = yield* Seed.session({ ...owner, brainId })
+      const laptop = yield* Seed.session({ ...owner, brainId })
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      const device = yield* Seed.device(owner, {
+        url: "http://laptop.test",
+        root: "/chats",
+        spaceIds: [owner.spaceId],
+      })
+      yield* Seed.onDevice(laptop, device.machineId)
+      const apply = (hand: Space.AppliedHand) =>
+        Effect.andThen(
+          database.transaction((transaction) => subject.hands.apply(transaction, brainId, hand)),
+          client`select session_id, template_id, machine_id from session_hand order by template_id nulls last`,
+        )
+      const onDevice = { session_id: laptop, template_id: null, machine_id: device.machineId }
+      expect(yield* apply({ placement: "remote", version: Seed.version(template) })).toEqual([
+        { session_id: cloud, template_id: template, machine_id: null },
+        onDevice,
+      ])
+      expect(yield* apply({ placement: "colocated" })).toEqual([onDevice])
     }),
   )
 
