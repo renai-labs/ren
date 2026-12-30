@@ -2,12 +2,12 @@
 layout: ../layouts/legal.astro
 title: Privacy Policy
 description: "Learn how Ren AI protects your data and privacy when using our AI agent orchestration platform."
-updated: December 28, 2026
+updated: December 30, 2026
 ---
 
 ## 1. Introduction
 
-Ren AI ("we," "our," or "us") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use Ren: our website, the Ren app for Android, and related services.
+Ren AI ("we," "our," or "us") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use Ren: our website, our apps for Android, iPhone and iPad, and related services.
 
 ## 2. Information We Collect
 
@@ -53,7 +53,9 @@ We implement strict data isolation between different users and organizations. Re
 
 ### 4.1 AI Model Providers
 
-Ren answers with AI models that other companies run. To answer you, we send the model's provider your message and the content that the answer needs, such as earlier messages in the chat, files you attached, and data from apps you connected. You can see which model a chat uses, and choose another one, in the chat. When you or your organization connect your own account with a provider, that provider's terms also apply.
+Ren uses AI models from providers including Anthropic (Claude), OpenAI and Google (Gemini). The provider depends on the model you choose or Ren selects automatically. You can see and change the model in the chat.
+
+To answer a message or run an automation, Ren sends the provider the request and relevant context. This can include earlier messages, instructions, memory, files you choose to attach and information from connected apps. An automation can send this information when it runs, even while the mobile app is closed. When you or your organization connect your own account with a provider, that provider's terms also apply.
 
 The providers of some free models may use what you send them to train and improve their models. Free models are marked **Free** in the model list. Do not use them for personal or confidential content.
 
@@ -116,14 +118,17 @@ This section applies when a merchant installs the Ren AI app from the Shopify Ap
 - **Retention and deletion:** When a merchant uninstalls Ren AI, we delete the store's access tokens and Ren stops reading the store. When Shopify sends us a request to delete a store's or a customer's data, or to report the data we hold about a customer, we complete it within 30 days. Merchants and their customers can also send these requests to support@renai.build.
 - **Customer consent:** Ren AI does not track visitors to a store, add scripts to it, or contact its customers, so it does not collect customer consent.
 
-## 13. Ren for Android
+## 13. Ren on Android, iPhone and iPad
 
-This section applies when you use the Ren app for Android.
+You can type a message without using the microphone, camera or photo library. Attaching a file is optional.
 
-- **Microphone:** The app uses the microphone only while you dictate, after you allow it. Your phone's speech recognition turns your voice into text. Depending on your phone, this happens on the phone or through its speech service, such as Google's. Ren receives the text, not the recording.
-- **Camera and photos:** The app uses the camera only when you open it to take a photo for a message. You choose photos and files one by one, and the app can't see the others. We receive the ones you add.
-- **Stored on your phone:** The app keeps copies of your chats and what you have not sent yet, so that they open quickly. Logging out removes the copies.
+- **Dictation:** With your permission, Ren uses the microphone only while you dictate. Recording stops when you end dictation or leave the app. On iPhone and iPad, speech recognition runs on the device. On Android, it runs on your device or through its speech service, such as Google's. Ren receives the text you send. We do not receive the dictation recording.
+- **Camera and photos:** The app uses the camera only when you open it to take a photo. On iPhone and iPad, you can allow Ren to show recent photos and videos in the chat attachment menu. On Android, you choose photos and videos in the system picker. We receive only the items you choose to add.
+- **Files:** You choose which files to upload. This can include an audio file you attach yourself. Files can upload while you prepare a message, before you send it.
+- **Permissions:** You can change access to the microphone, camera and photos in your device settings.
+- **Storage on your device:** Ren keeps local copies of drafts, chats, tasks, files and images so they open quickly. Logging out removes these copies.
 - **Links and pictures in answers:** When an answer shows a picture from another website, or a link to GitHub, YouTube or X, the app asks that website for the picture or a preview. That website receives your IP address and which page or picture it is.
+- **Logos and profile pictures:** When the app loads a logo or profile picture from another website, that website receives your IP address and the address of the image.
 - **Reports:** When you report a problem, we receive your message, your email address, your organization's name, the app's version and, if you report from a chat, which chat it is.
 - **What the app does not do:** It does not show ads, use an advertising ID, or access your location, contacts, calendar, calls or text messages.
 - **Deleting your account:** In the app, open **Settings → Preferences → Delete account**, or follow the steps on [Delete your Ren account](/delete-account/).
