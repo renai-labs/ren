@@ -1,11 +1,13 @@
 -- Written by hand: a new chat locks agent_session and then its brain. Take every table that this migration needs at once,
 -- and never wait with one of them locked. Release the whole attempt before sleeping, so no read of a brain queues.
+-- One deploy runs all new migrations in this transaction. The later ones change agent_session and machine, so take both here
+-- in the strongest mode: a migration that asks for more while it holds these locks can wait behind a save that needs them.
 DO $$
 BEGIN
   FOR attempt IN 1..120 LOOP
     BEGIN
-      LOCK TABLE brain IN ACCESS EXCLUSIVE MODE NOWAIT;
-      LOCK TABLE agent_session, "user" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE brain, agent_session, machine IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE "user" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
       IF current_setting('server_version_num')::integer >= 170000 THEN
         PERFORM set_config('transaction_timeout', '10s', true);
       END IF;
