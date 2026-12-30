@@ -83,6 +83,8 @@ The next message of a person ends the Stop.
 
 A Stop succeeds only when Ren has the end of the turn, so a new machine does not continue it when this one is lost right after. When the turn does not end, or Ren does not get its end, the Stop fails after a few seconds and says which. The Stop itself holds, and the brain keeps trying to save it.
 
+Ren continues a chat when its sleeping device is back. A person can press Stop while the chat waits, when no turn runs. This Stop holds in the same way, and Ren's note then starts nothing until a person writes.
+
 ## Machines
 
 The image has only Linux and tools. Everything that Ren writes, and every npm package, is a download, in five parts (`@ren/schema/bundle`):
