@@ -8,6 +8,7 @@ import { SessionInbox } from "@ren/schema/session/inbox"
 import { SessionInfo } from "@ren/schema/session/info"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionModel } from "@ren/schema/session/model"
+import { SessionState } from "@ren/schema/session-state"
 import { SessionStatus } from "@ren/schema/session/status"
 import { SessionVcs } from "@ren/schema/session/vcs"
 import { Shell } from "@ren/schema/shell"
@@ -227,6 +228,20 @@ export const SessionGroup = HttpApiGroup.make("session")
         identifier: "session.message",
         summary: "Get a message",
         description: "Return one message of the session.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("session.live", "/chat/session/:sessionID/live", {
+      params,
+      success: SessionState.Live,
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "session.live",
+        summary: "Get what only the brain knows",
+        description:
+          "Return since when changes of the session are not saved in Ren, and what waits on its device. Ask every 30 seconds while the event stream is open.",
       }),
     ),
   )

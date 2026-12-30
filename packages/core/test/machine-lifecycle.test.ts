@@ -273,6 +273,7 @@ const kindWith = (options: {
         generation: 1,
         run_epoch: 0,
         phase: "creating",
+        phase_since: new Date(0),
         failures: 0,
         failure: null,
         keep_alive_until: null,
@@ -554,7 +555,11 @@ describe("MachineLifecycle", () => {
           url: "http://machine-1.test",
           keep_alive_until: new Date(now + Duration.toMillis(Duration.minutes(1))),
         })
-        expect(yield* memory.machines.access(id)).toEqual({ _tag: "Starting", phase: "replacing" })
+        expect(yield* memory.machines.access(id)).toEqual({
+          _tag: "Starting",
+          phase: "replacing",
+          since: new Date(now),
+        })
       }),
   )
 
@@ -751,7 +756,7 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
       const found = yield* awake
       const first = yield* found.memory.machines.access(found.id)
       const row = yield* found.memory.read(found.id)
-      expect(first).toEqual({ _tag: "Starting", phase: "resuming" })
+      expect(first).toEqual({ _tag: "Starting", phase: "resuming", since: expect.any(Date) })
       expect(row).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
       expect(found.memory.destroyed).toEqual([])
     }),

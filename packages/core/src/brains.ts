@@ -28,6 +28,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
+import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema, Struct } from "effect"
@@ -82,6 +83,8 @@ export interface Interface {
   readonly prepare: (spaceId: Space.ID) => Effect.Effect<void>
   readonly flush: (sessionId: Session.ID) => Effect.Effect<Synced, BrainHost.BrainUnavailable | BrainRejectedError>
   readonly retry: (sessionId: Session.ID) => Effect.Effect<void>
+  readonly handInfo: (sessionId: Session.ID) => Effect.Effect<SessionHand.Info>
+  readonly retryHand: (sessionId: Session.ID) => Effect.Effect<void>
   readonly authenticateBrain: (
     brainToken: Redacted.Redacted,
   ) => Effect.Effect<CallingBrain["Service"], UnauthorizedError | ForbiddenError | GenerationRetiredError>
@@ -273,6 +276,47 @@ export const layer = Layer.effect(
         return Effect.map(brainHost.hand(brainId), (own): Hands.Applied => ({ _tag: "Own", hand: own }))
       return Effect.succeed<Hands.Applied>(hand.placement === "remote" ? { _tag: "Remote" } : { _tag: "None" })
     }
+
+    const handOf = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      const row = (yield* database.db
+        .select({
+          applied: Database.Schema.brain.hand,
+          placement: Database.Schema.space.hand_placement,
+          templateId: Database.Schema.space.hand_template_id,
+        })
+        .from(Database.Schema.brain)
+        .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.brain.space_id))
+        .where(eq(Database.Schema.brain.id, brainId))
+        .pipe(Effect.orDie)).at(0)
+      if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
+      if (!row.applied) return { placement: row.placement, templateId: row.templateId }
+      return {
+        placement: row.applied.placement,
+        templateId: row.applied.placement === "remote" ? row.applied.version.environmentTemplateId : null,
+      }
+    })
+
+    const handInfo = Effect.fn("Brains.handInfo")(function* (
+      sessionId: Session.ID,
+    ): Effect.fn.Return<SessionHand.Info> {
+      const session = yield* brainOf(sessionId)
+      const hand = yield* handOf(session.brainId)
+      const rest = { folder: null, move: null, failedMove: null, checkpoint: null }
+      if (hand.placement === "remote" && hand.templateId)
+        return {
+          ...rest,
+          hand: { placement: "remote", machineTemplateId: hand.templateId },
+          ...(yield* hands.describe(sessionId, hand.templateId)),
+        }
+      if (hand.placement === "colocated" && brainHost.isManaged)
+        return {
+          ...rest,
+          hand: { placement: "colocated" },
+          name: "Space device",
+          state: yield* hands.ownStatus(session.brainId),
+        }
+      return { ...rest, hand: { placement: "none" }, name: "No device", state: { status: "ready" } }
+    })
 
     const creatorSees = Effect.fnUntraced(function* (sessionId: Session.ID, placement: Placement) {
       return yield* database.transaction((transaction) =>
@@ -500,8 +544,18 @@ export const layer = Layer.effect(
         // oxlint-disable-next-line ren/no-comments -- The app could not reach the brain's URL: Ren checks the machine before Ren answers.
         if (options.unreachable) yield* brainHost.unavailable(session.brainId)
         const state = yield* brainHost.access(session.brainId)
-        if (state._tag === "Starting") return { status: "starting", phase: state.phase } satisfies Session.ClientAccess
-        if (state._tag === "Failed") return { status: "failed", reason: state.reason } satisfies Session.ClientAccess
+        if (state._tag === "Starting")
+          return {
+            status: "starting",
+            phase: state.phase,
+            since: DateTime.makeUnsafe(state.since),
+          } satisfies Session.ClientAccess
+        if (state._tag === "Failed")
+          return {
+            status: "failed",
+            reason: state.reason,
+            retryAt: state.retryAt && DateTime.makeUnsafe(state.retryAt),
+          } satisfies Session.ClientAccess
         if (state._tag === "Stopped") return { status: "stopped" } satisfies Session.ClientAccess
         if (!session.startedAt) return { status: "starting", phase: "starting the chat" } satisfies Session.ClientAccess
         const signed = yield* client.clientToken(state.target, {
@@ -529,6 +583,13 @@ export const layer = Layer.effect(
         const session = yield* brainOf(sessionId)
         yield* admit(session.brainId).pipe(Effect.ignore)
         yield* brainHost.retry(session.brainId)
+      }),
+      handInfo,
+      retryHand: Effect.fn("Brains.retryHand")(function* (sessionId: Session.ID) {
+        const info = yield* handInfo(sessionId)
+        if (info.state.status !== "failed" && info.state.status !== "capacity") return
+        if (info.hand.placement === "remote") return yield* hands.retry(sessionId)
+        yield* brainHost.retry((yield* brainOf(sessionId)).brainId)
       }),
       flush: Effect.fn("Brains.flush")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)

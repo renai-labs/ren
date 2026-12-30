@@ -2,7 +2,7 @@ export * as Sync from "./sync.js"
 
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import { Session } from "@ren/schema/session"
-import { Clock, Context, Duration, Effect, Layer, Option, Random, Ref, Schema, type Scope } from "effect"
+import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Random, Ref, Schema, type Scope } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { BrainStorage } from "./brain-storage.js"
 import { CurrentToken } from "./current-token.js"
@@ -13,6 +13,7 @@ import { RenAddress } from "./ren-address.js"
 export interface Interface {
   readonly step: Effect.Effect<Option.Option<Duration.Duration>>
   readonly flush: Effect.Effect<boolean>
+  readonly unsavedSince: Effect.Effect<Option.Option<DateTime.Utc>>
   readonly restore: <E, R>(input: OpenCodeSync.Restore<E, R>) => Effect.Effect<void, OpenCodeSync.SyncError | E, R>
 }
 
@@ -28,14 +29,21 @@ const flushBudget = Duration.seconds(20)
 
 export const make = Effect.fn("Sync.make")(function* (sync: Option.Option<OpenCodeSync.Interface>) {
   if (Option.isNone(sync))
-    return Service.of({ step: Effect.succeedNone, flush: Effect.succeed(false), restore: () => Effect.void })
+    return Service.of({
+      step: Effect.succeedNone,
+      flush: Effect.succeed(false),
+      unsavedSince: Effect.succeedNone,
+      restore: () => Effect.void,
+    })
   const opened = sync.value
   const failures = yield* Ref.make(0)
+  const unsavedSince = yield* Ref.make(Option.none<DateTime.Utc>())
   const after = (step: OpenCodeSync.Step, now: number) =>
     step.throttledUntil ? Duration.millis(Math.max(0, step.throttledUntil - now)) : retryAfter
 
   return Service.of({
     restore: opened.restore,
+    unsavedSince: Ref.get(unsavedSince),
     step: Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const step = yield* opened.step({ deadline: now + Duration.toMillis(alarmBudget) }).pipe(
@@ -45,12 +53,17 @@ export const make = Effect.fn("Sync.make")(function* (sync: Option.Option<OpenCo
         Effect.option,
       )
       if (Option.isNone(step) || step.value.failed) {
+        yield* Ref.update(
+          unsavedSince,
+          Option.orElseSome(() => DateTime.makeUnsafe(now)),
+        )
         const count = yield* Ref.updateAndGet(failures, (value) => value + 1)
         const jitter = yield* Random.nextBetween(0.8, 1.2)
         const base = Duration.toMillis(backoff.minimum) * 2 ** Math.min(count - 1, 16)
         return Option.some(Duration.clamp(Duration.millis(base * jitter), backoff))
       }
       yield* Ref.set(failures, 0)
+      yield* Ref.set(unsavedSince, Option.none())
       if (step.value.drained) return Option.none()
       return Option.some(after(step.value, yield* Clock.currentTimeMillis))
     }).pipe(Effect.withSpan("Sync.step")),

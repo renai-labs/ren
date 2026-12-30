@@ -122,7 +122,7 @@ const exceptions = new Map([
   ],
   [
     "chat",
-    "Short-lived access to a session's brain for the Chat API, the session's saved messages while the brain is not ready, and the models a new session may use.",
+    "Short-lived access to a session's brain for the Chat API, the session's saved messages while the brain is not ready, the state of its device, and the models a new session may use.",
   ],
 ])
 
