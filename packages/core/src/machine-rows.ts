@@ -1,9 +1,11 @@
 export * as MachineRows from "./machine-rows.js"
 
 import { Database } from "@ren/db/database"
+import type { Auth } from "@ren/schema/auth"
 import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
+import type { Space } from "@ren/schema/space"
 import { and, eq, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
@@ -68,6 +70,12 @@ export const writeHands = <A, E>(
       while: (error) => error instanceof Contended,
     }),
   )
+
+// oxlint-disable-next-line ren/no-comments -- The machine that this row was read for. A brain's machine gets its ID from its chat, so after a row is deleted, another space can make one with the same ID.
+export const isOf = (
+  kind: Machine.Kind,
+  row: { readonly organization_id: Auth.OrganizationID; readonly space_id: Space.ID },
+) => and(eq(table.kind, kind), eq(table.organization_id, row.organization_id), eq(table.space_id, row.space_id))
 
 // oxlint-disable-next-line ren/no-comments -- True when the machine exists and `where` holds.
 export const update = Effect.fnUntraced(function* (
