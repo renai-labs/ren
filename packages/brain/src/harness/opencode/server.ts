@@ -76,6 +76,8 @@ export interface Options {
   readonly notes?: ReadonlyArray<string>
   readonly beforeResume?: Effect.Effect<void>
   readonly turns?: CutOffTurns.Options
+  // oxlint-disable-next-line ren/no-comments -- Where `claude` runs. Without it, as a process next to the brain.
+  readonly claude?: ClaudeAgent.Host
 }
 
 export const openProcess = Effect.fn("OpenCodeServer.openProcess")(function* (
@@ -237,7 +239,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       ),
       Effect.orElseSucceed(() => undefined),
     )
-  yield* plugins.register(ClaudeAgent.make())
+  yield* plugins.register(ClaudeAgent.make(options.claude))
   yield* plugins.register(
     RenPlugin.make(
       desired,

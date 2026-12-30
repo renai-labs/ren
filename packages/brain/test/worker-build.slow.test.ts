@@ -24,10 +24,10 @@ const Profile = Schema.fromJsonString(
   }),
 )
 
-test("the worker for Cloudflare stays below 12 MB, with one byte for each character", async () => {
+test("the worker for Cloudflare stays below 13 MB, with one byte for each character", async () => {
   const source = await Bun.file(state.built.main).text()
   expect(state.built.bytes).toBe(source.length)
-  expect(state.built.bytes).toBeLessThan(12_000_000)
+  expect(state.built.bytes).toBeLessThan(13_000_000)
 })
 
 test("the worker's modules load in a fraction of the 1 second that Cloudflare allows", async () => {

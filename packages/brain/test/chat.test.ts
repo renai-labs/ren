@@ -8,7 +8,20 @@ import { Session } from "@ren/schema/session"
 import { SessionCatalog } from "@ren/schema/session/catalog"
 import type { SessionEvent } from "@ren/schema/session/event"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Effect, Exit, Layer, Logger, Predicate, Queue, Ref, type Scope, Stream, Struct } from "effect"
+import {
+  DateTime,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Option,
+  Predicate,
+  Queue,
+  Ref,
+  type Scope,
+  Stream,
+  Struct,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { HttpApi } from "effect/http-api"
 import { Chat } from "../src/chat.js"
@@ -89,6 +102,33 @@ test("a prompt streams the turn as it happens, and the reads show the same turn 
         claude: null,
         files: [],
       })
+    }),
+  ))
+
+test("the chat says that Claude did not start and when Ren tries again; a retry and another model end the wait", () =>
+  live(
+    Effect.gen(function* () {
+      const retryAt = DateTime.makeUnsafe("2026-12-30T12:00:00.000Z")
+      const failure = yield* Ref.make(Option.some({ reason: "The container for Claude did not start", retryAt }))
+      const retries = yield* Ref.make(0)
+      const brain = yield* BrainTest.make({
+        claude: {
+          failure: Ref.get(failure),
+          retry: Ref.update(retries, (count) => count + 1).pipe(Effect.andThen(Ref.set(failure, Option.none()))),
+        },
+      })
+      yield* brain.start()
+      const params = { sessionID: brain.id }
+      expect((yield* brain.chat.session["session.live"]({ params })).claude).toEqual({
+        reason: "The container for Claude did not start",
+        retryAt,
+      })
+      expect((yield* brain.chat.session["session.retryClaude"]({ params })).claude).toBeNull()
+      yield* brain.chat.session["session.model.switch"]({
+        params,
+        payload: { model: { providerID: "stub", id: "stub-other" } },
+      })
+      expect(yield* Ref.get(retries)).toBe(2)
     }),
   ))
 

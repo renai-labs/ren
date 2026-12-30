@@ -252,6 +252,20 @@ export const SessionGroup = HttpApiGroup.make("session")
     ),
   )
   .add(
+    HttpApiEndpoint.post("session.retryClaude", "/chat/session/:sessionID/live/retry", {
+      params,
+      success: SessionState.Live,
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "session.retryClaude",
+        summary: "Start Claude again",
+        description:
+          "Start Claude again now, when `claude` of the session’s state says that it did not start. It changes nothing when Claude runs.",
+      }),
+    ),
+  )
+  .add(
     HttpApiEndpoint.get("session.children", "/chat/session/:sessionID/children", {
       params,
       success: Schema.Array(SessionInfo.Info),
