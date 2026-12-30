@@ -5,9 +5,9 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import type { Brain } from "@ren/schema/brain"
 import { Drive } from "@ren/schema/drive"
 import { Clock, Deferred, Duration, Effect, Exit, Option, Predicate, Queue, Schema, Semaphore, Stream } from "effect"
-import { constants, lstatSync, mkdirSync, rmSync } from "node:fs"
+import { constants, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { copyFile, mkdir, open, readdir, rename, rm, rmdir, stat } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { DriveDisk } from "./disk.js"
 import { DriveTransfer } from "./transfer.js"
 
@@ -29,10 +29,16 @@ const firstRetry = Duration.seconds(30)
 
 const longestRetry = Duration.minutes(10)
 
+const sameHere = "This device takes it for the same file as another one, because only upper and lower case differ."
+
 const tooLarge = "The file is larger than 100 MiB, which is the most that the drive takes."
+
+// oxlint-disable-next-line ren/no-comments -- What the executor knows about the folder is written at most this often. Without the last entries it knows the files again by their bytes.
+const saveEvery = Duration.seconds(5)
 
 const Entry = Schema.Struct({
   path: Schema.String,
+  onDisk: Schema.String,
   tag: Schema.String,
   sha256: Schema.String,
   signature: DriveDisk.Signature,
@@ -46,12 +52,12 @@ const State = Schema.fromJsonString(
     access: Drive.Access,
     usedAt: Schema.Number,
     entries: Schema.Array(Entry),
-    replaced: Schema.Array(
-      Schema.Struct({ id: Schema.String, path: Schema.String, sha256: Schema.String, at: Schema.Number }),
-    ),
   }),
 )
-type Replaced = (typeof State.Type)["replaced"][number]
+
+const Replaced = Schema.Struct({ id: Schema.String, path: Schema.String, sha256: Schema.String, at: Schema.Number })
+type Replaced = typeof Replaced.Type
+const ReplacedText = Schema.fromJsonString(Replaced)
 
 export const stateFile = `${DriveDisk.own}/state.json`
 
@@ -98,20 +104,19 @@ interface List {
 }
 
 const conflictName = (path: string, isTaken: (path: string) => boolean) => {
-  const slash = path.lastIndexOf("/") + 1
-  const dot = path.lastIndexOf(".")
-  const at = dot > slash ? dot : path.length
-  const nameOf = (count: number) =>
-    `${path.slice(0, at)} (kept on this device${count > 1 ? ` ${count}` : ""})${path.slice(at)}`
+  const nameOf = (count: number) => Drive.markedPath(path, ` (kept on this device${count > 1 ? ` ${count}` : ""})`)
   const next = (count: number): string => (isTaken(nameOf(count)) ? next(count + 1) : nameOf(count))
   return next(1)
 }
+
+const unsaved = "-unsaved"
 
 export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref, options: Options) {
   const fail = (cause: unknown) =>
     new HandApi.FileSystemError({ path: root, message: cause instanceof Error ? cause.message : String(cause) })
   const attempt = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: fail })
   const own = (name: string) => join(root, DriveDisk.own, name)
+  const unreadable = (error: { readonly message: string }) => error.message.replaceAll(`${root}/`, "")
   const makeFolders = attempt(async () => {
     await mkdir(root, { recursive: true, mode: 0o700 })
     await Promise.all(["incoming", "replaced", "removed"].map((name) => mkdir(own(name), { recursive: true })))
@@ -133,11 +138,30 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       onSome: (state) => state.entries.map((entry) => [keyOf(entry.path), entry]),
     }),
   )
+  // oxlint-disable-next-line ren/no-comments -- Old versions of files, each with a note beside it. One without a note is from an executor that stopped at that moment.
   const replaced = new Map<string, Replaced>(
-    Option.match(stored, { onNone: () => [], onSome: (state) => state.replaced.map((each) => [each.id, each]) }),
+    yield* attempt(async () => {
+      const names = await readdir(own("replaced"))
+      return Promise.all(
+        names
+          .filter((name) => !name.endsWith(".json"))
+          .map(async (id): Promise<[string, Replaced]> => {
+            const text = await Bun.file(own(`replaced/${id}.json`))
+              .text()
+              .catch(() => "")
+            const note = Option.getOrElse(Schema.decodeUnknownOption(ReplacedText)(text), () => ({
+              id,
+              path: `recovered-${id.slice(0, 8)}`,
+              sha256: "",
+              at: 0,
+            }))
+            return [id, note]
+          }),
+      )
+    }),
   )
   const wants = new Map<string, Want>()
-  const problems = new Map<string, string>()
+  const problems = new Map<string, { readonly path: string; readonly message: string }>()
   const seen = new Map<string, { readonly signature: DriveDisk.Signature; readonly at: number }>()
   const waiters = new Map<string, Deferred.Deferred<void, HandApi.FileNotFoundError | DriveApi.TransferFailedError>>()
   const readers: Array<Reader> = []
@@ -150,6 +174,9 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   const leftOut = new Map<string, string>()
   // oxlint-disable-next-line ren/no-comments -- Changed files that are not saved, such as one that Ren refused. They wait for their next change or the next list.
   const passedOver = new Map<string, DriveDisk.Signature>()
+  // oxlint-disable-next-line ren/no-comments -- Names that two files of this folder share. None of the two is saved or replaced.
+  const shared = new Map<string, string>()
+  const written = { at: 0 }
   const current: { list: List | undefined; access: Drive.Access; isDirty: boolean } = {
     list: undefined,
     access: Option.match(stored, { onNone: () => "read", onSome: (state) => state.access }),
@@ -165,7 +192,6 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       access: current.access,
       usedAt: yield* Clock.currentTimeMillis,
       entries: [...entries.values()],
-      replaced: [...replaced.values()],
     })
     yield* attempt(async () => {
       const next = own("state.json.next")
@@ -174,14 +200,20 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       await handle.sync()
       await rename(next, join(root, stateFile))
     })
+    written.at = yield* Clock.currentTimeMillis
+  })
+
+  const saveSometimes = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    if (current.isDirty && now - written.at >= Duration.toMillis(saveEvery)) yield* save
   })
 
   const publish = (event: DriveApi.Event) =>
     Effect.forEach(readers, (reader) => Queue.offer(reader.events, event), { discard: true })
 
   const problem = Effect.fnUntraced(function* (path: string, message: string) {
-    if (problems.get(keyOf(path)) === message) return
-    problems.set(keyOf(path), message)
+    if (problems.get(keyOf(path))?.message === message) return
+    problems.set(keyOf(path), { path, message })
     yield* publish({ type: "failed", path, message })
   })
 
@@ -241,27 +273,35 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   }
   const sizeOf = (want: Want) => (want.type === "upload" ? want.digest.signature.sizeBytes : want.sizeBytes)
 
+  // oxlint-disable-next-line ren/no-comments -- Only the first files matter now. A sort of all files for each one that arrives takes minutes in a large drive.
+  const keepFirst = (first: Array<Want>, want: Want) => {
+    const at = first.findIndex((other) => (rank(want) - rank(other) || sizeOf(want) - sizeOf(other)) < 0)
+    if (at === -1) first.push(want)
+    else first.splice(at, 0, want)
+    if (!want.isWaitedFor && first.length > DriveApi.maxAtOnce) first.pop()
+  }
+
   // oxlint-disable-next-line ren/no-comments -- Gives the next files to the brains that listen. What somebody waits for goes first, then uploads, then the copy with its small files first.
   const pump = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    for (const want of wants.values())
+    const last = readers.at(-1)
+    const urgent: Array<Want> = []
+    const others: Array<Want> = []
+    const busy = { count: 0 }
+    for (const want of wants.values()) {
       if (want.offered && !want.isRunning && now - want.offered.at > Duration.toMillis(answerWithin)) {
         want.tries += 1
         want.offered = undefined
         want.notBefore =
           now + Math.min(Duration.toMillis(firstRetry) * 2 ** want.tries, Duration.toMillis(longestRetry))
       }
-    const last = readers.at(-1)
+      if (want.offered || want.isRunning) busy.count += want.isWaitedFor ? 0 : 1
+      else if (want.notBefore <= now) keepFirst(want.isWaitedFor ? urgent : others, want)
+    }
     if (!last) return
     const newest = new Map(readers.map((reader) => [reader.brain, reader]))
-    const busy = [...wants.values()].filter((want) => want.offered && !want.isWaitedFor).length
-    const next = [...wants.values()]
-      .filter((want) => !want.offered && !want.isRunning && want.notBefore <= now)
-      .toSorted((left, right) => rank(left) - rank(right) || sizeOf(left) - sizeOf(right))
-    const urgent = next.filter((want) => want.isWaitedFor)
-    const others = next.filter((want) => !want.isWaitedFor).slice(0, Math.max(0, DriveApi.maxAtOnce - busy))
     yield* Effect.forEach(
-      [...urgent, ...others],
+      [...urgent, ...others.slice(0, Math.max(0, DriveApi.maxAtOnce - busy.count))],
       (want) => {
         const to = (want.askedBy && newest.get(want.askedBy)) ?? last
         want.offered = { to, at: now }
@@ -271,7 +311,13 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     )
   })
 
-  const locate = (path: string) => entries.get(keyOf(path))?.path ?? path
+  const isTaken = (path: string) => Boolean(lstatSync(join(root, path), { throwIfNoEntry: false }))
+
+  // oxlint-disable-next-line ren/no-comments -- Call it inside an effect: it reads the disk, and it throws when two files share the name.
+  const locate = (path: string) => {
+    const known = entries.get(keyOf(path))?.onDisk
+    return known && isTaken(known) ? known : DriveDisk.locate(root, path, keyOf)
+  }
 
   // oxlint-disable-next-line ren/no-comments -- True when nobody changed the file for a moment. A file that a program still writes waits.
   const isSettled = (key: string, signature: DriveDisk.Signature, now: number) => {
@@ -287,32 +333,31 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     if (want?.type === "upload" && !want.isRunning) wants.delete(key)
   }
 
-  const readDigest = (file: DriveDisk.Found) =>
-    attempt(async () => {
-      const digest = DriveDisk.digest(join(root, file.onDisk))
-      return Option.fromNullishOr(
-        await digest.catch((cause: unknown) => {
-          if (DriveDisk.codeOf(cause) === "ENOENT") return null
-          throw cause
-        }),
-      )
-    }).pipe(Effect.catch((error) => Effect.as(problem(file.path, error.message), Option.none())))
+  // oxlint-disable-next-line ren/no-comments -- Null: the file is gone. `changed`: a program writes to it now, so the next look comes soon.
+  const digestOf = async (file: string) => {
+    const digest = DriveDisk.digest(file).then((found) => found ?? ("changed" as const))
+    return digest.catch((cause: unknown) => {
+      if (DriveDisk.codeOf(cause) === "ENOENT") return null
+      throw cause
+    })
+  }
 
   // oxlint-disable-next-line ren/no-comments -- What the bytes of a changed file mean: a version that is known, the one of the drive, or a new one that must be saved.
-  const isKnown = (key: string, digest: DriveDisk.Digest) => {
+  const isKnown = (key: string, file: DriveDisk.Found, digest: DriveDisk.Digest) => {
     const entry = entries.get(key)
     if (entry?.sha256 !== digest.sha256) return false
-    entries.set(key, { ...entry, signature: digest.signature })
+    entries.set(key, { ...entry, onDisk: file.onDisk, signature: digest.signature })
     current.isDirty = true
     forgetUpload(key)
     return true
   }
 
-  const isInDrive = (key: string, digest: DriveDisk.Digest) => {
+  const isInDrive = (key: string, file: DriveDisk.Found, digest: DriveDisk.Digest) => {
     const listed = current.list?.files.get(key)
     if (listed?.tag !== digest.md5) return false
     entries.set(key, {
       path: listed.path,
+      onDisk: file.onDisk,
       tag: listed.tag,
       sha256: digest.sha256,
       signature: digest.signature,
@@ -324,7 +369,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   }
 
   const judge = (key: string, file: DriveDisk.Found, digest: DriveDisk.Digest) => {
-    if (isKnown(key, digest) || isInDrive(key, digest)) return
+    if (isKnown(key, file, digest) || isInDrive(key, file, digest)) return
     const listed = current.list?.files.get(key)
     const want = wants.get(key)
     if (current.access === "read") {
@@ -349,6 +394,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   const look = Effect.fnUntraced(function* (key: string, file: DriveDisk.Found, now: number) {
     const entry = entries.get(key)
     if (entry && DriveDisk.isSame(entry.signature, file.signature)) {
+      if (entry.onDisk !== file.onDisk) entries.set(key, { ...entry, onDisk: file.onDisk })
       forgetUpload(key)
       return false
     }
@@ -358,9 +404,11 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       yield* problem(file.path, tooLarge)
       return false
     }
-    const digest = yield* readDigest(file)
-    if (Option.isNone(digest)) return true
-    judge(key, file, digest.value)
+    const digest = yield* attempt(() => digestOf(join(root, file.onDisk))).pipe(
+      Effect.catch((error) => Effect.as(problem(file.path, unreadable(error)), null)),
+    )
+    if (!digest || digest === "changed") return digest === "changed"
+    judge(key, file, digest)
     return false
   })
 
@@ -370,26 +418,27 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     const found = yield* attempt(() => DriveDisk.walk(root))
     yield* Effect.forEach(
       found.left.flatMap((each) =>
-        Option.toArray(Schema.decodeUnknownOption(Drive.Path)(each.name)).map((path) => ({
-          path,
-          reason: each.reason,
-        })),
+        Option.toArray(Schema.decodeUnknownOption(Drive.Path)(each.name.replaceAll(/\p{Cc}/gu, "\uFFFD"))).map(
+          (path) => ({
+            path,
+            reason: each.reason,
+          }),
+        ),
       ),
       (each) => problem(each.path, each.reason),
       { discard: true },
     )
+    const all = Map.groupBy(found.files, (file) => keyOf(file.path))
     const there = new Map<string, DriveDisk.Found>()
-    yield* Effect.forEach(
-      found.files.filter((file) => !DriveDisk.isReserved(file.path)),
-      (file) => {
-        const key = keyOf(file.path)
-        if (there.has(key))
-          return problem(file.path, "Another file in this folder has the same name, written with other characters.")
-        there.set(key, file)
-        return Effect.void
-      },
-      { discard: true },
-    )
+    shared.clear()
+    for (const [key, files] of all) {
+      const file = files.at(0)
+      if (file && files.length === 1) there.set(key, file)
+      else if (file) {
+        shared.set(key, file.path)
+        yield* problem(file.path, DriveDisk.sameName)
+      }
+    }
     const again = yield* Effect.forEach(there, ([key, file]) => look(key, file, now))
     for (const key of wants.keys()) if (!there.has(key)) forgetUpload(key)
     for (const key of seen.keys()) if (!there.has(key)) seen.delete(key)
@@ -397,25 +446,48 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   })
 
   // oxlint-disable-next-line ren/no-comments -- A program can write to the old version of a file while a new one takes its place. That change gets its own file.
+  const isInside = (path: string) => {
+    try {
+      DriveDisk.checkParents(root, path)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const rescueOne = async (each: Replaced) => {
+    const file = own(`replaced/${each.id}`)
+    const digest = await digestOf(file)
+    // oxlint-disable-next-line ren/no-comments -- A program writes to it now. The next look tries again.
+    if (digest === "changed") return
+    if (digest && digest.sha256 !== each.sha256) {
+      const to = conflictName(isInside(each.path) ? each.path : basename(each.path), isTaken)
+      DriveDisk.makeParents(root, to)
+      DriveDisk.moveToFree(file, join(root, to))
+    } else if (digest) {
+      const present = DriveDisk.statOf(file)
+      if (present && !DriveDisk.isSame(present, digest.signature)) return
+      rmSync(file, { force: true })
+    }
+    rmSync(own(`replaced/${each.id}.json`), { force: true })
+    replaced.delete(each.id)
+  }
+
+  // oxlint-disable-next-line ren/no-comments -- Puts a new version in the place of a file. The old one stays for a moment, because a program can still write to it.
+  const replaceWith = (incoming: string, onDisk: string, sha256: string, at: number) => {
+    const id = crypto.randomUUID()
+    const note = { id, path: onDisk, sha256, at }
+    writeFileSync(own(`replaced/${id}.json`), Schema.encodeSync(ReplacedText)(note), { mode: 0o600 })
+    DriveDisk.replace(incoming, join(root, onDisk), own(`replaced/${id}`))
+    replaced.set(id, note)
+  }
+
   const rescue = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const due = [...replaced.values()].filter((each) => now - each.at >= Duration.toMillis(keepReplacedFor))
     yield* Effect.forEach(
       due,
-      (each) =>
-        attempt(async () => {
-          const file = own(`replaced/${each.id}`)
-          const digest = await DriveDisk.digest(file).catch(() => undefined)
-          if (digest && digest.sha256 !== each.sha256) {
-            const to = conflictName(each.path, (path) =>
-              Boolean(lstatSync(join(root, path), { throwIfNoEntry: false })),
-            )
-            DriveDisk.makeParents(root, to)
-            DriveDisk.moveToFree(file, join(root, to))
-          } else if (digest) await rm(file, { force: true })
-          replaced.delete(each.id)
-          current.isDirty = true
-        }),
+      (each) => attempt(() => rescueOne(each)).pipe(Effect.catch((error) => problem(each.path, unreadable(error)))),
       { discard: true },
     )
   })
@@ -426,7 +498,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       const folders = await readdir(own("removed"))
       await Promise.all(
         folders
-          .filter((name) => now - Number(name) > Duration.toMillis(removedFor))
+          .filter((name) => now - Number.parseInt(name, 10) > Duration.toMillis(removedFor))
           .map((name) => rm(own(`removed/${name}`), { recursive: true, force: true })),
       )
     })
@@ -436,11 +508,16 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     const list = current.list
     if (!list) return Effect.void
     const lines = [...list.files].map(([key, file]) => {
-      const reason = problems.get(key)
+      const reason = problems.get(key)?.message
       if (reason) return `${file.path}\t${reason}`
       return entries.has(key) ? file.path : `${file.path}\tnot copied to this device yet`
     })
-    const others = [...leftOut].map(([path, reason]) => `${path}\t${reason}`)
+    const others = [
+      ...[...leftOut].map(([path, reason]) => `${path}\t${reason}`),
+      ...[...problems].flatMap(([key, each]) =>
+        list.files.has(key) || leftOut.has(each.path) ? [] : [`${each.path}\tonly on this device: ${each.message}`],
+      ),
+    ]
     return attempt(async () => {
       const next = own("names.next")
       await Bun.write(next, `${[...lines, ...others].toSorted().join("\n")}\n`)
@@ -448,26 +525,29 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     })
   })
 
-  const setAside = (key: string, onDisk: string, at: number) =>
+  const setAside = (key: string, onDisk: string, name: string) =>
     attempt(async () => {
-      const to = own(`removed/${at}/${onDisk}`)
+      DriveDisk.checkParents(root, onDisk)
+      const to = own(`removed/${name}/${onDisk}`)
       await mkdir(dirname(to), { recursive: true })
       await rename(join(root, onDisk), to)
       entries.delete(key)
       current.isDirty = true
     })
 
+  // oxlint-disable-next-line ren/no-comments -- True for a file of the drive that must come to this device.
+  const isNewer = (list: List, file: DriveApi.File, found: DriveDisk.Found | undefined) => {
+    const key = keyOf(file.path)
+    if (shared.has(key)) return false
+    if (!found) return list.isCopied
+    const entry = entries.get(key)
+    if (entry?.tag === file.tag) return false
+    const isClean = entry && DriveDisk.isSame(entry.signature, found.signature)
+    return isClean || list.access === "read"
+  }
+
   const reconcile = Effect.fnUntraced(function* (list: List, there: ReadonlyMap<string, DriveDisk.Found>) {
-    for (const [key, file] of list.files) {
-      const found = there.get(key)
-      const entry = entries.get(key)
-      const isClean = found && entry && DriveDisk.isSame(entry.signature, found.signature)
-      if (!found) {
-        if (list.isCopied) wantDownload(file)
-      } else if (isClean) {
-        if (entry.tag !== file.tag) wantDownload(file)
-      } else if (list.access === "read" && entry?.tag !== file.tag) wantDownload(file)
-    }
+    for (const [key, file] of list.files) if (isNewer(list, file, there.get(key))) wantDownload(file)
     // oxlint-disable-next-line ren/no-comments -- An empty list can be a fault of the storage. A full folder never follows it.
     if (list.files.size === 0) return
     const gone = [...entries].filter(([key, entry]) => {
@@ -480,15 +560,20 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       )
     })
     const at = yield* Clock.currentTimeMillis
-    yield* Effect.forEach(gone, ([key, entry]) => setAside(key, there.get(key)?.onDisk ?? entry.path, at), {
-      discard: true,
-    })
+    yield* Effect.forEach(
+      gone,
+      ([key, entry]) =>
+        setAside(key, there.get(key)?.onDisk ?? entry.onDisk, String(at)).pipe(
+          Effect.catch((error) => problem(entry.path, unreadable(error))),
+        ),
+      { discard: true },
+    )
   })
 
   const check = Effect.gen(function* () {
     const result = yield* scan
     yield* rescue
-    if (current.isDirty) yield* save
+    yield* saveSometimes
     yield* pump
     return result.isAgain || replaced.size > 0
   }).pipe(lock.withPermits(1))
@@ -504,8 +589,8 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       if (want.type === "download" && !want.isRunning && !want.offered && !want.isWaitedFor) wants.delete(key)
     const result = yield* scan
     yield* reconcile(list, result.files)
-    yield* forgetOld
-    yield* writeNames
+    yield* Effect.ignore(forgetOld)
+    yield* Effect.ignore(writeNames)
     yield* save
     yield* pump
   }, lock.withPermits(1))
@@ -516,8 +601,6 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     current.isDirty = true
   })
 
-  const isTaken = (path: string) => Boolean(lstatSync(join(root, path), { throwIfNoEntry: false }))
-
   // oxlint-disable-next-line ren/no-comments -- Gives a whole file its name. A version on this device that the drive does not have is never replaced.
   const place = Effect.fnUntraced(function* (
     path: string,
@@ -526,21 +609,35 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     const key = keyOf(path)
     const now = yield* Clock.currentTimeMillis
     const refused = DriveTransfer.failed(path, "The file could not be put in its folder.")
-    const onDisk = locate(path)
+    const { onDisk, before } = yield* Effect.try({
+      try: () => {
+        const onDisk = locate(path)
+        DriveDisk.makeParents(root, onDisk)
+        return { onDisk, before: DriveDisk.statOf(join(root, onDisk)) }
+      },
+      catch: refused,
+    })
     const target = join(root, onDisk)
-    const before = yield* Effect.try({ try: () => DriveDisk.statOf(target), catch: refused })
     const entry = entries.get(key)
     if (before && !(entry && DriveDisk.isSame(entry.signature, before))) {
       const digest = yield* Effect.tryPromise({ try: () => DriveDisk.digest(target), catch: refused })
       if (digest?.sha256 === file.sha256) {
         yield* Effect.promise(() => rm(file.file, { force: true }))
-        entries.set(key, { path, tag: file.tag, sha256: file.sha256, signature: digest.signature, savedAt: now })
+        entries.set(key, {
+          path,
+          onDisk,
+          tag: file.tag,
+          sha256: file.sha256,
+          signature: digest.signature,
+          savedAt: now,
+        })
         return
       }
       if (current.access === "read")
         yield* Effect.try({
           try: () => {
             const kept = conflictName(onDisk, isTaken)
+            DriveDisk.checkParents(root, onDisk)
             DriveDisk.moveToFree(target, join(root, kept))
           },
           catch: refused,
@@ -553,24 +650,21 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
         })
       else if (entry) entries.set(key, { ...entry, signature: digest.signature })
     }
-    const id = crypto.randomUUID()
     yield* Effect.try({
       try: () => {
         DriveDisk.makeParents(root, onDisk)
         const known = entries.get(key)
         const present = DriveDisk.statOf(target)
         if (!present) DriveDisk.moveToFree(file.file, target)
-        else if (known && DriveDisk.isSame(known.signature, present)) {
-          replaced.set(id, { id, path: onDisk, sha256: known.sha256, at: now })
-          DriveDisk.replace(file.file, target, own(`replaced/${id}`))
-        } else
+        else if (known && DriveDisk.isSame(known.signature, present)) replaceWith(file.file, onDisk, known.sha256, now)
+        else
           throw new DriveApi.TransferFailedError({
             path,
             reason: "changed",
             message: "The file changed on this device, so the version of the drive did not replace it.",
           })
         const signature = DriveDisk.statOf(target)
-        if (signature) entries.set(key, { path, tag: file.tag, sha256: file.sha256, signature, savedAt: now })
+        if (signature) entries.set(key, { path, onDisk, tag: file.tag, sha256: file.sha256, signature, savedAt: now })
       },
       catch: refused,
     })
@@ -582,30 +676,30 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     const now = yield* Clock.currentTimeMillis
     const saved = { tag, sha256: want.digest.sha256, savedAt: now }
     yield* finish(key, want)
-    if (!saveAs || keyOf(saveAs) === key) {
-      entries.set(key, { ...saved, path: want.path, signature: want.digest.signature })
-      yield* publish({ type: "saved", path: want.path })
-      return
-    }
-    entries.delete(key)
-    yield* Effect.try({
-      try: () => {
-        const from = join(root, want.onDisk)
-        const present = DriveDisk.statOf(from)
-        if (!present) return
-        DriveDisk.makeParents(root, saveAs)
-        DriveDisk.moveToFree(from, join(root, saveAs))
-        const signature = DriveDisk.statOf(join(root, saveAs))
-        // oxlint-disable-next-line ren/no-comments -- A change since the upload stays visible as a change, because the hash is the one of the upload.
-        if (signature)
-          entries.set(keyOf(saveAs), {
-            ...saved,
-            path: saveAs,
-            signature: DriveDisk.isSame(present, want.digest.signature) ? signature : want.digest.signature,
-          })
-      },
-      catch: DriveTransfer.failed(want.path, "The file could not get its new name."),
-    })
+    entries.set(key, { ...saved, path: want.path, onDisk: want.onDisk, signature: want.digest.signature })
+    if (!saveAs || keyOf(saveAs) === key) return yield* publish({ type: "saved", path: want.path })
+    // oxlint-disable-next-line ren/no-comments -- If the new name is taken here, the file keeps its old one until the version of the other person replaces it. The drive has both already.
+    const moved = yield* Effect.try(() => {
+      const from = join(root, want.onDisk)
+      DriveDisk.checkParents(root, want.onDisk)
+      const present = DriveDisk.statOf(from)
+      const to = locate(saveAs)
+      if (!present || isTaken(to)) return false
+      DriveDisk.makeParents(root, to)
+      DriveDisk.moveToFree(from, join(root, to))
+      const signature = DriveDisk.statOf(join(root, to))
+      if (!signature) return false
+      // oxlint-disable-next-line ren/no-comments -- A change since the upload stays visible as a change, because the hash is the one of the upload.
+      const isUnchanged = DriveDisk.isSame(present, want.digest.signature)
+      entries.set(keyOf(saveAs), {
+        ...saved,
+        path: saveAs,
+        onDisk: to,
+        signature: isUnchanged ? signature : want.digest.signature,
+      })
+      return true
+    }).pipe(Effect.orElseSucceed(() => false))
+    if (moved) entries.delete(key)
     yield* publish({ type: "saved", path: saveAs })
     const listed = current.list?.files.get(key)
     wantDownload(listed ?? { path: want.path, sizeBytes: 0, tag: "" })
@@ -682,9 +776,18 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
             want.offered = undefined
           }),
         ),
-        Effect.ensuring(Effect.ignore(check)),
+        Effect.ensuring(Effect.ignore(Effect.andThen(saveSometimes, pump).pipe(lock.withPermits(1)))),
       )
     })
+
+  const forget = (key: string) => {
+    entries.delete(key)
+    wants.delete(key)
+    if (!current.list) return
+    const files = new Map(current.list.files)
+    files.delete(key)
+    current.list = { ...current.list, files }
+  }
 
   const answer = Effect.fnUntraced(function* (path: string, given: DriveApi.Answer) {
     yield* Effect.gen(function* () {
@@ -698,9 +801,10 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
         yield* problem(path, given.message)
         yield* settleWaiter(key, Exit.fail(error))
       } else if (want.type === "upload" && want.digest.sha256 === given.sha256)
-        yield* uploaded(want, given.tag, given.saveAs).pipe(Effect.ignore)
+        yield* uploaded(want, given.tag, given.saveAs)
+      yield* Effect.ignore(saveSometimes)
+      yield* pump
     }).pipe(lock.withPermits(1))
-    yield* Effect.ignore(check)
   })
 
   return {
@@ -720,18 +824,13 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       if (!Predicate.isNumber(list.last) || list.files.size <= list.last) return
       pages.delete(input.listId)
       const files = new Map<string, DriveApi.File>()
-      const others: Array<string> = []
-      for (const file of [...list.files.values()].flat().toSorted((left, right) => (left.path < right.path ? -1 : 1))) {
-        if (DriveDisk.isReserved(file.path)) continue
-        if (files.has(keyOf(file.path))) others.push(file.path)
-        else files.set(keyOf(file.path), file)
-      }
       leftOut.clear()
-      for (const path of others)
-        leftOut.set(
-          path,
-          "This device takes it for the same file as another one, because only upper and lower case differ.",
-        )
+      for (const file of [...list.files.values()].flat().toSorted((left, right) => (left.path < right.path ? -1 : 1))) {
+        const key = keyOf(file.path)
+        if (DriveDisk.isKeptOut(file.path)) leftOut.set(file.path, DriveDisk.keptOut)
+        else if (files.has(key)) leftOut.set(file.path, sameHere)
+        else files.set(key, file)
+      }
       yield* opened({ access: input.access, isCopied: input.isCopied, startedAt: list.at, files })
       yield* Effect.forEach(leftOut, ([path, message]) => publish({ type: "failed", path, message }), { discard: true })
     }),
@@ -745,6 +844,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
               readers.push(reader)
               // oxlint-disable-next-line ren/no-comments -- A brain opens the drive before it listens.
               for (const [path, message] of leftOut) Queue.offerUnsafe(events, { type: "failed", path, message })
+              for (const each of problems.values()) Queue.offerUnsafe(events, { type: "failed", ...each })
             }).pipe(Effect.andThen(pump), lock.withPermits(1)),
             () =>
               Effect.sync(() => {
@@ -761,9 +861,10 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     fetch: Effect.fnUntraced(function* (brain: Brain.ID, path: string) {
       const waiter = yield* Effect.gen(function* () {
         const key = keyOf(path)
-        const onDisk = locate(path)
+        const reason = leftOut.get(path)
+        if (reason) return yield* new DriveApi.TransferFailedError({ path, reason: "failed", message: reason })
         const present = yield* Effect.try({
-          try: () => DriveDisk.statOf(join(root, onDisk)),
+          try: () => DriveDisk.statOf(join(root, locate(path))),
           catch: DriveTransfer.failed(path, "The file cannot be read."),
         })
         if (present) return Option.none()
@@ -790,23 +891,21 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
         return yield* new HandApi.WrongKindError({ path: from, actual: found.isDirectory() ? "directory" : "other" })
       if (found.size > Drive.maxFileBytes)
         return yield* new HandApi.FileTooLargeError({ path: from, sizeBytes: found.size, maxBytes: Drive.maxFileBytes })
-      if (DriveDisk.isReserved(path)) return yield* fail(new Error(`${path} is a name that Ren uses itself.`))
+      if (DriveDisk.isKeptOut(path)) return yield* fail(new Error(`${path}: ${DriveDisk.keptOut}`))
       const incoming = own(`incoming/${crypto.randomUUID()}`)
       yield* attempt(() => copyFile(from, incoming, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)).pipe(
         Effect.andThen(
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
-            const onDisk = locate(path)
-            yield* Effect.try({
+            const onDisk = yield* Effect.try({
               try: () => {
+                const onDisk = locate(path)
                 DriveDisk.makeParents(root, onDisk)
-                const target = join(root, onDisk)
-                if (!DriveDisk.statOf(target)) return DriveDisk.moveToFree(incoming, target)
-                const id = crypto.randomUUID()
+                if (!DriveDisk.statOf(join(root, onDisk))) DriveDisk.moveToFree(incoming, join(root, onDisk))
                 // oxlint-disable-next-line ren/no-comments -- The agent shows a new version of its own file. Only a version that somebody else wrote there gets a copy.
-                const known = shown.get(keyOf(path)) ?? entries.get(keyOf(path))?.sha256 ?? ""
-                replaced.set(id, { id, path: onDisk, sha256: known, at: now })
-                DriveDisk.replace(incoming, target, own(`replaced/${id}`))
+                else
+                  replaceWith(incoming, onDisk, shown.get(keyOf(path)) ?? entries.get(keyOf(path))?.sha256 ?? "", now)
+                return onDisk
               },
               catch: fail,
             })
@@ -830,29 +929,35 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
           reason: "changed",
           message: `${path} is copied at this moment. Try again in some seconds.`,
         })
-      const onDisk = locate(path)
-      const isHere = yield* attempt(async () => {
-        if (!DriveDisk.statOf(join(root, onDisk))) return false
-        DriveDisk.makeParents(root, onDisk)
-        return true
+      if (DriveDisk.isKeptOut(path)) return { wasHere: false, tag: null }
+      const entry = entries.get(key)
+      const here = yield* attempt(async () => {
+        const onDisk = locate(path)
+        DriveDisk.checkParents(root, onDisk)
+        return { onDisk, signature: DriveDisk.statOf(join(root, onDisk)) }
       })
-      if (isHere) yield* setAside(key, onDisk, yield* Clock.currentTimeMillis)
-      entries.delete(key)
-      wants.delete(key)
-      if (current.list)
-        current.list = { ...current.list, files: new Map([...current.list.files].filter(([each]) => each !== key)) }
+      const tag = entry?.tag ?? current.list?.files.get(key)?.tag ?? null
+      const now = yield* Clock.currentTimeMillis
+      if (here.signature) {
+        const isSaved = entry && DriveDisk.isSame(entry.signature, here.signature)
+        yield* setAside(key, here.onDisk, `${now}${isSaved ? "" : unsaved}`)
+      }
+      forget(key)
       yield* save
-      return { wasHere: isHere }
+      return { wasHere: Boolean(here.signature), tag }
     }, lock.withPermits(1)),
     waiting: Effect.gen(function* () {
       const result = yield* scan
-      if (current.isDirty) yield* save
+      yield* saveSometimes
       if (current.access === "read") return []
-      return [...result.files].flatMap(([key, file]) => {
+      const changed = [...result.files].flatMap(([key, file]) => {
         const entry = entries.get(key)
         return entry && DriveDisk.isSame(entry.signature, file.signature) ? [] : [file.path]
       })
+      return [...shared.values(), ...changed]
     }).pipe(lock.withPermits(1)),
+    // oxlint-disable-next-line ren/no-comments -- For an executor that stops.
+    flush: Effect.suspend(() => (current.isDirty ? save : Effect.void)).pipe(lock.withPermits(1)),
     // oxlint-disable-next-line ren/no-comments -- Takes the copy away. A file that the drive does not have yet stays, and so does what is known about it.
     close: Effect.gen(function* () {
       const found = yield* attempt(() => DriveDisk.walk(root))
@@ -875,30 +980,38 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
               left.files += 1
               return
             }
+            DriveDisk.checkParents(root, file.onDisk)
             rmSync(target)
             entries.delete(key)
           }),
         { discard: true },
       )
-      const unsaved = yield* attempt(async () => {
+      yield* Effect.ignore(forgetOld)
+      const hasUnsaved = yield* attempt(async () => {
+        const removed = await readdir(own("removed"))
         const kept = await Promise.all(
           [...replaced.values()].map(async (each) => {
-            const digest = await DriveDisk.digest(own(`replaced/${each.id}`)).catch(() => undefined)
-            return digest && digest.sha256 !== each.sha256
+            const digest = await digestOf(own(`replaced/${each.id}`)).catch(() => "changed" as const)
+            return digest && (digest === "changed" || digest.sha256 !== each.sha256)
           }),
         )
-        return kept.some(Boolean)
+        return kept.some(Boolean) || removed.some((name) => name.endsWith(unsaved))
       })
       wants.clear()
       current.list = undefined
       yield* attempt(async () => {
-        await rm(own("removed"), { recursive: true, force: true })
+        const removed = await readdir(own("removed"))
+        await Promise.all(
+          removed
+            .filter((name) => !name.endsWith(unsaved))
+            .map((name) => rm(own(`removed/${name}`), { recursive: true, force: true })),
+        )
         await rm(join(root, DriveDisk.list), { force: true })
         await removeEmpty(root)
-        if (left.files === 0 && !unsaved) await rm(root, { recursive: true, force: true })
+        if (left.files === 0 && !hasUnsaved) await rm(root, { recursive: true, force: true })
         else mkdirSync(own("removed"), { recursive: true })
       })
-      if (left.files > 0 || unsaved) yield* save
+      if (left.files > 0 || hasUnsaved) yield* save
     }).pipe(lock.withPermits(1)),
   }
 })

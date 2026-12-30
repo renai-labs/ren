@@ -38,7 +38,10 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- For a file that somebody deletes in the drive. The version of this device is kept for a while, because it can have changes that the drive never got.
   readonly remove: (
     input: DriveApi.Ref & { readonly path: string },
-  ) => Effect.Effect<{ readonly wasHere: boolean }, HandApi.FileSystemError | DriveApi.TransferFailedError>
+  ) => Effect.Effect<
+    { readonly wasHere: boolean; readonly tag: string | null },
+    HandApi.FileSystemError | DriveApi.TransferFailedError
+  >
   readonly waiting: Effect.Effect<ReadonlyArray<DriveApi.Ref & { readonly files: ReadonlyArray<string> }>>
   readonly close: (ref: DriveApi.Ref) => Effect.Effect<void, HandApi.FileSystemError>
   // oxlint-disable-next-line ren/no-comments -- Takes away the copy of each space that cannot use this device any more.
@@ -89,14 +92,17 @@ export const layer = (options: Options) =>
           (watcher) => Effect.sync(() => watcher.close()),
         ).pipe(Effect.ignoreCause)
         yield* Effect.gen(function* () {
-          const isAgain = yield* folder.check.pipe(
+          const [took, isAgain] = yield* folder.check.pipe(
             Effect.catch((error) =>
               Effect.logWarning(`The drive folder ${path} could not be read`, error).pipe(Effect.as(false)),
             ),
+            Effect.timed,
           )
-          yield* isAgain
-            ? Effect.sleep(lookSoon)
-            : changed.await.pipe(Effect.timeoutOption(lookEvery), Effect.andThen(changed.close))
+          // oxlint-disable-next-line ren/no-comments -- A look reads the whole folder. In a large one, where each file that arrives is a change, it must not run all the time.
+          const rest = Duration.min(Duration.times(took, 4), lookEvery)
+          if (isAgain) return yield* Effect.sleep(Duration.max(lookSoon, rest))
+          yield* changed.await.pipe(Effect.timeoutOption(lookEvery), Effect.andThen(Effect.sleep(rest)))
+          yield* changed.close
         }).pipe(Effect.forever)
       })
 
@@ -106,6 +112,7 @@ export const layer = (options: Options) =>
         if (opened) yield* Scope.close(opened.scope, Exit.void)
         const folder = yield* DriveFolder.make(path, ref, options)
         const scope = yield* Scope.fork(parent)
+        yield* Scope.addFinalizer(scope, Effect.ignore(folder.flush))
         yield* look(path, folder).pipe(Scope.provide(scope), Effect.withErrorReporting, Effect.forkIn(scope))
         folders.set(nameOf(ref), { folder, path, scope })
         return folder
@@ -168,7 +175,7 @@ export const layer = (options: Options) =>
 
       return Service.of({
         download: Effect.fnUntraced(function* (input) {
-          const incoming = `${input.path}.${crypto.randomUUID()}.incoming`
+          const incoming = join(dirname(input.path), `.${crypto.randomUUID()}.incoming`)
           yield* Effect.tryPromise({
             try: () => mkdir(dirname(input.path), { recursive: true }),
             catch: DriveTransfer.failed(input.path, "The folder of the file could not be made."),
@@ -222,7 +229,7 @@ export const layer = (options: Options) =>
           }),
         remove: (input) =>
           Option.match(found(input), {
-            onNone: () => Effect.succeed({ wasHere: false }),
+            onNone: () => Effect.succeed({ wasHere: false, tag: null }),
             onSome: (folder) => folder.remove(input.path),
           }),
         waiting: Effect.suspend(() =>

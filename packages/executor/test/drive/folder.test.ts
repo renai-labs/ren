@@ -1,125 +1,21 @@
 import { describe, expect, test } from "bun:test"
-import type { DriveApi } from "@ren/hand-api/drive-api"
 import { Brain } from "@ren/schema/brain"
 import { Space } from "@ren/schema/space"
-import { Duration, Effect, Fiber, Layer, Queue, Stream } from "effect"
+import { Duration, Effect, Fiber, Layer, Queue } from "effect"
 import { TestClock } from "effect/testing"
 import { closeSync, openSync, writeSync } from "node:fs"
-import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises"
+import { appendFile, readdir, rename, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { DriveDisk } from "../../src/drive/disk.js"
 import { DriveFolder } from "../../src/drive/folder.js"
+import { TestDrive } from "../lib/drive-folder.js"
 import { DriveStorage } from "../lib/drive-storage.js"
 import { testEffect } from "../lib/effect.js"
 
 const it = testEffect(Layer.empty)
 
-const brain = Brain.ID.create()
-
-const ref = { spaceId: Space.ID.create(), kind: "space" } as const
-
-const temporary = Effect.acquireRelease(
-  Effect.promise(() => mkdtemp(join(tmpdir(), "ren-drive-"))),
-  (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-)
-
-const setup = Effect.fnUntraced(function* (options: { readonly settleFor?: Duration.Duration } = {}) {
-  const root = join(yield* temporary, "drive")
-  const storage = yield* DriveStorage.make
-  const settings = { settleFor: options.settleFor ?? Duration.zero }
-  const folder = yield* DriveFolder.make(root, ref, settings)
-  return { root, storage, folder, restart: DriveFolder.make(root, ref, settings) }
-})
-
-type Setup = Effect.Success<ReturnType<typeof setup>>
-
-const open = (
-  it: Pick<Setup, "folder" | "storage">,
-  options: {
-    readonly access?: "read" | "write"
-    readonly isCopied?: boolean
-    readonly files?: ReadonlyArray<DriveApi.File>
-  } = {},
-) =>
-  it.folder.open({
-    ...ref,
-    folder: "/unused",
-    access: options.access ?? "write",
-    isCopied: options.isCopied ?? true,
-    listId: crypto.randomUUID(),
-    page: 0,
-    files: options.files ?? it.storage.list(),
-    isLast: true,
-  })
-
-const listen = Effect.fnUntraced(function* (folder: DriveFolder.Interface, reader = brain) {
-  const events = yield* Queue.unbounded<DriveApi.Event>()
-  const fiber = yield* folder.work(reader).pipe(
-    Stream.runForEach((event) => Queue.offer(events, event)),
-    Effect.forkScoped({ startImmediately: true }),
-  )
-  yield* folder.check
-  // oxlint-disable-next-line ren/no-comments -- An event goes from the folder through a stream to this queue. Nothing on that way waits for the system, so some turns are enough.
-  const arrived = Effect.yieldNow.pipe(Effect.repeat({ times: 50 }))
-  return {
-    events,
-    stop: Fiber.interrupt(fiber),
-    seen: Effect.andThen(
-      arrived,
-      Effect.map(Queue.clear(events), (all) => [...all]),
-    ),
-  }
-})
-
-// oxlint-disable-next-line ren/no-comments -- Does what a brain does with each event, until the folder wants nothing more.
-const work = Effect.fnUntraced(function* (it: Pick<Setup, "folder" | "storage">) {
-  const listener = yield* listen(it.folder)
-  const done: Array<DriveApi.Event> = []
-  const step = Effect.gen(function* () {
-    const events = yield* listener.seen
-    done.push(...events)
-    yield* Effect.forEach(
-      events,
-      (event) => {
-        if (event.type === "wantsDownload")
-          return Effect.exit(
-            it.folder.transfer({ path: event.path, direction: "download", link: it.storage.link(event.path) }),
-          )
-        if (event.type !== "wantsUpload") return Effect.void
-        return Effect.exit(
-          it.folder.transfer({
-            path: event.path,
-            direction: "upload",
-            ...it.storage.uploadLink(event.path, event.basedOn),
-          }),
-        )
-      },
-      { concurrency: "unbounded", discard: true },
-    )
-    return events.some((event) => event.type.startsWith("wants"))
-  })
-  yield* step.pipe(Effect.repeat({ while: (hasMore) => hasMore }))
-  yield* listener.stop
-  return done
-})
-
-const write = (root: string, path: string, text: string) =>
-  Effect.promise(async () => {
-    await mkdir(dirname(join(root, path)), { recursive: true })
-    await writeFile(join(root, path), text)
-  })
-
-const read = (root: string, path: string) =>
-  Effect.promise(() => readFile(join(root, path), "utf8").catch(() => undefined))
-
-const names = (root: string) =>
-  Effect.promise(async () => (await DriveDisk.walk(root)).files.map((file) => file.onDisk).toSorted())
-
-const wantsOf = (events: ReadonlyArray<DriveApi.Event>) =>
-  events.flatMap((event) =>
-    event.type === "wantsDownload" || event.type === "wantsUpload" ? [`${event.type} ${event.path}`] : [],
-  )
+const { brain, ref, temporary, setup, open, listen, work, write, read, names, wantsOf } = TestDrive
 
 describe("a drive folder", () => {
   it.live("copies the drive, small files first, and saves what changes here", () =>
@@ -336,6 +232,7 @@ describe("a drive folder", () => {
       yield* open(drive)
       yield* work(drive)
       yield* write(drive.root, "other.txt", "mine")
+      yield* drive.folder.flush
       yield* write(drive.root, ".ren/state.json", "{ broken")
       const again = { ...drive, folder: yield* drive.restart }
       yield* open(again)
@@ -411,7 +308,7 @@ describe("a drive folder", () => {
       for (const path of [".ren/state.json", ".REN/removed/x", ".ren-files.txt"]) drive.storage.put(path, "hostile")
       yield* open(drive)
       expect(wantsOf(yield* work(drive))).toEqual([])
-      expect(yield* read(drive.root, ".ren-files.txt")).toBe("a.txt\n")
+      expect((yield* read(drive.root, ".ren-files.txt"))?.split("\n")).toContain("a.txt")
       const again = { ...drive, folder: yield* drive.restart }
       yield* open(again)
       expect(wantsOf(yield* work(again))).toEqual([])
@@ -548,7 +445,7 @@ describe("a drive folder", () => {
       yield* open(it)
       yield* work(it)
       yield* write(it.root, "old.md", "changed and not saved")
-      expect(yield* it.folder.remove("old.md")).toEqual({ wasHere: true })
+      expect(yield* it.folder.remove("old.md")).toMatchObject({ wasHere: true })
       it.storage.remove("old.md")
       expect(wantsOf(yield* work(it))).toEqual([])
       expect(it.storage.paths()).toEqual(["kept.md"])

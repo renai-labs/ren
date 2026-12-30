@@ -127,7 +127,10 @@ export const Rpcs = RpcGroup.make(
   }),
   Rpc.make("drive.remove", {
     payload: Name,
-    success: Schema.Struct({ wasHere: Schema.Boolean }),
+    success: Schema.Struct({
+      wasHere: Schema.Boolean,
+      tag: Schema.NullOr(Schema.String).annotate({ description: "The version of the drive that this device knows." }),
+    }),
     error: Schema.Union([HandApi.FileSystemError, TransferFailedError]),
   }),
   Rpc.make("drive.waiting", {

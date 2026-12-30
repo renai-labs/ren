@@ -2,7 +2,17 @@ export * as DriveDisk from "./disk.js"
 
 import { Drive } from "@ren/schema/drive"
 import { Option, Schema } from "effect"
-import { constants, linkSync, lstatSync, mkdirSync, renameSync, rmSync, type Stats } from "node:fs"
+import {
+  constants,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  type Dirent,
+  type Stats,
+} from "node:fs"
 import { lstat, mkdir, open, readdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
@@ -10,9 +20,22 @@ export const own = ".ren"
 
 export const list = ".ren-files.txt"
 
-const ignored = new Set([".DS_Store", list])
+const isJunk = (name: string) => name === ".DS_Store" || name.startsWith("._")
 
-const decodePath = Schema.decodeUnknownOption(Drive.Path)
+const runsByItself = /^(?:HEAD|mise(?:\..+)?\.toml|opencode\.jsonc?)$/iu
+
+export const keptOut = "It is not copied to or from this device, because a program can run commands from it by itself."
+
+// oxlint-disable-next-line ren/no-comments -- Git, direnv, editors and agents run commands from files of a folder as soon as somebody opens it or a shell prompt shows it, and everybody in the organization can write to a drive. Such files start with a dot, except the ones of `runsByItself`. A folder with a HEAD can be a repository with no `.git`. Some file systems ignore invisible characters in a name.
+export const isKeptOut = (path: string) => {
+  const names = path.split("/").map((name) => name.replaceAll(/\p{Default_Ignorable_Code_Point}/gu, ""))
+  return (
+    names.some((name) => name.startsWith(".") || name.toLowerCase() === "_darcs") ||
+    runsByItself.test(names.at(-1) ?? "")
+  )
+}
+
+const isPath = (path: string) => Option.isSome(Schema.decodeUnknownOption(Drive.Path)(path))
 
 const chunkBytes = 1024 * 1024
 
@@ -58,12 +81,6 @@ export const keyOf = (path: string, options: { readonly ignoresCase: boolean }) 
   return options.ignoresCase ? normal.toLowerCase() : normal
 }
 
-// oxlint-disable-next-line ren/no-comments -- The names that the executor uses itself. A teammate can put a file with such a name in the drive, and it must not replace what the executor knows about the folder.
-export const isReserved = (path: string) => {
-  const first = path.split("/").at(0)?.toLowerCase()
-  return first === own || first === list
-}
-
 export const isCaseIgnored = async (folder: string) => {
   const probe = join(folder, own, "Case")
   await mkdir(probe, { recursive: true })
@@ -73,35 +90,62 @@ export const isCaseIgnored = async (folder: string) => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Every regular file of the folder. A link is left out, because what it points to can be outside the folder.
+const plain = /^[\x20-\x7E]*$/u
+
+const namesIn = (folder: string) => {
+  try {
+    return readdirSync(folder)
+  } catch {
+    return []
+  }
+}
+
+// oxlint-disable-next-line ren/no-comments -- The path as the disk writes it. A Mac can write an accent apart from its letter, and the drive never does. On Linux the two names are two files.
+export const locate = (root: string, path: string, keyOf: (name: string) => string) =>
+  path.split("/").reduce((folder, part) => {
+    const at = folder ? `${folder}/` : ""
+    if (plain.test(part)) return `${at}${part}`
+    const same = namesIn(join(root, folder)).filter((name) => keyOf(name) === keyOf(part))
+    if (same.length > 1) throw new Refused(sameName)
+    return `${at}${same.at(0) ?? part}`
+  }, "")
+
+export const sameName =
+  "Two files in this folder have the same name, written with other characters. Rename one of them."
+
+const reasonAgainst = (entry: Dirent, onDisk: string) => {
+  if (isKeptOut(entry.isDirectory() ? `${onDisk}/` : onDisk)) return keptOut
+  if (entry.isDirectory()) return
+  if (!entry.isFile()) return "It is a link or a special file, and only normal files are saved."
+  return isPath(onDisk) ? undefined : "The drive cannot have a file with this name."
+}
+
+// oxlint-disable-next-line ren/no-comments -- Every regular file of the folder. A link is left out, because what it points to can be outside the folder. What cannot be read is left out with its reason, and the rest goes on.
 export const walk = async (root: string) => {
   const files: Array<Found> = []
   const left: Array<{ readonly name: string; readonly reason: string }> = []
   const visit = async (folder: string): Promise<void> => {
     const entries = await readdir(join(root, folder), { withFileTypes: true }).catch((cause: unknown) => {
-      if (codeOf(cause) === "ENOENT") return []
-      throw cause
+      if (!folder && codeOf(cause) !== "ENOENT") throw cause
+      if (codeOf(cause) !== "ENOENT") left.push({ name: folder, reason: "This folder cannot be read." })
+      return []
     })
     for (const entry of entries) {
       const onDisk = folder ? `${folder}/${entry.name}` : entry.name
-      if (ignored.has(entry.name) || (!folder && entry.name.toLowerCase() === own)) continue
+      if (isJunk(entry.name) || (!folder && [own, list].includes(entry.name.toLowerCase()))) continue
+      const reason = reasonAgainst(entry, onDisk)
+      if (reason) {
+        left.push({ name: onDisk, reason })
+        continue
+      }
       if (entry.isDirectory()) {
         // oxlint-disable-next-line no-await-in-loop -- One folder after the other keeps a large drive from opening thousands of folders at once.
         await visit(onDisk)
         continue
       }
-      if (!entry.isFile()) {
-        left.push({ name: onDisk, reason: "It is a link or a special file, and only normal files are saved." })
-        continue
-      }
-      const path = decodePath(onDisk)
-      if (Option.isNone(path)) {
-        left.push({ name: onDisk, reason: "The drive cannot have a file with this name." })
-        continue
-      }
       // oxlint-disable-next-line no-await-in-loop -- As above.
       const stats = await lstat(join(root, onDisk)).catch(() => undefined)
-      if (stats?.isFile()) files.push({ path: path.value, onDisk, signature: signatureOf(stats) })
+      if (stats?.isFile()) files.push({ path: onDisk.normalize("NFC"), onDisk, signature: signatureOf(stats) })
     }
   }
   await visit("")
@@ -138,17 +182,21 @@ export const statOf = (file: string): Signature | undefined => {
   return signatureOf(stats)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Makes the folders of a path one by one. A folder that is a link would lead the file out of the drive's folder.
-export const makeParents = (root: string, onDisk: string) => {
+const eachParent = (root: string, onDisk: string, whenMissing: (folder: string) => void) => {
   const parts = dirname(onDisk) === "." ? [] : dirname(onDisk).split("/")
   parts.reduce((parent, name) => {
     const folder = join(parent, name)
     const stats = lstatSync(folder, { throwIfNoEntry: false })
-    if (!stats) mkdirSync(folder)
+    if (!stats) whenMissing(folder)
     else if (!stats.isDirectory()) throw new Refused(`${name} is a link or a file, not a folder.`)
     return folder
   }, root)
 }
+
+// oxlint-disable-next-line ren/no-comments -- A folder that is a link would lead a file out of the drive's folder. Look before each move, because a program can put a link there at any time.
+export const checkParents = (root: string, onDisk: string) => eachParent(root, onDisk, () => undefined)
+
+export const makeParents = (root: string, onDisk: string) => eachParent(root, onDisk, (folder) => mkdirSync(folder))
 
 const cannotLink = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EMLINK", "ENOSYS"])
 
