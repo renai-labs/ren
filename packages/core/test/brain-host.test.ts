@@ -1,4 +1,4 @@
-import { HandProvider } from "../src/hand-provider.js"
+import { Machines } from "../src/machines.js"
 import { describe, expect, setDefaultTimeout } from "bun:test"
 import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
@@ -738,7 +738,7 @@ describe("BrainHost pull", () => {
                   Layer.succeed(HttpClient.HttpClient, TestProvider.executors(probes)),
                   TestMachineEgress.layer,
                 ]),
-                Layer.provide(HandProvider.layer(probes.map((probe) => Effect.succeed(probe.provider)))),
+                Layer.provide(Machines.layer(probes.map((probe) => Effect.succeed(probe.provider)))),
               )
               return Layer.merge(Host.cloudflareLayer({ CELL_URL: "http://127.0.0.1:9" }, fixed, hands), hands)
             },
@@ -875,7 +875,7 @@ describe("BrainHost hands", () => {
           Layer.provide([Signer.layerLocal, Layer.succeed(HttpClient.HttpClient, probe.executor)]),
         ),
       ).pipe(
-        Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)])),
+        Layer.provide(Machines.layer([Effect.succeed(probe.provider)])),
         Layer.provide(
           ConfigProvider.layer(
             ConfigProvider.fromUnknown({

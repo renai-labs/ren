@@ -1,6 +1,6 @@
 export * as BrainRuns from "./brain-runs.js"
 
-import { BrainProvider } from "../../src/brain-provider.js"
+import { Machines } from "../../src/machines.js"
 import { Shared } from "@ren/brain/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
@@ -67,7 +67,7 @@ export const make = async () => {
       readonly port?: number
       readonly around?: Parameters<typeof Host.serve>[1]
       readonly config?: Record<string, string>
-      readonly sandbox?: Layer.Layer<BrainProvider.Registry, unknown, HttpClient.HttpClient>
+      readonly sandbox?: Layer.Layer<Machines.Registry, unknown, HttpClient.HttpClient>
       readonly keepBrains?: boolean
       readonly tracer?: Tracer.Tracer
     } = {},

@@ -1,5 +1,5 @@
 import { BunHttpServer, BunServices } from "@effect/platform-bun"
-import { BrainProvider } from "@ren/core/brain-provider"
+import { Machines } from "@ren/core/machines"
 import { InferenceBackend } from "@ren/core/inference-backend"
 import { ModelLists } from "@ren/core/model-lists"
 import { ProviderSettings } from "@ren/core/provider-settings"
@@ -28,7 +28,6 @@ import { AccountDeletion } from "@ren/core/account-deletion"
 import { Billing } from "@ren/core/billing"
 import { BillingEnrollment } from "@ren/core/billing-enrollment"
 import { DurableRunner } from "@ren/core/durable-runner"
-import { HandProvider } from "@ren/core/hand-provider"
 import { Docker } from "@ren/core/machine-provider/docker"
 import { Hands } from "@ren/core/hands"
 import { ArtifactWorkerd } from "@ren/core/artifact-provider/workerd"
@@ -172,7 +171,6 @@ export const servicesWith = (models: Layer.Layer<Models.Service>) =>
       Hands.layer.pipe(
         Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
       ),
-      BrainProvider.layer([]),
     ]),
     Layer.provideMerge(RenInference.layerConfig),
     Layer.provideMerge(SlackApp.layer),
@@ -184,7 +182,7 @@ export const servicesWith = (models: Layer.Layer<Models.Service>) =>
     Layer.provideMerge(Drives.layer),
     Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerUnchecked)),
     Layer.provideMerge(EgressControl.layerNone),
-    Layer.provideMerge(HandProvider.layer([Docker.provider])),
+    Layer.provideMerge(Machines.layer([Docker.provider])),
     Layer.provideMerge(Signer.layerLocal),
     Layer.provideMerge(ArtifactWorkerd.layer.pipe(Layer.provide(FetchHttpClient.layer))),
     Layer.provide(BunServices.layer),

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { MachineTemplate } from "@ren/schema/machine-template"
@@ -169,7 +169,7 @@ const local = Layer.effect(
 ).pipe(Layer.provide(FetchHttpClient.layer))
 
 const it = testEffect(
-  BrainProvider.layer([E2BSandbox.provider]).pipe(
+  Machines.layer([E2BSandbox.provider]).pipe(
     Layer.provide(local),
     Layer.provide(
       ConfigProvider.layer(
@@ -204,7 +204,7 @@ const network = {
 describe("E2BSandbox with an egress", () => {
   it.live("a hand's first update uses the original configuration path with the sandbox's current access token", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       if (!provider.bootstrapHand) return yield* Effect.die(new Error("No first update"))
       seen.length = 0
       yield* provider.bootstrapHand(
@@ -218,7 +218,7 @@ describe("E2BSandbox with an egress", () => {
   )
   it.live("a fatal startup report gives Ren a safe reason, never arbitrary text from the machine", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const binding = { sandboxId: "sbx_1", domain: "e2b.test", port: 4800 }
       if (!provider.bootError) return yield* Effect.die(new Error("No boot error reader"))
       expect(yield* provider.bootError(binding)).toEqual(Option.none())
@@ -233,7 +233,7 @@ describe("E2BSandbox with an egress", () => {
     "replaying a create after publication recovers the original image and versions without putting links in metadata",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         seen.length = 0
         const create = (image: string, version: string) =>
           provider.life.create({
@@ -264,7 +264,7 @@ describe("E2BSandbox with an egress", () => {
   )
   it.live("create, resume and every network update carry the proxy login (C38), and the CA reaches the sandbox", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       seen.length = 0
       const created = yield* provider.life.create({
         labels: { kind: "brain", id: Brain.ID.make("brn_01"), generation: 1, ...owner },
@@ -294,7 +294,7 @@ describe("E2BSandbox with an egress", () => {
     "this Ren sees only the sandboxes of its E2B_OWNER, so its cleanup never destroys another Ren's, and without an egress a create sends no network config",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         seen.length = 0
         expect((yield* provider.life.list).map((each) => each.binding)).toEqual([
           { sandboxId: "sbx_mine", domain: "e2b.test", port: 4800 },
@@ -321,7 +321,7 @@ describe("E2BSandbox with an egress", () => {
 
   it.live("a create that finds its sandbox paused resumes it before the network update, and makes no other", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       seen.length = 0
       const recovered = yield* provider.life.create({
         labels: { kind: "brain", id: Brain.ID.make("brn_paused"), generation: 1, ...owner },
@@ -349,7 +349,7 @@ describe("E2BSandbox capacity", () => {
     "a create that E2B answers 429 is Capacity with E2B's Retry-After, so the machine waits instead of failing",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         full.next = true
         const error = yield* provider.life
           .create({
@@ -367,7 +367,7 @@ describe("E2BSandbox capacity", () => {
 })
 
 describe("E2BSandbox template builds", () => {
-  const buildOf = Effect.map(BrainProvider.first, (provider) =>
+  const buildOf = Effect.map(Machines.defaultBrain, (provider) =>
     Option.getOrThrow(Option.fromUndefinedOr(provider.images)),
   )
 
@@ -442,7 +442,7 @@ describe("E2BSandbox with the forward entry", () => {
     "create and each network update add the sandbox's login to requests to the egress host; without a host list the sandbox reaches any host directly",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         seen.length = 0
         const forward = { url: "https://egress.ren.dev", username: "ren-login", password: Redacted.make("secret") }
         const created = yield* provider.life.create({
@@ -477,7 +477,7 @@ describe("E2BSandbox with the forward entry", () => {
 describe("E2BSandbox templates on a machine", () => {
   it.live("a machine of a template starts from its image and gets its host list, with the apex of each wildcard", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       seen.length = 0
       const created = yield* provider.life.create({
         labels: { kind: "brain", id: Brain.ID.make("brn_04"), generation: 1, ...owner },
@@ -508,7 +508,7 @@ describe("E2BSandbox templates on a machine", () => {
     "a config that only adds packages or build commands gives their steps; a removed package, a changed command or a new size gives none",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         const from = { packages: { apt: ["ffmpeg"] }, buildCommands: ["make"] }
         expect(
           provider.images?.stepsBetween(from, {
@@ -535,7 +535,7 @@ describe("E2BSandbox templates on a machine", () => {
 describe("E2BSandbox metering", () => {
   it.live("reads E2B's run events page by page, newest first, and stops at the page that reaches since", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const reads = () => seen.filter((request) => request.path === "/events/sandboxes").map((request) => request.query)
       seen.length = 0
       const usage = Option.getOrThrow(Option.fromUndefinedOr(provider.usage))

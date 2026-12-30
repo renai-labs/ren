@@ -36,18 +36,17 @@ import { Deployment } from "./deployment.js"
 import { MachineNetwork } from "./machine-network.js"
 import { MachineRows } from "./machine-rows.js"
 import { Hands } from "./hands.js"
-import type { MachineAccess } from "./machine-access.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
 import { MachineProvider } from "./machine-provider.js"
-import { BrainProvider } from "./brain-provider.js"
+import { Machines } from "./machines.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { MachineEgress } from "./machine-egress.js"
 import { SessionNotes } from "./session-notes.js"
 import { SpaceCompute } from "./space-compute.js"
 
-export type Access = MachineAccess.Access<BrainClient.Target>
+export type Access = Machines.Access<BrainClient.Target>
 
-export interface Interface extends MachineAccess.Interface<Brain.ID, BrainClient.Target> {
+export interface Interface extends Machines.Interface<Brain.ID, BrainClient.Target> {
   readonly ready: (
     brainId: Brain.ID,
   ) => Effect.Effect<BrainClient.Target, MachineLifecycle.Unavailable | MachineLifecycle.Starting>
@@ -105,7 +104,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
-    const registry = yield* BrainProvider.Registry
+    const registry = yield* Machines.Registry
     const client = yield* BrainClient.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const hands = yield* Hands.Service
@@ -255,7 +254,7 @@ export const layer = Layer.effect(
     })
 
     // oxlint-disable-next-line ren/no-comments -- A new brain gets its space's brain provider, else the deployment's first; an existing one keeps its own. Ren does not start when a brain runs on one it does not register.
-    const providerOf = Effect.fnUntraced(function* (row: Row) {
+    const providerOf = Effect.fnUntraced(function* (row: Row): Effect.fn.Return<MachineProvider.Provider> {
       const chosen =
         row.provider ??
         (yield* database.db
@@ -263,11 +262,8 @@ export const layer = Layer.effect(
           .from(Database.Schema.space)
           .where(eq(Database.Schema.space.id, row.space_id))
           .pipe(Effect.orDie)).at(0)?.provider
-      if (!chosen) return yield* BrainProvider.first.pipe(Effect.provideService(BrainProvider.Registry, registry))
-      return yield* Option.match(registry.get(chosen), {
-        onNone: () => Effect.die(new Error(`Brain ${row.id} runs on ${chosen}, which this Ren does not register`)),
-        onSome: Effect.succeed,
-      })
+      if (!chosen) return yield* Machines.defaultBrain.pipe(Effect.provideService(Machines.Registry, registry))
+      return yield* registry.get(chosen).pipe(Effect.orDie)
     })
 
     // oxlint-disable-next-line ren/no-comments -- A brain with a host list reaches the machines of its remote hand's template too.

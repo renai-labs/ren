@@ -1,7 +1,6 @@
 export * as Host from "./host.js"
 
-import { HandProvider } from "../../src/hand-provider.js"
-import { BrainProvider } from "../../src/brain-provider.js"
+import { Machines } from "../../src/machines.js"
 import { MachineProvider } from "../../src/machine-provider.js"
 import { BunCrypto } from "@effect/platform-bun"
 import { Shared, TestToken, Wrangler } from "@ren/brain/testing"
@@ -69,7 +68,7 @@ export const noTemplates = Hands.layer
   .pipe(Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone]))
   .pipe(Layer.provide(Bundles.layer))
   .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
-  .pipe(Layer.provide(HandProvider.layer<never, never>([])))
+  .pipe(Layer.provide(Machines.layer([])))
 
 export const freePort = Effect.promise(async () => {
   const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
@@ -104,7 +103,7 @@ interface StackOptions<E, R> {
   readonly lostEvery?: Duration.Input
   readonly maxRunning?: number
   readonly systemImage?: string
-  readonly sandbox?: Layer.Layer<BrainProvider.Registry, unknown, HttpClient.HttpClient>
+  readonly sandbox?: Layer.Layer<Machines.Registry, unknown, HttpClient.HttpClient>
   readonly keepBrains?: boolean
 }
 
@@ -123,7 +122,7 @@ export const stack = <E, R>(options: StackOptions<E, R>) =>
     Layer.provideMerge(runner),
     Layer.provideMerge(
       (options.keepBrains ? Layer.empty : destroyBrains).pipe(
-        Layer.provideMerge(options.sandbox ?? BrainProvider.layer([local(options)])),
+        Layer.provideMerge(options.sandbox ?? Machines.layer([local(options)])),
       ),
     ),
     Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
@@ -261,7 +260,7 @@ const serveSynced = (port: number) =>
 
 export const destroyBrains = Layer.effectDiscard(
   Effect.gen(function* () {
-    const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+    const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
     yield* Effect.addFinalizer(() =>
       provider.life.list.pipe(
         Effect.flatMap((all) => Effect.forEach(all, (each) => provider.life.destroy(each.binding).pipe(Effect.ignore))),
@@ -330,7 +329,7 @@ export const cloudflareLayerWith =
       Layer.provide(Settings.layer),
       Layer.provide(models),
       Layer.provide(hands),
-      Layer.provide(BrainProvider.layer([])),
+      Layer.provide(Machines.layer([])),
       Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(
@@ -370,7 +369,7 @@ const LocalBinding = Schema.Struct({ pid: Schema.Int, home: Schema.String })
 
 // oxlint-disable-next-line ren/no-comments -- Stops a local brain, changes its disk while no brain process runs, and lets the restart loop boot it again.
 export const restart = Effect.fnUntraced(function* (brainId: Brain.ID, change: (home: string) => Promise<unknown>) {
-  const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+  const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
   const found = (yield* provider.life.list.pipe(Effect.orDie)).find((each) => each.id === brainId)
   if (!found) return yield* Effect.die(new Error(`Brain ${brainId} has no sandbox`))
   const binding = Schema.decodeUnknownSync(LocalBinding)(found.binding)

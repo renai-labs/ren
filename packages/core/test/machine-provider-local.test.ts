@@ -1,5 +1,5 @@
 import { expect } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Space } from "@ren/schema/space"
@@ -30,7 +30,7 @@ it.live("a brain whose owner process dies is killed with its whole process group
     const owner = Bun.spawn(["sleep", "600"], { stdio: ["ignore", "ignore", "ignore"] })
     yield* Effect.addFinalizer(() => Effect.sync(() => owner.kill("SIGKILL")))
     const pids = yield* Effect.gen(function* () {
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const create = (generation: number) =>
         provider.life.create({
           labels: {
@@ -54,9 +54,7 @@ it.live("a brain whose owner process dies is killed with its whole process group
       return yield* Effect.forEach([running, paused], (created) =>
         Effect.map(Schema.decodeUnknownEffect(Pid)(created.binding), (binding) => binding.pid),
       )
-    }).pipe(
-      Effect.provide(BrainProvider.layer([Local.provider({ entry: idle, executor: idle, root, owner: owner.pid })])),
-    )
+    }).pipe(Effect.provide(Machines.layer([Local.provider({ entry: idle, executor: idle, root, owner: owner.pid })])))
     expect(yield* Effect.forEach(pids, groupAlive)).toEqual([true, true])
     owner.kill("SIGKILL")
     yield* Effect.forEach(pids, groupAlive).pipe(
