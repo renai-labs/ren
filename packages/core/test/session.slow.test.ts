@@ -163,7 +163,13 @@ describe("Session", () => {
         const brainId = Brain.ID.create()
         yield* Seed.brain(
           { organizationId, spaceId: team.id, brainId, scope: "space" },
-          { phase: "failed", failures: 3, failure: "the template is broken", run_epoch: 1 },
+          {
+            phase: "failed",
+            failures: 3,
+            failure: "the template is broken",
+            run_epoch: 1,
+            retry_at: new Date(Date.now() + 3_600_000),
+          },
         )
         const script = Configured.stub.script()
         const id = Session.ID.create()
