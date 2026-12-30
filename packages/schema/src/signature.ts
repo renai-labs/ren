@@ -109,7 +109,7 @@ export const verify = Effect.fnUntraced(function* <C extends { readonly kid: str
     const expired = decode(verified.failure.payload)
     if (Option.isSome(expired)) {
       const error = options.onExpired(expired.value, DateTime.makeUnsafe(now))
-      if (error !== undefined) return yield* Effect.fail(error)
+      if (error) return yield* Effect.fail(error)
     }
   }
   return Option.none()
