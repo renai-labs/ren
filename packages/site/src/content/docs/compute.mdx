@@ -17,7 +17,7 @@ The **Compute** page of a [space](/docs/spaces/) sets the [machines](/docs/machi
 | Setting         | Choices                                                                                                    |
 | --------------- | ---------------------------------------------------------------------------------------------------------- |
 | **Brain scope** | **Per space**: all chats share one brain. **Per chat**: each chat gets its own. Applies to new chats only. |
-| **Provider**    | Where the brain runs                                                                                       |
+| **Runs on**     | Where the brain runs. See [Change where the brain runs](#change-where-the-brain-runs).                     |
 | **Machine**     | **Ren's standard machine**, or a machine your organization made                                            |
 
 ## Hand
@@ -40,5 +40,14 @@ A change of the brain shows **Change pending** until each brain starts again. Th
 To apply it now, select **Shut down space**. All work in the space stops, the files on its machines are deleted, and each brain starts again with the new settings at the next message. Save what must last in [Drive](/docs/drive/), or push code to its repository, first.
 
 **Last shutdown** shows when the space last shut down, and any problem it had.
+
+## Change where the brain runs
+
+A new choice under **Runs on** switches every chat of the space at once. Before it starts, Ren says how many chats are working and which ones lose their machine.
+
+- Chats that are working stop for a moment, then go on by themselves.
+- New messages wait and arrive when the switch has ended.
+- Chats on a separate machine keep it, with its files.
+- The brain's machine is deleted with its files. Save what must last in [Drive](/docs/drive/), or push code to its repository, first.
 
 To keep these settings in Git, see [Spaces](/docs/developers/iac/spaces/#runtime) on the Developers tab.

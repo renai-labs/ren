@@ -124,7 +124,12 @@ export interface Shown {
 
 export const describe = (
   shown: Line,
-  options: { readonly now: number; readonly timeZone?: string | undefined },
+  options: {
+    readonly now: number
+    readonly timeZone?: string | undefined
+    // oxlint-disable-next-line ren/no-comments -- The name of a provider; a line has only its ID.
+    readonly titleOf: (provider: string) => string
+  },
 ): Shown => {
   const format = (parts: Intl.DateTimeFormatOptions) => {
     const formatter = new Intl.DateTimeFormat("en-GB", { ...parts, timeZone: options.timeZone })
@@ -146,7 +151,10 @@ export const describe = (
       startFailed: (each) => ({ tone: "error", text: `Couldn’t start this chat.${again(each.retryAt)}` }),
       stopped: () => ({ tone: "info", text: "This space was shut down. Send a message to start it again." }),
       startingLong: () => ({ tone: "busy", text: "Starting is taking longer than usual…" }),
-      brainChanging: (each) => ({ tone: "busy", text: `Switching to ${each.to}. Your messages wait here.` }),
+      brainChanging: (each) => ({
+        tone: "busy",
+        text: `Switching to ${options.titleOf(each.to)}. Your messages wait here.`,
+      }),
       reconnecting: (each) => ({ tone: "busy", text: reconnecting(each.retryAt) }),
       deviceOffline: (each) =>
         each.isWaiting
