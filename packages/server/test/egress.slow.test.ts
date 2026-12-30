@@ -1,3 +1,4 @@
+import { EgressFetch } from "@ren/brain/egress-fetch"
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout } from "bun:test"
 import { Access } from "@ren/core/access"
 import { BrainClient } from "@ren/core/brain-client"
@@ -500,6 +501,48 @@ describe("egress (iron-proxy fork) with Ren", () => {
           renHeaders: [],
         })
         expect(sent.body).not.toContain("sk_live_real")
+      }),
+  )
+
+  it.live(
+    "the fetch of a brain without a proxy gets a value through the forward entry, and hears that its login was retired",
+    () =>
+      Effect.gen(function* () {
+        const found = yield* setup()
+        const refused: Array<string> = []
+        const viaEntry = EgressFetch.make({
+          login: () => ({
+            url: `https://localhost:${state.egress?.forward ?? 0}`,
+            username: found.login,
+            password: Redacted.make(found.password),
+          }),
+          refused: (username) => refused.push(username),
+          fetch: (input, init) => fetch(input, { ...init, tls: { ca: Bun.file(certificates().ca) } }),
+        })
+        const target = `http://api.stripe.test:${upstream.port}`
+        const get = (path: string) =>
+          Effect.promise(() => viaEntry(target + path, { headers: { authorization: "Bearer ren:STRIPE_API_KEY" } }))
+        const answer = yield* get("/v1/fetched?page=2")
+        expect(answer.status).toBe(200)
+        expect(seen.findLast((request) => request.path === "/v1/fetched")).toMatchObject({
+          query: "?page=2",
+          authorization: "Bearer sk_live_real",
+          renHeaders: [],
+        })
+        expect(refused).toEqual([])
+        yield* Seed.updateMachine(found.brainId, { generation: 2 })
+        yield* CredentialCallers.Service.use((callers) =>
+          callers.revoke({ kind: "brain", id: found.brainId, generation: 1 }),
+        ).pipe(
+          Effect.flatMap((revoked) =>
+            EgressControl.Service.use((control) =>
+              Effect.forEach(revoked.logins, (login) => control.invalidate({ login })),
+            ),
+          ),
+        )
+        expect((yield* get("/v1/late")).status).toBe(403)
+        expect(refused).toEqual([found.login])
+        expect(seen.some((request) => request.path === "/v1/late")).toBe(false)
       }),
   )
 

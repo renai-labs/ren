@@ -73,7 +73,7 @@ export class BrainAuthentication extends HttpApiMiddleware.Service<BrainAuthenti
 ) {}
 
 // oxlint-disable-next-line ren/no-comments -- The names of a brain's `features`. Ren sends a part of a reply only to a brain that names it.
-export const Feature = { delivered: "delivered", notes: "notes" } as const
+export const Feature = { delivered: "delivered", notes: "notes", egress: "egress" } as const
 
 export interface PullSession extends Schema.Schema.Type<typeof PullSession> {}
 export const PullSession = Schema.Struct({
@@ -114,6 +114,9 @@ export const PullRequest = Schema.Struct({
   }),
   features: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
     description: "The parts of the reply that this brain understands. An older brain leaves it out.",
+  }),
+  refusedLogin: Schema.optionalKey(Schema.String).annotate({
+    description: "The user name of the egress login that the egress refused.",
   }),
 }).annotate({ identifier: "RenApi.PullRequest" })
 
@@ -204,6 +207,13 @@ export const PullNote = Schema.Struct({ sessionId: Session.ID, ...SessionNote.Pe
   identifier: "RenApi.PullNote",
 })
 
+export interface EgressLogin extends Schema.Schema.Type<typeof EgressLogin> {}
+export const EgressLogin = Schema.Struct({
+  url: Schema.String.annotate({ description: "The origin of the forward entry." }),
+  username: Schema.String,
+  password: Schema.RedactedFromValue(Schema.String),
+}).annotate({ identifier: "RenApi.EgressLogin" })
+
 export interface PullReply extends Schema.Schema.Type<typeof PullReply> {}
 export const PullReply = Schema.Struct({
   publicKeys: Schema.Array(Signature.PublicKey),
@@ -242,6 +252,10 @@ export const PullReply = Schema.Struct({
   notes: Schema.optionalKey(Schema.Array(PullNote)).annotate({
     description:
       "Every note that waits for a chat of this brain, also for a chat that the request does not name. A brain without the feature `notes` does not get it.",
+  }),
+  egress: Schema.optionalKey(EgressLogin).annotate({
+    description:
+      "Only for a brain with the feature `egress`, which calls the egress’s forward entry itself. Omitted without an egress.",
   }),
 }).annotate({ identifier: "RenApi.PullReply" })
 

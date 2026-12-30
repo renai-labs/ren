@@ -13,6 +13,7 @@ import { BrainStorage } from "./brain-storage.js"
 import { Brain } from "./brain.js"
 import { ChatSettings } from "./chat-settings.js"
 import { CredentialEnv } from "./credential-env.js"
+import { EgressFetch } from "./egress-fetch.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { CurrentToken } from "./current-token.js"
@@ -49,6 +50,7 @@ export const layer = Layer.effect(
     const credentialEnv = yield* CredentialEnv.Service
     const catalog = yield* ModelCatalog.Service
     const connections = yield* Effect.serviceOption(HandConnections.Service)
+    const egress = Option.getOrElse(yield* Effect.serviceOption(EgressFetch.Service), () => EgressFetch.none)
     const url = info.vars.REN_URL
     if (!url)
       return Service.of({
@@ -119,6 +121,7 @@ export const layer = Layer.effect(
         return [named, new Set([...all].filter((id) => !named.has(id)))]
       })
       const received = yield* Ref.get(receivedFingerprint)
+      const asked = yield* egress.asked
       const reply = yield* ren.pull
         .pull({
           payload: {
@@ -134,12 +137,15 @@ export const layer = Layer.effect(
             })),
             roots,
             chatsNeeded: [...new Set([...inFlight, ...loaded])],
-            features: [Feature.delivered, Feature.notes],
             ...(Option.isSome(received) && { appsFingerprint: received.value }),
+            ...asked,
+            features: [Feature.delivered, Feature.notes, ...asked.features],
           },
         })
         .pipe(CurrentToken.withToken(token.value), Effect.timeout(CurrentToken.renAnswersWithin))
       yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
+      // oxlint-disable-next-line ren/no-comments -- Before the apps: their servers connect with it at once.
+      yield* egress.save(reply.egress)
       // oxlint-disable-next-line ren/no-comments -- Each store compares its part with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps
         ? yield* apps.save(reply.apps).pipe(

@@ -12,6 +12,7 @@ import { Brain } from "../brain.js"
 import { Chat } from "../chat.js"
 import { ChatSettings } from "../chat-settings.js"
 import { CodeUpdate } from "../code-update.js"
+import { EgressFetch } from "../egress-fetch.js"
 import { Entry } from "../entry.js"
 import { Env } from "../env.js"
 import { RenClient } from "../ren-client.js"
@@ -58,6 +59,7 @@ const base = (storage: DurableObjectStorage, generation: number, name: string | 
   )
   return Layer.mergeAll(Brain.activityLayer, sync).pipe(
     Layer.provideMerge(Brain.servicesLayer),
+    Layer.provideMerge(EgressFetch.layer),
     Layer.provideMerge(DurableObjectScheduler.layer(storage)),
     Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
     Layer.provideMerge(info),
@@ -72,7 +74,9 @@ const runtimeOf = (storage: DurableObjectStorage, generation: number, name: stri
       Layer.provideMerge(CodeUpdate.layerNone),
       Layer.provideMerge(HotReload.layer),
       Layer.provideMerge(
-        DurableObjectOpenCode.layer(storage).pipe(Layer.provide(DurableObjectHarnessStorage.layer(storage))),
+        Layer.unwrap(
+          Effect.map(EgressFetch.Service, (egress) => DurableObjectOpenCode.layer(storage, egress.fetch)),
+        ).pipe(Layer.provide(DurableObjectHarnessStorage.layer(storage))),
       ),
       Layer.provideMerge(RenClient.connections),
       Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
