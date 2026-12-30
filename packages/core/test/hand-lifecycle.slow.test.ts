@@ -16,6 +16,7 @@ import { MachineTemplate } from "@ren/schema/machine-template"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
+import { SessionHand } from "@ren/schema/session-hand"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
@@ -203,8 +204,16 @@ const shell = (command: string) => ({ tool: { name: "shell", input: { command } 
 const lastToolResult = (call: StubModel.Call) =>
   JSON.stringify(call.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
 
-const start = async (input: { readonly first?: StubModel.Script } = {}) => {
-  const sessionId = await database.runPromise(Seed.session({ organizationId, spaceId, createdBy: creator, brainId }))
+const start = async (
+  input: {
+    readonly first?: StubModel.Script
+    readonly on?: { readonly spaceId: Space.ID; readonly brainId: Brain.ID }
+    readonly prepare?: (sessionId: Session.ID) => Effect.Effect<void, unknown, Database.Service>
+  } = {},
+) => {
+  const owner = { organizationId, ...(input.on ?? { spaceId, brainId }) }
+  const sessionId = await database.runPromise(Seed.session({ ...owner, createdBy: creator }))
+  if (input.prepare) await database.runPromise(input.prepare(sessionId))
   await withRen(
     Brains.Service.use((brain) =>
       brain.start(
@@ -221,7 +230,7 @@ const start = async (input: { readonly first?: StubModel.Script } = {}) => {
             },
           }),
         },
-        { organizationId, spaceId, brainId },
+        owner,
       ),
     ),
   )
@@ -332,6 +341,39 @@ describe("hands of chats on a local sandbox brain", () => {
     const before = issued.length
     expect(await turn(sessionId, "sleep 30; echo outlived")).toBe(JSON.stringify("outlived\n"))
     expect(issued.length - before).toBeGreaterThanOrEqual(1)
+  })
+
+  test("two chats of one brain work at the same time on its own machine and on a remote hand", async () => {
+    const on = { spaceId: await database.runPromise(Seed.space(organizationId)), brainId: Brain.ID.create() }
+    await database.runPromise(Seed.join(on.spaceId, creator))
+    const first = stub.script(shell("true"))
+    const ownId = await start({ first, on })
+    await first.called(2)
+    const [own, away] = [
+      stub.script(shell("pwd; echo own > mine.txt")),
+      stub.script(shell("pwd; echo away > mine.txt")),
+    ]
+    const awayId = await start({
+      first: away,
+      on,
+      prepare: (sessionId) =>
+        Effect.gen(function* () {
+          const db = yield* Database.Service
+          yield* db.db.insert(Database.Schema.session_hand).values({
+            id: SessionHand.ID.create(),
+            session_id: sessionId,
+            template_id: environmentTemplateId,
+            target: Machine.versionOf(Seed.version(environmentTemplateId)),
+          })
+        }),
+    })
+    await send(ownId, own)
+    const [ownResult, awayResult] = (await Promise.all([own.called(2), away.called(2)])).map(lastToolResult)
+    const ownFolder = /"([^"\\]+)/.exec(ownResult ?? "")?.[1] ?? ""
+    expect(ownFolder).toEndWith(`/workspace/${ownId}`)
+    expect(awayResult).toContain(join(remote, awayId))
+    expect(await Bun.file(join(ownFolder, "mine.txt")).text()).toBe("own\n")
+    expect(await Bun.file(join(remote, awayId, "mine.txt")).text()).toBe("away\n")
   })
 
   test("two chats on one hand machine keep their folders apart", async () => {
