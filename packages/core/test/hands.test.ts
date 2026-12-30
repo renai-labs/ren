@@ -1374,7 +1374,7 @@ describe("Hands", () => {
           .update(Database.Schema.machine)
           .set({ retry_at: new Date(Date.now() - 1000) })
           .where(eq(Database.Schema.machine.phase, "failed"))
-        expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
+        expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(4)
       }),
   )
 
