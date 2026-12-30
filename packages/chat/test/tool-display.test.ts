@@ -106,6 +106,13 @@ describe("tool display", () => {
     expect(ToolDisplay.label(tool("read", "error"))).toBe("Failed to read")
   })
 
+  test("only a running tool that uses the device can wait for it", () => {
+    expect(
+      ["shell", "read", "edit", "webfetch", "task"].map((name) => ToolDisplay.runsOnDevice(tool(name, "running"))),
+    ).toEqual([true, true, true, false, false])
+    expect(ToolDisplay.runsOnDevice(tool("shell", "completed"))).toBe(false)
+  })
+
   test("renders an unknown or MCP tool by its readable name", () => {
     expect(ToolDisplay.label(tool("github_create-issue", "completed"))).toBe("Github create issue")
     expect(ToolDisplay.kind(tool("github_create-issue", "completed"))).toBe("tool")
