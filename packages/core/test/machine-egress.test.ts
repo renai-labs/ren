@@ -77,7 +77,11 @@ describe("MachineEgress", () => {
       invalidations.length = 0
       yield* service.retire(first)
       expect(invalidations).toEqual([{ login: old.username }])
-      expect((yield* callers.issue({ workload: first, organizationId: owner.organizationId }, { egressMode: "proxy" }).pipe(Effect.flip))._tag).toBe("CredentialCallers.Retired")
+      expect(
+        (yield* callers
+          .issue({ workload: first, organizationId: owner.organizationId }, { egressMode: "proxy" })
+          .pipe(Effect.flip))._tag,
+      ).toBe("CredentialCallers.Retired")
       expect(yield* callers.placement({ workload: first, organizationId: owner.organizationId })).toEqual(Option.none())
       expect((yield* callers.verify({ kind: "Login", username: current.username })).ok).toBe(true)
     }),
