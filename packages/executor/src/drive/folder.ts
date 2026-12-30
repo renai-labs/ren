@@ -4,7 +4,20 @@ import { DriveApi } from "@ren/hand-api/drive-api"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Brain } from "@ren/schema/brain"
 import { Drive } from "@ren/schema/drive"
-import { Clock, Deferred, Duration, Effect, Exit, Option, Predicate, Queue, Schema, Semaphore, Stream } from "effect"
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Latch,
+  Option,
+  Predicate,
+  Queue,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect"
 import { constants, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { copyFile, mkdir, open, readdir, rename, rm, rmdir, stat } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
@@ -183,6 +196,8 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     isDirty: false,
   }
   const lock = yield* Semaphore.make(1)
+  // oxlint-disable-next-line ren/no-comments -- Open when somebody must look at the folder soon.
+  const changed = yield* Latch.make()
 
   const save = Effect.gen(function* () {
     current.isDirty = false
@@ -593,6 +608,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       if (want.type === "download" && !want.isRunning && !want.offered && !want.isWaitedFor) wants.delete(key)
     for (const [key, want] of wants) if (want.type === "upload" && !want.isRunning) isInDrive(key, want, want.digest)
     const result = yield* scan
+    if (result.isAgain) changed.openUnsafe()
     yield* reconcile(list, result.files)
     yield* Effect.ignore(forgetOld)
     yield* Effect.ignore(writeNames)
@@ -815,6 +831,14 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   return {
     ref,
     check,
+    changed,
+    // oxlint-disable-next-line ren/no-comments -- True when no change of this device waits for the drive. A folder that cannot be read has nothing that can be saved.
+    // oxlint-disable-next-line ren/no-comments -- A file that is put off after its tries does not count, because each look reads the whole folder.
+    isSaved: Effect.gen(function* () {
+      const isAgain = yield* check
+      const now = yield* Clock.currentTimeMillis
+      return !isAgain && [...wants.values()].every((want) => want.type === "download" || want.notBefore > now)
+    }).pipe(Effect.orElseSucceed(() => true)),
     open: Effect.fnUntraced(function* (input: DriveApi.OpenInput) {
       const now = yield* Clock.currentTimeMillis
       for (const [id, list] of pages) if (now - list.at > Duration.toMillis(listLifetime)) pages.delete(id)
@@ -961,13 +985,15 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     }, lock.withPermits(1)),
     waiting: Effect.gen(function* () {
       const result = yield* scan
+      if (result.isAgain) changed.openUnsafe()
       yield* saveSometimes
+      yield* pump
       if (current.access === "read") return []
-      const changed = [...result.files].flatMap(([key, file]) => {
+      const left = [...result.files].flatMap(([key, file]) => {
         const entry = entries.get(key)
         return entry && DriveDisk.isSame(entry.signature, file.signature) ? [] : [file.path]
       })
-      return [...shared.values(), ...changed]
+      return [...shared.values(), ...left]
     }).pipe(lock.withPermits(1)),
     // oxlint-disable-next-line ren/no-comments -- For an executor that stops.
     flush: Effect.suspend(() => (current.isDirty ? save : Effect.void)).pipe(lock.withPermits(1)),

@@ -2,7 +2,7 @@ export * as DriveCopy from "./drive-copy.js"
 
 import type { Drive } from "@ren/schema/drive"
 import type { Space } from "@ren/schema/space"
-import { Duration, Effect, Exit, Option, Schedule, Schema, Scope, Semaphore, Stream } from "effect"
+import { Deferred, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Semaphore, Stream } from "effect"
 import type { DriveApi } from "./drive-api.js"
 import { HandClient } from "./hand-client.js"
 
@@ -69,6 +69,8 @@ export interface Interface {
   readonly put: (kind: Drive.Kind, path: string, from: string) => Effect.Effect<void, Failed>
   // oxlint-disable-next-line ren/no-comments -- Deletes one file for everybody: first on this device, where its last version is kept for a while, and then in the drive.
   readonly remove: (kind: Drive.Kind, path: string) => Effect.Effect<void, Failed>
+  // oxlint-disable-next-line ren/no-comments -- Outside a turn: waits until every change of the device is in the drive.
+  readonly saved: Effect.Effect<void>
   readonly turnStarted: Effect.Effect<void>
   readonly turnEnded: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The files that the device has and the drive does not have yet.
@@ -87,6 +89,9 @@ const silentFor = Duration.seconds(45)
 // oxlint-disable-next-line ren/no-comments -- A tool that reads a file waits no longer for its copy.
 const fetchedWithin = Duration.minutes(5)
 
+// oxlint-disable-next-line ren/no-comments -- A device sends `idle` or `busy` every 15 seconds. After a turn a file that never stops changing keeps nobody longer than this.
+const beatsAfterTurn = 40
+
 const again = Schedule.spaced("2 seconds")
 
 const messageOf = (error: { readonly _tag: string; readonly message?: string }) => error.message ?? error._tag
@@ -99,14 +104,21 @@ export const make = Effect.fnUntraced(function* (options: {
   const scope = yield* Effect.scope
   const states = new Map<string, FileState>()
   const notices: Array<string> = []
-  const working = new Set<Drive.Kind>()
+  const working = new Map<Drive.Kind, Deferred.Deferred<void>>()
   const opened = new Map<Drive.Kind, Copied>()
-  const turn = { isRunning: false }
+  const turn = { isRunning: false, beats: 0 }
   const opening = yield* Semaphore.make(1)
   const keyOf = (kind: Drive.Kind, path: string) => `${kind}:${path}`
   const refOf = (kind: Drive.Kind) => ({ spaceId: options.spaceId, kind })
   const isUnsaved = (kind: Drive.Kind) =>
     [...states.values()].some((file) => file.kind === kind && file.state !== "failed")
+
+  const mayGoOn = (kind: Drive.Kind) => turn.isRunning || (turn.beats < beatsAfterTurn && isUnsaved(kind))
+  const goesOn = (kind: Drive.Kind, event: DriveApi.Event) => {
+    if (event.type !== "idle" && event.type !== "busy") return true
+    turn.beats = turn.isRunning ? 0 : turn.beats + 1
+    return mayGoOn(kind) || (event.type === "busy" && turn.beats < beatsAfterTurn)
+  }
 
   const withDevice = <A, E extends { readonly _tag: string; readonly message?: string }>(
     use: (client: DeviceClient) => Effect.Effect<A, E>,
@@ -196,7 +208,7 @@ export const make = Effect.fnUntraced(function* (options: {
   })
 
   const handle = (client: DeviceClient, kind: Drive.Kind) => (event: DriveApi.Event) => {
-    if (event.type === "idle") return Effect.void
+    if (event.type === "idle" || event.type === "busy") return Effect.void
     if (event.type === "wantsList") {
       const drive = opened.get(kind)
       return drive ? readList(drive).pipe(opening.withPermits(1), Effect.ignore) : Effect.void
@@ -225,13 +237,14 @@ export const make = Effect.fnUntraced(function* (options: {
 
   const work = Effect.fnUntraced(function* (kind: Drive.Kind) {
     if (working.has(kind)) return
-    working.add(kind)
+    const ended = yield* Deferred.make<void>()
+    working.set(kind, ended)
     yield* Effect.gen(function* () {
       const client = yield* options.client
       return yield* client["drive.work"](refOf(kind)).pipe(
         Stream.timeout(silentFor),
         // oxlint-disable-next-line ren/no-comments -- The end of the work: the turn is over and every file is in the drive.
-        Stream.takeWhile((event) => event.type !== "idle" || turn.isRunning || isUnsaved(kind)),
+        Stream.takeWhile((event) => goesOn(kind, event)),
         Stream.mapEffect(handle(client, kind), { concurrency: "unbounded", unordered: true }),
         Stream.runDrain,
       )
@@ -245,8 +258,13 @@ export const make = Effect.fnUntraced(function* (options: {
         }),
       ),
       Effect.retry(again),
-      Effect.repeat({ schedule: again, while: () => turn.isRunning || isUnsaved(kind) }),
-      Effect.ensuring(Effect.sync(() => working.delete(kind))),
+      Effect.repeat({ schedule: again, while: () => mayGoOn(kind) }),
+      Effect.ensuring(
+        Effect.suspend(() => {
+          working.delete(kind)
+          return Deferred.succeed(ended, undefined)
+        }),
+      ),
       Effect.forkIn(scope),
     )
   })
@@ -287,8 +305,10 @@ export const make = Effect.fnUntraced(function* (options: {
         ),
       )
     }),
+    saved: Effect.suspend(() => Effect.forEach(working.values(), Deferred.await, { discard: true })),
     turnStarted: Effect.sync(() => {
       turn.isRunning = true
+      turn.beats = 0
     }),
     turnEnded: Effect.sync(() => {
       turn.isRunning = false

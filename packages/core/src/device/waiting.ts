@@ -17,9 +17,9 @@ import { Signer } from "../signer.js"
 import { DeviceDrive } from "./drive.js"
 import { DeviceLine } from "./line.js"
 
-const lookEvery = Duration.seconds(5)
-
 const savedWithin = Duration.minutes(10)
+
+const answersWithin = Duration.minutes(1)
 
 const refused = (error: DeviceDrive.Refused | Drives.Unavailable) =>
   error._tag === "DeviceDrive.Refused"
@@ -56,65 +56,55 @@ export const layer = Layer.effectDiscard(
           remove: () => Effect.fail(new DriveCopy.NoLink({ message: "Ren deletes nothing here.", isFinal: true })),
         },
       })
-      yield* copy.turnStarted
       yield* copy.open({ kind: "space", folder: place.folder, access: "write" })
-      const seen = { waiting: "" }
-      // oxlint-disable-next-line ren/no-comments -- A file that can never be saved, such as one that is too large, waits forever. So this ends when nothing changes any more.
-      yield* Effect.gen(function* () {
-        const before = seen.waiting
-        const found = yield* client["drive.waiting"]()
-        seen.waiting = JSON.stringify(found.filter((each) => each.spaceId === place.spaceId))
-        return seen.waiting === before && copy.files().every((file) => file.state === "failed")
-      }).pipe(Effect.delay(lookEvery), Effect.repeat({ until: (isDone) => isDone }))
+      yield* copy.saved
     }, Effect.scoped)
 
-    const saveAll = Effect.fn("DeviceWaiting.saveAll")(
-      function* (deviceId: Device.ID) {
-        const found = (yield* database.db
-          .select({
-            machineId: device.machine_id,
-            root: device.root,
-            abilities: device.abilities,
-            url: machine.url,
-            generation: machine.generation,
-          })
-          .from(device)
-          .innerJoin(machine, eq(machine.id, device.machine_id))
-          .where(and(eq(device.id, deviceId), isNull(device.removed_at)))
-          .pipe(Effect.orDie)).at(0)
-        if (!found?.url || !found.root || !found.abilities.includes(Machine.Ability.driveCopy)) return
-        const chat = `${found.root}/chat`
-        const brain = Brain.ID.create()
-        const client = yield* HandClient.make({
-          url: new URL(found.url),
-          token: Effect.gen(function* () {
-            const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
-            return yield* signer.sign(
-              "hand",
-              HandToken.payload({
-                machine: found.machineId,
-                generation: found.generation,
-                brain,
-                brainGeneration: 1,
-                iat: now,
-                exp: now + HandToken.lifetimeSeconds.hand,
-              }),
-            )
-          }),
-        }).pipe(Effect.provideService(HttpClient.HttpClient, http))
-        const waiting = yield* client["drive.waiting"]()
-        yield* Effect.forEach(
-          waiting,
-          (each) =>
-            save(client, { deviceId, spaceId: each.spaceId, folder: DriveApi.folderOf(chat, each) }).pipe(
-              Effect.catch((error) => Effect.logWarning("Files that wait on a device were not saved", error)),
-            ),
-          { discard: true },
-        )
-      },
-      Effect.scoped,
-      Effect.timeoutOption(savedWithin),
-    )
+    const saveAll = Effect.fn("DeviceWaiting.saveAll")(function* (deviceId: Device.ID) {
+      const found = (yield* database.db
+        .select({
+          machineId: device.machine_id,
+          root: device.root,
+          abilities: device.abilities,
+          url: machine.url,
+          generation: machine.generation,
+        })
+        .from(device)
+        .innerJoin(machine, eq(machine.id, device.machine_id))
+        .where(and(eq(device.id, deviceId), isNull(device.removed_at)))
+        .pipe(Effect.orDie)).at(0)
+      if (!found?.url || !found.root || !found.abilities.includes(Machine.Ability.driveCopy)) return
+      const chat = `${found.root}/chat`
+      const brain = Brain.ID.create()
+      const client = yield* HandClient.make({
+        url: new URL(found.url),
+        token: Effect.gen(function* () {
+          const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+          return yield* signer.sign(
+            "hand",
+            HandToken.payload({
+              machine: found.machineId,
+              generation: found.generation,
+              brain,
+              brainGeneration: 1,
+              iat: now,
+              exp: now + HandToken.lifetimeSeconds.hand,
+            }),
+          )
+        }),
+      }).pipe(Effect.provideService(HttpClient.HttpClient, http))
+      const waiting = yield* client["drive.waiting"]().pipe(Effect.timeout(answersWithin))
+      yield* Effect.forEach(
+        waiting,
+        (each) =>
+          save(client, { deviceId, spaceId: each.spaceId, folder: DriveApi.folderOf(chat, each) }).pipe(
+            Effect.timeoutOption(savedWithin),
+            Effect.catch((error) => Effect.logWarning("Files that wait on a device were not saved", error)),
+          ),
+        // oxlint-disable-next-line ren/no-comments -- A file that never stops changing holds up only its own space.
+        { concurrency: "unbounded", discard: true },
+      )
+    }, Effect.scoped)
 
     yield* line.online.pipe(
       Stream.runForEach((id) =>
