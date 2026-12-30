@@ -166,10 +166,12 @@ const host = Layer.unwrap(
               Layer.provide(machineNetwork),
             ),
           ),
-          Layer.merge(MachineUsage.layer.pipe(Layer.provide(Usage.layer))),
         ),
   ),
-).pipe(Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))))
+).pipe(
+  Layer.merge(MachineUsage.layer.pipe(Layer.provide(Usage.layer))),
+  Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))),
+)
 
 const sessionMoves = SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer]))
 
