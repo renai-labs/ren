@@ -82,6 +82,7 @@ export const make = (
   >,
   catalog: Effect.Effect<Models.Catalog>,
   modelsChanged: Stream.Stream<void>,
+  admit?: Harness.Admit,
 ): Harness.Chat => {
   const api = host.client
 
@@ -237,23 +238,25 @@ export const make = (
                 }),
               }),
             }
-            return api.session
-              .prompt({
-                sessionID: SessionID.make(sessionId),
-                id: SessionMessage.ID.make(prompt.id),
-                text: prompt.text,
-                delivery: prompt.delivery,
-                ...(Predicate.isBoolean(prompt.resume) && { resume: prompt.resume }),
-                ...(attachments.files.length > 0 && { files: attachments.files }),
-                ...(prompt.agents && { agents: prompt.agents }),
-                ...(prompt.skills && {
-                  skills: prompt.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
-                }),
-                ...(Object.keys(metadata).length > 0 && { metadata }),
-              })
-              .pipe(
-                Effect.catchTags({ ...located, ConflictError: conflict, InvalidRequestError: rejected }, Effect.die),
-              )
+            const accept = () =>
+              api.session
+                .prompt({
+                  sessionID: SessionID.make(sessionId),
+                  id: SessionMessage.ID.make(prompt.id),
+                  text: prompt.text,
+                  delivery: prompt.delivery,
+                  ...(Predicate.isBoolean(prompt.resume) && { resume: prompt.resume }),
+                  ...(attachments.files.length > 0 && { files: attachments.files }),
+                  ...(prompt.agents && { agents: prompt.agents }),
+                  ...(prompt.skills && {
+                    skills: prompt.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
+                  }),
+                  ...(Object.keys(metadata).length > 0 && { metadata }),
+                })
+                .pipe(
+                  Effect.catchTags({ ...located, ConflictError: conflict, InvalidRequestError: rejected }, Effect.die),
+                )
+            return admit ? admit(prompt.root ?? sessionId, accept) : accept()
           }),
         )
         .pipe(
@@ -314,26 +317,29 @@ export const make = (
       api.session.inbox
         .update({ sessionID: SessionID.make(sessionId), inboxID: SessionMessage.ID.make(inboxId), delivery })
         .pipe(Effect.catchTags({ SessionNotFoundError: missing, ConflictError: conflict }, Effect.die)),
-    command: (sessionId, command) =>
-      hiddenCommands.has(command.name)
-        ? Effect.fail(new Harness.NotFound({ message: `Command not found: ${command.name}` }))
-        : api.session
-            .command({
-              sessionID: SessionID.make(sessionId),
-              name: command.name,
-              text: command.text,
-              delivery: command.delivery,
-              ...(command.agents && { agents: command.agents }),
-              ...(command.skills && {
-                skills: command.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
-              }),
-            })
-            .pipe(
-              Effect.catchTags(
-                { ...located, CommandNotFoundError: missing, CommandExecutionError: rejected },
-                Effect.die,
-              ),
+    command: (sessionId, command) => {
+      if (hiddenCommands.has(command.name))
+        return Effect.fail(new Harness.NotFound({ message: `Command not found: ${command.name}` }))
+      const accept = () =>
+        api.session
+          .command({
+            sessionID: SessionID.make(sessionId),
+            name: command.name,
+            text: command.text,
+            delivery: command.delivery,
+            ...(command.agents && { agents: command.agents }),
+            ...(command.skills && {
+              skills: command.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
+            }),
+          })
+          .pipe(
+            Effect.catchTags(
+              { ...located, CommandNotFoundError: missing, CommandExecutionError: rejected },
+              Effect.die,
             ),
+          )
+      return admit ? admit(command.root ?? sessionId, accept) : accept()
+    },
     agents: (sessionId) => host.agents(sessionId).pipe(Effect.flatMap((all) => readAll(all, Translate.agent))),
     skills: (sessionId) => host.skills(sessionId).pipe(Effect.flatMap((all) => readAll(all, Translate.skill))),
     commands: (sessionId) =>
