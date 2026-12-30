@@ -7,6 +7,7 @@ import { Machine } from "@ren/schema/machine"
 import { Schedule } from "@ren/schema/schedule"
 import { ScheduleRun } from "@ren/schema/schedule-run"
 import { Session } from "@ren/schema/session"
+import { SessionFiles } from "@ren/schema/session-files"
 import { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
 import { and, eq, sql } from "drizzle-orm"
@@ -29,6 +30,7 @@ const after = (duration: Duration.Input) => new Date(start + Duration.toMillis(d
 
 const hands = Database.Schema.session_hand
 const devices = Database.Schema.device
+const moves = Database.Schema.session_move
 
 interface Turn {
   readonly at?: Date
@@ -540,15 +542,29 @@ describe("a chat whose laptop went to sleep", () => {
     }),
   )
 
-  it.live.todo("case 10: a chat that a person moves away takes its last copy of the work along", () => Effect.void)
-  it.live.todo(
-    "case 11: a chat that moves when the laptop is back does not go on at the laptop first",
-    () => Effect.void,
-  )
-  it.live.todo("case 13: a chat that comes back to the laptop is told where its old folder is", () => Effect.void)
-  it.live.todo("case 14: a laptop that sleeps during a move to it leaves the chat on its old hand", () => Effect.void)
-  it.live.todo(
-    "case 15: a laptop that sleeps during a move away uses the last copy, or the chat waits",
-    () => Effect.void,
+  it.live("case 11: a chat that moves does not go on at the laptop first, and waits again when the move failed", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const device = yield* laptop
+      const chat = yield* chatOn(device)
+      yield* chat.save({ failsWith: "offline" })
+      yield* device.comesBack(after("10 minutes"))
+      const [hand] = yield* database.db.select({ id: hands.id }).from(hands).where(eq(hands.session_id, chat.sessionId))
+      if (!hand) return yield* Effect.die(new Error("The chat has no hand"))
+      yield* database.db.insert(moves).values({
+        id: SessionFiles.MoveID.create(),
+        session_id: chat.sessionId,
+        from_hand_id: hand.id,
+        to_hand: { placement: "none" },
+        files: "leave",
+        asker: { type: "person", userId: device.owner.createdBy },
+      })
+      expect(yield* sweep(after("13 minutes"))).toEqual([])
+      yield* database.db
+        .update(moves)
+        .set({ failure: "The laptop did not answer.", failed_at: after("13 minutes") })
+        .where(eq(moves.session_id, chat.sessionId))
+      expect(yield* sweep(after("14 minutes"))).toEqual([chat.sessionId])
+    }),
   )
 })

@@ -32,6 +32,7 @@ const spaces = Database.Schema.space
 const messages = Database.Schema.opencode_message
 const runs = Database.Schema.schedule_run
 const notes = Database.Schema.session_note
+const moves = Database.Schema.session_move
 
 const isBackNote = and(notes.continues, sql`${notes.note} ->> 'type' = 'deviceIsBack'`)
 
@@ -192,7 +193,7 @@ const isWaiting = (at: Date) => and(eq(hands.state, "current"), gt(hands.waiting
 const recentStarts = (at: Date) =>
   sql`array(select started from unnest(${hands.continued_at}) started where started > ${before(at, timing.waits).toISOString()}::timestamp)`
 
-// oxlint-disable-next-line ren/no-comments -- A space or a brain that a person shut down stays down until a person writes. A chat that already waits to continue for another reason gets no second note.
+// oxlint-disable-next-line ren/no-comments -- A space or a brain that a person shut down stays down until a person writes. A chat that already waits to continue for another reason gets no second note. A chat that moves goes on at its new hand, and only a failed move leaves it here.
 const canContinue = (at: Date) =>
   and(
     isWaiting(at),
@@ -206,6 +207,7 @@ const canContinue = (at: Date) =>
     notInArray(brainMachine.phase, ["stopped", "failed"]),
     sql`cardinality(${recentStarts(at)}) < ${maxStarts}`,
     not(SessionNotes.waitsToContinue(chats.id)),
+    sql`not exists (select 1 from ${moves} where ${moves.session_id} = ${chats.id} and ${moves.failed_at} is null)`,
   )
 
 const candidates = (client: Pick<Database.Transaction, "select">) =>
