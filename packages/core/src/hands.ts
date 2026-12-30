@@ -383,21 +383,21 @@ export const layer = Layer.effect(
       )
 
     // oxlint-disable-next-line ren/no-comments -- The provider and the labels of a hand come from its template and space, so only its own columns change.
-    const update = (
-      machineId: Machine.ID,
-      values: Partial<MachineLifecycle.Row<Machine.ID>>,
-      only?: Pick<MachineLifecycle.Row<Machine.ID>, "phase" | "generation">,
-    ) =>
+    const update: MachineLifecycle.Definition<Machine.ID, Row, Target, never>["update"] = (row, values, only) =>
       database
         .transaction((transaction) =>
           MachineRows.update(
             transaction,
-            machineId,
+            row.id,
             Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
-            only && and(eq(table.phase, only.phase), eq(table.generation, only.generation)),
+            and(
+              MachineRows.isOf("hand", row),
+              only?.phase ? eq(table.phase, only.phase) : undefined,
+              only?.generation ? eq(table.generation, only.generation) : undefined,
+            ),
           ),
         )
-        .pipe(Effect.orDie, Effect.asVoid)
+        .pipe(Effect.orDie)
 
     const providerOf = (row: Row) =>
       Option.match(row.provider ? registry.get(row.provider) : Option.none(), {
@@ -446,7 +446,7 @@ export const layer = Layer.effect(
       find,
       update,
       replace: (row) =>
-        update(row.id, {
+        update(row, {
           generation: row.generation + 1,
           binding: null,
           url: null,
@@ -460,7 +460,7 @@ export const layer = Layer.effect(
               transaction,
               machineId,
               { phase: "replacing" },
-              and(eq(table.generation, generation), notInArray(table.phase, ["creating", "replacing"])),
+              and(isHand, eq(table.generation, generation), notInArray(table.phase, ["creating", "replacing"])),
             ),
           )
           .pipe(Effect.orDie),
@@ -485,9 +485,12 @@ export const layer = Layer.effect(
           variables,
           created: database
             .transaction((transaction) =>
-              MachineRows.update(transaction, row.id, {
-                bundles: Option.getOrNull(Option.map(bundles, versionsOf)),
-              }),
+              MachineRows.update(
+                transaction,
+                row.id,
+                { bundles: Option.getOrNull(Option.map(bundles, versionsOf)) },
+                MachineRows.isOf("hand", row),
+              ),
             )
             .pipe(Effect.orDie, Effect.asVoid),
         }
@@ -539,7 +542,7 @@ export const layer = Layer.effect(
                 transaction,
                 machineId,
                 { run_epoch: payload.epoch + 1 },
-                eq(table.run_epoch, payload.epoch),
+                and(isHand, eq(table.run_epoch, payload.epoch)),
               ),
             )
             .pipe(Effect.orDie, Effect.asVoid),

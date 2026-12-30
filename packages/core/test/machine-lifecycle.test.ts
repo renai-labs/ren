@@ -111,14 +111,16 @@ const kindWith = (options: {
     const read = (id: Hand.ID) =>
       Effect.sync(() => rows.get(id)).pipe(Effect.flatMap(Effect.fromNullishOr), Effect.orDie)
     const update = (
-      id: Hand.ID,
+      of: Pick<MachineLifecycle.Row<Hand.ID>, "id">,
       values: Partial<MachineLifecycle.Row<Hand.ID>>,
-      only?: Pick<MachineLifecycle.Row<Hand.ID>, "phase" | "generation">,
+      only: Partial<Pick<MachineLifecycle.Row<Hand.ID>, "phase" | "generation">> = {},
     ) =>
-      Effect.flatMap(read(id), (row) =>
+      Effect.flatMap(read(of.id), (row) =>
         Effect.sync(() => {
-          if (only && (row.phase !== only.phase || row.generation !== only.generation)) return
-          rows.set(id, { ...row, ...values })
+          if ((only.phase ?? row.phase) !== row.phase || (only.generation ?? row.generation) !== row.generation)
+            return false
+          rows.set(of.id, { ...row, ...values })
+          return true
         }),
       )
     const holder: { run?: (id: Hand.ID) => Effect.Effect<void, unknown> } = {}
@@ -143,7 +145,7 @@ const kindWith = (options: {
       find: (id) => Effect.sync(() => Option.fromNullishOr(rows.get(id))),
       update,
       replace: (row) =>
-        update(row.id, {
+        update(row, {
           generation: row.generation + 1,
           binding: null,
           url: null,
@@ -153,7 +155,7 @@ const kindWith = (options: {
       forceReplace: (id, generation) =>
         Effect.flatMap(read(id), (row) =>
           row.generation === generation && row.phase !== "creating" && row.phase !== "replacing"
-            ? update(id, { phase: "replacing" }).pipe(Effect.as(true))
+            ? update(row, { phase: "replacing" })
             : Effect.succeed(false),
         ),
       isNeeded: () => Effect.succeed(true),
@@ -487,7 +489,7 @@ describe("MachineLifecycle", () => {
       const access = yield* memory.machines.access(id).pipe(Effect.forkChild)
       yield* TestClock.adjust(Duration.seconds(1))
       expect(yield* memory.read(id)).toMatchObject({ phase: "capacity", generation: 1 })
-      yield* memory.update(id, { phase: "failed", generation: 2 })
+      yield* memory.update({ id }, { phase: "failed", generation: 2 })
       yield* TestClock.adjust(capacityFor)
       yield* Fiber.join(access)
       expect(yield* memory.read(id)).toMatchObject({ phase: "failed", generation: 2 })
@@ -519,7 +521,7 @@ describe("MachineLifecycle keep-awake", () => {
         memory.switches.boots = true
         const id = memory.add()
         yield* memory.machines.access(id)
-        yield* memory.update(id, { last_progress_at: new Date(yield* Clock.currentTimeMillis) })
+        yield* memory.update({ id }, { last_progress_at: new Date(yield* Clock.currentTimeMillis) })
         const seen = yield* Effect.forEach(
           Array.from({ length: 80 }, (_, index) => index + 1),
           (pull) =>
@@ -546,7 +548,7 @@ describe("MachineLifecycle keep-awake", () => {
         const id = memory.add()
         yield* memory.machines.access(id)
         const lastTurn = new Date(yield* Clock.currentTimeMillis)
-        yield* memory.update(id, { last_progress_at: lastTurn })
+        yield* memory.update({ id }, { last_progress_at: lastTurn })
         const awakeUntil = Effect.map(memory.read(id), (row) => row.keep_alive_until?.getTime() ?? 0)
         const keep = Effect.flatMap(memory.read(id), (row) =>
           memory.machines.keepAwake(row, { isBusy: false, hasBackground: true }),

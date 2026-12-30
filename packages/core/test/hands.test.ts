@@ -8,7 +8,8 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
-import type { Session } from "@ren/schema/session"
+import { Identifier } from "@ren/schema/identifier"
+import { Session } from "@ren/schema/session"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
@@ -31,6 +32,7 @@ import {
 } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
+import { BrainRegistry } from "../src/brain-registry.js"
 import { CredentialCallers } from "../src/credential-callers.js"
 import { MachineNetwork } from "../src/machine-network.js"
 import { MachineRows } from "../src/machine-rows.js"
@@ -122,6 +124,13 @@ const bindingOf = Effect.fnUntraced(function* (session: { readonly sessionId: Se
     .where(eq(Database.Schema.session_hand.session_id, session.sessionId))).at(0)
   if (!found) return yield* Effect.die(new Error(`Session ${session.sessionId} has no binding`))
   return found
+})
+
+const handIds = Effect.gen(function* () {
+  const database = yield* Database.Service
+  const machine = Database.Schema.machine
+  const rows = yield* database.db.select({ id: machine.id }).from(machine).where(eq(machine.kind, "hand"))
+  return rows.map((row) => row.id)
 })
 
 describe("Hands", () => {
@@ -859,6 +868,49 @@ describe("Hands", () => {
       })
       expect((yield* handsOf(environmentTemplateId)).map((hand) => hand.sessions)).toEqual([1, 1])
     }),
+  )
+
+  it.live(
+    "a machine that was made for a deleted row is destroyed, and never written into the row of another space with its ID",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const entered = yield* Deferred.make<void>()
+        const made = yield* Deferred.make<void>()
+        const subject = yield* handsWith(
+          {},
+          { creating: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(made))) },
+        )
+        const first = yield* Seed.owner()
+        const sessionId = yield* Seed.session(first)
+        const chat = { ...first, sessionId, brainId: Brain.ofSession(sessionId), generation: 1 }
+        yield* subject.hands.bind(chat, Seed.version(yield* Seed.machineTemplate(first.organizationId)))
+        const starting = yield* subject.hands
+          .access(chat, { _tag: "Remote" })
+          .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.await(entered)
+        const machine = Database.Schema.machine
+        const machineId = (yield* handIds).at(0)
+        if (!machineId) return yield* Effect.die(new Error("No machine was asked for"))
+        yield* subject.hands.unbind(chat)
+        yield* subject.hands.cleanup
+        const second = yield* Seed.owner()
+        yield* database.db
+          .update(Database.Schema.space)
+          .set({ brain_scope: "session" })
+          .where(eq(Database.Schema.space.id, second.spaceId))
+        const brainId = yield* BrainRegistry.Service.use((registry) =>
+          registry.assign({ ...second, sessionId: Session.ID.make(`ses_${Identifier.suffix(machineId)}`) }),
+        ).pipe(Effect.provide(BrainRegistry.layer))
+        expect(Machine.ofBrain(brainId)).toBe(machineId)
+        yield* Deferred.succeed(made, undefined)
+        yield* Fiber.join(starting)
+        const row = yield* database.db.select().from(machine).where(eq(machine.id, machineId))
+        expect(row).toMatchObject([
+          { kind: "brain", space_id: second.spaceId, phase: "creating", binding: null, url: null, run_epoch: 0 },
+        ])
+        expect(yield* Ref.get(subject.probe.destroyed)).toEqual([HandToken.oldId(machineId)])
+      }),
   )
 
   it.effect(
