@@ -37,6 +37,7 @@ const open = () => {
       ...(body !== undefined && { body: JSON.stringify(body) }),
     })
   return {
+    id,
     as,
     asClient: async (generation: number, path: string, body?: unknown) =>
       fetch(`${shared.url}${path}`, {
@@ -125,4 +126,16 @@ test("the generation survives a restart of the object", async () => {
   await shared.start()
   expect((await brain.as(2, "/ren/state")).status).toBe(403)
   expect(await brain.generation(3)).toEqual([200, 3])
+})
+
+test("a move names the chat whose turn it cut off, also when Ren asks again after the object restarted", async () => {
+  const brain = open()
+  const script = stub.script({ hold: true, reply: "too late" })
+  await brain.start(1, script)
+  const stop = async () => (await brain.as(1, "/ren/stop?reason=move", {})).json()
+  expect(await stop()).toMatchObject({ interrupted: [brain.id] })
+  await shared.kill()
+  await shared.start()
+  expect(await stop()).toMatchObject({ interrupted: [brain.id] })
+  script.release()
 })
