@@ -1,11 +1,12 @@
 export * as CredentialCallers from "./credential-callers.js"
 
 import { Database } from "@ren/db/database"
+import { HandToken } from "@ren/hand-api/hand-token"
 import { Auth } from "@ren/schema/auth"
 import { Workload } from "@ren/schema/workload"
 import { Machine } from "@ren/schema/machine"
 import { MachineRows } from "./machine-rows.js"
-import { and, eq, isNull, lt, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { Random } from "@ren/util/random"
 import { Envelope } from "./envelope.js"
@@ -104,7 +105,7 @@ export const layer = Layer.effect(
               .where(
                 and(
                   eq(table.workload_kind, caller.workload.kind),
-                  eq(table.workload_id, caller.workload.id),
+                  inArray(table.workload_id, [caller.workload.id, ...found.map((row) => HandToken.oldId(row.id))]),
                   lt(table.generation, caller.workload.generation),
                   isNull(table.revoked_at),
                 ),
