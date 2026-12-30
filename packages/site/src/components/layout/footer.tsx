@@ -29,6 +29,7 @@ const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkI
     links: [
       { label: "About", href: "/why/" },
       { label: "Blog", href: "/blog/" },
+      { label: "Support", href: "/support/" },
     ],
   },
   {

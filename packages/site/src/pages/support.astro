@@ -1,0 +1,45 @@
+---
+import Layout from "../layouts/layout.astro"
+import { SUPPORT_EMAIL, supportHref } from "../lib/links.js"
+---
+
+<Layout title="Support" description="Get help with your Ren account, report a problem or ask about your data.">
+  <main class="mx-auto max-w-3xl px-4 py-12">
+    <h1 class="mb-4 text-3xl font-medium">Ren support</h1>
+    <p>
+      Email <a href={supportHref("Ren support")}>{SUPPORT_EMAIL}</a> for help, even if you can’t sign in.
+    </p>
+    <p>
+      Tell us what you tried, what happened and which device you used. Leave out passwords, verification codes, API keys
+      and private conversations.
+    </p>
+
+    <h2>Report a problem in the mobile app</h2>
+    <p>
+      To report an answer, tap the flag below it. To report a person or something they shared, open
+      <strong>Settings → Report a problem</strong> and choose <strong>A person or what they shared</strong>.
+    </p>
+
+    <h2>Account and privacy</h2>
+    <p>
+      Learn <a href="/privacy/">how Ren uses your data</a> or <a href="/delete-account/">how to delete your account</a>.
+      For privacy requests, email us from the address on your Ren account.
+    </p>
+  </main>
+</Layout>
+
+<style>
+  @reference "../styles/globals.css";
+
+  h2 {
+    @apply mt-8 mb-3 text-xl font-medium;
+  }
+
+  p {
+    @apply mb-4 text-muted-foreground;
+  }
+
+  a {
+    @apply text-foreground underline underline-offset-4;
+  }
+</style>

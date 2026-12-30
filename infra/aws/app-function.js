@@ -6,6 +6,7 @@ var site = [
   "/pricing",
   "/privacy",
   "/raw",
+  "/support",
   "/templates",
   "/terms",
   "/use-cases",
