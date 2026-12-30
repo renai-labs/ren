@@ -512,15 +512,24 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("hands across a brain'
     expect([refused.status, ren.accessCalls(session.sessionId) - before]).toEqual([409, 0])
   })
 
-  test("a session started without a hand cannot get one later, and a new session can", async () => {
-    const old = await begin(false)
-    await old.turn(stub.script(), 1)
-    await place(old.sessionId, first)
-    const refused = await old.start(first)
-    expect(refused.status).not.toBe(200)
-    expect(await refused.text()).toContain("not supported yet")
-    const fresh = await begin()
-    expect(await pwdOf(fresh)).toContain(join(first.directory, fresh.sessionId))
+  test("a session started without a hand gets one later, and works in its own folder there", async () => {
+    const other = await begin()
+    await other.turn(stub.script(shell("echo theirs > theirs.txt")))
+    const session = await begin(false)
+    await session.turn(stub.script(), 1)
+    expect(ren.accessCalls(session.sessionId)).toBe(0)
+    await place(session.sessionId, first)
+    expect((await session.start(first)).status).toBe(200)
+    const result = lastToolResult(await session.turn(stub.script(shell("echo mine > mine.txt && pwd && ls"))))
+    const folder = join(first.directory, session.sessionId)
+    expect(result).toContain(folder)
+    expect(result).toContain("mine.txt")
+    expect(result).not.toContain("theirs.txt")
+    expect(await Bun.file(join(folder, "mine.txt")).text()).toBe("mine\n")
+    const asked = ren.calls.filter(
+      (call) => call.endpoint === "hands.access" && call.brainId === session.opened.brainId,
+    )
+    expect(new Set(asked.map((call) => call.sessionId))).toEqual(new Set([session.sessionId]))
   })
 })
 
