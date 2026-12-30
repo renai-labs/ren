@@ -1,0 +1,211 @@
+import { describe, expect } from "bun:test"
+import { Testing } from "@ren/db/testing"
+import { testEffect } from "@ren/executor/testing"
+import { Effect } from "effect"
+import { appendFile, mkdir, readdir, readFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { MovingChat } from "./lib/moving-chat.js"
+
+const it = testEffect(Testing.layer)
+
+const limit = 40_000
+
+const read = (path: string) => Effect.promise(() => readFile(path, "utf8").catch(() => "missing"))
+
+const write = (path: string, text: string) =>
+  Effect.promise(async () => {
+    await mkdir(dirname(path), { recursive: true })
+    await appendFile(path, text)
+  })
+
+const started = Effect.fnUntraced(function* (options: Parameters<typeof MovingChat.makeWith>[0]) {
+  const chat = yield* MovingChat.makeWith(options)
+  yield* write(join(chat.folder, "work.txt"), "unpushed\n")
+  return { chat, turn: yield* chat.turn }
+})
+
+// oxlint-disable-next-line ren/no-comments -- A chat that stopped for a move that failed goes on once, on the machine that it had, with its files.
+const worksOn = Effect.fnUntraced(function* (
+  found: Effect.Success<ReturnType<typeof started>>,
+  options: { readonly wasStopped: boolean },
+) {
+  if (options.wasStopped) yield* found.turn.next
+  expect(yield* found.turn.count).toBe(options.wasStopped ? 2 : 1)
+  expect(yield* read(join(found.chat.folder, "work.txt"))).toBe("unpushed\n")
+})
+
+describe("a chat that moves from or to a person's own computer", () => {
+  it.live(
+    "leaves the laptop with its unpushed work, goes on there, and its old folder stays on the laptop",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({ isOnLaptop: true })
+        expect(chat.folder).toBe(chat.folderOn("laptop"))
+        yield* chat.move("second")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.second, folder: chat.folderOn("second") })
+        expect(yield* read(join(chat.folderOn("second"), "work.txt"))).toBe("unpushed\n")
+        expect(yield* read(join(chat.folderOn("laptop"), "work.txt"))).toBe("unpushed\n")
+        expect(yield* turn.next).toContain("This chat now runs on")
+      }),
+    limit,
+  )
+
+  it.live(
+    "goes to the laptop with its work, and no key of Ren goes along",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({})
+        yield* chat.move("laptop")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ placement: "device", template: null })
+        expect(yield* chat.access).toMatchObject({ directory: chat.folderOn("laptop"), canGetKeys: false })
+        expect(yield* read(join(chat.folderOn("laptop"), "work.txt"))).toBe("unpushed\n")
+        const prepared = chat.sent.filter((each) => each.call === "prepare").map((each) => each.body)
+        expect(prepared.length).toBeGreaterThan(0)
+        expect(prepared.join()).not.toMatch(/a-plain-value|a-delivered-value|ren:STRIPE_KEY/u)
+        const next = yield* turn.next
+        expect(next).toContain("These keys do not work there")
+        expect(next).toContain("STRIPE_KEY")
+        expect(next).toContain("DELIVERED")
+        expect(next).not.toContain("a-delivered-value")
+      }),
+    limit,
+  )
+
+  it.live(
+    "cases 12 and 13: a chat that comes back to the laptop is told where its old folder is, also a second time",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({ isOnLaptop: true })
+        const folder = chat.folderOn("laptop")
+        const there = Effect.fnUntraced(function* (to: "second" | "laptop") {
+          yield* chat.move(to)
+          expect(yield* chat.settled).toBeUndefined()
+        })
+        yield* turn.goOn
+        yield* there("second")
+        yield* turn.next
+        yield* chat.ended
+        yield* chat.laptop.sleeps
+        yield* chat.laptop.wakes
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.second })
+        yield* write(join(folder, "only-here.txt"), "kept\n")
+        yield* there("laptop")
+        const before = yield* Effect.promise(async () =>
+          (await readdir(dirname(folder))).filter((name) => name.includes(".before-")),
+        )
+        expect(before).toHaveLength(1)
+        const renamed = join(dirname(folder), before[0] ?? "")
+        expect(yield* read(join(renamed, "only-here.txt"))).toBe("kept\n")
+        expect(yield* read(join(folder, "only-here.txt"))).toBe("missing")
+        expect(yield* chat.left).toContainEqual({ device: chat.laptop.id, folder: renamed })
+        const messages = yield* Effect.flatMap(chat.brain, (brain) =>
+          brain.chat.session["session.inbox.list"]({ params: { sessionID: brain.id } }),
+        )
+        expect(JSON.stringify(messages)).toContain(renamed)
+        yield* there("second")
+        yield* there("laptop")
+        const folders = (yield* chat.left).filter((each) => each.device).map((each) => each.folder)
+        expect(new Set(folders).size).toBe(2)
+        expect(folders).not.toContain(folder)
+        expect(yield* read(join(folder, "work.txt"))).toBe("unpushed\n")
+      }),
+    limit,
+  )
+
+  for (const each of [
+    { call: "prepare", nth: 1, step: "prepare", wasStopped: false },
+    { call: "unpack", nth: 1, step: "unpack", wasStopped: true },
+  ] as const)
+    it.live(
+      `case 14: the laptop falls asleep at ${each.step} of a move to it: the move ends, and the chat works on where it was`,
+      () =>
+        Effect.gen(function* () {
+          const found = yield* started({})
+          const { chat, turn } = found
+          chat.laptop.sleepsAt(each.call, each.nth)
+          yield* chat.move("laptop")
+          yield* turn.goOn
+          expect(yield* chat.settled).toMatchObject({ step: each.step, failure: "Ada’s MacBook went offline." })
+          expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+          yield* worksOn(found, each)
+        }),
+      limit,
+    )
+
+  for (const each of [
+    { call: "inspect", nth: 1, step: "check", wasStopped: false },
+    { call: "pack", nth: 1, step: "pack", wasStopped: true },
+  ] as const)
+    it.live(
+      `case 15 without a copy: the laptop falls asleep at ${each.step} of a move away from it: the move ends, and nothing is lost`,
+      () =>
+        Effect.gen(function* () {
+          const found = yield* started({ isOnLaptop: true })
+          const { chat, turn } = found
+          chat.laptop.sleepsAt(each.call, each.nth)
+          yield* chat.move("second")
+          yield* turn.goOn
+          expect(yield* chat.settled).toMatchObject({ step: each.step, failure: "Ada’s MacBook went offline." })
+          expect(yield* chat.current).toMatchObject({ placement: "device" })
+          yield* worksOn(found, each)
+        }),
+      limit,
+    )
+
+  it.live(
+    "case 16: the laptop falls asleep right after the switch to it: the move is done",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({})
+        const released = chat.stopAt("release")
+        yield* chat.move("laptop")
+        yield* released.entered
+        yield* chat.laptop.sleeps
+        yield* released.pass
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ placement: "device" })
+        expect((yield* chat.access.pipe(Effect.flip))._tag).toBe("Hands.Offline")
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat leaves a sleeping laptop without its files, and Ren does not call the laptop for it",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({ isOnLaptop: true })
+        yield* chat.laptop.sleeps
+        yield* chat.move("second", "leave")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.second })
+        expect(chat.seen.has("inspect")).toBe(false)
+        expect(yield* turn.next).toContain("Files that are not on GitHub are still on")
+      }),
+    limit,
+  )
+
+  it.live(
+    "a laptop whose owner takes it from the space during the move does not get the chat",
+    () =>
+      Effect.gen(function* () {
+        const found = yield* started({})
+        const { chat, turn } = found
+        const switching = chat.stopAt("hold", 2)
+        yield* chat.move("laptop")
+        yield* switching.entered
+        yield* chat.laptop.isRefused
+        yield* switching.pass
+        yield* turn.goOn
+        expect(yield* chat.settled).toMatchObject({ step: "switch", failure: expect.stringContaining("no longer use") })
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+        yield* worksOn(found, { wasStopped: true })
+      }),
+    limit,
+  )
+})
