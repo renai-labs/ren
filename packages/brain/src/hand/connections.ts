@@ -134,7 +134,7 @@ export const layer = Layer.effect(
         const changed = () =>
           new Unavailable({ sessionId, failure: HandError.failed("noAnswer", "The device connection changed.") })
         const retire = (borrowed: Iterable<Borrowed>, result: Result.Result<Hand.Access, HandError.Failed>) => {
-          if (result._tag === "Failure" && result.failure.code === "renUnreachable") return false
+          if (result._tag === "Failure" && result.failure.kind !== "final") return false
           let retired = false
           for (const held of borrowed) {
             if (held.retired || (result._tag === "Success" && isSameHand(held.access, result.success))) continue
@@ -305,15 +305,15 @@ export const layer = Layer.effect(
       }),
       release: Effect.fn("HandConnections.release")(function* (sessionId: Session.ID) {
         const entries = sessions.get(sessionId)
-        const pending = Array.from(entries?.borrowed ?? [])
         if (entries) delete entries.current
         yield* RcMap.invalidate(connections, sessionId)
-        const renewed = yield* handAccess.renew(sessionId).pipe(Effect.result)
-        if (renewed._tag === "Success") return
-        if (renewed.failure.code === "noToken") {
-          for (const held of pending) held.retired ??= new Unavailable({ sessionId, failure: renewed.failure })
-        }
-        yield* Effect.logWarning(`Could not renew the reservation of session ${sessionId}: ${renewed.failure.what}`)
+        yield* handAccess
+          .renew(sessionId)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(`Could not renew the reservation of session ${sessionId}: ${error.what}`),
+            ),
+          )
       }),
     })
   }),
