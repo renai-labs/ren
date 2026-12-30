@@ -211,6 +211,7 @@ export const layer = tools.pipe(
         instructions,
         path: Auth.mcpPath,
         protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
+        allowSubscriptions: false,
       }),
     ),
   ),
