@@ -39,7 +39,10 @@ export const environment = async () => {
   const stop = () => Effect.runPromise(Scope.close(scope, Exit.void))
   try {
     const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
-    await Effect.runPromise(bucket.put(Bundle.manifestKey, "{}"))
+    // oxlint-disable-next-line ren/no-comments -- A Ren with a bucket starts no brain without a whole release in it. The machines of this stack run the checkout, so they download nothing.
+    await Effect.runPromise(
+      bucket.publish(Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))),
+    )
     await TestLaptop.publish(bucket, { run: 1 })
     const env: Record<string, string> = { DEVICE_RELAY: "server", ...bucket.config }
     return { env, stop }
