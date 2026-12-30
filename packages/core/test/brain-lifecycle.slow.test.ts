@@ -8,7 +8,7 @@ import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
-import { DateTime, Duration, Effect, Exit, Option, Schedule, type Schema, Scope, Tracer } from "effect"
+import { DateTime, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Tracer } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -690,15 +690,25 @@ describe("brain runs", () => {
         return id
       }),
     )
-    const current = await runs.ren()
-    await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
-    expect(await runs.reaches(found.brainId, "ready")).toMatchObject({
-      hand_placement: "remote",
-      image: "brain-image",
-      template_id: brainTemplate,
-      image_template: { machineTemplateId: brainTemplate, config: { label: "brain" } },
-    })
-    await current.dispose()
+    const scope = await Effect.runPromise(Scope.make())
+    const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    const parts = Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))
+    const bundles = Bundle.legacy.map((kind) => ({ kind, version: "2".repeat(16), sha256: "b".repeat(64) }))
+    await Effect.runPromise(bucket.put(Bundle.manifestKey, JSON.stringify({ parts, bundles })))
+    const current = await runs.ren({ systemImage: "base:new", config: bucket.config })
+    try {
+      await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
+      expect(await runs.reaches(found.brainId, "ready")).toMatchObject({
+        hand_placement: "remote",
+        image: "brain-image",
+        template_id: brainTemplate,
+        image_template: { machineTemplateId: brainTemplate, config: { label: "brain" } },
+        bundles: { brain: "2".repeat(16), executor: "2".repeat(16), dependencies: "2".repeat(16) },
+      })
+    } finally {
+      await current.dispose()
+      await Effect.runPromise(Scope.close(scope, Exit.void))
+    }
   })
 
   test("a brain made before Ren served bundles is replaced once at its wake, with no update it cannot take, and the new one runs the current bundles", async () => {
@@ -706,6 +716,10 @@ describe("brain runs", () => {
     const brainId = await runs.newBrain()
     const scope = await Effect.runPromise(Scope.make())
     const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    const original = await runs.ren({ keepBrains: true })
+    await original.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(brainId)))
+    expect(await runs.reaches(brainId, "ready")).toMatchObject({ generation: 1, bundles: null })
+    await original.dispose()
     const current = await runs.ren({
       config: bucket.config,
       tracer: Tracer.make({
@@ -716,8 +730,6 @@ describe("brain runs", () => {
         },
       }),
     })
-    await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(brainId)))
-    expect(await runs.reaches(brainId, "ready")).toMatchObject({ generation: 1, bundles: null })
     const versions = {
       starter: "4444444444444444",
       dependencies: "1111111111111111",
@@ -737,6 +749,345 @@ describe("brain runs", () => {
     expect(spans.filter((span) => span.attributes.get("url.path") === "/ren/update")).toHaveLength(0)
     await current.dispose()
     await Effect.runPromise(Scope.close(scope, Exit.void))
+  })
+
+  test("an update that brings npm packages or claude may take longer than a boot, and one that brings only the brain may not", async () => {
+    const scope = await Effect.runPromise(Scope.make())
+    const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    const parts = Bundle.kinds.map((kind, index) => ({
+      kind,
+      version: `${index}`.repeat(16),
+      sha256: "a".repeat(64),
+    }))
+    const versions = Bundle.versionsOf(parts)
+    await Effect.runPromise(bucket.publish(parts))
+    const answers = Promise.withResolvers<void>()
+    // oxlint-disable-next-line ren/no-comments -- A brain that holds its update until `answers`, with older code of one kind. It tells when the update came, and when Ren gave up on it.
+    const updating = async (old: Bundle.Kind) => {
+      const brainId = await runs.newBrain()
+      const came = Promise.withResolvers<void>()
+      const gaveUp = Promise.withResolvers<"gave up">()
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        idleTimeout: 0,
+        fetch: async (request) => {
+          const path = new URL(request.url).pathname
+          if (path === "/ren/state")
+            return Response.json({
+              brain: brainId,
+              generation: 1,
+              version: `${Bundle.treeOf(parts, "brain")}-${versions.starter}-${versions.claude}-${Bundle.treeOf(parts, "executor")}-${versions.starter}`,
+              isOpen: true,
+              holders: 0,
+              waitingSince: null,
+              nextReconcileAt: null,
+              pulledAt: null,
+            })
+          if (path !== "/ren/update") return new Response(null, { status: 204 })
+          request.signal.addEventListener("abort", () => gaveUp.resolve("gave up"))
+          came.resolve()
+          await answers.promise
+          return new Response(null, { status: 204 })
+        },
+      })
+      await Effect.runPromise(
+        Scope.addFinalizer(
+          scope,
+          Effect.promise(() => server.stop(true)),
+        ),
+      )
+      await runs.update(brainId, {
+        phase: "updating",
+        url: server.url.origin,
+        bundles: { ...versions, [old]: "f".repeat(16) },
+      })
+      await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(brainId)))
+      await came.promise
+      return { brainId, gaveUp: gaveUp.promise }
+    }
+    const current = await runs.ren({ config: { ...bucket.config, BRAIN_BOOT_TIMEOUT: "500 millis" } })
+    const big = [await updating("dependencies"), await updating("claude")]
+    const small = await updating("brain")
+    expect(await Promise.race([...big.map((each) => each.gaveUp.then(() => "a big one")), small.gaveUp])).toBe(
+      "gave up",
+    )
+    answers.resolve()
+    for (const each of big) {
+      // oxlint-disable-next-line no-await-in-loop -- both brains are updating already
+      expect(await runs.reaches(each.brainId, "ready")).toMatchObject({ generation: 1, bundles: versions })
+    }
+    await current.dispose()
+    await Effect.runPromise(Scope.close(scope, Exit.void))
+  })
+
+  test("a cold boot waits for the starter and executor that the image was asked to run", async () => {
+    const brainId = await runs.newBrain()
+    const current = await runs.ren()
+    const versions = {
+      starter: "a".repeat(16),
+      dependencies: "d".repeat(16),
+      brain: "b".repeat(16),
+      executor: "e".repeat(16),
+      claude: "c".repeat(16),
+    }
+    let reads = 0
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => {
+        reads++
+        const tree = `${versions.brain}-${versions.dependencies}`
+        const version =
+          reads === 1
+            ? tree
+            : `${tree}-${versions.starter}-${versions.claude}-${versions.executor}-${versions.dependencies}-${versions.starter}`
+        return Response.json({
+          brain: brainId,
+          generation: 1,
+          version,
+          isOpen: true,
+          holders: 0,
+          waitingSince: null,
+          nextReconcileAt: null,
+        })
+      },
+    })
+    try {
+      await runs.update(brainId, { phase: "booting", image: "base:new", url: server.url.origin, bundles: versions })
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+      await runs.reaches(brainId, "ready")
+      expect(reads).toBeGreaterThan(1)
+    } finally {
+      await current.dispose()
+      await server.stop(true)
+    }
+  })
+
+  test.each([false, true])(
+    "an old process cannot confirm an update, including replay of the recorded release: %s",
+    async (replay) => {
+      const scope = await Effect.runPromise(Scope.make())
+      const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+      const parts = Bundle.kinds.map((kind, index) => ({
+        kind,
+        version: String(index).repeat(16),
+        sha256: "a".repeat(64),
+      }))
+      await Effect.runPromise(bucket.publish(parts))
+      const versions = Bundle.versionsOf(parts)
+      const brainId = await runs.newBrain()
+      const old = replay ? versions : { ...versions, claude: "e".repeat(16), starter: "f".repeat(16) }
+      const seen = Promise.withResolvers<string>()
+      const current = await runs.ren({ config: bucket.config })
+      let probes = 0
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => {
+          const path = new URL(request.url).pathname
+          if (path === "/ren/wake") seen.resolve("woke too soon")
+          if (path !== "/ren/state") return new Response(null, { status: 204 })
+          probes++
+          if (probes === 2) seen.resolve((await runs.row(brainId)).bundles?.starter ?? "")
+          const tree = Bundle.treeOf(parts, "brain")
+          const version =
+            probes === 1
+              ? tree
+              : `${tree}-${versions.starter}-${versions.claude}-${Bundle.treeOf(parts, "executor")}-${versions.starter}`
+          return Response.json({
+            brain: brainId,
+            generation: probes === 2 ? 2 : 1,
+            version,
+            isOpen: true,
+            holders: 0,
+            waitingSince: null,
+            nextReconcileAt: null,
+            pulledAt: null,
+          })
+        },
+      })
+      try {
+        await runs.update(brainId, { phase: "updating", url: server.url.origin, bundles: old })
+        await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+        expect(await seen.promise).toBe(old.starter)
+        expect(await runs.reaches(brainId, "ready")).toMatchObject({ generation: 1, bundles: versions })
+        expect(probes).toBeGreaterThanOrEqual(3)
+      } finally {
+        await current.dispose()
+        await server.stop(true)
+        await Effect.runPromise(Scope.close(scope, Exit.void))
+      }
+    },
+  )
+
+  test("an older worker marked a launch ready without recording the downloads; the next wake verifies and recovers them", async () => {
+    const scope = await Effect.runPromise(Scope.make())
+    const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    const parts = Bundle.kinds.map((kind, index) => ({
+      kind,
+      version: String(index).repeat(16),
+      sha256: "a".repeat(64),
+    }))
+    await Effect.runPromise(bucket.publish(parts))
+    const versions = Bundle.versionsOf(parts)
+    const id = await runs.newBrain()
+    const current = await runs.ren({ config: bucket.config })
+    let probes = 0
+    const updates: Array<ReadonlyArray<Bundle.Kind>> = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        if (new URL(request.url).pathname === "/ren/update") {
+          const payload = Schema.decodeUnknownSync(Schema.Struct({ bundles: Schema.Array(Bundle.Download) }))(
+            await request.json(),
+          )
+          updates.push(payload.bundles.map((part) => part.kind))
+        }
+        if (new URL(request.url).pathname !== "/ren/state") return new Response(null, { status: 204 })
+        probes++
+        const version = updates.length
+          ? Bundle.treeOf(parts, "brain")
+          : `${Bundle.treeOf(parts, "brain")}-${versions.starter}-${versions.claude}-${Bundle.treeOf(parts, "executor")}-${versions.starter}`
+        return Response.json({
+          brain: id,
+          generation: 1,
+          version,
+          isOpen: true,
+          holders: 0,
+          waitingSince: null,
+          nextReconcileAt: null,
+        })
+      },
+    })
+    try {
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(id)))
+      const ready = await runs.reaches(id, "ready")
+      const binding = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(ready.binding)
+      await runs.update(id, {
+        phase: "resuming",
+        binding: {
+          ...binding,
+          port: Number(server.url.port),
+          launch: { image: "base:new", format: "current", versions },
+        },
+        bundles: null,
+      })
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(id)))
+      expect(await runs.reaches(id, "ready")).toMatchObject({ generation: 1, bundles: versions })
+      expect(probes).toBeGreaterThan(0)
+      expect(updates).toEqual([])
+      const bundles = parts.filter((part) => part.kind !== "starter" && part.kind !== "claude")
+      const legacyServer = {
+        revision: 5,
+        sha256: new Bun.CryptoHasher("sha256").update(JSON.stringify(bundles)).digest("hex"),
+      }
+      await Effect.runPromise(
+        bucket.put(Bundle.manifestKey, JSON.stringify({ parts, bundles, legacyServer, partsRun: 5, legacyRun: 6 })),
+      )
+      await runs.update(id, { phase: "resuming" })
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(id)))
+      expect(await runs.reaches(id, "ready")).toMatchObject({ generation: 1, bundles: Bundle.versionsOf(bundles) })
+      expect(updates).toEqual([Bundle.legacy])
+    } finally {
+      await current.dispose()
+      await server.stop(true)
+      await Effect.runPromise(Scope.close(scope, Exit.void))
+    }
+  })
+
+  test("a malformed release stops after three attempts without retiring the working machine", async () => {
+    const scope = await Effect.runPromise(Scope.make())
+    const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    await Effect.runPromise(
+      bucket.publish(Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))),
+    )
+    const current = await runs.ren({ config: bucket.config })
+    const brainId = await runs.newBrain()
+    try {
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+      const binding = (await runs.reaches(brainId, "ready")).binding
+      await Effect.runPromise(bucket.put(Bundle.manifestKey, JSON.stringify({ parts: [] })))
+      await runs.update(brainId, { phase: "updating" })
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+      expect(await runs.reaches(brainId, "failed")).toMatchObject({
+        binding,
+        generation: 1,
+        failures: 3,
+        failure: expect.stringContaining("current.json"),
+      })
+    } finally {
+      await current.dispose()
+      await Effect.runPromise(Scope.close(scope, Exit.void))
+    }
+  })
+
+  test.each([false, true])("a new image upgrades its legacy brain in place, already upgraded: %s", async (upgraded) => {
+    const scope = await Effect.runPromise(Scope.make())
+    const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    const parts = Bundle.kinds.map((kind, index) => ({
+      kind,
+      version: String(index).repeat(16),
+      sha256: "a".repeat(64),
+    }))
+    const bundles = Bundle.legacy.map((kind) => ({ kind, version: "e".repeat(16), sha256: "b".repeat(64) }))
+    await Effect.runPromise(bucket.put(Bundle.manifestKey, JSON.stringify({ parts, bundles })))
+    const versions = Bundle.versionsOf(parts)
+    const brainId = await runs.newBrain()
+    const calls: Array<ReadonlyArray<string>> = []
+    let unavailable = upgraded ? 3 : 0
+    const current = await runs.ren({ config: bucket.config, systemImage: "base:new" })
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        const path = new URL(request.url).pathname
+        if (path === "/ren/update") {
+          if (unavailable > 0) {
+            unavailable--
+            return new Response(null, { status: 503 })
+          }
+          const body = await request.json()
+          const kinds = body.bundles.map((part: Bundle.Info) => part.kind)
+          calls.push(kinds)
+          if (!upgraded && calls.length === 1 && kinds.includes("starter")) return new Response(null, { status: 400 })
+        }
+        if (path !== "/ren/state") return new Response(null, { status: 204 })
+        const tree = Bundle.treeOf(parts, "brain")
+        const starter = upgraded && !calls.length ? "f".repeat(16) : versions.starter
+        const legacy = calls.length ? tree : Bundle.treeOf(bundles, "brain")
+        const version =
+          !upgraded && calls.length < 2
+            ? legacy
+            : `${tree}-${starter}-${versions.claude}-${Bundle.treeOf(parts, "executor")}-${starter}`
+        return Response.json({
+          brain: brainId,
+          generation: 1,
+          version,
+          isOpen: true,
+          holders: 0,
+          waitingSince: null,
+          nextReconcileAt: null,
+          pulledAt: null,
+        })
+      },
+    })
+    try {
+      await runs.update(brainId, {
+        phase: "updating",
+        image: "base:new",
+        url: server.url.origin,
+        bundles: Bundle.versionsOf(bundles),
+      })
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+      expect(await runs.reaches(brainId, "ready")).toMatchObject({ generation: 1, bundles: versions })
+      expect(calls).toEqual(upgraded ? [Bundle.kinds] : [Bundle.legacy, Bundle.kinds])
+    } finally {
+      await current.dispose()
+      await server.stop(true)
+      await Effect.runPromise(Scope.close(scope, Exit.void))
+    }
   })
 })
 

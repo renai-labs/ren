@@ -1,5 +1,9 @@
 import { HandProvider } from "../src/hand-provider.js"
-import { HttpClient } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpServer } from "effect/http"
+import { TestHand } from "@ren/executor/testing"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Bundles } from "../src/bundles.js"
 import { describe, expect } from "bun:test"
 import { HandToken } from "@ren/hand-api/hand-token"
@@ -10,6 +14,7 @@ import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
+import { Bundle } from "@ren/schema/bundle"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
@@ -29,6 +34,7 @@ import {
   Ref,
   Schedule,
   Schema,
+  Scope,
 } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import { TestClock } from "effect/testing"
@@ -63,15 +69,49 @@ const handsWith = Effect.fnUntraced(function* (
   options: Parameters<typeof TestProvider.make>[0] = {},
   ren: {
     readonly hasEgress?: boolean
+    readonly runningVersion?: string
+    readonly onInstall?: (machineId: Machine.ID, version: string) => Effect.Effect<void>
     readonly network?: Layer.Layer<MachineNetwork.Service>
   } = {},
 ) {
-  const probe = yield* TestProvider.make(options)
+  const scope = yield* Effect.scope
+  const addresses = new Map<Machine.ID, string>()
+  const probe = yield* TestProvider.make({
+    ...options,
+    ...(config.BUNDLE_BUCKET && {
+      place: (machineId: Machine.ID, variables: Readonly<Record<string, string>>, generation: number) =>
+        Effect.gen(function* () {
+          const workspace = yield* Effect.acquireRelease(
+            Effect.promise(() => mkdtemp(join(tmpdir(), "ren-hand-test-"))),
+            (folder) => Effect.promise(() => rm(folder, { recursive: true, force: true })),
+          )
+          const parts = Schema.decodeUnknownSync(Bundle.Downloads)(variables.REN_BUNDLES)
+          const version =
+            ren.runningVersion ??
+            Bundle.executorVersion(Bundle.treeOf(parts, "executor"), Bundle.versionsOf(parts).starter)
+          const context = yield* Layer.build(
+            TestHand.layer({
+              machineId,
+              workspace,
+              version,
+              generation,
+              publicKeys: [keys[0].publicKey, keys[1].publicKey],
+            }),
+          )
+          if (ren.onInstall) yield* ren.onInstall(machineId, version)
+          const url = HttpServer.formatAddress(Context.get(context, HttpServer.HttpServer).address)
+          addresses.set(machineId, url)
+          return { url }
+        }).pipe(Scope.provide(scope), Effect.orDie),
+      endpoint: (machineId: Machine.ID) => Effect.succeed({ url: addresses.get(machineId) ?? "" }),
+    }),
+  })
+  const transport = config.BUNDLE_BUCKET ? FetchHttpClient.layer : Layer.succeed(HttpClient.HttpClient, probe.executor)
   const context = yield* Layer.build(
     Layer.fresh(
       Hands.layer.pipe(
         Layer.provide(DurableRunner.layerMemory),
-        Layer.provide([Layer.succeed(HttpClient.HttpClient, probe.executor), ren.network ?? MachineNetwork.layerNone]),
+        Layer.provide([transport, ren.network ?? MachineNetwork.layerNone]),
         Layer.provide(Bundles.layer),
         Layer.provide(Signer.layerLocal),
         Layer.provide(ren.hasEgress ? Layer.empty : MachineEgress.layerNone),
@@ -616,12 +656,210 @@ describe("Hands", () => {
     }),
   )
 
-  it.live("a remote hand on older Ren code is replaced at its wake, so it never lags its brains", () =>
+  it.live("a hand pinned to an older system receives only frozen downloads, including after a wake", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const bucket = yield* TestBundles.bucket
+      const parts = Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))
+      const bundles = Bundle.legacy.map((kind) => ({ kind, version: "2".repeat(16), sha256: "b".repeat(64) }))
+      yield* bucket.put(Bundle.manifestKey, JSON.stringify({ parts, bundles }))
+      const subject = yield* handsWith(bucket.config, { systemImage: "base:new" }, { runningVersion: "0.0.0" })
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, {
+        environmentTemplateId: yield* Seed.machineTemplate(organizationId),
+        config: { label: "seeded" },
+        image: "custom:old",
+        system: "base:old",
+      })
+      const first = yield* subject.hands.access(session, { _tag: "Remote" })
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ keep_alive_until: new Date(0) })
+        .where(eq(Database.Schema.machine.kind, "hand"))
+      const woke = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect(woke.generation).toBe(first.generation)
+      const links = yield* Ref.get(subject.probe.downloads)
+      expect(
+        links.map((text) => Schema.decodeUnknownSync(Bundle.Downloads)(text).map((part) => [part.kind, part.version])),
+      ).toEqual([
+        [
+          ["dependencies", "2".repeat(16)],
+          ["executor", "2".repeat(16)],
+        ],
+      ])
+    }),
+  )
+
+  it.live(
+    "during a rollback a new image boots and wakes on the frozen hand, then takes the repaired release in place",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const bucket = yield* TestBundles.bucket
+        const bundles = Bundle.legacy.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))
+        const parts = Bundle.kinds.map((kind) => ({ kind, version: "2".repeat(16), sha256: "b".repeat(64) }))
+        const legacyServer = {
+          revision: 7,
+          sha256: new Bun.CryptoHasher("sha256").update(JSON.stringify(bundles)).digest("hex"),
+        }
+        const rollback = { parts, bundles, partsRun: 17, legacyRun: 18, legacyServer }
+        yield* bucket.put(Bundle.manifestKey, JSON.stringify(rollback))
+        const installed: Array<string> = []
+        const subject = yield* handsWith(
+          bucket.config,
+          { systemImage: "base:new", canBootstrap: true },
+          { onInstall: (_, version) => Effect.sync(() => void installed.push(version)) },
+        )
+        const organizationId = yield* Seed.organization()
+        const session = yield* subjectIn(organizationId)
+        yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+        const first = yield* subject.hands.access(session, { _tag: "Remote" })
+        const wake = Effect.gen(function* () {
+          yield* database.db
+            .update(Database.Schema.machine)
+            .set({ keep_alive_until: new Date(0) })
+            .where(eq(Database.Schema.machine.kind, "hand"))
+          expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(first.generation)
+        })
+        yield* wake
+        const frozen = Bundle.treeOf(bundles, "executor")
+        expect(installed).toEqual([frozen])
+        const repair = Bundle.kinds.map((kind) => {
+          const shared = kind === "dependencies" || kind === "executor"
+          return {
+            kind,
+            version: shared ? "1".repeat(16) : "3".repeat(16),
+            sha256: shared ? "a".repeat(64) : "c".repeat(64),
+          }
+        })
+        yield* bucket.put(Bundle.manifestKey, JSON.stringify({ ...rollback, parts: repair, partsRun: 19 }))
+        yield* wake
+        const fixed = Bundle.executorVersion(Bundle.treeOf(repair, "executor"), "3".repeat(16))
+        expect(installed).toEqual([frozen, fixed])
+        yield* bucket.put(
+          Bundle.manifestKey,
+          JSON.stringify({ ...rollback, parts: repair, partsRun: 19, legacyRun: 20 }),
+        )
+        yield* wake
+        expect(installed).toEqual([frozen, fixed, frozen])
+        expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+      }),
+  )
+
+  it.live("publishing the first starter does not destroy a hand created in the middle of the rollout", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const bucket = yield* TestBundles.bucket
+      const bundles = Bundle.legacy.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))
+      const parts = Bundle.kinds.map((kind) => ({ kind, version: "2".repeat(16), sha256: "b".repeat(64) }))
+      yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles }))
+      const recorded: Array<string | undefined> = []
+      const subject = yield* handsWith(
+        bucket.config,
+        { systemImage: "base:new", canBootstrap: true },
+        {
+          onInstall: (id, version) =>
+            Effect.gen(function* () {
+              if (!version.startsWith("3")) return
+              const row = (yield* database.db
+                .select()
+                .from(Database.Schema.machine)
+                .where(eq(Database.Schema.machine.id, id))
+                .pipe(Effect.orDie)).at(0)
+              recorded.push(row?.bundles?.executor)
+            }),
+        },
+      )
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const first = yield* subject.hands.access(session, { _tag: "Remote" })
+      yield* bucket.put(Bundle.manifestKey, JSON.stringify({ parts, bundles }))
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ keep_alive_until: new Date(0) })
+        .where(eq(Database.Schema.machine.kind, "hand"))
+      const woke = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect(woke.generation).toBe(first.generation)
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+      const row = (yield* database.db
+        .select()
+        .from(Database.Schema.machine)
+        .where(eq(Database.Schema.machine.kind, "hand"))).at(0)
+      expect(row?.bundles).toMatchObject({
+        dependencies: "2".repeat(16),
+        executor: "2".repeat(16),
+        starter: "2".repeat(16),
+      })
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ bundles: { executor: "1".repeat(16), dependencies: "1".repeat(16) }, keep_alive_until: new Date(0) })
+        .where(eq(Database.Schema.machine.kind, "hand"))
+      yield* bucket.publish(parts.map((part) => ({ kind: part.kind, sha256: part.sha256, version: "3".repeat(16) })))
+      const replay = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect(replay.generation).toBe(first.generation)
+      expect(recorded).toEqual(["2".repeat(16)])
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+    }),
+  )
+
+  it.live("a worker that missed the launch record recovers the running hand before choosing a replacement", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const bucket = yield* TestBundles.bucket
+      const parts = Bundle.kinds.map((kind) => ({ kind, version: "a".repeat(16), sha256: "b".repeat(64) }))
+      yield* bucket.publish(parts)
+      const subject = yield* handsWith(bucket.config, { systemImage: "base:new" })
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const first = yield* subject.hands.access(session, { _tag: "Remote" })
+      const id = (yield* Ref.get(subject.probe.provisions)).at(0)
+      if (!id) return yield* Effect.die(new Error("No machine"))
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({
+          binding: {
+            machineId: id,
+            launch: { image: "base:new", versions: Bundle.versionsOf(parts), format: "current" },
+          },
+          bundles: null,
+          keep_alive_until: new Date(0),
+        })
+        .where(eq(Database.Schema.machine.kind, "hand"))
+      const replay = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect(replay.generation).toBe(first.generation)
+      expect(
+        (yield* database.db.select().from(Database.Schema.machine).where(eq(Database.Schema.machine.kind, "hand"))).at(
+          0,
+        )?.bundles?.executor,
+      ).toBe("a".repeat(16))
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+    }),
+  )
+
+  it.live("a responding executor with the wrong running version never becomes ready", () =>
+    Effect.gen(function* () {
+      const bucket = yield* TestBundles.bucket
+      yield* bucket.publish(Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "b".repeat(64) })))
+      const subject = yield* handsWith(bucket.config, {}, { runningVersion: "wrong" })
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const failure = yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip)
+      expect(failure.message).toContain("different machine or release")
+    }),
+  )
+
+  it.live("a remote hand without an in-place update channel is replaced on older code at its wake", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
       const bucket = yield* TestBundles.bucket
       const publish = (executor: string) =>
         bucket.publish([
+          { kind: "starter", version: "a000000000000001", sha256: "0".repeat(64) },
+          { kind: "claude", version: "c000000000000001", sha256: "0".repeat(64) },
           { kind: "dependencies", version: "d000000000000001", sha256: "0".repeat(64) },
           { kind: "brain", version: "b000000000000001", sha256: "0".repeat(64) },
           { kind: "executor", version: executor, sha256: "0".repeat(64) },
@@ -632,6 +870,8 @@ describe("Hands", () => {
       const session = yield* subjectIn(organizationId)
       yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
       yield* subject.hands.access(session, { _tag: "Remote" })
+      const links = Schema.decodeUnknownSync(Bundle.Downloads)((yield* Ref.get(subject.probe.downloads)).at(0))
+      expect(links.map((link) => link.kind)).toEqual([...Bundle.needs.hand])
       yield* publish("e000000000000002")
       yield* database.db.update(Database.Schema.machine).set({ keep_alive_until: new Date(Date.now() - 1000) })
       yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.ignore)

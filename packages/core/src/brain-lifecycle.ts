@@ -28,6 +28,7 @@ import {
   Struct,
 } from "effect"
 import { WorkflowEngine } from "effect/workflow"
+import { HttpClientError } from "effect/http"
 import { BrainClient } from "./brain-client.js"
 import { Bundles } from "./bundles.js"
 import { DurableRunner } from "./durable-runner.js"
@@ -90,8 +91,12 @@ const table = Database.Schema.machine
 
 const ownMachine = eq(table.id, brains.machine_id)
 
-// oxlint-disable-next-line ren/no-comments -- Package installs at a wake can take minutes; a build that runs longer fails.
-const stepsWithin = Duration.minutes(10)
+const bigParts = ["dependencies", "claude"] as const
+
+const restarting = (error: unknown) =>
+  HttpClientError.isHttpClientError(error) &&
+  (error.reason._tag === "TransportError" ||
+    ("response" in error.reason && [502, 503, 504].includes(error.reason.response.status)))
 
 type Row = Omit<typeof table.$inferSelect, "id" | "space_id"> & typeof brains.$inferSelect
 
@@ -166,6 +171,16 @@ export const layer = Layer.effect(
         .where(eq(brains.id, brainId))
         .pipe(Effect.orDie)
     })
+
+    const expectedVersion = (row: Row, parts: Bundle.Versions) =>
+      Bundle.brainVersion(
+        `${parts.brain}-${parts.dependencies}`,
+        parts.starter ?? "",
+        parts.claude ?? "",
+        row.hand_placement === "remote"
+          ? ""
+          : Bundle.executorVersion(`${parts.executor}-${parts.dependencies}`, parts.starter ?? ""),
+      )
 
     const targetOf = (row: Row): Option.Option<BrainClient.Target> =>
       row.url
@@ -257,11 +272,6 @@ export const layer = Layer.effect(
       yield* tellInterrupted(interrupted.value)
       return true
     })
-
-    const isCurrent = (row: Row, bundles: ReadonlyArray<Bundle.Info>) => {
-      const versions = Bundle.versionsOf(bundles)
-      return Bundle.kinds.every((kind) => row.bundles?.[kind] === versions[kind])
-    }
 
     // oxlint-disable-next-line ren/no-comments -- A new brain gets its space's brain provider, else the deployment's first; an existing one keeps its own. Ren does not start when a brain runs on one it does not register.
     const providerOf = Effect.fnUntraced(function* (row: Row) {
@@ -407,8 +417,8 @@ export const layer = Layer.effect(
       appliedHosts,
       applySettings: (row) =>
         compute.applySettings(row.id, { machine: "running" }).pipe(Effect.map((plan) => plan._tag === "Apply")),
-      startup: Effect.fnUntraced(function* (row) {
-        const bundles = yield* code.current
+      startup: Effect.fnUntraced(function* (row, format) {
+        const bundles = yield* code[format]
         // oxlint-disable-next-line ren/no-comments -- A new machine applies the space's hand before it starts, so its first pull already has it. A brain for a remote hand runs OpenCode's tool output, files and git on the hand for the life of its process.
         const plan = yield* compute.applySettings(row.id, { machine: "new" })
         const isRemote = plan._tag === "Apply" && plan.hand.placement === "remote"
@@ -431,36 +441,58 @@ export const layer = Layer.effect(
         }
         return {
           variables,
-          created: database
-            .transaction((transaction) =>
-              Effect.gen(function* () {
-                yield* transaction
-                  .update(brains)
-                  .set({ key_ids: client.publicKeys.map((key) => key.id) })
-                  .where(eq(brains.id, row.id))
-                yield* MachineRows.update(
-                  transaction,
-                  Machine.ofBrain(row.id),
-                  { bundles: Option.match(bundles, { onNone: () => null, onSome: Bundle.versionsOf }) },
-                  MachineRows.isOf("brain", row),
-                )
-              }),
+          bundles: Option.match(bundles, { onNone: () => null, onSome: Bundle.versionsOf }),
+          created: database.db
+            .update(brains)
+            .set({ key_ids: client.publicKeys.map((key) => key.id) })
+            .from(table)
+            .where(
+              and(eq(brains.id, row.id), ownMachine, eq(table.phase, "creating"), eq(table.generation, row.generation)),
             )
-            .pipe(Effect.orDie),
+            .pipe(Effect.orDie, Effect.asVoid),
         }
       }),
       target: targetOf,
-      boot: Effect.fnUntraced(function* (target, within) {
+      running: Effect.fnUntraced(function* (target, row) {
         const api = yield* client.brain(target)
+        const found = yield* api.brain["brain.state"]().pipe(
+          Effect.retry({ while: restarting, schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
+          Effect.repeat({
+            until: (state) => !state.version.endsWith("-pending"),
+            schedule: Schedule.spaced(MachineLifecycle.timing.poll),
+          }),
+          Effect.mapError(
+            () => new MachineLifecycle.Unreachable({ message: "did not answer the running release probe" }),
+          ),
+        )
+        if (found.brain !== row.id || found.generation !== row.generation)
+          return yield* new MachineProvider.Failed({
+            message: "A different brain or generation answered the release probe",
+          })
+        if (row.bundles && found.version === expectedVersion(row, row.bundles)) return row.bundles
+        const parts = Bundles.reported("brain", found.version)
+        if (parts && found.version === expectedVersion(row, parts))
+          return { ...parts, executor: parts.executor || row.bundles?.executor || "" }
+        if (row.provider === "local" && row.bundles) return row.bundles
+        return yield* new MachineProvider.Failed({
+          message: "The brain reported an incomplete release. Retry the wake.",
+        })
+      }),
+      boot: Effect.fnUntraced(function* (target, within, row) {
+        const api = yield* client.brain(target)
+        // oxlint-disable-next-line ren/no-comments -- Local runs the checkout directly. A legacy image reports only the source and dependencies tree.
+        const wanted = row.bundles?.brain && row.provider !== "local" ? expectedVersion(row, row.bundles) : undefined
         // oxlint-disable-next-line ren/no-comments -- Ready means the brain answers and has reached Ren with a pull, so a brain whose path to Ren is broken (egress, CA, DNS) fails with that reason instead of looking ready. The last try's reason is the one reported. An older brain does not report pulledAt.
         const booted = yield* api.brain["brain.state"]().pipe(
           Effect.mapError(() => `The brain did not answer within ${Duration.format(within)}`),
-          Effect.flatMap((found) =>
+          Effect.flatMap((found) => {
+            if (found.brain !== row.id || found.generation !== row.generation || (wanted && found.version !== wanted))
+              return Effect.fail(`The brain did not start the requested release within ${Duration.format(within)}`)
             // ast-grep-ignore: no-nullish-comparison, -- null is "not yet pulled"; an older brain leaves pulledAt out and is not waited for
-            found.pulledAt === null
+            return found.pulledAt === null
               ? Effect.fail(`The brain answers but did not reach Ren within ${Duration.format(within)}`)
-              : Effect.void,
-          ),
+              : Effect.void
+          }),
           Effect.timeoutOrElse({
             duration: MachineLifecycle.timing.probeTimeout,
             orElse: () => Effect.fail(`The brain did not answer within ${Duration.format(within)}`),
@@ -493,46 +525,88 @@ export const layer = Layer.effect(
         )
         return yield* pulled(target.brainId).pipe(Effect.as(true))
       }),
-      changeAtWake: Effect.fnUntraced(function* (row) {
+      changeAtWake: Effect.fnUntraced(function* (row, format) {
         const plan = yield* compute.check(row.id)
         if (plan._tag === "Replace") {
           yield* Effect.logInfo(`Brain ${row.id} is replaced at its wake: ${plan.reason}`)
           return "replace" as const
         }
-        const bundles = yield* code.current
+        const bundles = yield* code[format]
         if (Option.isNone(bundles)) return "current" as const
         if (!row.bundles) return "replace" as const
-        return isCurrent(row, bundles.value) ? ("current" as const) : ("update" as const)
+        return Bundles.matches("brain", row.bundles, Bundle.versionsOf(bundles.value))
+          ? ("current" as const)
+          : ("update" as const)
       }),
-      // oxlint-disable-next-line ren/no-comments -- One call: the brain runs its template's new steps, unpacks the bundles and restarts what changed. New code counts when the brain answers with its version within the boot time.
-      updateInPlace: Effect.fnUntraced(function* (row, target, steps) {
-        const bundles = Option.getOrElse(yield* code.current, () => [])
+      updateInPlace: Effect.fnUntraced(function* (row, target, steps, format) {
+        const bundles = Option.getOrElse(yield* code[format], () => [])
+        const versions = Bundle.versionsOf(bundles)
+        const isLong = steps.length > 0 || bigParts.some((kind) => row.bundles?.[kind] !== versions[kind])
         const api = yield* client.brain(target)
-        const sent = yield* api.brain["brain.update"]({
-          payload: { bundles: yield* code.downloads(bundles), steps },
-        }).pipe(
-          Effect.timeoutOption(steps.length > 0 ? stepsWithin : bootWithin),
-          Effect.map((answered) => (Option.isSome(answered) ? Option.none() : Option.some("the brain did not answer"))),
-          Effect.catch((error) => Effect.succeedSome(error.message)),
-        )
-        if (Option.isSome(sent) || bundles.length === 0 || isCurrent(row, bundles)) return sent
         const tree = Bundle.treeOf(bundles, "brain")
-        const restarted = yield* api.brain["brain.state"]().pipe(
-          Effect.retry({ schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
-          Effect.repeat({
-            until: (state) => state.version === tree,
-            schedule: Schedule.spaced(MachineLifecycle.timing.poll),
+        const wanted = expectedVersion(row, versions)
+        const install = Effect.fnUntraced(function* (
+          parts: ReadonlyArray<Bundle.Info>,
+          commands: typeof steps,
+          expected: string,
+        ) {
+          yield* api.brain["brain.update"]({
+            payload: { bundles: yield* code.downloads(parts), steps: commands },
+          }).pipe(
+            Effect.retry({
+              while: restarting,
+              schedule: Schedule.spaced(MachineLifecycle.timing.poll).pipe(Schedule.upTo({ duration: bootWithin })),
+            }),
+            Effect.mapError((error) => error.message),
+          )
+          if (!parts.length) return
+          yield* api.brain["brain.state"]().pipe(
+            Effect.retry({ schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
+            Effect.mapError((error) => error.message),
+            Effect.repeat({
+              until: (state) =>
+                state.generation === row.generation &&
+                state.brain === row.id &&
+                (state.version === expected || state.version === wanted),
+              schedule: Schedule.spaced(MachineLifecycle.timing.poll),
+            }),
+            Effect.timeoutOrElse({
+              duration: bootWithin,
+              orElse: () =>
+                Effect.fail(`The brain did not answer with version ${expected} within ${Duration.format(bootWithin)}`),
+            }),
+          )
+        })
+        // oxlint-disable-next-line ren/no-comments -- A new image can start the last legacy brain before publication. Its update decoder accepts only three kinds. First start the new brain on those three, then let it install the remaining parts. Both calls use the same release.
+        const transition = Boolean(versions.starter && !row.bundles?.starter)
+        const installed = yield* Effect.gen(function* () {
+          if (transition) {
+            const running = yield* api.brain["brain.state"]().pipe(
+              Effect.retry({ while: restarting, schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
+              Effect.timeout(bootWithin),
+              Effect.mapError(() => "Could not determine the running brain release"),
+            )
+            if (running.generation !== row.generation || running.brain !== row.id)
+              return yield* Effect.fail("Another brain answered the update probe")
+            if (running.version === wanted && steps.length === 0) return
+            if (!Bundles.reported("brain", running.version)?.starter)
+              yield* install(
+                bundles.filter((part) => part.kind !== "starter" && part.kind !== "claude"),
+                [],
+                tree,
+              )
+          }
+          yield* install(bundles, steps, wanted)
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: isLong ? MachineLifecycle.timing.download : bootWithin,
+            orElse: () => Effect.fail("the brain did not answer"),
           }),
-          Effect.timeoutOption(bootWithin),
+          Effect.result,
         )
-        if (Option.isNone(restarted))
-          return Option.some(`the brain did not answer with version ${tree} within ${Duration.format(bootWithin)}`)
-        yield* MachineRows.update(
-          database.db,
-          Machine.ofBrain(row.id),
-          { bundles: Bundle.versionsOf(bundles) },
-          MachineRows.isOf("brain", row),
-        ).pipe(Effect.orDie)
+        if (Result.isFailure(installed)) return Option.some(installed.failure)
+        if (!bundles.length) return Option.none()
+        yield* update(row, { bundles: versions }, { phase: "updating", generation: row.generation })
         return Option.none()
       }),
       // oxlint-disable-next-line ren/no-comments -- A brain answers only while it also reaches Ren. One that answers Ren but has not pulled within pullWithin counts as silent, so it is replaced after `silent` like one that does not answer. An older brain leaves pulledAt out.

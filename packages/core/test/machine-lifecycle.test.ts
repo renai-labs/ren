@@ -37,7 +37,10 @@ const kindWith = (options: {
     const rows = new Map<Hand.ID, MachineLifecycle.Row<Hand.ID>>()
     const switches = {
       boots: false,
+      fatal: Option.none<string>(),
+      launch: Option.none<{ readonly image: string; readonly versions: Readonly<Record<string, string>> }>(),
       answers: true,
+      release: Option.none<Effect.Effect<Readonly<Record<string, string>>, MachineProvider.Failed>>(),
       connects: true,
       alive: true,
       capacity: false,
@@ -59,6 +62,10 @@ const kindWith = (options: {
     const variables: Array<Readonly<Record<string, string>>> = []
     const steps: Array<ReadonlyArray<string>> = []
     const updated: Array<string> = []
+    const leases: Array<number> = []
+    const formats: Array<string> = []
+    const boots: Array<number> = []
+    const beforeBoot: Array<Readonly<Record<string, string>> | null | undefined> = []
     const destroyed: Array<number> = []
     const made = { count: 0 }
     const provider = MachineProvider.make({
@@ -72,7 +79,7 @@ const kindWith = (options: {
       config: Schema.Struct({
         packages: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
       }),
-      binding: Schema.Struct({ number: Schema.Int }),
+      binding: Schema.Struct({ number: Schema.Int, launch: Schema.optionalKey(MachineProvider.Launch) }),
       // oxlint-disable-next-line ren/no-comments -- A config that only adds packages installs them in place; any other change needs a new machine.
       stepsBetween: (from, to) =>
         from.packages.every((name) => to.packages.includes(name))
@@ -92,7 +99,13 @@ const kindWith = (options: {
           return Effect.fail(new MachineProvider.Capacity({ message: "no room", retryAfter: capacityFor }))
         }
         made.count += 1
-        return Effect.succeed({ binding: { number: made.count }, url: `http://machine-${made.count}.test` })
+        return Effect.succeed({
+          binding: {
+            number: made.count,
+            ...Option.match(switches.launch, { onNone: () => ({}), onSome: (launch) => ({ launch }) }),
+          },
+          url: `http://machine-${made.count}.test`,
+        })
       },
       resume: (binding, network) =>
         switches.connects
@@ -103,9 +116,12 @@ const kindWith = (options: {
           : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
       destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
-      keepAlive: () =>
-        switches.alive ? Effect.void : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
+      keepAlive: (_, window) =>
+        switches.alive
+          ? Effect.sync(() => void leases.push(Duration.toSeconds(window)))
+          : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
       status: () => Effect.succeed("running" as const),
+      bootError: () => Effect.succeed(switches.fatal),
       ...(options.canSample && { samples: () => Effect.sync(() => switches.sample) }),
     })
     const read = (id: Hand.ID) =>
@@ -177,9 +193,21 @@ const kindWith = (options: {
       desiredSetup: () => Effect.sync(() => switches.wanted),
       appliedHosts: () => Effect.sync(() => switches.applied),
       target: (row) => Option.fromNullishOr(row.url),
-      boot: () => Effect.sync(() => (switches.boots ? Option.none() : Option.some("The machine did not answer"))),
+      boot: (_, within, row) =>
+        Option.isSome(switches.fatal)
+          ? Effect.sleep(within).pipe(Effect.as(Option.some("timeout")))
+          : Effect.sync(() => {
+              beforeBoot.push(rows.get(row.id)?.bundles)
+              boots.push(Duration.toSeconds(within))
+              return switches.boots ? Option.none() : Option.some("The machine did not answer")
+            }),
       wake: () => Effect.succeed(true),
-      changeAtWake: () => Effect.sync(() => switches.changeAtWake),
+      running: (_, row) => Option.getOrElse(switches.release, () => Effect.succeed(row.bundles ?? {})),
+      changeAtWake: (_, format) =>
+        Effect.sync(() => {
+          formats.push(format)
+          return switches.changeAtWake
+        }),
       ...(options.canUpdateInPlace && {
         updateInPlace: (
           row: MachineLifecycle.Row<Hand.ID>,
@@ -236,6 +264,10 @@ const kindWith = (options: {
     }
     return {
       machines,
+      leases,
+      formats,
+      boots,
+      beforeBoot,
       switches,
       destroyed,
       updated,
@@ -254,6 +286,74 @@ const kindWith = (options: {
 const kind = kindWith({ canUpdateInPlace: true })
 
 describe("MachineLifecycle", () => {
+  it.effect("a resumed machine that never reports its running release is replaced after the wake deadline", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.boots = true
+      const id = memory.add({ phase: "resuming", binding: { number: 42 }, bundles: { starter: "a".repeat(16) } })
+      memory.switches.release = Option.some(Effect.never)
+      const run = yield* memory.machines.run(id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.millis(999))
+      expect(memory.destroyed).toEqual([])
+      yield* TestClock.adjust(Duration.millis(1))
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2 })
+      expect(memory.destroyed).toEqual([42])
+      yield* Fiber.join(run)
+    }),
+  )
+
+  it.effect("a release read failure during reconciliation keeps the binding for a later retry", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      const id = memory.add({ phase: "resuming", binding: { number: 42 }, bundles: { starter: "a".repeat(16) } })
+      memory.switches.release = Option.some(
+        Effect.fail(new MachineProvider.Failed({ message: "Invalid current.json" })),
+      )
+      yield* memory.machines.run(id).pipe(Effect.ignore)
+      expect(yield* memory.read(id)).toMatchObject({ failures: 1, generation: 1, binding: { number: 42 } })
+      expect(memory.destroyed).toEqual([])
+    }),
+  )
+  it.effect("a fatal report ends each boot before the download deadline", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.launch = Option.some({ image: "system", versions: { dependencies: "a".repeat(16) } })
+      memory.switches.fatal = Option.some("The starter failed")
+      const id = memory.add()
+      const run = yield* memory.machines.run(id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(30))
+      yield* Fiber.join(run)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "failed", failure: "The starter failed", failures: 3 })
+    }),
+  )
+  it.effect("on create replay a machine is recorded with its original launch, never the release of the retry", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      const id = memory.add()
+      const versions = { starter: "a".repeat(16), dependencies: "d".repeat(16), executor: "e".repeat(16) }
+      memory.switches.launch = Option.some({ image: "original", versions })
+      memory.switches.system = "replacement"
+      memory.switches.boots = true
+      yield* memory.machines.access(id)
+      expect(yield* memory.read(id)).toMatchObject({ image: "original", bundles: versions, phase: "ready" })
+      expect(memory.beforeBoot).toEqual([null])
+    }),
+  )
+  it.effect("a machine downloading packages has ten minutes to boot and a provider timeout beyond the last probe", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.boots = true
+      const row = {
+        phase: "booting",
+        binding: { number: 1 },
+        url: "http://machine-1.test",
+        bundles: { dependencies: "a".repeat(16) },
+      } as const
+      yield* memory.machines.run(memory.add(row))
+      expect(memory.boots).toEqual([600])
+      expect(memory.leases.at(0)).toBeGreaterThan(600)
+    }),
+  )
   it.effect("a new machine gets the names of Ren's own variables, so its executor keeps them from the agent", () =>
     Effect.gen(function* () {
       const memory = yield* kind
@@ -284,7 +384,50 @@ describe("MachineLifecycle", () => {
     }),
   )
 
-  it.effect("only a machine on the current system image, or a template image built on it, can forward", () =>
+  it.effect("a running starter keeps its downloads and forwarder while its template rebuilds on a later system", () =>
+    Effect.gen(function* () {
+      const memory = yield* kindWith({ canUpdateInPlace: true, egress: true })
+      memory.switches.boots = true
+      const template = { machineTemplateId: templateId, config: {}, system: "system" }
+      memory.switches.wanted = { config: {}, image: Option.some({ name: "custom", template }), hosts: Option.none() }
+      const id = memory.add({
+        phase: "resuming",
+        image: "custom",
+        image_template: template,
+        egress: true,
+        binding: { number: 1 },
+        bundles: { starter: "a".repeat(16) },
+      })
+      memory.switches.system = "later"
+      yield* memory.machines.run(id)
+      expect(memory.machineCans).toEqual([{ egress: true, forward: true }])
+      expect(memory.formats).toEqual(["current"])
+      expect(memory.destroyed).toEqual([])
+    }),
+  )
+
+  it.effect("a hand booted before publication on a previous capable system can still take the first update", () =>
+    Effect.gen(function* () {
+      const memory = yield* kindWith({ canUpdateInPlace: true, egress: true })
+      const template = { machineTemplateId: templateId, config: {}, system: "system" }
+      memory.switches.wanted = { config: {}, image: Option.some({ name: "custom", template }), hosts: Option.none() }
+      const versions = { dependencies: "a".repeat(16), executor: "b".repeat(16) }
+      const id = memory.add({
+        phase: "resuming",
+        image: "custom",
+        image_template: template,
+        egress: true,
+        binding: { number: 1, launch: { image: "custom", format: "current", versions } },
+        bundles: versions,
+      })
+      memory.switches.system = "later"
+      yield* memory.machines.run(id)
+      expect(memory.formats).toEqual(["current"])
+      expect(memory.destroyed).toEqual([])
+    }),
+  )
+
+  it.effect("a machine without recorded capabilities uses the system image to decide whether it can forward", () =>
     Effect.gen(function* () {
       const memory = yield* kindWith({ canUpdateInPlace: true, egress: true })
       memory.switches.boots = true
@@ -609,6 +752,7 @@ describe("MachineLifecycle updates", () => {
       found.memory.switches.changeAtWake = "update"
       found.memory.switches.updates = false
       yield* found.memory.machines.access(found.id)
+      expect(found.memory.leases.filter((seconds) => seconds > 600)).toHaveLength(3)
       expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "ready", generation: 2 })
       expect(found.memory.destroyed).toHaveLength(1)
     }),

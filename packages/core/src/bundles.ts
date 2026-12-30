@@ -1,13 +1,15 @@
 export * as Bundles from "./bundles.js"
 
-import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3"
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { Bundle } from "@ren/schema/bundle"
 import { Config, Context, Duration, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { MachineProvider } from "./machine-provider.js"
 
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- The bundles the deploy made current; none for a Ren whose machines run Ren's code from their image or folder.
-  readonly current: Effect.Effect<Option.Option<ReadonlyArray<Bundle.Info>>>
+  readonly current: Effect.Effect<Option.Option<ReadonlyArray<Bundle.Info>>, MachineProvider.Failed>
+  readonly legacy: Effect.Effect<Option.Option<ReadonlyArray<Bundle.Info>>, MachineProvider.Failed>
   // oxlint-disable-next-line ren/no-comments -- Links that download the bundles for a short time, with the folder each one unpacks into.
   readonly downloads: (bundles: ReadonlyArray<Bundle.Info>) => Effect.Effect<ReadonlyArray<Bundle.Download>>
   // oxlint-disable-next-line ren/no-comments -- The host the links point to. A machine with a host list must reach it.
@@ -21,8 +23,53 @@ const linkLifetime = Duration.hours(1)
 
 export const folder = "bundles/"
 
-// oxlint-disable-next-line ren/no-comments -- A deploy starts this server before it writes `parts` for the first time. Until then the file has only the old form, whose parts still run on a machine: the image has a copy of the starter.
-const Current = Schema.Union([Bundle.Manifest, Schema.Struct({ bundles: Schema.Array(Bundle.Info) })])
+// oxlint-disable-next-line ren/no-comments -- Removing a part on rollback changes the release even when every remaining archive is identical.
+export const matches = (role: "brain" | "hand", running: Bundle.Versions | null, wanted: Bundle.Versions) =>
+  Bundle.needs[role].every((kind) => (running?.[kind] ?? "") === (wanted[kind] ?? ""))
+
+// oxlint-disable-next-line ren/no-comments -- The two processes report their own installed versions. A colocated brain includes the executor's receipt, which must agree on the dependencies and starter.
+export const reported = (role: "brain" | "executor", version: string) => {
+  const values = version.split("-")
+  if (!values.every(Schema.is(Bundle.Version))) return
+  if (role === "executor" && ![2, 3].includes(values.length)) return
+  if (role === "brain" && ![2, 4, 7].includes(values.length)) return
+  const order: ReadonlyArray<Bundle.Kind> =
+    role === "brain"
+      ? ["brain", "dependencies", "starter", "claude", "executor"]
+      : ["executor", "dependencies", "starter"]
+  const parts = Bundle.versionsOf(order.map((kind, index) => ({ kind, version: values.at(index) ?? "" })))
+  if (values.length === 7 && (parts.dependencies !== values.at(5) || parts.starter !== values.at(6))) return
+  return parts
+}
+
+const Run = Schema.Int.check(Schema.isGreaterThan(0))
+
+const Current = Schema.Struct({
+  partsRun: Schema.optionalKey(Run),
+  legacyRun: Schema.optionalKey(Run),
+  legacyServer: Schema.optionalKey(Schema.Struct({ revision: Run, sha256: Bundle.Info.fields.sha256 })),
+  parts: Schema.optionalKey(
+    Schema.Array(Bundle.Info).check(
+      Schema.makeFilter((parts) => Bundle.complete(parts, Bundle.kinds) || "Expected each machine part once"),
+    ),
+  ),
+  bundles: Schema.optionalKey(
+    Schema.Array(Bundle.Info).check(
+      Schema.makeFilter((parts) => Bundle.complete(parts, Bundle.legacy) || "Expected each legacy bundle once"),
+    ),
+  ),
+}).check(
+  Schema.makeFilter((stored) => !stored.partsRun || Boolean(stored.parts) || "Missing machine release"),
+  Schema.makeFilter((stored) => !stored.legacyRun || Boolean(stored.legacyServer) || "Missing rollback revision"),
+  Schema.makeFilter(
+    (stored) =>
+      !stored.legacyServer ||
+      (stored.bundles &&
+        new Bun.CryptoHasher("sha256").update(JSON.stringify(stored.bundles)).digest("hex") ===
+          stored.legacyServer.sha256) ||
+      "Frozen release does not match the rollback revision",
+  ),
+)
 
 const configured = Config.all({
   bucket: Config.option(Config.String("BUNDLE_BUCKET")),
@@ -57,7 +104,12 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const found = yield* storage
     if (Option.isNone(found))
-      return Service.of({ current: Effect.succeedNone, downloads: () => Effect.succeed([]), host: Option.none() })
+      return Service.of({
+        current: Effect.succeedNone,
+        legacy: Effect.succeedNone,
+        downloads: () => Effect.succeed([]),
+        host: Option.none(),
+      })
     const bucket = found.value.bucket
     const s3 = found.value.s3
     const linkOf = (key: string) =>
@@ -66,32 +118,35 @@ export const layer = Layer.effect(
           expiresIn: Duration.toSeconds(linkLifetime),
         }),
       )
-    return Service.of({
-      // oxlint-disable-next-line ren/no-comments -- No manifest yet means no deploy has published bundles. A manifest Ren cannot read is a broken deploy: the machine's start fails and is reported.
-      current: Effect.tryPromise({
-        try: () =>
+    const read = (format: "current" | "legacy") =>
+      Effect.tryPromise({
+        try: (abortSignal) =>
           s3
-            .send(new GetObjectCommand({ Bucket: bucket, Key: `${folder}${Bundle.manifestKey}` }))
+            .send(new GetObjectCommand({ Bucket: bucket, Key: `${folder}${Bundle.manifestKey}` }), { abortSignal })
             .then((object) => object.Body?.transformToString() ?? ""),
         catch: (cause) => cause,
       }).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(
-          (cause) => cause instanceof NoSuchKey,
-          () => Effect.succeed(Option.none<string>()),
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Current))),
+        Effect.flatMap((manifest) => {
+          // oxlint-disable-next-line ren/no-comments -- The repaired server can run before publication finishes. Only a newer publication lifts a rollback.
+          const rolledBack = (manifest.legacyRun ?? 0) > (manifest.partsRun ?? 0)
+          const parts = format === "legacy" || rolledBack ? manifest.bundles : (manifest.parts ?? manifest.bundles)
+          return parts
+            ? Effect.succeedSome(parts)
+            : Effect.fail(new Error(`No ${format} machine parts in current.json`))
+        }),
+        Effect.timeout("15 seconds"),
+        Effect.mapError(
+          () =>
+            new MachineProvider.Failed({
+              message: `Cannot read a complete ${format} release from bundles/current.json. Check storage and republish the machine downloads.`,
+            }),
         ),
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.succeed(Option.none<ReadonlyArray<Bundle.Info>>()),
-            onSome: (text) =>
-              Effect.map(Schema.decodeUnknownEffect(Schema.fromJsonString(Current))(text), (manifest) =>
-                Option.some("parts" in manifest ? manifest.parts : manifest.bundles),
-              ),
-          }),
-        ),
-        Effect.orDie,
         Effect.withSpan("Bundles.current"),
-      ),
+      )
+    return Service.of({
+      current: read("current"),
+      legacy: read("legacy"),
       downloads: Effect.fn("Bundles.downloads")(function* (bundles: ReadonlyArray<Bundle.Info>) {
         return yield* Effect.forEach(bundles, (bundle) =>
           Effect.map(linkOf(Bundle.keyOf(bundle)), (url) => ({
