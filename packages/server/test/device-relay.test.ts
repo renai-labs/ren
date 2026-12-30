@@ -36,7 +36,9 @@ const served = DeviceRelayRoutes.reconnectBeforeStop.pipe(
   Layer.provide(services),
   Layer.provide(Testing.layer),
   Layer.provide([FetchHttpClient.layer, BunServices.layer]),
-  Layer.provide(BunHttpServer.layer({ port, hostname: "127.0.0.1", idleTimeout: 10 })),
+  Layer.provide(
+    BunHttpServer.layer({ port, hostname: "127.0.0.1", idleTimeout: 10, websocket: RelayServer.websocket }),
+  ),
   Layer.provide(
     environment(url, {
       DEVICE_RELAY: "server",

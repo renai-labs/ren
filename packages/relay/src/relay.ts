@@ -538,50 +538,64 @@ export const layer = Layer.effect(
         Option.exists((claims) => claims.device === device),
       )
 
-    const disconnect = Effect.fn("Relay.disconnect")(
-      function* (device: Device.ID, authorization: string | undefined) {
-        if (!(yield* isFromRen(device, authorization))) return false
-        const removedUntilMs = (yield* Clock.currentTimeMillis) + Duration.toMillis(refusedFor)
-        yield* records.modify(device, (info) => [undefined, { ...info, removedUntilMs }])
-        yield* failCalls(device, "deviceRemoved", () => true)
-        const line = yield* lines.current(device)
-        if (Option.isSome(line))
-          yield* drop(device, line.value, RelayFrames.closeCodes.removed, "The device was removed")
-        yield* reschedule(device)
-        return true
-      },
-      (change, device) => changing(device)(change),
+    // oxlint-disable-next-line ren/no-comments -- The token first: an unknown caller must leave nothing in the memory of the relay, and wait for no change of a device.
+    const byRen = Effect.fnUntraced(function* (
+      device: Device.ID,
+      authorization: string | undefined,
+      change: Effect.Effect<void>,
+    ) {
+      if (!(yield* isFromRen(device, authorization))) return false
+      yield* change.pipe(changing(device))
+      return true
+    })
+
+    const disconnect = Effect.fn("Relay.disconnect")((device: Device.ID, authorization: string | undefined) =>
+      byRen(
+        device,
+        authorization,
+        Effect.gen(function* () {
+          const removedUntilMs = (yield* Clock.currentTimeMillis) + Duration.toMillis(refusedFor)
+          yield* records.modify(device, (info) => [undefined, { ...info, removedUntilMs }])
+          yield* failCalls(device, "deviceRemoved", () => true)
+          const line = yield* lines.current(device)
+          if (Option.isSome(line))
+            yield* drop(device, line.value, RelayFrames.closeCodes.removed, "The device was removed")
+          yield* reschedule(device)
+        }),
+      ),
     )
 
     const refuse = Effect.fn("Relay.refuse")(
-      function* (device: Device.ID, authorization: string | undefined, input: HandApi.RefuseInput) {
-        if (!(yield* isFromRen(device, authorization))) return false
-        const now = yield* Clock.currentTimeMillis
-        const before = yield* records.modify(device, (stored) => {
-          const info = withoutExpired(stored, now)
-          const latest = Math.max(
-            input.before,
-            ...info.refusals.flatMap((refused) => (refused.brain === input.brain ? [refused.before] : [])),
-          )
-          const refused = { brain: input.brain, before: latest, untilMs: now + Duration.toMillis(refusedFor) }
-          return [
-            latest,
-            { ...info, refusals: [...info.refusals.filter((each) => each.brain !== input.brain), refused] },
-          ]
-        })
-        yield* failCalls(
+      (device: Device.ID, authorization: string | undefined, input: HandApi.RefuseInput) =>
+        byRen(
           device,
-          "brainRefused",
-          (each) => each.claims.brain === input.brain && each.claims.iat <= before,
-        )
-        const line = yield* lines.current(device)
-        if (Option.isSome(line))
-          yield* line.value.socket.send(
-            JSON.stringify({ type: "stopBrain", brain: input.brain, before } satisfies RelayFrames.FromRelay),
-          )
-        return true
-      },
-      (change, device) => changing(device)(change),
+          authorization,
+          Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis
+            const before = yield* records.modify(device, (stored) => {
+              const info = withoutExpired(stored, now)
+              const latest = Math.max(
+                input.before,
+                ...info.refusals.flatMap((refused) => (refused.brain === input.brain ? [refused.before] : [])),
+              )
+              const refused = { brain: input.brain, before: latest, untilMs: now + Duration.toMillis(refusedFor) }
+              return [
+                latest,
+                { ...info, refusals: [...info.refusals.filter((each) => each.brain !== input.brain), refused] },
+              ]
+            })
+            yield* failCalls(
+              device,
+              "brainRefused",
+              (each) => each.claims.brain === input.brain && each.claims.iat <= before,
+            )
+            const line = yield* lines.current(device)
+            if (Option.isSome(line))
+              yield* line.value.socket.send(
+                JSON.stringify({ type: "stopBrain", brain: input.brain, before } satisfies RelayFrames.FromRelay),
+              )
+          }),
+        ),
     )
 
     const stop = Effect.suspend(() =>

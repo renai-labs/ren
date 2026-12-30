@@ -156,3 +156,25 @@ it.effect("a call of an older line that ends late does not end the call with its
     expect(Option.map(answered, (response) => response.status)).toEqual(Option.some(200))
   }),
 )
+
+it.effect("answers a caller that is not Ren at once, also while the device changes", () =>
+  Effect.gen(function* () {
+    const lines = yield* Lines.Service
+    const changing = yield* Deferred.make<void>()
+    const service = yield* relay.pipe(
+      Effect.provideService(Lines.Service, {
+        ...lines,
+        current: () => Deferred.succeed(changing, undefined).pipe(Effect.andThen(Effect.never)),
+      }),
+    )
+    const computer = yield* TestRen.computer("", "")
+    const { line } = yield* lineOf(computer, "1")
+    yield* service.opened(computer.device, line).pipe(Effect.forkScoped)
+    yield* Deferred.await(changing)
+    const answers = yield* Effect.all([
+      service.disconnect(computer.device, "Bearer no"),
+      service.refuse(computer.device, undefined, { brain: Brain.ID.create(), before: 1 }),
+    ]).pipe(Effect.timeoutOption("1 second"), TestClock.withLive)
+    expect(answers).toEqual(Option.some([false, false]))
+  }),
+)
