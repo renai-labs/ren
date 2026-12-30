@@ -23,14 +23,14 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 - `harness-users.ts`: `HarnessUsers`, one open harness and the requests that use it. A request uses it until its response ends or the client disconnects. A close waits until nobody uses it, and an open waits for the close.
 - `reconcile.ts`: what a chat needs after a restart: a queued message is sent again, an `Unfinished` turn continues, a question that nobody answers stops its turn.
 - `current-token.ts`: `CurrentToken`, the brain token that the brain shows to Ren. It is renewed in its last hour.
-- `ren-client.ts`: `RenClient`, how a brain asks Ren for a session's hand.
+- `ren-client.ts`: `RenClient`, how a brain asks Ren for a session's hand. An older Ren answers the hand routes with a 404 that has no tagged error; only then does it use the old environment routes.
 - `hot-reload.ts`: gets settings, models, apps, memory and keys from Ren with a pull.
 - `sync.ts`, `restore.ts`: save chats to Ren and bring them back.
 - `code-update.ts`: installs newer bundles and restarts. A Durable Object cannot, so Cloudflare gives it new code.
 
 ## Hands
 
-- `hand/access.ts`: `HandAccess`, how a brain gets a session's `Hand.Access` (`{ directory, url, token, expiresAt, generation }`). `open` fails with `NotFound` (the session has no hand) or `Unavailable` (Ren does not answer, or cannot give a hand). `RenClient` is the production one; `@ren/brain/testing` has fixed and in-memory ones.
+- `hand/access.ts`: `HandAccess`, how a brain gets a session's `Hand.Access` (`{ directory, url, token, expiresAt, generation }`). `open` and `renew` fail with `HandError.Failed`, whose code says why and whether the agent can try again. `RenClient` is the production one; `@ren/brain/testing` has fixed and in-memory ones.
 - `hand/connections.ts`: `HandConnections`, the executor connection of each session. Nothing connects before the first file or shell call. `release` drops the connection and renews the session's reservation on its hand, so the next call asks Ren again.
 - `hand/session.ts`: `HandSession`, a session's processes and files on its hand, with no harness in them. `harness/opencode/workspace-driver.ts` turns it into OpenCode's tools.
 - `hand/session/spawner.ts`: `HandSpawner`, a `ChildProcessSpawner` whose processes run on the hand.
@@ -38,7 +38,7 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 Rules:
 
 - A token is renewed in its last five minutes, or in its last third if it lives less than 15 minutes. Concurrent calls share one renewal. When the executor refuses a token that looks valid, the brain gets a new one once and tries again.
-- When Ren does not answer, the old token is used while it is valid, and Ren is asked at most once in 30 seconds.
+- When Ren does not answer, or refuses an access that can be tried again, the old token is used while it is valid, and Ren is asked at most once in 30 seconds.
 - When the hand does not answer, the connection closes, so the next call asks Ren again. The failed call is not sent again.
 - The spawner follows a process's output from a cursor. It connects again every second when the stream drops or is silent for 15 seconds, and gives up when the executor no longer knows the process or was not heard from for 30 seconds.
 

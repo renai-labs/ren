@@ -701,7 +701,7 @@ export const layer = Layer.effect(
                 new HandNotFoundError({
                   message:
                     error.reason === "typeRemoved"
-                      ? "This chat's device type was removed."
+                      ? "This chat’s device type was removed."
                       : "This chat has no device.",
                   reason: error.reason,
                   name: null,
