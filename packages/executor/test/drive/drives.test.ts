@@ -83,6 +83,7 @@ it.live("a file that a person saves in the folder is offered by itself, also aft
     yield* running(root, (drives) =>
       Effect.gen(function* () {
         expect(yield* drives.waiting).toEqual([{ spaceId, kind: "space", files: ["saved.txt"] }])
+        yield* open(drives, storage, folder, spaceId)
         expect(yield* offered(drives)).toEqual(Option.some("saved.txt"))
       }),
     )

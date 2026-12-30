@@ -273,6 +273,10 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   }
   const sizeOf = (want: Want) => (want.type === "upload" ? want.digest.signature.sizeBytes : want.sizeBytes)
 
+  // oxlint-disable-next-line ren/no-comments -- No upload goes before the list. After a crash the last files that came have no entry, and only the list tells them from new ones.
+  const isReady = (want: Want, now: number) =>
+    want.notBefore <= now && (want.type === "download" || Boolean(current.list))
+
   // oxlint-disable-next-line ren/no-comments -- Only the first files matter now. A sort of all files for each one that arrives takes minutes in a large drive.
   const keepFirst = (first: Array<Want>, want: Want) => {
     const at = first.findIndex((other) => (rank(want) - rank(other) || sizeOf(want) - sizeOf(other)) < 0)
@@ -296,7 +300,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
           now + Math.min(Duration.toMillis(firstRetry) * 2 ** want.tries, Duration.toMillis(longestRetry))
       }
       if (want.offered || want.isRunning) busy.count += want.isWaitedFor ? 0 : 1
-      else if (want.notBefore <= now) keepFirst(want.isWaitedFor ? urgent : others, want)
+      else if (isReady(want, now)) keepFirst(want.isWaitedFor ? urgent : others, want)
     }
     if (!last) return
     const newest = new Map(readers.map((reader) => [reader.brain, reader]))
@@ -352,7 +356,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     return true
   }
 
-  const isInDrive = (key: string, file: DriveDisk.Found, digest: DriveDisk.Digest) => {
+  const isInDrive = (key: string, file: Pick<DriveDisk.Found, "onDisk">, digest: DriveDisk.Digest) => {
     const listed = current.list?.files.get(key)
     if (listed?.tag !== digest.md5) return false
     entries.set(key, {
@@ -587,6 +591,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     for (const want of wants.values()) want.notBefore = 0
     for (const [key, want] of wants)
       if (want.type === "download" && !want.isRunning && !want.offered && !want.isWaitedFor) wants.delete(key)
+    for (const [key, want] of wants) if (want.type === "upload" && !want.isRunning) isInDrive(key, want, want.digest)
     const result = yield* scan
     yield* reconcile(list, result.files)
     yield* Effect.ignore(forgetOld)
@@ -842,6 +847,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               readers.push(reader)
+              if (!current.list) Queue.offerUnsafe(events, { type: "wantsList" })
               // oxlint-disable-next-line ren/no-comments -- A brain opens the drive before it listens.
               for (const [path, message] of leftOut) Queue.offerUnsafe(events, { type: "failed", path, message })
               for (const each of problems.values()) Queue.offerUnsafe(events, { type: "failed", ...each })
@@ -856,6 +862,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
           return Stream.fromQueue(events)
         }),
       ),
+    hasList: () => Boolean(current.list),
     transfer,
     answer,
     fetch: Effect.fnUntraced(function* (brain: Brain.ID, path: string) {
@@ -868,7 +875,13 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
           catch: DriveTransfer.failed(path, "The file cannot be read."),
         })
         if (present) return Option.none()
-        const listed = current.list?.files.get(key)
+        if (!current.list)
+          return yield* new DriveApi.TransferFailedError({
+            path,
+            reason: "failed",
+            message: "This device waits for the list of the drive.",
+          })
+        const listed = current.list.files.get(key)
         if (!listed) return yield* new HandApi.FileNotFoundError({ path })
         wantDownload(listed, { by: brain })
         const waiting =

@@ -180,6 +180,47 @@ describe("a drive folder loses nothing", () => {
   )
 })
 
+describe("a drive folder after a crash", () => {
+  const crashed = Effect.gen(function* () {
+    const drive = yield* setup()
+    for (let count = 0; count < 20; count++) drive.storage.put(`${count}.txt`, `file ${count}`)
+    yield* open(drive)
+    yield* work(drive)
+    drive.storage.put("0.txt", "changed by a teammate")
+    yield* open(drive)
+    drive.storage.put("1.txt", "changed by a teammate, and then the executor stops")
+    yield* open(drive)
+    yield* work(drive)
+    const again = { ...drive, folder: yield* drive.restart }
+    yield* again.folder.check
+    return { again, before: drive.storage.paths() }
+  })
+
+  it.live("a file that came just before is not taken for a new one when the list comes", () =>
+    Effect.gen(function* () {
+      const { again, before } = yield* crashed
+      yield* open(again)
+      expect(wantsOf(yield* work(again))).toEqual([])
+      expect(again.storage.paths()).toEqual(before)
+      expect(again.storage.text("0.txt")).toBe("changed by a teammate")
+    }),
+  )
+
+  it.live("nothing is offered before there is a list, and the brain that listens is asked for one", () =>
+    Effect.gen(function* () {
+      const { again, before } = yield* crashed
+      yield* write(again.root, "mine.txt", "saved just before")
+      const listener = yield* TestDrive.listen(again.folder)
+      const events = yield* listener.seen
+      yield* listener.stop
+      expect(wantsOf(events)).toEqual([])
+      expect(events.map((event) => event.type)).toContain("wantsList")
+      expect(wantsOf(yield* work(again))).toEqual(["wantsUpload mine.txt"])
+      expect(again.storage.paths()).toEqual([...before, "mine.txt"].toSorted())
+    }),
+  )
+})
+
 describe("a drive folder keeps going", () => {
   it.live("a folder and a file that cannot be read are named, and every other file is saved", () =>
     Effect.gen(function* () {

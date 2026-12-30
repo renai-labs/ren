@@ -133,6 +133,44 @@ describe("the drive of a space on a person's laptop", () => {
     }),
   )
 
+  it.live("when only the executor crashes during a turn, no file of the drive is saved a second time", () =>
+    Effect.gen(function* () {
+      const chat = yield* DeviceChat.make("Laptop")
+      const drive = yield* DeviceDrive.Service
+      const root = yield* homeOf
+      const folder = join(root, chat.owner.spaceId)
+      for (const name of ["a.txt", "b.txt"]) yield* putInDrive(chat, name, name)
+      const start = Effect.gen(function* () {
+        const scope = yield* Scope.make()
+        const device = yield* TestDevice.serve({ root }).pipe(Scope.provide(scope))
+        yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+        const client = yield* device.client(Brain.ID.make(chat.caller.brainId))
+        return { client, stop: Scope.close(scope, Exit.void) }
+      })
+      const laptop = { now: yield* start }
+      const copy = yield* DriveCopy.make({
+        spaceId: chat.owner.spaceId,
+        client: Effect.sync(() => laptop.now.client),
+        ren: linksOf(drive, chat, chat.sessionId),
+      })
+      yield* copy.turnStarted
+      yield* copy.open({ kind: "space", folder, access: "write" })
+      const notes = join(folder, ".ren/state.json")
+      const before = yield* Effect.promise(() => readFile(notes, "utf8"))
+      yield* becomes(onLaptop(folder, "a.txt"), "a.txt")
+      yield* becomes(onLaptop(folder, "b.txt"), "b.txt")
+
+      yield* laptop.now.stop
+      // oxlint-disable-next-line ren/no-comments -- A crash: the notes are the ones from before the downloads.
+      yield* Effect.promise(() => writeFile(notes, before))
+      yield* save(folder, "mine.txt", "written before the crash")
+      laptop.now = yield* start
+      yield* becomes(inDrive(chat, "mine.txt"), "written before the crash")
+      const listed = yield* drive.list(chat.caller, chat.sessionId, { kind: "space" })
+      expect(listed.files.map((file) => file.path)).toEqual(["a.txt", "b.txt", "mine.txt"])
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
+  )
+
   it.live("the turn goes on while the drive is copied, and a file that a tool needs comes first", () =>
     Effect.gen(function* () {
       const chat = yield* DeviceChat.make()

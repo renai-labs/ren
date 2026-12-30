@@ -52,6 +52,9 @@ export interface Ref extends Schema.Schema.Type<typeof Ref> {}
 export const Ref = Schema.Struct({ spaceId: Space.ID, kind: Drive.Kind }).annotate({ identifier: "Executor.DriveRef" })
 
 export const Event = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("wantsList") }).annotate({
+    description: "The executor has no list since its start. It saves nothing before `drive.open` gives it one.",
+  }),
   Schema.Struct({
     type: Schema.Literal("wantsDownload"),
     path: Drive.Path,
