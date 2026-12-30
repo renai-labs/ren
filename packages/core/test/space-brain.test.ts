@@ -486,7 +486,7 @@ describe("a change of a space's brain", () => {
       yield* database.db.delete(tables.brain).where(eq(tables.brain.id, unstarted))
       yield* database.db.delete(tables.machine).where(eq(tables.machine.id, Machine.ofBrain(unstarted)))
       yield* ren.host.cleanup
-      expect(yield* database.db.select().from(tables.brain_erase)).toEqual([])
+      yield* until(database.db.$count(tables.brain_erase), (left) => left === 0)
       yield* until(
         Effect.sync(() => world.alpha.state.destroyed),
         (all) => all.includes(`${unused}/1`),
@@ -611,6 +611,8 @@ describe("a change of a space's brain", () => {
       yield* database.db.update(tables.space).set({ brain_provider: alpha }).where(eq(tables.space.id, owner.spaceId))
       yield* ren.host.cleanup
       expect(yield* database.db.$count(tables.brain, eq(tables.brain.id, brain))).toBe(0)
+      // oxlint-disable-next-line ren/no-comments -- The sweep of each minute can take the brain first, and then makes the call.
+      yield* until(database.db.$count(tables.brain_erase), (left) => left === 0)
       expect(world.calls).toMatchObject([{ host: cloudflare, brain, call: "erase" }])
     }),
   )
