@@ -75,7 +75,9 @@ export const layer = Layer.effect(
       )
     })
 
-    const sweep = Effect.forEach(registry.providers, sweepOf, { discard: true }).pipe(
+    // oxlint-disable-next-line ren/no-comments -- A provider that fails does not keep the others from their turn. The sweep still fails, so it runs again.
+    const sweep = Effect.forEach(registry.providers, (provider) => Effect.exit(sweepOf(provider))).pipe(
+      Effect.flatMap((exits) => Effect.forEach(exits, (exit) => exit, { discard: true })),
       sweeping.withPermitsIfAvailable(1),
       Effect.asVoid,
       Effect.withSpan("MachineUsage.sweep"),

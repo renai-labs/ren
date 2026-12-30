@@ -122,6 +122,8 @@ export const MachineCompute = Schema.Struct({
   vcpu_ms: Schema.optionalKey(Count),
   memory_mib_ms: Schema.optionalKey(Count),
   requests: Schema.optionalKey(Count),
+  rows_read: Schema.optionalKey(Count),
+  rows_written: Schema.optionalKey(Count),
 }).annotate({ identifier: "Usage.MachineCompute" })
 
 export interface MachineComputeEvent extends Schema.Schema.Type<typeof MachineComputeEvent> {}
