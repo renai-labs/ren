@@ -10,6 +10,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Option,
@@ -437,6 +438,26 @@ it.effect("a request that comes and goes during a check-up keeps the alarm", () 
     yield* brain.settled
     expect(brain.events).not.toContain("close")
     expect(brain.current.alarm).toBe(30_000)
+  }),
+)
+
+it.effect("a request that was open when a check-up began and ends during it keeps the harness open", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    const entered = yield* Deferred.make<void>()
+    const released = yield* Deferred.make<void>()
+    const request = yield* Scope.make()
+    yield* brain.acquire.pipe(Scope.provide(request))
+    yield* brain.settled
+    brain.current.reading = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(released)))
+    const checkUp = yield* Effect.forkChild(brain.checkUp)
+    yield* Deferred.await(entered)
+    yield* Scope.close(request, Exit.void)
+    yield* Deferred.succeed(released, undefined)
+    yield* Fiber.join(checkUp)
+    yield* brain.settled
+    expect(brain.events).not.toContain("close")
+    expect(brain.current.alarm).not.toBeNull()
   }),
 )
 
