@@ -1,6 +1,7 @@
 import { Machines } from "../src/machines.js"
 import { FetchHttpClient, HttpClient, HttpServer } from "effect/http"
 import { TestHand } from "@ren/executor/testing"
+import { HandClient } from "@ren/hand-api/hand-client"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -72,6 +73,7 @@ const handsWith = Effect.fnUntraced(function* (
     readonly runningVersion?: string
     readonly onInstall?: (machineId: Machine.ID, version: string) => Effect.Effect<void>
     readonly network?: Layer.Layer<MachineNetwork.Service>
+    readonly http?: typeof FetchHttpClient.layer
   } = {},
 ) {
   const scope = yield* Effect.scope
@@ -111,7 +113,7 @@ const handsWith = Effect.fnUntraced(function* (
     Layer.fresh(
       Hands.layer.pipe(
         Layer.provide(DurableRunner.layerMemory),
-        Layer.provide([transport, ren.network ?? MachineNetwork.layerNone]),
+        Layer.provide([ren.http ?? transport, ren.network ?? MachineNetwork.layerNone]),
         Layer.provide(Bundles.layer),
         Layer.provide(Signer.layerLocal),
         Layer.provide(ren.hasEgress ? Layer.empty : MachineEgress.layerNone),
@@ -174,6 +176,49 @@ const handIds = Effect.gen(function* () {
 })
 
 describe("Hands", () => {
+  it.live("a hand refuses the retired brain before another chat can use it", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient
+      const subject = yield* handsWith({}, {}, { http: FetchHttpClient.layer })
+      const owner = yield* Seed.owner()
+      const first = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const second = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      const id = yield* Seed.hand(owner.spaceId, template, {
+        phase: "ready",
+        keep_alive_until: new Date(Date.now() + 60_000),
+      })
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "hand-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      )
+      const server = yield* Layer.build(
+        TestHand.layer({ machineId: id, generation: 1, workspace: root, publicKeys: [keys[0].publicKey] }),
+      )
+      const url = yield* TestHand.url.pipe(Effect.provide(server))
+      yield* client`update machine set url = ${url} where id = ${id}`
+      yield* subject.hands.bind(first, Seed.version(template))
+      yield* subject.hands.bind(second, Seed.version(template))
+      const old = yield* subject.hands.access(first, { _tag: "Remote" })
+      const hello = (token: Redacted.Redacted) =>
+        HandClient.make({ url: old.url, token: Effect.succeed(Redacted.value(token)) }).pipe(
+          Effect.flatMap((api) => api["executor.hello"]()),
+          Effect.provide(FetchHttpClient.layer),
+        )
+      expect((yield* hello(old.token)).machineId).toBe(id)
+      yield* Seed.updateMachine(first.brainId, { generation: 2 })
+      yield* client`update machine set url = 'http://127.0.0.1:1' where id = ${id}`
+      expect((yield* subject.hands.access(second, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.Starting")
+      yield* client`update machine set url = ${url} where id = ${id}`
+      const next = yield* subject.hands.access(second, { _tag: "Remote" })
+      expect((yield* hello(next.token)).machineId).toBe(id)
+      expect((yield* hello(old.token).pipe(Effect.flip))._tag).toBe("UnauthorizedError")
+      const again = yield* subject.hands.access({ ...first, generation: 2 }, { _tag: "Remote" })
+      expect((yield* hello(again.token)).machineId).toBe(id)
+      expect(yield* client`select refusals from machine where id = ${id}`).toEqual([{ refusals: [] }])
+    }),
+  )
+
   it.live("a colocated hand holds the authenticated generation through signing and rejects a retired caller", () =>
     Effect.gen(function* () {
       const subject = yield* handsWith()

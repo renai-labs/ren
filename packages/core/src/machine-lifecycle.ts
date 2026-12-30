@@ -932,6 +932,19 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
   })
 
+  const countSilence = Effect.fnUntraced(function* (row: R, binding: Schema.Json, provider: MachineProvider.Provider) {
+    const silentFor = row.unanswered_since ? (yield* now).getTime() - row.unanswered_since.getTime() : 0
+    if (silentFor >= Duration.toMillis(timing.silentCount))
+      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
+    const reason = `it gave no answer for ${Duration.format(Duration.millis(MachineState.limitsMs.silent))}`
+    const isLost = yield* lose(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
+      reason,
+    )
+    if (!isLost) yield* replaceIfFrozen(row, binding, provider)
+  })
+
   const check = Effect.fn(`${name}.check`)(function* (id: Id) {
     const row = yield* read(id)
     if (!isResting(row)) yield* definition.start(row)
@@ -957,16 +970,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       yield* start(id)
       return
     }
-    const silentFor = row.unanswered_since ? (yield* now).getTime() - row.unanswered_since.getTime() : 0
-    if (silentFor >= Duration.toMillis(timing.silentCount))
-      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
-    const reason = `it gave no answer for ${Duration.format(Duration.millis(MachineState.limitsMs.silent))}`
-    const isLost = yield* lose(
-      row,
-      (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
-      reason,
-    )
-    if (!isLost) yield* replaceIfFrozen(row, row.binding, provider)
+    yield* countSilence(row, row.binding, provider)
   })
 
   const destroyIdle = (row: R) =>
@@ -987,20 +991,28 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return Option.getOrElse(problems, () => [`${noun} ${id} did not stop, because its machine kept changing`])
   })
 
+  const use = Effect.fnUntraced(function* (
+    row: R,
+    target: Target,
+    at: Date,
+  ): Effect.fn.Return<Machines.Access<Target>> {
+    yield* update(row, { last_active_at: at })
+    const isAlive = yield* keepAlive(row, timing.idle).pipe(
+      Effect.as(true),
+      Effect.catchTag("MachineProvider.Gone", () =>
+        loseGone(row).pipe(Effect.andThen(start(row.id)), Effect.as(false)),
+      ),
+      Effect.catch((error) => Effect.logWarning("keepAlive failed", error).pipe(Effect.as(true))),
+    )
+    if (!isAlive) return { _tag: "Starting", phase: "replacing", since: at } as const
+    return { _tag: "Ready", target } as const
+  })
+
   const access = Effect.fn(`${name}.access`)(function* (id: Id): Effect.fn.Return<Machines.Access<Target>> {
     const row = yield* read(id)
     const at = yield* now
     const target = definition.target(row)
-    if (isAwake(row, at) && Option.isSome(target)) {
-      yield* update(row, { last_active_at: at })
-      const isAlive = yield* keepAlive(row, timing.idle).pipe(
-        Effect.as(true),
-        Effect.catchTag("MachineProvider.Gone", () => loseGone(row).pipe(Effect.andThen(start(id)), Effect.as(false))),
-        Effect.catch((error) => Effect.logWarning("keepAlive failed", error).pipe(Effect.as(true))),
-      )
-      if (!isAlive) return { _tag: "Starting", phase: "replacing", since: at } as const
-      return { _tag: "Ready", target: target.value } as const
-    }
+    if (isAwake(row, at) && Option.isSome(target)) return yield* use(row, target.value, at)
     // oxlint-disable-next-line ren/no-comments -- A stopped machine starts again only for new work or a retry, never for an access alone.
     if (row.phase === "stopped" || row.stopping === "shutdown") return { _tag: "Stopped" } as const
     if (row.phase === "failed" && row.retry_at && row.retry_at.getTime() > at.getTime())
