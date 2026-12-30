@@ -133,6 +133,7 @@ export const layer = Layer.effect(
               id: Database.Schema.agent_session.id,
               syncSeq: Database.Schema.agent_session.sync_seq,
               timeSuspended: OpenCodeStore.state.timeSuspended,
+              savedUpload: Database.Schema.agent_session.saved_upload,
             })
             .from(Database.Schema.agent_session)
             .leftJoin(OpenCodeStore.chat, OpenCodeStore.join)
@@ -232,6 +233,7 @@ export const layer = Layer.effect(
               .update(Database.Schema.agent_session)
               .set({
                 sync_seq: input.seq,
+                saved_upload: upload,
                 sync_upload_open: false,
                 ...Option.match(reset, { onNone: () => ({}), onSome: (at) => ({ files_reset_at: at }) }),
                 ...(input.harnessVersion && { harness_version: input.harnessVersion }),
@@ -260,6 +262,7 @@ export const layer = Layer.effect(
                 harness: Database.Schema.agent_session.harness,
                 harnessVersion: Database.Schema.agent_session.harness_version,
                 revertMessageId: Database.Schema.agent_session.revert_message_id,
+                savedUpload: Database.Schema.agent_session.saved_upload,
                 startInput: Database.Schema.agent_session.start_input,
                 createdAt: Database.Schema.agent_session.created_at,
               })
@@ -291,6 +294,7 @@ export const layer = Layer.effect(
                     harnessVersion: chat.harnessVersion,
                     parentId: chat.parentId,
                     revertMessageId: chat.revertMessageId,
+                    savedUpload: chat.savedUpload,
                     session,
                     inbox: queued.filter((row) => row.session_id === chat.id),
                   }
