@@ -901,9 +901,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
   }
 
-  const workArrived = (owned: Owned<Id>) =>
-    transition(owned, (state, at) =>
-      MachineState.next(state, { _tag: "WorkArrived", generation: state.generation, at }),
+  // oxlint-disable-next-line ren/no-comments -- Only while the machine is as the caller read it. A stop that began or ended since then holds: only new work that finds the machine stopped starts it again.
+  const workArrived = (row: R) =>
+    transition(row, (state, at) =>
+      state.phase === row.phase && state.stopping === row.stopping
+        ? MachineState.next(state, { _tag: "WorkArrived", generation: state.generation, at })
+        : { state, actions: [] },
     )
 
   // oxlint-disable-next-line ren/no-comments -- True when this run has nothing more to do. The end of a run and the next epoch are one write, so an event after it always starts a new run, and one before it is still this run's work.
