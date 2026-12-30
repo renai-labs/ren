@@ -83,11 +83,15 @@ const handInstructions = (
   handDirectory: Option.Option<string>,
   hand: ChatHand.Info | undefined,
 ) => {
+  if (Option.isSome(handDirectory) && hand?.isDevice)
+    return {
+      [handInstructionKey]: `Your file and shell tools run on ${hand.name}, a person’s own computer, in ${handDirectory.value}.\n\n${keepWork}`,
+    }
   if (Option.isSome(handDirectory))
     return {
       [handInstructionKey]:
         `Your file and shell tools run ${hand?.isOwnMachine === false ? "on a separate machine, " : ""}in ${handDirectory.value}, the chat folder. ` +
-        `${hand?.isDevice ? "You have" : "Your shell commands have"} full access to that machine.${hand?.isDevice ? "" : " The file tools work only in the chat folder, not in /tmp."}\n\n${keepWork}`,
+        `Your shell commands have full access to that machine. The file tools work only in the chat folder, not in /tmp.\n\n${keepWork}`,
     }
   if (!server.hasHandConnections) return {}
   return {
@@ -762,6 +766,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             model: Option.fromNullishOr(saved?.model),
             drives: chat.drives,
             hasHand: hand.hasTools,
+            hand: chat.hand,
           },
           chatModelLookup,
         )
