@@ -12,6 +12,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
+import { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Shell } from "@ren/schema/shell"
 import { Signature } from "@ren/schema/signature"
@@ -342,9 +343,9 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     routes.set(row.binding.pid, route)
     return route
   }
-  const chat = async () => {
+  const chat = async (choice: { readonly hand?: SessionHand.Choice } = {}) => {
     const id = Session.ID.create()
-    await decoded(Schema.Unknown, post("/sessions", { id, spaceId, model }, login))
+    await decoded(Schema.Unknown, post("/sessions", { id, spaceId, model, ...choice }, login))
     // oxlint-disable-next-line ren/no-comments -- As the app does: after a call that did not reach the brain, it tells Ren, and Ren checks the machine.
     const line = { isBroken: false, failure: "" }
     const access = (ms = 30_000) =>
@@ -456,6 +457,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         }),
       access,
       live: async () => (await attempt(`the messages of chat ${id}`, 30_000, messages)).items.toReversed(),
+      state: () => decoded(SessionHand.Info, fetch(`${url}/sessions/${id}/state`, { headers: login })),
       saved: async () =>
         (
           await decoded(
@@ -559,6 +561,35 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         BrainToken.sign(brainKey.privateKey, { scope: "server", gen: row.generation, ...(await claims()) }),
       )
       return statusOf(`${row.url}/ren/state`, { headers: { authorization: `Basic ${btoa(`ren:${token}`)}` } })
+    },
+    // oxlint-disable-next-line ren/no-comments -- What the relay answers to a call of the space's brain with a token that Ren signed before, for a computer of a person.
+    deviceAnswers: async (deviceId: string, token: string) =>
+      statusOf(`${url}/relay/devices/${deviceId}/v1/rpc`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/ndjson" },
+        body: `${JSON.stringify({ _tag: "Request", id: "1", tag: "executor.hello", payload: {}, headers: [] })}\n`,
+      }),
+    deviceToken: async (deviceId: string) => {
+      const row = await machine()
+      const found = await sql<{ id: string; generation: number }[]>`select m.id, m.generation from machine m
+        join device d on d.machine_id = m.id where d.id = ${deviceId}`
+      const device = Schema.decodeUnknownSync(
+        Schema.NonEmptyArray(Schema.Struct({ id: Machine.ID, generation: Schema.Int })),
+      )([...found])[0]
+      const iat = Math.floor(Date.now() / 1000)
+      return Effect.runPromise(
+        Signature.sign(
+          TestHand.keys.privateKey,
+          HandToken.payload({
+            machine: device.id,
+            generation: device.generation,
+            brain: row.id,
+            brainGeneration: row.generation,
+            iat,
+            exp: iat + HandToken.lifetimeSeconds.hand,
+          }),
+        ),
+      )
     },
     handAnswers: async (brainGeneration?: number) => {
       const row = await machine()
@@ -682,6 +713,7 @@ export interface Chat {
   readonly commands: ReadonlyArray<string>
   readonly access: () => Promise<typeof Access.Type>
   readonly live: () => Promise<(typeof Page.Type)["items"]>
+  readonly state: () => Promise<SessionHand.Info>
   readonly saved: () => Promise<(typeof Page.Type)["items"]>
   readonly open: (ms?: number) => Promise<unknown>
   readonly idle: (ms?: number) => Promise<true>
