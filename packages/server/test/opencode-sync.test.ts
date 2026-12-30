@@ -1,12 +1,13 @@
 import { describe, expect } from "bun:test"
 import { Database } from "bun:sqlite"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
-import { SqliteReader } from "@ren/opencode-transcript/sqlite-reader"
+import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
+import { SyncClient } from "@ren/brain/testing"
 import { BrainToken } from "@ren/brain-api/brain-token"
 import { Sync } from "@ren/schema/sync"
 import { Seed } from "@ren/core/testing"
 import { Brain } from "@ren/schema/brain"
-import { Deferred, Duration, Effect, Fiber, Layer, Schema } from "effect"
+import { Deferred, Duration, Effect, Fiber, Layer, Option, Schema, Struct } from "effect"
 import { TestClock } from "effect/testing"
 import { join } from "node:path"
 import { OpenCodeSyncTest } from "./lib/opencode-sync.js"
@@ -62,18 +63,24 @@ describe("OpenCodeSync", () => {
     }),
   )
 
-  it.live("Ren applies the commit, and the reply is lost. The next step does no pass", () =>
-    Effect.gen(function* () {
-      const host = yield* OpenCodeSyncTest.setup()
-      const sync = yield* host.sync()
-      yield* host.turn(host.root)
-      host.proxy.once({ match: OpenCodeSyncTest.isCommit(host.root), fault: "lose" })
-      expect(yield* sync.step()).toEqual({ drained: false, failed: true })
-      host.proxy.clear()
-      expect(yield* sync.step()).toEqual({ drained: true })
-      expect(OpenCodeSyncTest.paths(host.proxy.requests)).toEqual([OpenCodeSyncTest.checkpoints])
-      yield* host.expectEqual
-    }),
+  it.live(
+    "Ren applies the commit, and the reply is lost. The next step sends the same again, and the one after it nothing",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* OpenCodeSyncTest.setup()
+        const sync = yield* host.sync()
+        yield* host.turn(host.root)
+        host.proxy.once({ match: OpenCodeSyncTest.isCommit(host.root), fault: "lose" })
+        expect(yield* sync.step()).toEqual({ drained: false, failed: true })
+        const first = OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)
+        host.proxy.clear()
+        expect(yield* sync.step()).toEqual({ drained: true })
+        expect(OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)).toEqual(first)
+        host.proxy.clear()
+        expect(yield* sync.step()).toEqual({ drained: true })
+        expect(OpenCodeSyncTest.paths(host.proxy.requests)).toEqual([OpenCodeSyncTest.checkpoints])
+        yield* host.expectEqual
+      }),
   )
 
   it.live(
@@ -112,12 +119,13 @@ describe("OpenCodeSync", () => {
           written.id = id
         }
         const sync = yield* host.sync({
-          reader: {
+          store: {
+            write: host.store.write,
             read: (read) =>
-              host.reader.read((query) =>
+              host.store.read((query) =>
                 read((sql, ...bindings) => {
                   const rows = [...query(sql, ...bindings)]
-                  if (written.id === null && sql.startsWith("select seq from event_sequence")) write()
+                  if (written.id === null && sql.includes("from event_sequence where")) write()
                   return rows
                 }),
               ),
@@ -130,6 +138,27 @@ describe("OpenCodeSync", () => {
         const synced = yield* host.expectEqual
         expect(synced.messages.map((message) => message.id)).toContain(id)
       }),
+  )
+
+  it.live("a prompt or a part written during commit keeps a flush from declaring the disk safe to clear", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      yield* host.turn(host.root)
+      host.proxy.once({
+        match: OpenCodeSyncTest.isCommit(host.root),
+        before: () => Effect.runPromise(host.driver.prompt(host.root, "still waiting", { resume: false })),
+      })
+      expect((yield* sync.step()).drained).toBe(false)
+      host.proxy.once({
+        match: OpenCodeSyncTest.isCommit(host.root),
+        before: async () => host.db.run("update session_part set data = json_set(data, '$.text', 'last edit')"),
+      })
+      expect((yield* sync.step()).drained).toBe(false)
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect((yield* SyncTest.inbox(host.root))[0]?.payload).toContain("still waiting")
+      expect(JSON.stringify((yield* host.expectEqual).messages)).toContain("last edit")
+    }),
   )
 
   it.live("a title change during a pass is in Postgres after the next step", () =>
@@ -264,9 +293,10 @@ describe("OpenCodeSync", () => {
       if (!message) return yield* Effect.die(new Error("The turn has no answer"))
       const written = { count: 0 }
       const sync = yield* host.sync({
-        reader: {
+        store: {
+          write: host.store.write,
           read: (evaluate) => {
-            const value = host.reader.read(evaluate)
+            const value = host.store.read(evaluate)
             written.count += 1
             host.db.run("update session_message set data = json_set(data, '$.finish', ?) where id = ?", [
               `write ${written.count}`,
@@ -324,7 +354,7 @@ describe("OpenCodeSync", () => {
       const host = yield* OpenCodeSyncTest.setup()
       const file = join(yield* OpenCodeSyncTest.folder, "empty.db")
       yield* Effect.promise(() => Bun.write(file, ""))
-      const sync = yield* host.sync({ reader: yield* SqliteReader.make(file) })
+      const sync = yield* host.sync({ store: yield* SqliteStore.make(file) })
       expect(yield* sync.step()).toEqual({ drained: true })
       expect(host.proxy.requests).toEqual([])
     }),
@@ -339,7 +369,7 @@ describe("OpenCodeSync", () => {
       const old = new Database(file)
       old.run("alter table session_v2 drop column title")
       old.close()
-      const sync = yield* host.sync({ reader: yield* SqliteReader.make(file) })
+      const sync = yield* host.sync({ store: yield* SqliteStore.make(file) })
       const captured = OpenCodeSyncTest.logs()
       const error = yield* Effect.flip(sync.step().pipe(Effect.provide(captured.layer)))
       expect(error.reason).toBe("incompatible")
@@ -451,27 +481,41 @@ describe("OpenCodeSync", () => {
       }),
   )
 
-  it.live("a step skips a chat while its restore flag is set. A step and a restore never run at the same time", () =>
+  it.live("a step during the load of a chat does not save it before its queue is back", () =>
     Effect.gen(function* () {
-      const host = yield* OpenCodeSyncTest.setup()
-      const sync = yield* host.sync()
-      host.host.restoring.add(OpenCodeSyncTest.renId(host.root))
-      expect(yield* sync.step()).toEqual({ drained: true })
-      expect(host.proxy.requests.filter(OpenCodeSyncTest.isStart(host.root))).toEqual([])
-      host.host.restoring.delete(OpenCodeSyncTest.renId(host.root))
-      const entered = yield* Deferred.make<void>()
+      const source = yield* OpenCodeSyncTest.setup()
+      yield* source.turn(source.root)
+      yield* source.driver.prompt(source.root, "Queued", { resume: false })
+      const saved = yield* source.sync()
+      expect(yield* saved.step()).toEqual({ drained: true })
+      const queued = yield* SyncTest.inbox(source.root)
+      const target = yield* source.replacement
+      const sync = yield* target.sync()
+      const imported = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
-      const restore = yield* sync
-        .exclusive(Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))))
+      const load = yield* sync
+        .restore({
+          sessionId: source.root,
+          exists: target.brain.transcript.has,
+          start: () => Effect.void,
+          import: (data) =>
+            target.brain.transcript
+              .restore(Struct.assign(data, { chat: Struct.assign(data.chat, { inbox: [] }) }))
+              .pipe(
+                Effect.andThen(Deferred.succeed(imported, undefined)),
+                Effect.andThen(Deferred.await(release)),
+                Effect.andThen(target.brain.transcript.restore(data)),
+              ),
+        })
         .pipe(Effect.forkChild)
-      yield* Deferred.await(entered)
-      const step = yield* sync.step().pipe(Effect.forkChild)
-      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 100 }))
-      expect(step.pollUnsafe()).toBeUndefined()
-      expect(host.proxy.requests.filter(OpenCodeSyncTest.isStart(host.root))).toEqual([])
+      yield* Deferred.await(imported)
+      source.proxy.clear()
+      expect((yield* sync.step()).drained).toBe(false)
+      expect(source.proxy.requests.filter(OpenCodeSyncTest.isStart(source.root))).toEqual([])
       yield* Deferred.succeed(release, undefined)
-      yield* Fiber.join(restore)
-      expect(yield* Fiber.join(step)).toEqual({ drained: true })
+      yield* Fiber.join(load)
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect((yield* SyncTest.inbox(source.root)).map((row) => row.id)).toEqual(queued.map((row) => row.id))
     }),
   )
 
@@ -529,7 +573,7 @@ describe("OpenCodeSync", () => {
       }),
   )
   it.live(
-    "a crash during the restore of one chat leaves only that chat flagged: the next step uploads the others and skips it and its children",
+    "a crash during the restore of one chat leaves only its chats marked: the next step uploads the others and skips them",
     () =>
       Effect.gen(function* () {
         const host = yield* OpenCodeSyncTest.setup()
@@ -550,13 +594,501 @@ describe("OpenCodeSync", () => {
           })
           .pipe(Effect.exit)
         expect(restoring._tag).toBe("Failure")
-        expect([...host.host.restoring]).toEqual([OpenCodeSyncTest.renId(host.root)])
+        expect([...host.host.restoring]).toEqual([host.root, child])
         yield* Effect.forEach([host.root, child, other], (id) => host.driver.rename(id, "Changed"))
         host.proxy.clear()
-        expect(yield* sync.step()).toEqual({ drained: true })
+        expect((yield* sync.step()).drained).toBe(false)
         expect(host.proxy.requests.filter(OpenCodeSyncTest.isStart(other))).toHaveLength(1)
         expect(host.proxy.requests.filter(OpenCodeSyncTest.isStart(host.root))).toEqual([])
         expect(host.proxy.requests.filter(OpenCodeSyncTest.isStart(child))).toEqual([])
       }),
+  )
+
+  it.live("an edit of one message sends that message and no other", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      yield* host.turn(host.root)
+      yield* host.turn(host.root)
+      expect(yield* sync.step()).toEqual({ drained: true })
+      const edited = (yield* host.expectEqual).messages.find((message) => message.type === "assistant")
+      if (!edited) return yield* Effect.die(new Error("The turn has no answer"))
+      host.db.run("update session_part set data = json_set(data, '$.text', 'edited') where message_id = ?", [edited.id])
+      yield* host.driver.rename(host.root, "Edited")
+      host.proxy.clear()
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect(OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)).toEqual([edited.id])
+      expect(JSON.stringify((yield* host.expectEqual).messages)).toContain("edited")
+    }),
+  )
+
+  it.live(
+    "a person's message that waits during a turn is saved at the next step, before the limit of a busy chat",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* OpenCodeSyncTest.setup()
+        const sync = yield* host.sync()
+        const script = OpenCodeSyncTest.stub.script({ hold: true })
+        yield* Effect.addFinalizer(() => Effect.sync(script.release))
+        yield* host.driver.prompt(host.root, script.marker)
+        yield* Effect.promise(() => script.called())
+        expect(yield* sync.step()).toEqual({ drained: true })
+        yield* host.driver.prompt(host.root, "Also this", { delivery: "queue" })
+        expect(yield* sync.step()).toEqual({ drained: true })
+        expect((yield* SyncTest.inbox(host.root)).map((row) => row.payload)).toEqual([
+          expect.stringContaining("Also this"),
+        ])
+      }),
+  )
+
+  it.live("a save that hangs does not hold up the load of another chat", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      const other = OpenCodeSyncTest.renId(yield* host.create())
+      yield* Seed.session({ ...host.owner, brainId: Brain.ofSession(host.root) }, { sessionId: other })
+      yield* host.turn(other)
+      yield* host.driver.prompt(other, "waiting on disk", { resume: false })
+      expect(yield* sync.step()).toEqual({ drained: true })
+      const before = yield* SyncTest.remote(other)
+      yield* host.driver.remove(other)
+      yield* host.turn(host.root)
+      const reached = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      yield* Effect.addFinalizer(() => Effect.sync(release.resolve))
+      host.proxy.once({
+        match: OpenCodeSyncTest.isCommit(host.root),
+        before: () => {
+          reached.resolve()
+          return release.promise
+        },
+      })
+      const step = yield* sync.step().pipe(Effect.forkChild)
+      yield* Effect.promise(() => reached.promise)
+      const loaded = yield* sync.afterMigration.pipe(
+        Effect.andThen(
+          sync.restore({
+            sessionId: other,
+            exists: host.brain.transcript.has,
+            start: host.brain.transcript.start,
+            import: host.brain.transcript.restore,
+          }),
+        ),
+        Effect.timeoutOption("2 seconds"),
+      )
+      expect(Option.isSome(loaded)).toBe(true)
+      expect(yield* host.brain.transcript.has(other)).toBe(true)
+      release.resolve()
+      yield* Fiber.join(step)
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect((yield* SyncTest.remote(other)).messages.map((row) => row.id)).toEqual(
+        before.messages.map((row) => row.id),
+      )
+      expect((yield* SyncTest.inbox(other))[0]?.payload).toContain("waiting on disk")
+    }),
+  )
+
+  it.live(
+    "a brain that dies between the import of a chat and its queue has the queued messages after the next load",
+    () =>
+      Effect.gen(function* () {
+        const source = yield* OpenCodeSyncTest.setup()
+        const saved = yield* source.sync()
+        yield* source.turn(source.root)
+        yield* source.driver.prompt(source.root, "Queued", { resume: false })
+        expect(yield* saved.step()).toEqual({ drained: true })
+        const queued = yield* SyncTest.inbox(source.root)
+        expect(queued).toHaveLength(1)
+        const target = yield* source.replacement
+        const sync = yield* target.sync()
+        const load = (restore: typeof target.brain.transcript.restore) =>
+          sync.restore({
+            sessionId: source.root,
+            exists: target.brain.transcript.has,
+            start: () => Effect.void,
+            import: restore,
+          })
+        const died = yield* load((data) =>
+          target.brain.transcript
+            .restore(Struct.assign(data, { chat: Struct.assign(data.chat, { inbox: [] }) }))
+            .pipe(Effect.andThen(Effect.die(new Error("the brain dies before the queue is back")))),
+        ).pipe(Effect.exit)
+        expect(died._tag).toBe("Failure")
+        yield* load(target.brain.transcript.restore)
+        expect(yield* sync.step()).toEqual({ drained: true })
+        expect((yield* SyncTest.inbox(source.root)).map((row) => row.id)).toEqual(queued.map((row) => row.id))
+      }),
+  )
+
+  it.live("a save that hangs ends at its limit, and the chats beside it are saved before that", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      const other = OpenCodeSyncTest.renId(yield* host.create())
+      yield* Seed.session({ ...host.owner, brainId: Brain.ofSession(host.root) }, { sessionId: other })
+      const clock = yield* Layer.build(TestClock.layer())
+      const reached = Promise.withResolvers<void>()
+      const saved = Promise.withResolvers<void>()
+      const answered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      yield* Effect.addFinalizer(() => Effect.sync(release.resolve))
+      host.proxy.once({
+        match: OpenCodeSyncTest.isCommit(host.root),
+        after: () => answered.resolve(),
+        before: () => {
+          reached.resolve()
+          return release.promise
+        },
+      })
+      host.proxy.once({ match: OpenCodeSyncTest.isCommit(other), after: () => saved.resolve() })
+      const step = yield* sync.step().pipe(Effect.provideContext(clock), Effect.forkChild)
+      yield* Effect.promise(() => Promise.all([reached.promise, saved.promise]))
+      yield* TestClock.adjust(SyncClient.renAnswersWithin).pipe(Effect.provideContext(clock))
+      expect(yield* Fiber.join(step)).toEqual({ drained: false, failed: true })
+      release.resolve()
+      yield* Effect.promise(() => answered.promise)
+      expect(yield* sync.step()).toEqual({ drained: true })
+      yield* host.expectEqual
+    }),
+  )
+
+  it.live("a new prompt in another chat reaches Ren while a previous save is stalled", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      const other = yield* host.create()
+      yield* Seed.session({ ...host.owner, brainId: Brain.ofSession(host.root) }, { sessionId: other })
+      expect(yield* sync.step()).toEqual({ drained: true })
+      yield* host.driver.rename(host.root, "Waiting")
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      yield* Effect.addFinalizer(() => Effect.sync(release.resolve))
+      host.proxy.once({
+        match: OpenCodeSyncTest.isCommit(host.root),
+        before: () => {
+          entered.resolve()
+          return release.promise
+        },
+      })
+      const first = yield* sync.step().pipe(Effect.forkChild)
+      yield* Effect.promise(() => entered.promise)
+      yield* host.driver.prompt(other, "Save now", { resume: false })
+      const sent = yield* sync.step({ sessionId: other }).pipe(Effect.timeoutOption("2 seconds"))
+      expect(sent).toEqual(Option.some({ drained: true }))
+      expect((yield* SyncTest.inbox(other)).map((row) => row.payload)).toEqual([expect.stringContaining("Save now")])
+      release.resolve()
+      expect(yield* Fiber.join(first)).toEqual({ drained: false })
+      expect(yield* sync.step()).toEqual({ drained: true })
+    }),
+  )
+
+  const rebuild = (
+    host: Effect.Success<ReturnType<typeof OpenCodeSyncTest.setup>>,
+    table: string,
+    options: { readonly keepsOld?: boolean; readonly cascades?: boolean } = {},
+  ) => {
+    const created = host.db.query<{ sql: string }, [string]>("select sql from sqlite_master where name = ?").get(table)
+    if (!created) throw new Error(`OpenCode has no table ${table}`)
+    host.db.run(`pragma foreign_keys = ${options.cascades ? "on" : "off"}`)
+    host.db.transaction(() => {
+      host.db.run(created.sql.replace(table, `new_${table}`))
+      host.db.run(`insert into new_${table} select * from ${table}`)
+      host.db.run(options.keepsOld ? `alter table ${table} rename to old_${table}` : `drop table ${table}`)
+      host.db.run(`alter table new_${table} rename to ${table}`)
+    })()
+  }
+
+  it.live("a delete and its cascade remove only that message from Ren's copy, and send no other", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      yield* host.turn(host.root)
+      yield* host.turn(host.root)
+      expect(yield* sync.step()).toEqual({ drained: true })
+      const answer = (yield* host.expectEqual).messages.find((message) => message.type === "assistant")
+      host.db.run("pragma foreign_keys = on")
+      host.db.run("delete from session_message where id = ?", [answer?.id ?? ""])
+      host.proxy.clear()
+      expect(yield* sync.step()).toEqual({ drained: true })
+      yield* host.expectEqual
+      expect(OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)).toEqual([])
+    }),
+  )
+
+  for (const options of [{}, { keepsOld: true }])
+    it.live(
+      `edits and deletes after a table was rebuilt${options.keepsOld ? ", with the old one kept beside it," : ""} reach Ren, although its triggers are gone`,
+      () =>
+        Effect.gen(function* () {
+          const host = yield* OpenCodeSyncTest.setup()
+          const sync = yield* host.sync()
+          yield* host.turn(host.root)
+          yield* host.turn(host.root)
+          expect(yield* sync.step()).toEqual({ drained: true })
+          const [first, second] = (yield* host.expectEqual).messages.filter((message) => message.type === "assistant")
+          rebuild(host, "session_message", options)
+          rebuild(host, "session_part", options)
+          host.db.run("update session_message set data = json_set(data, '$.finish', 'edited') where id = ?", [
+            first?.id ?? "",
+          ])
+          host.db.run("delete from session_part where message_id = ?", [second?.id ?? ""])
+          host.db.run("delete from session_message where id = ?", [second?.id ?? ""])
+          expect(yield* sync.step()).toEqual({ drained: true })
+          yield* host.expectEqual
+          host.db.run("update session_message set data = json_set(data, '$.finish', 'again') where id = ?", [
+            first?.id ?? "",
+          ])
+          expect(yield* sync.step()).toEqual({ drained: true })
+          expect(JSON.stringify((yield* host.expectEqual).messages)).toContain("again")
+        }),
+    )
+
+  for (const table of ["session_message", "session_part", "session_v2", "session_inbox"])
+    it.live(`rebuilding ${table} preserves unsaved messages, parts and queued prompts across a restart`, () =>
+      Effect.gen(function* () {
+        const host = yield* OpenCodeSyncTest.setup()
+        const sync = yield* host.sync()
+        yield* host.turn(host.root)
+        yield* host.driver.prompt(host.root, "Queued", { resume: false })
+        expect(yield* sync.step()).toEqual({ drained: true })
+        const before = yield* SyncTest.remote(host.root)
+        yield* host.driver.prompt(host.root, "Not saved yet", { resume: false })
+        host.db.run("update session_part set data = json_set(data, '$.text', 'unsaved answer')")
+        const snapshot = () =>
+          ["session_message", "session_part", "session_inbox"].map((name) =>
+            host.db.query(`select * from ${name} order by rowid`).all(),
+          )
+        const unsaved = snapshot()
+        yield* sync.beforeMigration
+        rebuild(host, table, { cascades: true })
+        host.proxy.clear()
+        expect(yield* sync.step()).toEqual({ drained: false })
+        expect(host.proxy.requests).toEqual([])
+        const restarted = yield* host.sync()
+        yield* restarted.beforeMigration
+        yield* restarted.afterMigration
+        expect(snapshot()).toEqual(unsaved)
+        expect((yield* SyncTest.remote(host.root)).messages).toEqual(before.messages)
+        expect(yield* restarted.step()).toEqual({ drained: true })
+        const after = yield* host.expectEqual
+        expect(after.messages.map((message) => message.id)).toEqual(before.messages.map((message) => message.id))
+        expect(JSON.stringify(after.messages)).toContain("unsaved answer")
+        expect((yield* SyncTest.inbox(host.root)).map((row) => row.payload)).toEqual([
+          expect.stringContaining("Queued"),
+          expect.stringContaining("Not saved yet"),
+        ])
+      }),
+    )
+
+  it.live("repair after a cascade copies compatible columns and retains the backup until a retry can succeed", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      yield* host.turn(host.root)
+      yield* sync.beforeMigration
+      rebuild(host, "session_message", { cascades: true })
+      host.db.run("drop index if exists session_part_call_id_idx")
+      host.db.run("alter table session_part drop column call_id")
+      host.db.run("alter table session_part add column missing text not null")
+      expect((yield* sync.afterMigration.pipe(Effect.exit))._tag).toBe("Failure")
+      expect(yield* sync.step()).toEqual({ drained: false })
+      expect(host.db.query("select data from ren_held_session_part").all()).toHaveLength(1)
+      host.db.run("alter table session_part drop column missing")
+      const restarted = yield* host.sync()
+      yield* restarted.afterMigration
+      expect(yield* restarted.step()).toEqual({ drained: true })
+      expect(JSON.stringify((yield* host.expectEqual).messages)).toContain("stub reply")
+    }),
+  )
+
+  it.live("a brain that dies between any two steps of a save saves the same after it starts again", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      yield* host.turn(host.root)
+      yield* host.turn(host.root)
+      yield* (yield* host.sync()).step()
+      const answers = (yield* host.expectEqual).messages.filter((message) => message.type === "assistant")
+      const deaths = [
+        { match: OpenCodeSyncTest.isStart(host.root), fault: "fail" as const },
+        { match: OpenCodeSyncTest.isStart(host.root), fault: "lose" as const },
+        { match: OpenCodeSyncTest.isBatch(host.root), fault: "fail" as const },
+        { match: OpenCodeSyncTest.isBatch(host.root), fault: "lose" as const },
+        { match: OpenCodeSyncTest.isCommit(host.root), fault: "fail" as const },
+        { match: OpenCodeSyncTest.isCommit(host.root), fault: "lose" as const },
+      ]
+      yield* Effect.forEach(
+        deaths,
+        (death, index) =>
+          Effect.gen(function* () {
+            const removed = index === 0 ? answers[0]?.id : `msg_step_${index - 1}`
+            if (!removed) return yield* Effect.die(new Error("There is no message to remove"))
+            host.db.transaction(() => {
+              host.db.run("delete from session_message where id = ?", [removed])
+              host.db.run("update session_message set data = json_set(data, '$.finish', ?) where id = ?", [
+                `death ${index}`,
+                answers[1]?.id ?? "",
+              ])
+            })()
+            OpenCodeSyncTest.copyMessage(host.db, answers[1]?.id ?? "", [`msg_step_${index}`])
+            host.proxy.once(death)
+            expect(yield* (yield* host.sync()).step()).toEqual({ drained: false, failed: true })
+            expect(yield* (yield* host.sync()).step()).toEqual({ drained: true })
+            yield* host.expectEqual
+          }),
+        { discard: true },
+      )
+    }),
+  )
+
+  it.live("two saves of a chat at the same time, with a change between them, leave Ren's copy equal", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const [one, two] = [yield* host.sync(), yield* host.sync()]
+      yield* host.turn(host.root)
+      const answer = host.db.query<{ id: string }, []>("select id from session_message where type = 'assistant'").get()
+      if (!answer) return yield* Effect.die(new Error("The turn has no answer"))
+      const edit = (text: string) =>
+        host.db.run("update session_part set data = json_set(data, '$.text', ?) where message_id = ?", [
+          text,
+          answer.id,
+        ])
+      yield* one.step()
+      edit("first")
+      const reached = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      yield* Effect.addFinalizer(() => Effect.sync(release.resolve))
+      host.proxy.once({
+        match: OpenCodeSyncTest.isCommit(host.root),
+        before: () => {
+          reached.resolve()
+          return release.promise
+        },
+      })
+      const late = yield* one.step().pipe(Effect.forkChild)
+      yield* Effect.promise(() => reached.promise)
+      edit("second")
+      expect(yield* two.step()).toEqual({ drained: true })
+      yield* host.expectEqual
+      edit("third")
+      release.resolve()
+      expect(yield* Fiber.join(late)).toEqual({ drained: false, failed: true })
+      expect(yield* one.step()).toEqual({ drained: true })
+      expect(JSON.stringify((yield* host.expectEqual).messages)).toContain("third")
+    }),
+  )
+
+  it.live("an incremental commit includes the complete list an older server needs for deletions", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      yield* host.turn(host.root)
+      yield* host.turn(host.root)
+      yield* sync.step()
+      const answer = (yield* host.expectEqual).messages.find((message) => message.type === "assistant")
+      if (!answer) return yield* Effect.die(new Error("The turn has no answer"))
+      host.db.run("delete from session_message where id = ?", [answer.id])
+      host.proxy.clear()
+      expect(yield* sync.step()).toEqual({ drained: true })
+      const after = yield* host.expectEqual
+      const commit = host.proxy.requests.find(OpenCodeSyncTest.isCommit(host.root))
+      const body = Schema.fromJsonString(
+        Schema.Struct({ ids: Schema.Array(Schema.String), deletedIds: Schema.Array(Schema.String) }),
+      )
+      expect(Schema.decodeUnknownSync(body)(new TextDecoder().decode(commit?.body))).toEqual({
+        ids: after.messages.map((message) => message.id),
+        deletedIds: [answer.id],
+      })
+    }),
+  )
+
+  it.live("Ren keeps a message that a brain could not load, also when the brain has to send its list again", () =>
+    Effect.gen(function* () {
+      const source = yield* OpenCodeSyncTest.setup()
+      yield* source.turn(source.root)
+      yield* source.turn(source.root)
+      yield* (yield* source.sync()).step()
+      const before = yield* source.expectEqual
+      const lost = before.messages.find((message) => message.type === "assistant")
+      if (!lost) return yield* Effect.die(new Error("The turn has no answer"))
+      const target = yield* source.replacement
+      const sync = yield* target.sync()
+      yield* sync.restore({
+        sessionId: source.root,
+        exists: target.brain.transcript.has,
+        start: () => Effect.void,
+        import: (data) =>
+          target.brain.transcript.restore({
+            ...data,
+            messages: data.messages.filter((message) => message.id !== lost.id),
+          }),
+      })
+      const ids = Effect.map(SyncTest.remote(source.root), (rows) =>
+        rows.messages.map((message) => message.id).toSorted(),
+      )
+      const all = before.messages.map((message) => message.id).toSorted()
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect(yield* ids).toEqual(all)
+      target.db.run("drop trigger ren_change_message_delete")
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect(yield* ids).toEqual(all)
+      const last = all.find((id) => id !== lost.id)
+      target.db.run("delete from session_message where id = ?", [last ?? ""])
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect(yield* ids).toEqual(all.filter((id) => id !== last))
+    }),
+  )
+
+  it.live("a newer commit between checkpoints and upload prevents even the first stale batch", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const current = yield* host.sync()
+      yield* host.turn(host.root)
+      yield* current.step()
+      const file = join(yield* OpenCodeSyncTest.folder, "older.db")
+      host.db.run(`vacuum into '${file}'`)
+      const disk = new Database(file)
+      disk.run("update session_part set data = json_set(data, '$.text', 'stale')")
+      disk.close()
+      const older = yield* host.sync({ store: yield* SqliteStore.make(file) })
+      host.proxy.once({
+        match: OpenCodeSyncTest.isStart(host.root),
+        before: () =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              yield* host.driver.prompt(host.root, "Newer queue", { resume: false })
+              yield* current.step()
+              host.proxy.clear()
+            }),
+          ),
+      })
+      const result = yield* older.step()
+      expect(host.proxy.requests.filter(OpenCodeSyncTest.isBatch(host.root))).toHaveLength(0)
+      expect(result.drained).toBe(false)
+      yield* host.expectEqual
+      expect((yield* SyncTest.inbox(host.root))[0]?.payload).toContain("Newer queue")
+    }),
+  )
+
+  it.live("losing the first commit and the disk does not erase batches that reached Ren", () =>
+    Effect.gen(function* () {
+      const source = yield* OpenCodeSyncTest.setup()
+      yield* source.turn(source.root)
+      const original = yield* source.sync()
+      source.proxy.once({ match: OpenCodeSyncTest.isCommit(source.root), fault: "fail" })
+      expect(yield* original.step()).toEqual({ drained: false, failed: true })
+      const saved = yield* SyncTest.remote(source.root)
+      expect(saved.messages.length).toBeGreaterThan(0)
+      expect(saved.sessions).toHaveLength(0)
+      const target = yield* source.replacement
+      const replacement = yield* target.sync()
+      yield* replacement.restore({
+        sessionId: source.root,
+        exists: target.brain.transcript.has,
+        start: target.brain.transcript.start,
+        import: target.brain.transcript.restore,
+      })
+      expect(yield* replacement.step()).toEqual({ drained: true })
+      expect((yield* SyncTest.remote(source.root)).messages).toEqual(saved.messages)
+    }),
   )
 })

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite"
 import { expect } from "bun:test"
 import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
-import { SqliteReader } from "@ren/opencode-transcript/sqlite-reader"
+import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Session } from "@ren/schema/session"
 import { Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
 import { TestClock } from "effect/testing"
@@ -158,6 +158,8 @@ it.effect(
             fetch: (request) => {
               const path = new URL(request.url).pathname
               if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
+              if (path === "/host/sync/checkpoints")
+                return Response.json({ sessions: [{ id, syncSeq: null, timeSuspended: null, savedUpload: null }] })
               if (path !== "/host/sync/restore") return new Response(null, { status: 404 })
               return Response.json({
                 chats: [
@@ -183,7 +185,7 @@ it.effect(
         directory: folder,
         id,
         stored,
-        sync: Sync.layer(SqliteReader.make(database), ren.url.origin).pipe(
+        sync: Sync.layer(SqliteStore.make(database), ren.url.origin).pipe(
           Layer.provide(RenAddress.layerFixed(ren.url.origin)),
         ),
       })

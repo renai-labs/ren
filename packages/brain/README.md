@@ -27,7 +27,7 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 - `current-token.ts`: `CurrentToken`, the brain token that the brain shows to Ren. It is renewed in its last hour.
 - `ren-client.ts`: `RenClient`, how a brain asks Ren for a session's hand. An older Ren answers the hand routes with a 404 that has no tagged error; only then does it use the old environment routes.
 - `hot-reload.ts`: gets settings, models, apps, memory and keys from Ren with a pull.
-- `sync.ts`, `restore.ts`: save chats to Ren and bring them back.
+- `sync.ts`, `restore.ts`: save chats to Ren and bring them back. A save sends the messages that changed (`@ren/opencode-transcript`), waits at most 30 seconds for each answer, and holds up neither the load of a chat nor a new message. During a turn, a chat is saved at most every five minutes, but a message of a person at once. Two sets of chats are on the brain's disk: `ren:restoring`, whose load has not ended, and `ren:not-whole`, of which this brain does not hold every message.
 - `code-update.ts`: installs newer bundles and restarts. A Durable Object cannot, so Cloudflare gives it new code.
 
 ## Hands

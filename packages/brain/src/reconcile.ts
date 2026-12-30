@@ -7,6 +7,7 @@ import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
 import { Scheduler } from "./scheduler.js"
+import { Sync } from "./sync.js"
 
 export interface Item {
   readonly id: string
@@ -45,6 +46,7 @@ export const layer = Layer.effect(
     const fence = yield* Fence.Service
     const reload = yield* HotReload.Service
     const scheduler = yield* Scheduler.Service
+    const sync = yield* Sync.Service
     const interval = Duration.millis(info.vars.ALARM_INTERVAL_MS)
 
     const recovered = new WeakSet<Harness.Instance>()
@@ -52,7 +54,7 @@ export const layer = Layer.effect(
       return Option.isNone(yield* fence.closed) && (yield* Ref.get(activity.interrupting)) === 0
     })
     const recover = Effect.fn("Reconcile.recover")(function* (opened: Harness.Instance) {
-      if (!(yield* mayRecover) || !(yield* reload.pull)) return
+      if (!(yield* mayRecover) || !(yield* reload.pull) || !(yield* sync.check)) return
       yield* fence.dispatch(
         Effect.gen(function* () {
           if (!(yield* mayRecover)) return

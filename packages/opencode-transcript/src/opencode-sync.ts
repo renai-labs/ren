@@ -1,10 +1,26 @@
 export * as OpenCodeSync from "./opencode-sync.js"
 
+import { OpenCodeChanges } from "./changes.js"
 import { OpenCodeRows } from "./opencode-rows.js"
+import { LastWriter } from "./last-writer.js"
 import { Session } from "@ren/schema/session"
 import { Sync } from "@ren/schema/sync"
 import { Observability } from "@ren/schema/observability"
-import { Clock, Duration, Effect, Metric, Option, Predicate, Record, Schema, Semaphore } from "effect"
+import {
+  Clock,
+  Duration,
+  Effect,
+  Metric,
+  Option,
+  Predicate,
+  RcMap,
+  Record,
+  Schedule,
+  Schema,
+  Semaphore,
+  Struct,
+  TxReentrantLock,
+} from "effect"
 
 export type Binding = string | number | null
 
@@ -12,6 +28,18 @@ export type Query = (sql: string, ...bindings: ReadonlyArray<Binding>) => Iterab
 
 export interface Reader {
   readonly read: <A>(read: (query: Query) => A) => A
+}
+
+export interface Store extends Reader {
+  readonly write: <A>(write: (query: Query) => A) => A
+}
+
+export interface Chats {
+  readonly current: Effect.Effect<ReadonlySet<Session.ID>>
+  readonly change: (change: {
+    readonly add?: ReadonlyArray<Session.ID>
+    readonly remove?: ReadonlyArray<Session.ID>
+  }) => Effect.Effect<void>
 }
 
 export class Refused extends Schema.TaggedError<Refused>()("OpenCodeSync.Refused", { message: Schema.String }) {}
@@ -44,7 +72,8 @@ export interface Remote {
     input: {
       readonly session: Sync.OpenCodeSessionRow
       readonly seq: number
-      readonly ids: ReadonlyArray<string>
+      readonly ids?: ReadonlyArray<string>
+      readonly deletedIds?: ReadonlyArray<string>
       readonly inbox: ReadonlyArray<Sync.OpenCodeInboxRow>
       readonly revertMessageId: string | null
       readonly harnessVersion: string
@@ -56,10 +85,10 @@ export interface Remote {
 
 export interface Options {
   readonly remote: Remote
-  readonly reader: Reader
+  readonly store: Store
   readonly version: string
-  readonly restoring: Effect.Effect<ReadonlySet<Session.ID>>
-  readonly mark: (id: Session.ID, state: { readonly isRestoring: boolean }) => Effect.Effect<void>
+  readonly restoring: Chats
+  readonly notWhole: Chats
 }
 
 export class SyncError extends Schema.TaggedError<SyncError>()("OpenCodeSync.SyncError", {
@@ -70,13 +99,22 @@ export class SyncError extends Schema.TaggedError<SyncError>()("OpenCodeSync.Syn
 export interface Step {
   readonly drained: boolean
   readonly failed?: boolean
+  readonly isRestoring?: boolean
   readonly throttledUntil?: number
 }
 
+interface StepOptions {
+  readonly deadline?: number
+  readonly sessionId?: Session.ID
+}
+
 export interface Interface {
-  readonly step: (options?: { readonly deadline?: number }) => Effect.Effect<Step, SyncError>
-  readonly exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly check: Effect.Effect<void, SyncError>
+  readonly hasAside: Effect.Effect<boolean, SyncError>
+  readonly step: (options?: StepOptions) => Effect.Effect<Step, SyncError>
   readonly restore: <E, R>(input: Restore<E, R>) => Effect.Effect<void, SyncError | E, R>
+  readonly beforeMigration: Effect.Effect<void, SyncError>
+  readonly afterMigration: Effect.Effect<void, SyncError>
 }
 
 export interface Restore<E = never, R = never> {
@@ -96,6 +134,8 @@ export const oversizedRows = Metric.counter("opencode_sync_oversized_rows", {
   description: "Message rows larger than the SyncApi body limit, which a sync pass sent as a stand-in.",
   incremental: true,
 })
+
+const treesAtOnce = 4
 
 const batchRows = 500
 
@@ -119,9 +159,22 @@ const Local = Schema.Struct({
   parent_id: Schema.NullOr(Session.ID),
   time_suspended: Schema.NullOr(Schema.Int),
   seq: Schema.Int,
+  asked_seq: Schema.Int,
+  has_changes: Schema.Int,
+  is_whole: Schema.Int,
+  needs_full_list: Schema.Int,
 })
 
 type Local = typeof Local.Type
+
+const Held = Schema.Struct({
+  id: Session.ID,
+  parent_id: Schema.NullOr(Session.ID),
+  seq: Schema.Int,
+  upload: Schema.NullOr(Schema.Int),
+  saved_seq: Schema.NullOr(Schema.Int),
+  has_changes: Schema.Int,
+})
 
 const Tables = Schema.Array(
   Schema.Struct({
@@ -132,13 +185,22 @@ const Tables = Schema.Array(
 )
 
 const Snapshot = Schema.Struct({
-  seq: Schema.Array(Schema.Struct({ seq: Schema.Int })),
+  seq: Schema.Array(Schema.Struct({ seq: Schema.Int, upload: Schema.NullOr(Schema.Int) })),
   ids: Schema.Array(Schema.Struct({ id: Schema.String })),
   inbox: Schema.Array(Sync.OpenCodeInboxRow),
   revert: Schema.Array(Schema.Struct({ revert: Schema.NullOr(Schema.String) })),
+  changed: Schema.Array(Schema.Struct({ id: Schema.String, position: Schema.Int })),
+  whole: Schema.Array(Schema.Struct({ needs_full_list: Schema.Int })),
 })
 
+const rootIn = (parents: ReadonlyMap<Session.ID, Session.ID | null>, id: Session.ID): Session.ID => {
+  const parent = parents.get(id)
+  return parent && parents.has(parent) ? rootIn(parents, parent) : id
+}
+
 const Revert = Schema.fromJsonString(Schema.Struct({ messageID: Schema.String }))
+
+const Ids = Schema.Array(Schema.Struct({ id: Schema.String }))
 
 const StoredMessage = Schema.Struct({
   rows: Schema.Array(Sync.OpenCodeMessageRow),
@@ -156,15 +218,33 @@ const withoutNul = (row: unknown) =>
 
 export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) {
   const remote = options.remote
-  const running = yield* Semaphore.make(1)
+  const migration = yield* TxReentrantLock.make()
+  const saving = yield* RcMap.make({ lookup: (_id: Session.ID) => Semaphore.make(1) })
+  const loading = yield* RcMap.make({ lookup: (_id: Session.ID) => Semaphore.make(1) })
+  const alone = <A, E, R>(locks: typeof loading, chat: Session.ID, effect: Effect.Effect<A, E, R>) =>
+    Effect.scoped(Effect.flatMap(RcMap.get(locks, chat), (lock) => lock.withPermit(effect)))
   const refused = new Set<Session.ID>()
+  const checking = yield* Semaphore.make(1)
+  const disk = { isChecked: false }
   const lastPass = new Map<Session.ID, number>()
 
   const read = <A>(evaluate: (query: Query) => A) =>
     Effect.try({
-      try: () => options.reader.read(evaluate),
+      try: () => options.store.read(evaluate),
       catch: (cause) => new SyncError({ reason: "read", message: `The host database read failed: ${String(cause)}` }),
     })
+
+  const write = <A>(evaluate: (query: Query) => A) =>
+    Effect.try({
+      try: () => options.store.write(evaluate),
+      catch: (cause) => new SyncError({ reason: "read", message: `The host database write failed: ${String(cause)}` }),
+    }).pipe(
+      Effect.retry({
+        times: 100,
+        while: (error) => error.message.includes("database is locked"),
+        schedule: Schedule.spaced("20 millis"),
+      }),
+    )
 
   const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S, value: unknown) =>
     Schema.decodeUnknownEffect(schema)(value).pipe(
@@ -185,7 +265,16 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
 
   const start = (session: Local, ren: { readonly known: boolean }) =>
     remote.startUpload(session.id, session.parent_id).pipe(
-      Effect.map(Option.some),
+      Effect.flatMap((upload) =>
+        remote.checkpoints.pipe(
+          Effect.map((rows) =>
+            Option.some({
+              upload,
+              saved: rows.find((row) => row.id === session.id),
+            }),
+          ),
+        ),
+      ),
       Effect.catchTag("OpenCodeSync.Refused", (error) => {
         if (session.parent_id || ren.known) return Effect.fail(error)
         refused.add(session.id)
@@ -197,7 +286,6 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
 
   const upload = Effect.fnUntraced(function* (params: Upload, ids: ReadonlyArray<{ readonly id: string }>) {
     const send = (messages: ReadonlyArray<Sync.OpenCodeMessageRow>) => remote.uploadMessages(params, messages)
-    const sent: Array<string> = []
     let rows: Array<Sync.OpenCodeMessageRow> = []
     let bytes = envelopeBytes
     for (const message of ids) {
@@ -239,18 +327,26 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       }
       bytes += size + (rows.length > 0 ? 1 : 0)
       rows.push(synced)
-      sent.push(message.id)
     }
     if (rows.length > 0) yield* send(rows)
-    return sent
   })
 
-  const pass = Effect.fnUntraced(function* (session: Local, ren: { readonly known: boolean }) {
-    const started = yield* start(session, ren)
+  const pass = Effect.fnUntraced(function* (
+    session: Local,
+    root: Session.ID,
+    checkpoints: Map<Session.ID, Sync.Checkpoint>,
+  ) {
+    const started = yield* start(session, { known: checkpoints.has(session.id) })
     if (Option.isNone(started)) return "refused" as const
-    const params = { id: session.id, upload: started.value }
+    const params = { id: session.id, upload: started.value.upload }
+    if ((yield* options.restoring.current).has(root)) return "late" as const
     const snapshot = yield* read((query) => ({
-      seq: [...query("select seq from event_sequence where aggregate_id = ?", session.id)],
+      seq: [
+        ...query(
+          "select seq, (select upload from ren_saved where session_id = aggregate_id) as upload from event_sequence where aggregate_id = ?",
+          session.id,
+        ),
+      ],
       ids: [...query("select id from session_message where session_id = ? order by seq, id", session.id)],
       inbox: [
         ...query(
@@ -259,27 +355,63 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         ),
       ],
       revert: [...query("select revert from session_v2 where id = ?", session.id)],
+      changed: [
+        ...query(
+          "select message_id as id, max(position) as position from ren_change where session_id = ? group by message_id",
+          session.id,
+        ),
+      ],
+      whole: [...query("select needs_full_list from ren_whole where session_id = ?", session.id)],
     })).pipe(Effect.flatMap((rows) => decode(Snapshot, rows)))
     const latest = snapshot.seq.at(0)
-    if (!latest) return "failed" as const
-    const sent = yield* upload(params, snapshot.ids)
+    if (!latest || LastWriter.isOld(started.value.saved, latest)) return "failed" as const
+    const changed = new Set(snapshot.changed.map((change) => change.id))
+    yield* upload(
+      params,
+      Predicate.isNumber(started.value.saved?.syncSeq)
+        ? snapshot.ids.filter((message) => changed.has(message.id))
+        : snapshot.ids,
+    )
     const row = yield* first(
       Sync.OpenCodeSessionRow,
       `select ${sessionColumns.join(", ")} from session_v2 where id = ?`,
       session.id,
     )
     if (Option.isNone(row)) return "failed" as const
-    const staged = snapshot.revert.at(0)?.revert
+    const revertMessageId = Schema.decodeUnknownOption(Revert)(snapshot.revert.at(0)?.revert).pipe(
+      Option.map((found) => found.messageID),
+      Option.getOrNull,
+    )
+    const ids = snapshot.ids.map((message) => message.id)
+    const present = new Set(ids)
+    const whole = snapshot.whole.at(0)
+    const needsFullList = snapshot.whole.some((row) => row.needs_full_list === 1)
+    yield* write((query) => LastWriter.announce(query, session.id, started.value.upload))
     yield* remote.commit(params, {
       session: row.value,
       seq: latest.seq,
-      ids: sent,
+      ...(whole && { ids }),
+      ...(!needsFullList && {
+        deletedIds: snapshot.changed.flatMap((change) => (present.has(change.id) ? [] : [change.id])),
+      }),
       inbox: snapshot.inbox,
-      revertMessageId: staged
-        ? Option.getOrNull(Option.map(Schema.decodeUnknownOption(Revert)(staged), (found) => found.messageID))
-        : null,
+      revertMessageId,
       harnessVersion: options.version,
     })
+    yield* write((query) => {
+      LastWriter.confirm(query, session.id, latest.seq)
+      query(
+        "delete from ren_change where (session_id = ? and position <= ?) or session_id not in (select id from session_v2)",
+        session.id,
+        snapshot.changed.reduce((last, change) => Math.max(last, change.position), 0),
+      )
+      if (needsFullList)
+        query(
+          "update ren_whole set needs_full_list = 0 where session_id = ? and session_id not in (select session_id from ren_change)",
+          session.id,
+        )
+    })
+    checkpoints.set(session.id, { id: session.id, syncSeq: latest.seq, timeSuspended: row.value.time_suspended })
     return "committed" as const
   })
 
@@ -303,55 +435,155 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     return yield* new SyncError({ reason: "incompatible", message })
   })
 
-  const step = Effect.fn("OpenCodeSync.step")(function* (input: { readonly deadline?: number } = {}) {
-    if (!(yield* hasTables)) return { drained: true }
-    const restoring = yield* options.restoring
-    const checkpoints = new Map(
-      (yield* remote.checkpoints.pipe(
-        Effect.mapError(
-          (error) =>
-            new SyncError({ reason: "unavailable", message: `Ren did not return the checkpoints: ${error.message}` }),
+  const prepare = Effect.gen(function* () {
+    if (!(yield* hasTables)) return false
+    if (!(yield* read(OpenCodeChanges.isReady))) yield* write(OpenCodeChanges.prepare)
+    return true
+  })
+
+  const fetched = remote.checkpoints.pipe(
+    Effect.mapError(
+      (error) =>
+        new SyncError({ reason: "unavailable", message: `Ren did not return the checkpoints: ${error.message}` }),
+    ),
+    Effect.map((rows) => new Map(rows.map((row) => [row.id, row]))),
+  )
+
+  const compared = Effect.fnUntraced(function* (loading: ReadonlySet<Session.ID>) {
+    const checkpoints = yield* fetched
+    const oldIn = (query: Query) => {
+      const local = Schema.decodeUnknownSync(Schema.Array(Held))([
+        ...query(
+          `select s.id, s.parent_id, e.seq, r.upload, r.seq as saved_seq,
+            s.id in (select session_id from ren_change) as has_changes
+          from session_v2 s
+          join event_sequence e on e.aggregate_id = s.id
+          left join ren_saved r on r.session_id = s.id`,
         ),
-      )).map((checkpoint) => [checkpoint.id, checkpoint]),
-    )
-    const local = yield* read((query) => [
+      ])
+      const parents = new Map(local.map((chat) => [chat.id, chat.parent_id]))
+      return [...Map.groupBy(local, (chat) => rootIn(parents, chat.id))].filter(
+        ([, tree]) =>
+          !tree.some((chat) => loading.has(chat.id)) &&
+          tree.some((chat) => LastWriter.isOld(checkpoints.get(chat.id), chat)),
+      )
+    }
+    if ((yield* read(oldIn)).length > 0) {
+      const now = yield* Clock.currentTimeMillis
+      const kept = yield* write((query) => {
+        const old = oldIn(query)
+        const unsaved = old.filter(([, tree]) =>
+          tree.some((chat) => chat.has_changes === 1 || chat.seq !== chat.saved_seq),
+        )
+        const idsOf = (found: typeof old) => found.flatMap(([, tree]) => tree.map((chat) => chat.id))
+        if (unsaved.length > 0) LastWriter.setAside(query, idsOf(unsaved), now)
+        LastWriter.remove(query, idsOf(old))
+        return unsaved.map(([root]) => root)
+      })
+      yield* Effect.forEach(
+        kept,
+        (root) => Effect.logWarning(`Chat ${root}: another disk saved it later. The copy here is in ren_aside_${now}.`),
+        { discard: true },
+      )
+    }
+    disk.isChecked = true
+    return checkpoints
+  })
+
+  const check = checking.withPermit(
+    Effect.gen(function* () {
+      if (disk.isChecked) return
+      if (yield* read(OpenCodeChanges.isMigrating))
+        return yield* new SyncError({
+          reason: "unavailable",
+          message: "OpenCode is upgrading the chat database. Retry after the upgrade.",
+        })
+      const isEmpty =
+        !(yield* prepare) || (yield* read((query) => [...query("select 1 from session_v2 limit 1")])).length === 0
+      if (isEmpty) disk.isChecked = true
+      else yield* compared(new Set())
+    }),
+  )
+
+  const step = Effect.fn("OpenCodeSync.step")(function* (input: StepOptions = {}) {
+    if (yield* read(OpenCodeChanges.isMigrating)) return { drained: false }
+    if (!(yield* prepare)) return { drained: true }
+    yield* check
+    const checkpoints = yield* compared(yield* options.restoring.current)
+    const sessions = read((query) => [
       ...query(
-        "select s.id, s.parent_id, s.time_suspended, e.seq from session_v2 s join event_sequence e on e.aggregate_id = s.id order by s.time_created, s.id",
+        `select s.id, s.parent_id, s.time_suspended, e.seq,
+          w.session_id is not null as is_whole, coalesce(w.needs_full_list, 0) as needs_full_list,
+          s.id in (select session_id from ren_change) as has_changes,
+          max(
+            coalesce((select max(enqueued_seq) from session_inbox where session_id = s.id and type = 'user'), -1),
+            coalesce((select max(seq) from session_message where session_id = s.id and type = 'user'), -1)
+          ) as asked_seq
+        from session_v2 s
+        join event_sequence e on e.aggregate_id = s.id
+        left join ren_whole w on w.session_id = s.id
+        order by s.time_created, s.id`,
       ),
     ]).pipe(Effect.flatMap((rows) => decode(Schema.Array(Local), rows)))
+    const local = yield* sessions
+    const restoring = yield* options.restoring.current
     const parents = new Map(local.map((session) => [session.id, session.parent_id]))
     const depth = (id: Session.ID): number => {
       const parent = parents.get(id)
       return parent && parents.has(parent) ? depth(parent) + 1 : 0
     }
-    const skipped = new Set(restoring)
+    const rootOf = (id: Session.ID) => rootIn(parents, id)
     const isSkipped = (id: Session.ID): boolean => {
-      if (skipped.has(id)) return true
+      if (restoring.has(id)) return true
       const parent = parents.get(id)
       return parent ? isSkipped(parent) : false
     }
-    const pending = local
-      .filter((session) => {
-        const checkpoint = checkpoints.get(session.id)
-        return (
-          !refused.has(session.id) &&
-          !isSkipped(session.id) &&
-          (!checkpoint || checkpoint.syncSeq !== session.seq || checkpoint.timeSuspended !== session.time_suspended)
-        )
+    const root = input.sessionId && rootOf(input.sessionId)
+    const loaded = local.filter((session) => (!root || rootOf(session.id) === root) && !isSkipped(session.id))
+    const notWhole = yield* options.notWhole.current
+    const made = loaded.filter((session) => session.is_whole === 0 && !notWhole.has(session.id))
+    if (made.length > 0)
+      yield* write((query) => {
+        for (const session of made) query("insert or ignore into ren_whole (session_id) values (?)", session.id)
       })
+    const needsFullList = new Set(
+      [...made, ...loaded.filter((session) => session.needs_full_list === 1)].map((session) => session.id),
+    )
+    const needsSave = (session: Local) => {
+      const checkpoint = checkpoints.get(session.id)
+      return (
+        !refused.has(session.id) &&
+        (!checkpoint ||
+          checkpoint.syncSeq !== session.seq ||
+          checkpoint.timeSuspended !== session.time_suspended ||
+          session.has_changes === 1 ||
+          session.needs_full_list === 1 ||
+          session.asked_seq > checkpoint.syncSeq)
+      )
+    }
+    const pending = loaded
+      .filter((session) => needsSave(session) || (!refused.has(session.id) && needsFullList.has(session.id)))
       .toSorted((left, right) => depth(left.id) - depth(right.id))
-    const outcomes = yield* Effect.forEach(pending, (session) =>
+    const heldUntil = (session: Local, now: number) => {
+      const checkpoint = checkpoints.get(session.id)
+      const until = (lastPass.get(session.id) ?? Number.NEGATIVE_INFINITY) + Duration.toMillis(busyInterval)
+      const isAsked = session.asked_seq > (checkpoint?.syncSeq ?? -1)
+      return session.time_suspended && checkpoint?.timeSuspended && !isAsked && now < until
+        ? Option.some(until)
+        : Option.none()
+    }
+    const save = (session: Local) =>
       Effect.gen(function* () {
+        if ((yield* options.restoring.current).has(rootOf(session.id))) return "late" as const
         if (session.parent_id && refused.has(session.parent_id)) {
           refused.add(session.id)
           return "refused" as const
         }
         const now = yield* Clock.currentTimeMillis
         if (now >= (input.deadline ?? Number.POSITIVE_INFINITY)) return "late" as const
-        const checkpoint = checkpoints.get(session.id)
-        const until = (lastPass.get(session.id) ?? Number.NEGATIVE_INFINITY) + Duration.toMillis(busyInterval)
-        if (session.time_suspended && checkpoint?.timeSuspended && now < until) return until
-        const outcome = yield* pass(session, { known: Boolean(checkpoint) }).pipe(
+        const until = heldUntil(session, now)
+        if (Option.isSome(until)) return until.value
+        const outcome = yield* pass(session, rootOf(session.id), checkpoints).pipe(
           Effect.catch((error) =>
             Effect.logWarning("The sync pass stopped. The next step starts a new upload.", error).pipe(
               Effect.as("failed" as const),
@@ -361,69 +593,138 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         )
         if (outcome === "committed") lastPass.set(session.id, now)
         return outcome
-      }),
-    )
+      })
+    const outcomes = (yield* Effect.forEach(
+      Map.groupBy(pending, (session) => rootOf(session.id)),
+      ([id, tree]) => alone(saving, id, Effect.forEach(tree, save)),
+      { concurrency: treesAtOnce },
+    )).flat()
     if (outcomes.includes("failed")) return { drained: false, failed: true }
     if (outcomes.includes("late")) return { drained: false }
-    const held = outcomes.filter((outcome) => typeof outcome === "number")
-    return held.length === 0 ? { drained: true } : { drained: false, throttledUntil: Math.min(...held) }
+    const throttled = outcomes.filter((outcome) => typeof outcome === "number")
+    if (throttled.length > 0) return { drained: false, throttledUntil: Math.min(...throttled) }
+    if ((yield* options.restoring.current).size > 0) return { drained: false, failed: true, isRestoring: true }
+    return {
+      drained: !(yield* sessions).some((session) => (!root || rootOf(session.id) === root) && needsSave(session)),
+    }
+  })
+
+  const isLoaded = Effect.fnUntraced(function* <E, R>(input: Restore<E, R>) {
+    if (!(yield* input.exists(input.sessionId))) return false
+    const restoring = yield* options.restoring.current
+    return !restoring.has(input.sessionId)
+  })
+
+  const load = Effect.fnUntraced(function* <E, R>(input: Restore<E, R>) {
+    if (yield* isLoaded(input)) return
+    yield* prepare
+    const group = yield* remote
+      .restore(input.sessionId)
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new SyncError({ reason: error.isIncompatible ? "incompatible" : "unavailable", message: error.message }),
+        ),
+      )
+    const root = group.find((chat) => !chat.parentId)?.id ?? input.sessionId
+    const restoreTree = Effect.gen(function* () {
+      if (yield* isLoaded(input)) return
+      const interrupted = yield* options.restoring.current
+      const incomplete = yield* Effect.filter(group, (chat) =>
+        interrupted.has(chat.id) || interrupted.has(root)
+          ? Effect.succeed(true)
+          : Effect.map(input.exists(chat.id), (exists) => !exists),
+      )
+      yield* options.restoring.change({ add: incomplete.map((chat) => chat.id) })
+      yield* Effect.forEach(
+        incomplete,
+        (chat) =>
+          Effect.gen(function* () {
+            if (chat.parentId && !(yield* input.exists(chat.parentId))) {
+              yield* Effect.logError("A session cannot be restored: its parent is missing").pipe(
+                Effect.annotateLogs({ "ren.session.id": chat.id, "ren.session.parent_id": chat.parentId }),
+              )
+              return
+            }
+            const pageOf = (cursor: Sync.Cursor | null, limit: number) =>
+              remote
+                .messages(chat.id, cursor, limit)
+                .pipe(Effect.mapError((error) => new SyncError({ reason: "unavailable", message: error.message })))
+            if (!(yield* input.exists(chat.id)))
+              yield* write((query) => {
+                LastWriter.forget(query, [chat.id])
+                if ("savedUpload" in chat) LastWriter.announce(query, chat.id, chat.savedUpload ?? 0)
+              })
+            if (!chat.session) {
+              const first = yield* pageOf(null, 1)
+              const hasBatches = first.messages.length > 0
+              yield* options.notWhole.change(hasBatches ? { add: [chat.id] } : { remove: [chat.id] })
+              if (chat.start)
+                yield* input.start(Struct.assign(chat.start, chat.directory ? { directory: chat.directory } : {}))
+              return
+            }
+            const messages: Array<Sync.OpenCodeMessageRow> = []
+            let cursor: Sync.Cursor | null = null
+            do {
+              const page: Page = yield* pageOf(cursor, batchRows)
+              messages.push(...page.messages)
+              cursor = page.next
+            } while (cursor)
+            yield* input.import({ chat, session: chat.session, messages })
+            const present = new Set(
+              (yield* read((query) => [...query("select id from session_message where session_id = ?", chat.id)]).pipe(
+                Effect.flatMap((rows) => decode(Ids, rows)),
+              )).map((message) => message.id),
+            )
+            const missing = messages.filter((message) => !present.has(message.id)).map((message) => message.id)
+            if (missing.length > 0)
+              yield* Effect.logError("A restored chat does not have every message that Ren has").pipe(
+                Effect.annotateLogs({ "ren.session.id": chat.id, "ren.message.ids": missing }),
+              )
+            yield* options.notWhole.change(missing.length > 0 ? { add: [chat.id] } : { remove: [chat.id] })
+          }),
+        { discard: true },
+      )
+      yield* options.restoring.change({ remove: [root, input.sessionId, ...incomplete.map((chat) => chat.id)] })
+    })
+    yield* root === input.sessionId ? restoreTree : alone(loading, root, restoreTree)
   })
 
   const opened: Interface = {
-    step: (input) => running.withPermit(step(input)),
-    exclusive: (effect) => running.withPermit(effect),
+    check: TxReentrantLock.withReadLock(migration, check),
+    hasAside: read(LastWriter.hasAside),
+    beforeMigration: TxReentrantLock.withWriteLock(migration, write(OpenCodeChanges.beforeMigration)),
+    afterMigration: TxReentrantLock.withReadLock(
+      migration,
+      Effect.gen(function* () {
+        if (yield* read(OpenCodeChanges.isMigrating)) yield* write(OpenCodeChanges.afterMigration)
+        else yield* prepare
+      }),
+    ),
+    step: (input) =>
+      TxReentrantLock.withReadLock(migration, step(input)).pipe(
+        Effect.timeoutOrElse({
+          duration: "1 minute",
+          orElse: () =>
+            Effect.fail(new SyncError({ reason: "unavailable", message: "Saving chats exceeded one minute" })),
+        }),
+      ),
     restore: (input) =>
-      running.withPermit(
+      TxReentrantLock.withReadLock(
+        migration,
         Effect.gen(function* () {
-          const restoring = yield* options.restoring
-          if (!restoring.has(input.sessionId) && (yield* input.exists(input.sessionId))) return
-          yield* Effect.gen(function* () {
-            const group = yield* remote.restore(input.sessionId).pipe(
-              Effect.mapError(
-                (error) =>
-                  new SyncError({
-                    reason: error.isIncompatible ? "incompatible" : "unavailable",
-                    message: error.message,
-                  }),
-              ),
-            )
-            const root = group.find((chat) => !chat.parentId)?.id ?? input.sessionId
-            yield* options.mark(root, { isRestoring: true })
-            yield* Effect.forEach(
-              group,
-              (chat) =>
-                Effect.gen(function* () {
-                  const retryStart = restoring.has(root) && !chat.session && chat.start?.initialMessage
-                  if (!retryStart && (yield* input.exists(chat.id))) return
-                  if (chat.parentId && !(yield* input.exists(chat.parentId))) {
-                    yield* Effect.logError("A session cannot be restored: its parent is missing").pipe(
-                      Effect.annotateLogs({ "ren.session.id": chat.id, "ren.session.parent_id": chat.parentId }),
-                    )
-                    return
-                  }
-                  if (!chat.session) {
-                    if (chat.start)
-                      yield* input.start({ ...chat.start, ...(chat.directory && { directory: chat.directory }) })
-                    return
-                  }
-                  const messages: Array<Sync.OpenCodeMessageRow> = []
-                  let cursor: Sync.Cursor | null = null
-                  do {
-                    const page: Page = yield* remote
-                      .messages(chat.id, cursor, batchRows)
-                      .pipe(
-                        Effect.mapError((error) => new SyncError({ reason: "unavailable", message: error.message })),
-                      )
-                    messages.push(...page.messages)
-                    cursor = page.next
-                  } while (cursor)
-                  yield* input.import({ chat, session: chat.session, messages })
-                }),
-              { discard: true },
-            )
-            yield* options.mark(root, { isRestoring: false })
-            if (root !== input.sessionId) yield* options.mark(input.sessionId, { isRestoring: false })
-          }).pipe(Observability.Trace.chatRestore, Effect.annotateSpans("ren.session.id", input.sessionId))
+          yield* check
+          if (yield* isLoaded(input)) return
+          yield* alone(loading, input.sessionId, load(input)).pipe(
+            Observability.Trace.chatRestore,
+            Effect.annotateSpans("ren.session.id", input.sessionId),
+          )
+        }),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: "2 minutes",
+          orElse: () =>
+            Effect.fail(new SyncError({ reason: "unavailable", message: "Restoring the chat exceeded two minutes" })),
         }),
       ),
   }

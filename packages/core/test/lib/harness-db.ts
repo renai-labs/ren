@@ -11,6 +11,13 @@ export const hasChat = (home: string, chat: string) => {
   return found.length > 0
 }
 
+export const interruptInboxRestore = (home: string, chat: string) => {
+  setBrainKeys(home, { "ren:restoring": JSON.stringify([chat]) })
+  const db = new Database(join(home, ".ren", "opencode.db"))
+  db.run("delete from session_inbox where session_id = ?", [chat])
+  db.close()
+}
+
 // oxlint-disable-next-line ren/no-comments -- Writes keys in a stopped local brain's brain.db, as an older brain version left them.
 export const setBrainKeys = (home: string, values: Readonly<Record<string, string>>) => {
   const db = new Database(join(home, ".ren", "brain.db"))

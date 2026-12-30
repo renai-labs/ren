@@ -53,6 +53,7 @@ export interface Interface {
     chat: Location.Ref & { readonly id: SessionSchema.ID },
     files: Environment.Files,
     job: Kept,
+    options: { readonly isRestoredAgain: boolean },
   ) => Effect.Effect<void>
 }
 
@@ -88,7 +89,8 @@ export const make = Effect.fn("VideoJobs.make")(function* (services: Context.Con
           }),
         ),
     }),
-    resume: Effect.fn("VideoJobs.resume")(function* (chat, files, job) {
+    resume: Effect.fn("VideoJobs.resume")(function* (chat, files, job, options) {
+      if (options.isRestoredAgain && Boolean(yield* kv.get(keyOf(job.jobID)))) return
       yield* kv.set(keyOf(job.jobID), {
         status: "running",
         remote: job.remote,

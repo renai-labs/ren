@@ -11,15 +11,16 @@ export class Service extends Context.Service<Service, { readonly clear: Effect.E
   "@ren/brain/HarnessStorage",
 ) {}
 
-// oxlint-disable-next-line ren/no-comments -- Runs before the harness opens its database. The database of another harness version is cleared only when that version flushed sync, so Postgres holds every chat.
-export const prepare = Effect.fnUntraced(function* (version: string) {
+export const prepare = Effect.fnUntraced(function* (version: string, beforeMigration: Effect.Effect<void>) {
   const storage = yield* BrainStorage.Service
   const harness = yield* Service
   const stored = yield* Effect.promise(() => storage.get(versionKey))
   const flushed = yield* Effect.promise(() => storage.get(flushedKey))
-  if (stored && stored !== version && flushed === stored) {
-    yield* Effect.logInfo(`The harness moves from version ${stored} to ${version}; its database is cleared`)
-    yield* harness.clear
+  if (stored && stored !== version) {
+    if (flushed === stored) {
+      yield* Effect.logInfo(`The harness moves from version ${stored} to ${version}; its database is cleared`)
+      yield* harness.clear
+    } else yield* beforeMigration
   }
   yield* Effect.promise(() => storage.put(versionKey, version))
   yield* Effect.promise(() => storage.delete(flushedKey))

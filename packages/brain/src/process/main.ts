@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 import { BunServices } from "@effect/platform-bun"
-import type { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
+import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Bundle } from "@ren/schema/bundle"
 import { Observability } from "@ren/schema/observability"
 import { Session } from "@ren/schema/session"
@@ -92,17 +92,6 @@ const harnessStorage = Layer.succeed(
 
 const caches = [".bun", ".npm", ".cache"].map((name) => join(home, name))
 
-const reader = Effect.sync((): OpenCodeSync.Reader => {
-  const opened: { database: Database | undefined } = { database: undefined }
-  return {
-    read: (read) => {
-      opened.database ??= new Database(harnessDatabase, { readonly: true })
-      const connection = opened.database
-      return connection.transaction(() => read((sql, ...bindings) => connection.query(sql).iterate(...bindings)))()
-    },
-  }
-})
-
 const info = Layer.succeed(
   Brain.Info,
   Brain.Info.of({
@@ -175,7 +164,7 @@ const runtime = ManagedRuntime.make(
       }).pipe(Layer.provide(harnessStorage)),
     ),
     Layer.provideMerge(RenClient.connections),
-    Layer.provideMerge(Sync.layer(reader, vars.REN_URL)),
+    Layer.provideMerge(Sync.layer(SqliteStore.make(harnessDatabase), vars.REN_URL)),
     Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
     Layer.provideMerge(PostHog.layer),
     Layer.provideMerge(BrainTelemetry.layer),
@@ -263,7 +252,7 @@ process.once("SIGTERM", () => {
           Effect.timeout("8 seconds"),
           Effect.orElseSucceed(() => false),
         )
-        if (drained) yield* HarnessStorage.flushed(OpenCodeHarness.version)
+        if (drained && !(yield* sync.hasAside)) yield* HarnessStorage.flushed(OpenCodeHarness.version)
         const flusher = yield* OtlpExporter.Flusher
         yield* flusher.flush.pipe(Effect.timeout("3 seconds"), Effect.ignore)
       }),
