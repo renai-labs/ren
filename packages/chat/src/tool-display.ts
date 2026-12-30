@@ -247,6 +247,10 @@ export const label = (tool: SessionMessage.Tool) => {
   return state === "completed" ? (lookup(results, tool.name) ?? action) : action
 }
 
+const deviceTools = new Set(["shell", "bash", "read", "write", "edit", "patch", "apply_patch", "glob", "grep", "list"])
+
+export const runsOnDevice = (tool: SessionMessage.Tool) => status(tool) === "running" && deviceTools.has(tool.name)
+
 export const shellLabel = (tool: SessionMessage.Tool, options: { readonly running: boolean }) => {
   if (!ToolState.backgrounded(tool)) return label(tool)
   return options.running ? "Running in background" : "Ran in background"

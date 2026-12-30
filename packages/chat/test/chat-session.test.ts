@@ -216,6 +216,7 @@ test("while access is starting the history comes from Ren, a page that is too la
       expect(yield* ChatTest.until(chat.boot, (boot) => boot._tag === "Starting")).toEqual({
         _tag: "Starting",
         phase: "waking",
+        since: expect.any(Number),
       })
       const saved = yield* ChatTest.until(chat.state, (state) => ChatState.messages(state, brain.id).length > 0)
       expect(limits).toEqual([20, 5])
@@ -244,6 +245,7 @@ test("the boot is Checking until Ren answers access, then Starting", () =>
       expect(yield* ChatTest.until(chat.boot, (boot) => boot._tag === "Starting")).toEqual({
         _tag: "Starting",
         phase: "waking",
+        since: expect.any(Number),
       })
     }),
   ))

@@ -1,0 +1,73 @@
+import { expect, test } from "@playwright/test"
+import { createOrganization } from "../lib/servers.js"
+
+const brainStart = 30_000
+
+test.describe.configure({ timeout: 120_000 })
+
+const device = (state: object) => ({
+  hand: { placement: "colocated" },
+  name: "Space device",
+  folder: null,
+  state,
+  move: null,
+  failedMove: null,
+  checkpoint: null,
+})
+
+test("a failed device shows one line above the message box, and Retry ends it", async ({ page }) => {
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  const ren = { retried: false }
+  await page.route("**/sessions/*/state", (route) =>
+    route.fulfill({
+      json: device(
+        ren.retried
+          ? { status: "ready" }
+          : {
+              status: "failed",
+              reason: "it failed 3 times in a row",
+              retryAt: new Date(Date.now() + 600_000).toISOString(),
+            },
+      ),
+    }),
+  )
+  await page.route("**/sessions/*/hand/retry", (route) => {
+    ren.retried = true
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto("/")
+  const message = page.getByRole("main").getByRole("textbox", { name: "Message" })
+  await message.fill("Plot the sales")
+  await message.press("Enter")
+  await expect(page.getByText("stub reply").first()).toBeVisible({ timeout: brainStart })
+  const line = page.getByRole("alert").filter({ hasText: "The device didn’t start: it failed 3 times in a row." })
+  await expect(line).toHaveCount(1)
+  await expect(line).toContainText("Trying again at")
+  await page.screenshot({ path: test.info().outputPath("device-failed.png") })
+  await line.getByRole("button", { name: "Retry" }).click()
+  await expect(line).toBeHidden()
+  await expect(message).toBeEditable()
+})
+
+test("a chat whose space was shut down says so, and Retry starts it again", async ({ page }) => {
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  await page.goto("/")
+  const message = page.getByRole("main").getByRole("textbox", { name: "Message" })
+  await message.fill("Plot the sales")
+  await message.press("Enter")
+  await expect(page.getByText("stub reply").first()).toBeVisible({ timeout: brainStart })
+  const ren = { stopped: true }
+  await page.route(/\/sessions\/[^/]+\/chat(\?.*)?$/u, (route) =>
+    ren.stopped ? route.fulfill({ json: { status: "stopped" } }) : route.fallback(),
+  )
+  await page.route("**/sessions/*/chat/retry", (route) => {
+    ren.stopped = false
+    return route.fallback()
+  })
+  await page.reload()
+  const line = page.getByRole("status").filter({ hasText: "This space was shut down." })
+  await expect(line).toBeVisible({ timeout: brainStart })
+  await page.screenshot({ path: test.info().outputPath("space-stopped.png") })
+  await line.getByRole("button", { name: "Retry" }).click()
+  await expect(line).toBeHidden({ timeout: brainStart })
+})

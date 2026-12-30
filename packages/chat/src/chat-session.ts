@@ -4,6 +4,7 @@ import { ClientError, Ren } from "@ren/client/chat/effect"
 import type { FileSystem } from "@ren/schema/file-system"
 import type { Form } from "@ren/schema/form"
 import type { Permission } from "@ren/schema/permission"
+import type { MachineProvider } from "@ren/schema/machine-provider"
 import { Session } from "@ren/schema/session"
 import { SessionEvent } from "@ren/schema/session/event"
 import type { SessionInbox } from "@ren/schema/session/inbox"
@@ -130,9 +131,24 @@ export interface Options {
 export type Boot =
   | { readonly _tag: "Checking" }
   | { readonly _tag: "Ready" }
-  | { readonly _tag: "Starting"; readonly phase: string }
-  | { readonly _tag: "Failed"; readonly reason: string }
+  | {
+      readonly _tag: "Starting"
+      readonly phase: string
+      readonly since: number
+      readonly changingTo?: MachineProvider.ID
+    }
+  | {
+      readonly _tag: "Failed"
+      readonly reason: string
+      readonly retryAt: number | null
+      readonly isPermanent: boolean
+    }
   | { readonly _tag: "Stopped" }
+
+export interface Reconnecting {
+  readonly since: number
+  readonly retryAt: number
+}
 
 export interface Handoff {
   readonly id: SessionMessage.ID
@@ -299,6 +315,43 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     )
   })
 
+  const startingBoot = (answer: Extract<Session.ClientAccess, { readonly status: "starting" }>) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      SubscriptionRef.update(boot, (current): Boot => {
+        const since = answer.since ? DateTime.toEpochMillis(answer.since) : now
+        return {
+          _tag: "Starting",
+          phase: answer.phase,
+          since: current._tag === "Starting" ? Math.min(current.since, since) : since,
+          ...(answer.changingTo && { changingTo: answer.changingTo }),
+        }
+      }),
+    )
+
+  const restarting = Effect.flatMap(Clock.currentTimeMillis, (since) =>
+    SubscriptionRef.set(boot, { _tag: "Starting", phase: "starting", since }),
+  )
+
+  const failedBoot = Effect.fnUntraced(function* (
+    answer: Extract<Session.ClientAccess, { readonly status: "failed" }>,
+  ) {
+    const failed: Boot = {
+      _tag: "Failed",
+      reason: answer.reason,
+      retryAt: answer.retryAt ? DateTime.toEpochMillis(answer.retryAt) : null,
+      isPermanent: answer.isPermanent === true,
+    }
+    yield* SubscriptionRef.set(boot, failed)
+    if (!failed.retryAt || failed.isPermanent) return
+    const wait = failed.retryAt - (yield* Clock.currentTimeMillis)
+    yield* Effect.gen(function* () {
+      yield* Effect.sleep(Math.max(startingPollMs, wait))
+      if ((yield* SubscriptionRef.get(boot)) !== failed) return
+      yield* restarting
+      yield* connection.wake
+    }).pipe(Effect.forkIn(scope))
+  })
+
   const client = accessLock.withPermits(1)(
     Effect.gen(function* () {
       const currentBoot = yield* SubscriptionRef.get(boot)
@@ -319,7 +372,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
           if (answer.status === "ready")
             return SubscriptionRef.set(boot, { _tag: "Ready" }).pipe(Effect.as(Option.some(answer)))
           if (answer.status === "failed")
-            return SubscriptionRef.set(boot, { _tag: "Failed", reason: answer.reason }).pipe(
+            return failedBoot(answer).pipe(
               Effect.andThen(showSaved),
               Effect.andThen(Effect.fail(new AccessFailed({ cause: new Error(answer.reason) }))),
             )
@@ -328,7 +381,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
               Effect.andThen(showSaved),
               Effect.andThen(Effect.fail(new AccessFailed({ cause: new Error("The space was shut down") }))),
             )
-          return SubscriptionRef.set(boot, { _tag: "Starting", phase: answer.phase }).pipe(
+          return startingBoot(answer).pipe(
             Effect.andThen(showSaved),
             Effect.andThen(Effect.sleep(startingPollMs)),
             Effect.as(Option.none<Session.ReadyAccess>()),
@@ -583,6 +636,8 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       yield* PubSub.publishAll(events, frames.filter(isEvent))
     })
 
+  const reconnectingSince = yield* SubscriptionRef.make<number | null>(null)
+
   const connection: Connection.Connection = yield* Connection.make({
     ...options.connection,
     subscribe: Effect.map(client, (api) => api.event.subscribe()),
@@ -593,7 +648,8 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     onFrames,
     onUnreachable: lost,
     onStatus: (next) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        yield* SubscriptionRef.set(reconnectingSince, next === "reconnecting" ? yield* Clock.currentTimeMillis : null)
         if (next !== "connected") reads.invalidate()
         // oxlint-disable-next-line ren/no-comments -- A parked brain may be asleep or gone: the next read or send asks Ren first, which wakes it.
         if (next === "reconnecting" || next === "parked") cached.current = Option.none()
@@ -702,7 +758,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     const stopped = (yield* SubscriptionRef.get(boot))._tag
     if ((stopped === "Stopped" || stopped === "Failed") && options.restart) {
       yield* options.restart.pipe(Effect.mapError((cause) => new AccessFailed({ cause })))
-      yield* SubscriptionRef.set(boot, { _tag: "Starting", phase: "starting" })
+      yield* restarting
     }
     yield* connection.wake
     const stopsAtEnqueue = sends.stops
@@ -795,11 +851,13 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   })
 
   const retry = Effect.gen(function* () {
-    if ((yield* SubscriptionRef.get(boot))._tag !== "Failed") return
+    const current = (yield* SubscriptionRef.get(boot))._tag
+    if (current !== "Failed" && current !== "Stopped" && current !== "Starting") return
     if (!options.restart) return yield* new AccessFailed({ cause: new Error("This chat cannot start again") })
     yield* options.restart.pipe(Effect.mapError((cause) => new AccessFailed({ cause })))
-    yield* SubscriptionRef.set(boot, { _tag: "Starting", phase: "starting" })
+    yield* restarting
     yield* connection.wake
+    if (current === "Starting") return
     yield* Effect.forEach(
       yield* Ref.get(kept),
       (item) =>
@@ -1136,6 +1194,8 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     state,
     status: connection.status,
     retryAt: connection.retryAt,
+    reconnectingSince,
+    live: Effect.flatMap(client, (api) => api.session.live({ sessionID: root })),
     modelsRevision,
     boot,
     open,
