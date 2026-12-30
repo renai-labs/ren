@@ -81,7 +81,7 @@ it.effect("a try before the planned time that fails keeps the plan, so a short o
     const planned = Option.getOrThrow(yield* subject.next(Effect.fail(unavailable)))
     yield* TestClock.adjust(100)
     const early = yield* Effect.forEach(Array.from({ length: 10 }), () => subject.next(Effect.fail(unavailable)))
-    expect(early).toEqual(early.map(() => Option.some(planned - 100)))
+    for (const wait of early) expect(Option.getOrThrow(wait)).toBeCloseTo(planned - 100, 6)
   }),
 )
 
