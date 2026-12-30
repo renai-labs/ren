@@ -19,6 +19,8 @@ import { Mcp } from "../mcp.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
 
+const forPeople = "Only a person moves a chat with this call. An agent has its own tool, with more rules."
+
 export const ChatGroup = HttpApiGroup.make("chat")
   .add(
     HttpApiEndpoint.post("chat.access", "/sessions/:id/chat", {
@@ -162,10 +164,44 @@ export const ChatGroup = HttpApiGroup.make("chat")
           identifier: "chat.setHand",
           summary: "Change where a chat runs its tools",
           description:
-            "Give a chat another hand, one of `chat.hands`. Today it works only for a chat that has no message yet; `409` means that the chat has one, or that the device is offline.",
+            "Give a chat another hand, one of `chat.hands`. A chat without a message gets it at once. Else Ren starts to move the chat with its work that is not on GitHub, and answers at once: `move` in the answer shows the step. The chat stops only while its files are copied. Another choice before the switch replaces the running move, and the hand that the chat has now ends it. When a step fails, the chat stays where it was, and `failedMove` says why. `409` means that the device is offline, or that the chat has just moved.",
         }),
       )
-      .annotate(Mcp.Hidden, "Only a person changes the device of a chat, so an agent has no tool for it."),
+      .annotate(Mcp.Hidden, forPeople),
+  )
+  .add(
+    HttpApiEndpoint.post("chat.previewHand", "/sessions/:id/hand/preview", {
+      params: { id: Session.ID },
+      payload: SessionHand.SetInput,
+      success: SessionHand.Preview,
+      error: [NotFoundError, ConflictError, UnavailableError],
+    })
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "chat.previewHand",
+          summary: "Preview a move to another device",
+          description:
+            "Count the work of the session that is not on GitHub and name what a move would leave behind. It can wake the session’s device. `503` means that the device did not answer in 25 seconds, so Ren does not know what is there. A move without files is still possible.",
+        }),
+      )
+      .annotate(Mcp.Hidden, forPeople),
+  )
+  .add(
+    HttpApiEndpoint.post("chat.cancelMove", "/sessions/:id/hand/cancel", {
+      params: { id: Session.ID },
+      payload: SessionHand.CancelInput,
+      success: SessionHand.Info,
+      error: [NotFoundError, ConflictError],
+    })
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "chat.cancelMove",
+          summary: "Cancel a move to another device",
+          description:
+            "End a move before its switch. The session stays on its device and continues. `409` means that the session is on its new device already.",
+        }),
+      )
+      .annotate(Mcp.Hidden, forPeople),
   )
   .middleware(ActiveOrganization)
   .middleware(Authentication)

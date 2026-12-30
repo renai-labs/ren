@@ -8355,13 +8355,199 @@
             }
           }
         },
-        "description": "Give a chat another hand, one of `chat.hands`. Today it works only for a chat that has no message yet; `409` means that the chat has one, or that the device is offline.",
+        "description": "Give a chat another hand, one of `chat.hands`. A chat without a message gets it at once. Else Ren starts to move the chat with its work that is not on GitHub, and answers at once: `move` in the answer shows the step. The chat stops only while its files are copied. Another choice before the switch replaces the running move, and the hand that the chat has now ends it. When a step fails, the chat stays where it was, and `failedMove` says why. `409` means that the device is offline, or that the chat has just moved.",
         "summary": "Change where a chat runs its tools",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SessionHand.SetInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/sessions/{id}/hand/preview": {
+      "post": {
+        "tags": ["chat"],
+        "operationId": "chat.previewHand",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the move dialog shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionHand.Preview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Count the work of the session that is not on GitHub and name what a move would leave behind. It can wake the session’s device. `503` means that the device did not answer in 25 seconds, so Ren does not know what is there. A move without files is still possible.",
+        "summary": "Preview a move to another device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionHand.SetInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/sessions/{id}/hand/cancel": {
+      "post": {
+        "tags": ["chat"],
+        "operationId": "chat.cancelMove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SessionHand.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionHand.Info"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "End a move before its switch. The session stays on its device and continues. `409` means that the session is on its new device already.",
+        "summary": "Cancel a move to another device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionHand.CancelInput"
               }
             }
           },
@@ -31119,6 +31305,16 @@
         "type": "string",
         "pattern": "^smv_"
       },
+      "SessionHand.CancelInput": {
+        "type": "object",
+        "properties": {
+          "moveId": {
+            "$ref": "#/components/schemas/SessionFiles.MoveID"
+          }
+        },
+        "required": ["moveId"],
+        "additionalProperties": false
+      },
       "SessionHand.Checkpoint": {
         "type": "object",
         "properties": {
@@ -31488,6 +31684,82 @@
         "items": {
           "$ref": "#/components/schemas/SessionHand.Offer"
         }
+      },
+      "SessionHand.Preview": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unpushedCommits": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changedFiles": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "leftBehind": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names such as .env and node_modules."
+          },
+          "keysNotAvailable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "appsNotAvailable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checkpointAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionHand.Files"
+            }
+          },
+          "canWaitForDevice": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "unpushedCommits",
+          "changedFiles",
+          "leftBehind",
+          "keysNotAvailable",
+          "appsNotAvailable",
+          "checkpointAt",
+          "allowed",
+          "canWaitForDevice"
+        ],
+        "additionalProperties": false,
+        "description": "What the move dialog shows."
       },
       "SessionHand.SetInput": {
         "type": "object",

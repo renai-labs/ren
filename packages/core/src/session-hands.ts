@@ -32,7 +32,11 @@ export interface Interface {
     picked: SessionHand.Choice | undefined,
   ) => Effect.Effect<void, Refusal | EffectDrizzleQueryError>
   readonly offers: (actor: Actor.Info, spaceId: Space.ID) => Effect.Effect<ReadonlyArray<SessionHand.Offer>>
-  readonly set: (sessionId: Session.ID, hand: SessionHand.Choice) => Effect.Effect<void, Primitive.NotFound | Refusal>
+  // oxlint-disable-next-line ren/no-comments -- Changes the hand of a chat without a message. `needsMove`: the chat has a message, so its files must go along, and nothing changed yet.
+  readonly set: (
+    sessionId: Session.ID,
+    hand: SessionHand.Choice,
+  ) => Effect.Effect<"done" | "needsMove", Primitive.NotFound | Refusal>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/SessionHands") {}
@@ -194,14 +198,14 @@ export const layer = Layer.effect(
               .select({ placement: hands.placement, templateId: hands.template_id, deviceId: hands.device_id })
               .from(hands)
               .where(and(eq(hands.session_id, sessionId), current))).at(0)
-            if (before && Equal.equals(choiceOf(before), hand)) return
-            if (session.hasMessage)
-              return yield* new Primitive.Conflict({
-                message: "This chat already has a message, so it stays on its device. Start a new chat on another one.",
-              })
-            yield* HandChoices.checkPick(registry, transaction, session, hand)
+            const isSame = before && Equal.equals(choiceOf(before), hand)
+            if (!isSame) yield* HandChoices.checkPick(registry, transaction, session, hand)
+            // oxlint-disable-next-line ren/no-comments -- Also for the hand that it has: that choice ends a move that goes on.
+            if (session.hasMessage) return "needsMove" as const
+            if (isSame) return "done" as const
             yield* transaction.delete(hands).where(and(eq(hands.session_id, sessionId), current))
             yield* HandChoices.give(transaction, [sessionId], hand)
+            return "done" as const
           }),
         ).pipe(
           Effect.catchTag("MachineRows.Contended", (error) =>

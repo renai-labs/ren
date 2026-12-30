@@ -1,6 +1,13 @@
 import { Session } from "@ren/core/session"
-import { InvalidRequestError, NotFoundError, TooLargeError, UnavailableError } from "@ren/protocol/errors"
-import { Config, Effect, Option } from "effect"
+import { SessionMoves } from "@ren/core/session-moves"
+import {
+  ConflictError,
+  InvalidRequestError,
+  NotFoundError,
+  TooLargeError,
+  UnavailableError,
+} from "@ren/protocol/errors"
+import { Config, Effect, Option, Struct } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
 import { Primitive } from "../../primitive.js"
@@ -8,6 +15,15 @@ import { Primitive } from "../../primitive.js"
 export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
   Effect.gen(function* () {
     const sessions = yield* Session.Service
+    const moves = yield* SessionMoves.Service
+    const refused = {
+      "Primitive.NotFound": (error: { readonly message: string }) =>
+        Effect.fail(new NotFoundError({ message: error.message })),
+      "SessionMoves.NotFound": (error: { readonly message: string }) =>
+        Effect.fail(new NotFoundError({ message: error.message })),
+      "SessionMoves.Refused": (error: { readonly message: string }) =>
+        Effect.fail(new ConflictError({ message: error.message })),
+    }
     // oxlint-disable-next-line ren/no-comments -- Self-hosted brains have Docker-internal addresses; clients reach them through this proxy.
     const brainProxy = yield* Config.option(Config.String("SELF_HOST_BRAIN_PROXY_URL"))
     return handlers
@@ -66,7 +82,41 @@ export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
           Effect.catchTag("Primitive.NotFound", (error) => Effect.fail(new NotFoundError({ message: error.message }))),
         ),
       )
-      .handle("chat.setHand", Primitive.update(sessions.setHand))
+      .handle("chat.setHand", (request) =>
+        Effect.gen(function* () {
+          const actor = yield* Primitive.currentActor
+          const id = request.params.id
+          const result = yield* sessions.setHand(actor, id, request.payload)
+          if (result === "needsMove")
+            yield* moves.start({
+              sessionId: id,
+              to: request.payload.hand,
+              files: request.payload.files ?? "move",
+              asker: { type: "person", userId: actor.userId },
+            })
+          return yield* sessions.handInfo(actor, id)
+        }).pipe(Effect.catchTags({ ...refused, ...Primitive.failures })),
+      )
+      .handle("chat.previewHand", (request) =>
+        Effect.gen(function* () {
+          yield* sessions.checkSend(yield* Primitive.currentActor, request.params.id)
+          return yield* moves.preview(request.params.id, request.payload.hand)
+        }).pipe(
+          Effect.catchTags({
+            ...refused,
+            "SessionMoves.Unavailable": (error) =>
+              Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 })),
+          }),
+        ),
+      )
+      .handle("chat.cancelMove", (request) =>
+        Effect.gen(function* () {
+          const actor = yield* Primitive.currentActor
+          yield* sessions.checkSend(actor, request.params.id)
+          yield* moves.cancel(request.params.id, request.payload.moveId)
+          return yield* sessions.handInfo(actor, request.params.id)
+        }).pipe(Effect.catchTags(Struct.omit(refused, ["SessionMoves.NotFound"]))),
+      )
       .handle("chat.models", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) =>
           sessions.models(actor, request.params.id, request.query),
