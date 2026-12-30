@@ -97,6 +97,7 @@ export const layer = Layer.effect(
     const config = yield* Config.all({
       machineId: ExecutorVariables.config.machineId,
       home: Config.String("HOME").pipe(Config.withDefault(homedir())),
+      version: Config.String("REN_EXECUTOR_VERSION").pipe(Config.withDefault(manifest.version)),
       workspaceDirectory: Config.String("EXECUTOR_WORKSPACE").pipe(Config.withDefault(process.cwd())),
       shell: Config.option(Config.String("SHELL")),
       hidden: Config.String(ExecutorVariables.hidden).pipe(Config.withDefault("")),
@@ -152,7 +153,7 @@ export const layer = Layer.effect(
     return Service.of({
       hello: {
         protocol: HandApi.protocol,
-        version: manifest.version,
+        version: config.version,
         environmentId: HandToken.oldId(config.machineId),
         machineId: config.machineId,
         os: process.platform,
