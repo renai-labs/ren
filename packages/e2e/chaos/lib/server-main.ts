@@ -95,7 +95,7 @@ const routed = HttpRouter.serve(Routes.layer).pipe(
       SpaceShutdown.layer,
       SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
     ).pipe(
-      Layer.provideMerge(BrainHost.layerCloudflare),
+      Layer.provideMerge(BrainHost.layerCloudflare.pipe(Layer.provide(MachineEgress.layerNone))),
       Layer.provide(DurableRunner.layerEffect),
       Layer.provide(CredentialEnv.layerNone),
       Layer.provide(Billing.layerNone),

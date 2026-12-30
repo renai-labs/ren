@@ -47,6 +47,7 @@ import { Billing } from "../src/billing.js"
 import { BrainClient } from "../src/brain-client.js"
 import { BrainHost } from "../src/brain-host.js"
 import { Brains } from "../src/brains.js"
+import { CredentialCallers } from "../src/credential-callers.js"
 import { CredentialEnv } from "../src/credential-env.js"
 import { Credentials } from "../src/credentials.js"
 import { EgressControl } from "../src/egress-control.js"
@@ -1095,6 +1096,68 @@ describe("BrainHost on Cloudflare", () => {
         .from(Database.Schema.session_note)
         .where(eq(Database.Schema.session_note.session_id, subject.sessionId))
       expect(notes).toMatchObject([{ note: { type: "messagesLost" }, continues: false }])
+    }),
+  )
+
+  it.live("a brain that can call the egress gets one login per generation, and a new one when it was refused", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const brainId = Brain.ofSession(subject.sessionId)
+      const database = yield* Database.Service
+      const behindEgress = Effect.map(
+        database.db
+          .select({ egress: Database.Schema.machine.egress })
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.id, Machine.ofBrain(brainId))),
+        (rows) => rows.at(0)?.egress,
+      )
+      const brain = yield* answering({ "/ren/stop": () => Response.json({ drained: true }) })
+      yield* Effect.gen(function* () {
+        const pull = (request: Partial<PullRequest>, generation = 1) =>
+          Brains.Service.use((brains) =>
+            brains.pull(
+              {
+                brainId,
+                organizationId: subject.owner.organizationId,
+                spaceId: subject.owner.spaceId,
+                generation,
+              },
+              { version: "test", keyIds: [], sessions: [], ...request },
+            ),
+          )
+        const features = ["egress"]
+        const first = (yield* pull({ features })).egress
+        if (!first) return yield* Effect.die(new Error("the brain got no login"))
+        expect([first.url, yield* behindEgress]).toEqual(["https://egress.example.com:8443", true])
+        expect((yield* pull({ features })).egress?.username).toBe(first.username)
+        const again = (yield* pull({ features, refusedLogin: first.username })).egress?.username
+        expect(again).not.toBe(first.username)
+        expect((yield* pull({ features, refusedLogin: first.username })).egress?.username).toBe(again)
+
+        expect(yield* pull({})).not.toHaveProperty("egress")
+        expect(yield* behindEgress).toBe(false)
+
+        yield* BrainHost.Service.use((host) => host.stop(brainId, "shutdown"))
+        const callers = yield* CredentialCallers.Service
+        expect(yield* callers.verify({ kind: "Login", username: again ?? "" })).toEqual({
+          ok: false,
+          reason: "generation_retired",
+        })
+        expect((yield* pull({ features }, 2)).egress?.username).not.toBe(again)
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            Host.cloudflareLayer(
+              { CELL_URL: brain.url },
+              fixed,
+              Host.noTemplates,
+              CredentialEnv.layerNone,
+              TestMachineEgress.layer,
+            ),
+            Layer.fresh(CredentialCallers.layer).pipe(Layer.provide(Envelope.layerLocal)),
+          ),
+        ),
+      )
     }),
   )
 

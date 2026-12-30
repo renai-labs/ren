@@ -28,10 +28,11 @@ afterAll(() => egress.stop(true))
 
 const key = await Effect.runPromise(Signature.generate("brain"))
 
-const config = (envelope: boolean) =>
+const config = (options: { readonly envelope: boolean; readonly forward?: boolean }) =>
   ConfigProvider.layer(
     ConfigProvider.fromUnknown({
-      ...(envelope && {
+      ...(options.forward && { EGRESS_FORWARD_URL: "https://egress.example.com:8443" }),
+      ...(options.envelope && {
         ENVELOPE_KEYS: JSON.stringify([
           { id: "local:test", key: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url") },
         ]),
@@ -44,18 +45,42 @@ const config = (envelope: boolean) =>
     }),
   )
 
-const layer = (options: { readonly envelope: boolean }) =>
+const layer = (options: Parameters<typeof config>[0]) =>
   MachineEgress.layer.pipe(
     Layer.provideMerge(CredentialCallers.layer),
     Layer.provideMerge(Layer.mergeAll(Signer.layerLocal, Envelope.layerLocal, EgressControl.layerHttp)),
     Layer.provideMerge(Testing.layer),
     Layer.provide(FetchHttpClient.layer),
-    Layer.provide(config(options.envelope)),
+    Layer.provide(config(options)),
   )
 
 const it = testEffect(layer({ envelope: true }))
 
+const withEntry = testEffect(layer({ envelope: true, forward: true }))
+
 describe("MachineEgress", () => {
+  withEntry.live("a refused login of the same generation is replaced, and the egress forgets it", () =>
+    Effect.gen(function* () {
+      const service = yield* MachineEgress.Service
+      const owner = yield* Seed.owner()
+      const brainId = Brain.ID.create()
+      yield* Seed.session({ ...owner, brainId })
+      const loginOf = (refused: Option.Option<string>) =>
+        service
+          .entryFor(
+            { workload: { kind: "brain", id: brainId, generation: 1 }, organizationId: owner.organizationId },
+            refused,
+          )
+          .pipe(Effect.map(Option.getOrThrow))
+      const first = yield* loginOf(Option.none())
+      invalidations.length = 0
+      const second = yield* loginOf(Option.some(first.username))
+      expect(second.username).not.toBe(first.username)
+      expect(invalidations).toEqual([{ login: first.username }])
+      expect((yield* loginOf(Option.some(first.username))).username).toBe(second.username)
+    }),
+  )
+
   it.live("late retirement invalidates the previous login and leaves the new generation alone", () =>
     Effect.gen(function* () {
       const service = yield* MachineEgress.Service

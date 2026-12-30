@@ -278,7 +278,11 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         hand: () => Effect.asSome(own),
       }),
     ),
-  ).pipe(Layer.provide(BrainHost.layerCloudflare.pipe(Layer.provide(Machines.layer([Cloudflare.provider])))))
+  ).pipe(
+    Layer.provide(
+      BrainHost.layerCloudflare.pipe(Layer.provide([Machines.layer([Cloudflare.provider]), MachineEgress.layerNone])),
+    ),
+  )
 
   const layer = Layer.fresh(SessionMoves.layer).pipe(
     Layer.provide(Layer.succeed(SessionMoves.OfflineWait, "2 seconds")),

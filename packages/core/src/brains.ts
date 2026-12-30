@@ -747,6 +747,8 @@ export const layer = Layer.effect(
         }
       }),
       pull: Effect.fn("Brains.pull")(function* (caller: CallingBrain["Service"], request: PullRequest) {
+        // oxlint-disable-next-line ren/no-comments -- Before the apps: it decides which of them can sign in.
+        const egress = yield* brainHost.egressLogin(caller, request)
         const scope = yield* Credentials.scopeOf(database.db, {
           kind: "brain",
           id: caller.brainId,
@@ -828,6 +830,7 @@ export const layer = Layer.effect(
         )
         return {
           publicKeys: client.publicKeys,
+          ...Option.match(egress, { onNone: () => ({}), onSome: (found) => ({ egress: found }) }),
           ...Option.match(providers, { onNone: () => ({}), onSome: (found) => ({ providers: found }) }),
           ...Option.match(apps, {
             onNone: () => ({}),
