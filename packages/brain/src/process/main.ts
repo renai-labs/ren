@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite"
 import { BunServices } from "@effect/platform-bun"
 import type { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
+import { Bundle } from "@ren/schema/bundle"
 import { Observability } from "@ren/schema/observability"
 import { Session } from "@ren/schema/session"
 import { Forwarder } from "@ren/hand-api/forwarder"
@@ -48,6 +49,8 @@ import { Reconcile } from "../reconcile.js"
 import { Scheduler } from "../scheduler.js"
 import { Sync } from "../sync.js"
 import { CodeUpdate } from "../code-update.js"
+
+const parts = Schema.decodeUnknownSync(Schema.fromJsonString(Bundle.Versions))(process.env.REN_BRAIN_PARTS ?? "{}")
 
 const vars = Schema.decodeUnknownSync(Env.Vars)(process.env)
 const brainId = vars.REN_BRAIN_ID
@@ -106,6 +109,17 @@ const info = Layer.succeed(
     brainId,
     generation: vars.REN_BRAIN_GENERATION,
     version: vars.REN_BRAIN_VERSION ?? manifest.version,
+    runningVersion: Effect.promise(async () => {
+      const tree = vars.REN_BRAIN_VERSION ?? manifest.version
+      if (!parts.starter || !parts.claude) return tree
+      const executor =
+        vars.REN_HAND_PLACEMENT === "remote"
+          ? ""
+          : await Bun.file(join(state, "executor.ready"))
+              .text()
+              .catch(() => "pending")
+      return Bundle.brainVersion(tree, parts.starter, parts.claude, executor)
+    }),
     vars,
   }),
 )
@@ -131,6 +145,8 @@ const base = Layer.mergeAll(Brain.activityLayer, Brain.servicesLayer, forwarderE
   Layer.provide(decryptListWriter),
 )
 
+const gate = { open: false }
+
 const runtime = ManagedRuntime.make(
   Layer.mergeAll(BrainRoutes.layer, Chat.layer, Scheduler.layer).pipe(
     Layer.provideMerge(Restore.layer),
@@ -138,12 +154,15 @@ const runtime = ManagedRuntime.make(
       CodeUpdate.layerProcess({
         home,
         script: process.env.REN_START_SCRIPT ?? "/opt/ren/start.js",
-        version: vars.REN_BRAIN_VERSION ?? manifest.version,
-        restart: Effect.sleep("500 millis").pipe(
-          Effect.andThen(Effect.sync(() => process.kill(process.pid, "SIGTERM"))),
-          Effect.forkDetach,
-          Effect.asVoid,
-        ),
+        parts: { brain: vars.REN_BRAIN_VERSION ?? manifest.version, ...parts },
+        restart: Effect.gen(function* () {
+          // oxlint-disable-next-line ren/no-comments -- Let the update response drain, but no subsequent probe can confirm a process that has committed to exiting.
+          gate.open = false
+          yield* Effect.sleep("500 millis").pipe(
+            Effect.andThen(Effect.sync(() => process.kill(process.pid, "SIGTERM"))),
+            Effect.forkDetach,
+          )
+        }).pipe(Effect.uninterruptible),
       }).pipe(Layer.provide(BunServices.layer)),
     ),
     Layer.provideMerge(HotReload.layer),
@@ -161,8 +180,6 @@ const runtime = ManagedRuntime.make(
     Layer.provideMerge(base),
   ),
 )
-
-const gate = { open: false }
 
 const boot = Effect.gen(function* () {
   const harness = yield* Harness.Service

@@ -28,8 +28,10 @@ const image = Effect.promise(async () => {
     join(context, "Dockerfile"),
     `FROM oven/bun:1.4.2-slim
 RUN useradd --create-home user
-COPY start.sh start.js /opt/ren/
+COPY start.sh /opt/ren/
 RUN chmod 0755 /opt/ren/start.sh
+COPY --chown=user:user start.js /home/user/.ren/code/starter/0000000000000001/
+RUN cd /home/user/.ren/code/starter/0000000000000001 && touch .ready iron-proxy && chmod +x iron-proxy && chown -R user:user /home/user/.ren
 ENV BRAIN_PORT=4800
 CMD ["/opt/ren/start.sh"]
 `,

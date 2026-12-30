@@ -5,7 +5,6 @@ import { Schema, Struct } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Stage } from "../e2b/stage.js"
 import { BundleBuild } from "./bundle.js"
 
 const Root = Schema.Struct({ packageManager: Schema.String })
@@ -19,17 +18,17 @@ export const build = async (options: { readonly name: string }) => {
   const context = await mkdtemp(join(tmpdir(), "ren-machine-"))
   try {
     const manifest = await BundleBuild.build(BundleBuild.root, join(context, "bundles"), { cpu })
+    const starter = Bundle.keyOf({ kind: "starter", version: Bundle.versionsOf(manifest.parts).starter })
     const downloads = Schema.encodeSync(Bundle.Downloads)(
-      manifest.bundles.map((bundle) =>
+      manifest.parts.map((bundle) =>
         Struct.assign(bundle, {
           url: `file://${bundlesFolder}/${Bundle.keyOf(bundle)}`,
-          tree: Bundle.treeOf(manifest.bundles, bundle.kind),
+          tree: Bundle.treeOf(manifest.parts, bundle.kind),
         }),
       ),
     )
     await Bun.write(join(context, "bundles", "downloads.json"), downloads)
     await Bun.write(join(context, "start.sh"), Bun.file(join(import.meta.dir, "start.sh")))
-    await Bun.write(join(context, "start.js"), await Stage.startProgram())
     const bun = Schema.decodeUnknownSync(Root)(
       await Bun.file(join(BundleBuild.root, "package.json")).json(),
     ).packageManager.replace(/^bun@/, "")
@@ -39,13 +38,14 @@ export const build = async (options: { readonly name: string }) => {
       // oxlint-disable-next-line ren/no-comments -- The machine's user cannot enter oven/bun's WORKDIR.
       "WORKDIR /home/user",
       // oxlint-disable-next-line ren/no-comments -- A bind mount, so the bundles never become a layer of the image.
-      `RUN --mount=type=bind,source=bundles,target=${bundlesFolder} su user -s /bin/sh -c 'bun /opt/ren/start.js prepare "$(cat ${bundlesFolder}/downloads.json)"'`,
+      `RUN --mount=type=bind,source=bundles,target=${bundlesFolder} mkdir /tmp/starter && tar -xzf ${bundlesFolder}/${starter} -C /tmp/starter && su user -s /bin/sh -c 'bun /tmp/starter/start.js prepare "$(cat ${bundlesFolder}/downloads.json)"' && rm -r /tmp/starter`,
       `CMD ["/opt/ren/start.sh"]`,
     ].join("\n")
     await Bun.write(join(context, "Dockerfile"), `${dockerfile}\n`)
     const version = BundleBuild.hash([
       { path: "Dockerfile", content: new TextEncoder().encode(dockerfile) },
       { path: "downloads.json", content: new TextEncoder().encode(downloads) },
+      { path: "start.sh", content: await Bun.file(join(import.meta.dir, "start.sh")).bytes() },
     ])
     const tag = `${options.name}:${version}`
     await Bun.$`docker build --tag ${tag} --tag ${options.name}:latest ${context}`

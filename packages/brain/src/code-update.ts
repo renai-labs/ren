@@ -19,7 +19,8 @@ export class Service extends Context.Service<Service, Interface>()("@ren/brain/C
 export const layerProcess = (options: {
   readonly home: string
   readonly script: string
-  readonly version: string
+  // oxlint-disable-next-line ren/no-comments -- The parts that this process runs, by kind, as start.js names their folders.
+  readonly parts: Bundle.Versions
   readonly restart: Effect.Effect<void>
 }) =>
   Layer.effect(
@@ -76,14 +77,23 @@ export const layerProcess = (options: {
             [options.script, "prepare", Schema.encodeSync(Bundle.Downloads)(bundles)],
             "The bundles did not unpack",
           )
-          const current = yield* fs
-            .readFileString(path.join(options.home, ".ren", "brain.version"))
-            .pipe(
+          const running = Object.keys(options.parts)
+          if (bundles.length && running.some((kind) => !bundles.some((part) => part.kind === kind)))
+            return yield* options.restart
+          const isCurrent = yield* Effect.forEach(running, (kind) =>
+            fs.readFileString(path.join(options.home, ".ren", `${kind}.version`)).pipe(
+              Effect.map((current) => current.trim() === options.parts[kind]),
               Effect.mapError(
-                (error) => new BrainRejectedError({ message: `The brain version could not be read: ${error.message}` }),
+                (error) =>
+                  new BrainRejectedError({ message: `The ${kind} version could not be read: ${error.message}` }),
               ),
-            )
-          if (current.trim() !== options.version) yield* options.restart
+            ),
+          )
+          if (
+            isCurrent.includes(false) ||
+            bundles.some((part) => Bundle.restarts[part.kind].includes("brain") && !options.parts[part.kind])
+          )
+            yield* options.restart
         }, updates.withPermits(1)),
       })
     }),

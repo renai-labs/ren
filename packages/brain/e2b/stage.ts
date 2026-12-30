@@ -3,138 +3,116 @@ export * as Stage from "./stage.js"
 import { Sandbox, Template, defaultBuildLogger } from "e2b"
 import { Bundle } from "@ren/schema/bundle"
 import { BundleBuild } from "../machine/bundle.js"
-import { Option, Schema } from "effect"
+import { Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const root = BundleBuild.root
+const Tools = Schema.Literals(["base", "full"])
 
 // oxlint-disable-next-line ren/no-comments -- A deployment builds its own template: its own name, a bigger sandbox, and the full toolset its hands need. CPU and memory are fixed when E2B builds a template, so they are build options. The defaults are the development template.
 const Options = Schema.Struct({
   E2B_TEMPLATE_NAME: Schema.optionalKey(Schema.String),
   E2B_TEMPLATE_CPU: Schema.optionalKey(Schema.NumberFromString),
   E2B_TEMPLATE_MEMORY_MB: Schema.optionalKey(Schema.NumberFromString),
-  E2B_TEMPLATE_TOOLS: Schema.optionalKey(Schema.Literals(["base", "full"])),
+  E2B_TEMPLATE_TOOLS: Schema.optionalKey(Tools),
   E2B_TEMPLATE_OWNER: Schema.optionalKey(Schema.String),
   E2B_TEMPLATE_SEED: Schema.optionalKey(Schema.String).annotate({
     description:
-      "A folder of Ren’s bundles (bun machine/bundle.ts <folder>). The image then holds their dependencies, so a new machine downloads only the sources. Their version is part of the template’s tag, so new dependencies build a new template.",
+      "A folder for Ren’s bundles, built there when it has none. The image then holds a copy of the big ones, so a new machine downloads only what changed since. The copy is not part of the template’s tag.",
   }),
 })
 
-const options = Schema.decodeUnknownSync(Options)(Bun.env)
-
-const name = options.E2B_TEMPLATE_NAME ?? "ren-brain-dev"
-
-const owner = options.E2B_TEMPLATE_OWNER ?? "ren-v2-dev"
-
-const size = { cpuCount: options.E2B_TEMPLATE_CPU ?? 2, memoryMB: options.E2B_TEMPLATE_MEMORY_MB ?? 2048 }
-
-const dockerfiles =
-  options.E2B_TEMPLATE_TOOLS === "full" ? ["e2b.Dockerfile", "e2b.tools.Dockerfile"] : ["e2b.Dockerfile"]
-
 const Root = Schema.Struct({ packageManager: Schema.String })
 
-// oxlint-disable-next-line ren/no-comments -- The image holds no Ren code, so the smoke run checks the system it gives: start.sh, start.js, Bun, and the seeded dependencies.
-const smoke = async (tag: string, seeded: Option.Option<string>) => {
+const machine = "packages/brain/machine"
+
+export interface Setup {
+  readonly tools: typeof Tools.Type
+  readonly size: { readonly cpuCount: number; readonly memoryMB: number }
+}
+
+// oxlint-disable-next-line ren/no-comments -- What the image is made of, without the copy of the bundles. A new version replaces every machine at its next wake, so nothing that a machine downloads belongs here.
+export const imageOf = async (repository: string, setup: Setup) => {
+  const files = setup.tools === "full" ? ["e2b.Dockerfile", "e2b.tools.Dockerfile"] : ["e2b.Dockerfile"]
+  const read = async (path: string) => ({ path, content: await Bun.file(join(repository, path)).bytes() })
+  const dockerfiles = await Promise.all(files.map((file) => read(`packages/brain/e2b/${file}`)))
+  const start = await read(`${machine}/start.sh`)
+  const bun = Schema.decodeUnknownSync(Root)(
+    await Bun.file(join(repository, "package.json")).json(),
+  ).packageManager.replace(/^bun@/u, "")
+  const encoder = new TextEncoder()
+  return {
+    dockerfile: [`FROM oven/bun:${bun}`, ...dockerfiles.map((file) => new TextDecoder().decode(file.content))].join(
+      "\n",
+    ),
+    start: start.content,
+    version: BundleBuild.hash([
+      ...dockerfiles,
+      start,
+      { path: "bun", content: encoder.encode(bun) },
+      { path: "size", content: encoder.encode(`${setup.size.cpuCount}/${setup.size.memoryMB}`) },
+    ]),
+  }
+}
+
+const copied: ReadonlySet<Bundle.Kind> = new Set(["starter", "dependencies", "claude"])
+
+const code = "/home/user/.ren/code"
+
+// oxlint-disable-next-line ren/no-comments -- The smoke run checks what the image gives: start.sh, Bun and the copy of the bundles.
+const smoke = async (tag: string, owner: string, folders: ReadonlyArray<string>) => {
   const sandbox = await Sandbox.create(tag, { metadata: { owner, smoke: "true" }, timeoutMs: 300_000 })
-  const ready = Option.match(seeded, {
-    onNone: () => "",
-    onSome: (tree) => ` && test -e /home/user/.ren/code/dependencies/${tree}/.ready`,
-  })
-  const checked = await sandbox.commands
-    .run(`test -x /opt/ren/start.sh && test -s /opt/ren/start.js && bun --version${ready}`, { timeoutMs: 60_000 })
-    .then(
-      (result) => result.exitCode === 0,
-      () => false,
-    )
+  const checks = ["test -x /opt/ren/start.sh", "bun --version", ...folders.map((folder) => `test -e ${folder}/.ready`)]
+  const checked = await sandbox.commands.run(checks.join(" && "), { timeoutMs: 60_000 }).then(
+    (result) => result.exitCode === 0,
+    () => false,
+  )
   await sandbox.kill()
   return checked
 }
 
-// oxlint-disable-next-line ren/no-comments -- The forwarder's binary. Without VCS stamps the tag changes only with the code.
-export const forwarderProgram = async (out: string) => {
-  await Bun.$`bun script/go.ts build -trimpath -buildvcs=false -o ${out} ./cmd/iron-proxy`
-    .cwd(join(root, "repos", "iron-proxy"))
-    .env({ ...Bun.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" })
-    .quiet()
-  return Bun.file(out).bytes()
-}
-
-// oxlint-disable-next-line ren/no-comments -- start.js is start.ts with everything it imports, in one file: the machine runs it before any of Ren's code is there.
-export const startProgram = async () => {
-  const built = await Bun.build({ entrypoints: [join(import.meta.dir, "../machine/start.ts")], target: "bun" })
-  const output = built.outputs.at(0)
-  if (!built.success || !output) throw new AggregateError(built.logs, "start.ts did not build")
-  return new Uint8Array(await output.arrayBuffer())
-}
-
 if (import.meta.main) {
-  const context = await mkdtemp(join(tmpdir(), "ren-image-"))
-  const start = await startProgram()
-  const forwarder = await forwarderProgram(join(context, "iron-proxy"))
-  const entries = [
-    ...(await Promise.all(
-      [...dockerfiles.map((file) => join(import.meta.dir, file)), join(import.meta.dir, "../machine/start.sh")].map(
-        async (path) => ({ path: path.slice(root.length + 1), content: await Bun.file(path).bytes() }),
-      ),
-    )),
-    { path: "start.js", content: start },
-    { path: "iron-proxy", content: forwarder },
-  ]
-  const bun = Schema.decodeUnknownSync(Root)(await Bun.file(join(root, "package.json")).json()).packageManager.replace(
-    /^bun@/,
-    "",
-  )
-  const seed = options.E2B_TEMPLATE_SEED
-  const dependencies =
-    seed === undefined
-      ? Option.none()
-      : Option.map(
-          Option.fromNullishOr(
-            Schema.decodeUnknownSync(Bundle.Manifest)(
-              await Bun.file(join(seed, Bundle.manifestKey)).json(),
-            ).bundles.find((bundle) => bundle.kind === "dependencies"),
-          ),
-          (bundle) => ({ file: join(seed, Bundle.keyOf(bundle)), tree: Bundle.treeOf([bundle], "dependencies") }),
-        )
-  const version = BundleBuild.hash([
-    ...entries,
-    { path: "bun", content: new TextEncoder().encode(bun) },
-    { path: "size", content: new TextEncoder().encode(`${size.cpuCount}/${size.memoryMB}`) },
-    ...Option.match(dependencies, {
-      onNone: () => [],
-      onSome: (found) => [{ path: "seed", content: new TextEncoder().encode(found.tree) }],
-    }),
-  ])
-  const tag = `${name}:${version}`
-  const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
+  const root = BundleBuild.root
+  const options = Schema.decodeUnknownSync(Options)(Bun.env)
+  const name = options.E2B_TEMPLATE_NAME ?? "ren-brain-dev"
+  const size = { cpuCount: options.E2B_TEMPLATE_CPU ?? 2, memoryMB: options.E2B_TEMPLATE_MEMORY_MB ?? 2048 }
+  const image = await imageOf(root, { tools: options.E2B_TEMPLATE_TOOLS ?? "base", size })
+  const tag = `${name}:${image.version}`
   const tags = (await Template.exists(name)) ? await Template.getTags(name) : []
-  if (tags.some((each) => each.tag === version)) {
-    await rm(context, { recursive: true, force: true })
+  if (tags.some((each) => each.tag === image.version)) {
     process.stdout.write(`${tag} exists; nothing to build\n`)
     process.exit(0)
   }
-  await Bun.write(join(context, "start.sh"), Bun.file(join(import.meta.dir, "../machine/start.sh")))
-  await Bun.write(join(context, "start.js"), start)
-  const parts = await Promise.all(dockerfiles.map((file) => Bun.file(join(import.meta.dir, file)).text()))
-  const seeded = Option.match(dependencies, {
-    onNone: () => [],
-    onSome: (found) => {
-      const target = `/home/user/.ren/code/dependencies/${found.tree}`
-      return [
-        "COPY dependencies.tar.gz /tmp/dependencies.tar.gz",
-        `RUN mkdir -p ${target} && tar -xzf /tmp/dependencies.tar.gz -C ${target} && touch ${target}/.ready && rm /tmp/dependencies.tar.gz && chown -R user:user /home/user/.ren`,
-      ]
-    },
-  })
-  if (Option.isSome(dependencies))
-    await Bun.write(join(context, "dependencies.tar.gz"), Bun.file(dependencies.value.file))
-  const dockerfile = `${[`FROM oven/bun:${bun}`, ...parts, ...seeded].join("\n")}\n`
+  const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
+  const context = await mkdtemp(join(tmpdir(), "ren-image-"))
+  await Bun.write(join(context, "start.sh"), image.start)
+  const seed = options.E2B_TEMPLATE_SEED
+  if (seed !== undefined && !(await Bun.file(join(seed, Bundle.manifestKey)).exists()))
+    await BundleBuild.build(root, seed)
+  const parts =
+    seed === undefined
+      ? []
+      : Schema.decodeUnknownSync(Bundle.Manifest)(await Bun.file(join(seed, Bundle.manifestKey)).json()).parts.flatMap(
+          (part) =>
+            copied.has(part.kind)
+              ? [
+                  {
+                    archive: `${part.kind}.tar.gz`,
+                    file: join(seed, Bundle.keyOf(part)),
+                    folder: `${code}/${part.kind}/${part.version}`,
+                  },
+                ]
+              : [],
+        )
+  await Promise.all(parts.map((part) => Bun.write(join(context, part.archive), Bun.file(part.file))))
+  const copies = parts.flatMap((part) => [
+    `COPY ${part.archive} /tmp/${part.archive}`,
+    `RUN mkdir -p ${part.folder} && tar -xzf /tmp/${part.archive} -C ${part.folder} && touch ${part.folder}/.ready && rm /tmp/${part.archive} && chown -R user:user /home/user/.ren`,
+  ])
   await Template.build(
     Template({ fileContextPath: context })
-      .fromDockerfile(dockerfile)
+      .fromDockerfile(`${[image.dockerfile, ...copies].join("\n")}\n`)
       .setStartCmd("/opt/ren/start.sh", "pgrep -f /opt/ren/start.sh"),
     tag,
     { ...size, onBuildLogs: defaultBuildLogger() },
@@ -143,10 +121,11 @@ if (import.meta.main) {
   if (
     !(await smoke(
       tag,
-      Option.map(dependencies, (found) => found.tree),
+      options.E2B_TEMPLATE_OWNER ?? "ren-v2-dev",
+      parts.map((part) => part.folder),
     ))
   ) {
-    process.stderr.write(`The smoke sandbox of ${tag} did not have start.sh, start.js and Bun; do not use this tag\n`)
+    process.stderr.write(`The smoke sandbox of ${tag} did not have start.sh, Bun and the copies; do not use this tag\n`)
     process.exit(1)
   }
   process.stdout.write(`E2B_TEMPLATE=${tag}${dirty ? " (built from a tree with uncommitted files)" : ""}\n`)

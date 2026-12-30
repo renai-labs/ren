@@ -30,12 +30,31 @@ describe("Bundles", () => {
     }),
   )
 
+  it.live("until a deploy writes `parts` for the first time, the current bundles are the old list", () =>
+    Effect.gen(function* () {
+      const bucket = yield* TestBundles.bucket
+      const old = [
+        { kind: "dependencies", version: "d000000000000001", sha256: "a".repeat(64) },
+        { kind: "brain", version: "b000000000000001", sha256: "b".repeat(64) },
+      ] as const
+      yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old }))
+      const bundles = yield* bundlesWith(bucket.config)
+      expect(yield* bundles.current).toEqual(Option.some(old))
+    }),
+  )
+
   it.live(
     "the current bundles are the ones the deploy published; each download link fetches its archive, with the folder it unpacks into",
     () =>
       Effect.gen(function* () {
         const bucket = yield* TestBundles.bucket
-        const archives = { dependencies: "deps", brain: "brain", executor: "executor" } as const
+        const archives = {
+          starter: "start",
+          dependencies: "deps",
+          claude: "claude",
+          brain: "brain",
+          executor: "executor",
+        } as const
         const published = Bundle.kinds.map((kind, index) => ({
           kind,
           version: `${index}`.repeat(16),
@@ -50,8 +69,14 @@ describe("Bundles", () => {
           Promise.all(downloads.map((download) => fetch(download.url).then((response) => response.text()))),
         )
         expect({ fetched, trees: downloads.map((download) => download.tree) }).toEqual({
-          fetched: ["deps", "brain", "executor"],
-          trees: ["0000000000000000", "1111111111111111-0000000000000000", "2222222222222222-0000000000000000"],
+          fetched: ["start", "deps", "claude", "brain", "executor"],
+          trees: [
+            "0000000000000000",
+            "1111111111111111",
+            "2222222222222222",
+            "3333333333333333-1111111111111111",
+            "4444444444444444-1111111111111111",
+          ],
         })
         expect([...new Set(downloads.map((download) => new URL(download.url).hostname))]).toEqual(
           Option.toArray(bundles.host),

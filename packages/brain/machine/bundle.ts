@@ -3,7 +3,7 @@ export * as BundleBuild from "./bundle.js"
 import { Bundle } from "@ren/schema/bundle"
 import { Effect, Schema } from "effect"
 import { createHash } from "node:crypto"
-import { lstat, mkdir, mkdtemp, readlink, rm } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, readlink, rename, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { Entrypoints } from "./entrypoints.js"
@@ -77,32 +77,38 @@ const lockedIn = async (folder: string) =>
     Schema.decodeUnknownSync(Lockfile)(Bun.JSONC.parse(await Bun.file(join(folder, "bun.lock")).text())).packages,
   ).map((entry) => entry[0])
 
-// oxlint-disable-next-line ren/no-comments -- A workspace of its own with only the packages of `files`, the code that a machine runs. In Ren's whole workspace, Bun also installs an optional peer that any other package brings: the mobile app's expo-sqlite is one of drizzle-orm's, and with it came Expo and React Native. A lockfile of the whole workspace is not frozen for a part of it, so the versions are compared instead.
-export const installDependencies = async (
-  repository: string,
-  files: ReadonlyArray<string>,
-  out: string,
-  cpu: "x64" | "arm64",
-) => {
+type Cpu = "x64" | "arm64"
+
+// oxlint-disable-next-line ren/no-comments -- Installs the npm packages into out/dependencies, and the claude program, which is bigger than all of them, into out/claude. The install is a workspace of its own with only the packages of `files`, the code that a machine runs. In Ren's whole workspace, Bun also installs an optional peer that any other package brings: the mobile app's expo-sqlite is one of drizzle-orm's, and with it came Expo and React Native. A lockfile of the whole workspace is not frozen for a part of it, so the versions are compared instead.
+export const installDependencies = async (repository: string, files: ReadonlyArray<string>, out: string, cpu: Cpu) => {
+  const dependencies = join(out, "dependencies")
+  const claude = join(out, "claude")
   const packages = [...new Set(files.map((file) => file.split("/").slice(0, 2).join("/")))].toSorted()
   const root = await manifestIn(repository, Root)
   const writeManifest = (folder: string, manifest: object) =>
-    Bun.write(join(out, folder, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`)
+    Bun.write(join(dependencies, folder, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`)
   await writeManifest("", { ...root, workspaces: { packages, catalog: root.workspaces.catalog } })
   await Promise.all([
     ...packages.map(async (folder) => writeManifest(folder, await manifestIn(join(repository, folder), Package))),
     ...["bun.lock", "bunfig.toml", ...Object.values(root.patchedDependencies ?? {})].map((file) =>
-      Bun.write(join(out, file), Bun.file(join(repository, file))),
+      Bun.write(join(dependencies, file), Bun.file(join(repository, file))),
     ),
   ])
-  await Bun.$`bun install --omit dev --ignore-scripts --os linux --cpu ${cpu} --libc glibc`.cwd(out).quiet()
+  await Bun.$`bun install --omit dev --ignore-scripts --os linux --cpu ${cpu} --libc glibc`.cwd(dependencies).quiet()
   const known = new Set(await lockedIn(repository))
-  const unknown = (await lockedIn(out)).filter((version) => !known.has(version))
+  const unknown = (await lockedIn(dependencies)).filter((version) => !known.has(version))
   if (unknown.length > 0) throw new Error(`Not the versions of the repository's bun.lock: ${unknown.join(", ")}`)
   // oxlint-disable-next-line ren/no-comments -- Bun links a different set of peers' bins on each install, which changes the installed versions. A machine runs no package scripts, so it needs none.
-  await Bun.$`find . -type d -path "*/node_modules/.bin" -prune -exec rm -rf {} +`.cwd(out).quiet()
-  await Promise.all(["bun.lock", "bunfig.toml"].map((file) => rm(join(out, file))))
+  await Bun.$`find . -type d -path "*/node_modules/.bin" -prune -exec rm -rf {} +`.cwd(dependencies).quiet()
+  await Promise.all(["bun.lock", "bunfig.toml"].map((file) => rm(join(dependencies, file))))
   await writeManifest("", { name: root.name, private: root.private, type: root.type })
+  const program = `*/node_modules/@anthropic-ai/claude-agent-sdk-linux-${cpu}`
+  const found = (await Bun.$`find node_modules -type d -path ${program}`.cwd(dependencies).text()).trim()
+  if (found === "" || found.includes("\n")) throw new Error(`Not one claude program in the install: ${found}`)
+  await rename(join(dependencies, found), claude)
+  await rm(join(dependencies, found.split("/node_modules/")[0] ?? found), { recursive: true })
+  await Bun.$`find node_modules -type l -path ${program} -delete`.cwd(dependencies).quiet()
+  return { dependencies, claude }
 }
 
 const archive = async (tree: string, out: string, kind: Bundle.Kind, version: string) => {
@@ -134,17 +140,38 @@ export const versionOf = async (tree: string) => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Builds the three bundles into out as the deploy stores them under the bucket's bundles/ folder, with current.json. The dependencies are the install for the machines' platform, so their version changes only when what the machines run changes, not with each lockfile change (bun.lock changed 92 times in 30 days). A machine copies the dependencies' tree and unpacks a source bundle into the copy.
+// oxlint-disable-next-line ren/no-comments -- The forwarder's binary. Without VCS stamps its version changes only with the code.
+const buildForwarder = (repository: string, out: string, cpu: Cpu) =>
+  Bun.$`bun script/go.ts build -trimpath -buildvcs=false -o ${out} ./cmd/iron-proxy`
+    .cwd(join(repository, "repos", "iron-proxy"))
+    .env({ ...Bun.env, GOOS: "linux", GOARCH: cpu === "x64" ? "amd64" : cpu, CGO_ENABLED: "0" })
+    .quiet()
+
+// oxlint-disable-next-line ren/no-comments -- start.js is start.ts with everything it imports, in one file: the machine runs it before any other part of Ren's code is there.
+export const buildStarter = async (repository: string, tree: string, cpu: Cpu) => {
+  const built = await Bun.build({
+    entrypoints: [join(repository, "packages/brain/machine/start.ts")],
+    target: "bun",
+  })
+  const output = built.outputs.at(0)
+  if (!built.success || !output) throw new AggregateError(built.logs, "start.ts did not build")
+  await Bun.write(join(tree, "start.js"), output)
+  await buildForwarder(repository, join(tree, "iron-proxy"), cpu)
+}
+
+// oxlint-disable-next-line ren/no-comments -- Builds the parts that machines download into out as the deploy stores them under the bucket's bundles/ folder, with current.json. The dependencies are the install for the machines' platform, so their version changes only when what the machines run changes, not with each lockfile change (bun.lock changed 92 times in 30 days). A machine copies the dependencies' tree and unpacks a source bundle into the copy.
 // oxlint-disable-next-line ren/no-comments -- E2B machines are x64; a self-hosted image uses its host's CPU.
-export const build = async (repository: string, out: string, options: { readonly cpu?: "x64" | "arm64" } = {}) => {
+export const build = async (repository: string, out: string, options: { readonly cpu?: Cpu } = {}) => {
+  const cpu = options.cpu ?? "x64"
   await mkdir(out, { recursive: true })
   const work = await mkdtemp(join(tmpdir(), "ren-bundles-"))
   const files = {
     brain: await sources(repository, [brainSource]),
     executor: await sources(repository, [Entrypoints.executor]),
   }
-  const dependencies = join(work, "dependencies")
-  await installDependencies(repository, [...files.brain, ...files.executor], dependencies, options.cpu ?? "x64")
+  const installed = await installDependencies(repository, [...files.brain, ...files.executor], work, cpu)
+  const starter = join(work, "starter")
+  await buildStarter(repository, starter, cpu)
   const sourcesOf = async (kind: "brain" | "executor") => {
     const tree = join(work, kind)
     const entries = await Promise.all(
@@ -158,13 +185,15 @@ export const build = async (repository: string, out: string, options: { readonly
     await Promise.all(entries.map((entry) => Bun.write(join(tree, entry.path), entry.content)))
     return archive(tree, out, kind, hash(entries))
   }
-  const bundles = [
-    await archive(dependencies, out, "dependencies", await versionOf(dependencies)),
+  const parts = [
+    await archive(starter, out, "starter", await versionOf(starter)),
+    await archive(installed.dependencies, out, "dependencies", await versionOf(installed.dependencies)),
+    await archive(installed.claude, out, "claude", await versionOf(installed.claude)),
     await sourcesOf("brain"),
     await sourcesOf("executor"),
   ]
   await rm(work, { recursive: true, force: true })
-  const manifest = Schema.encodeSync(Bundle.Manifest)({ bundles })
+  const manifest = Schema.encodeSync(Bundle.Manifest)({ parts })
   await Bun.write(join(out, Bundle.manifestKey), JSON.stringify(manifest, null, 2))
   return manifest
 }
