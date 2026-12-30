@@ -26,7 +26,7 @@ const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'coloca
 const messages = Database.Schema.opencode_message
 
 // oxlint-disable-next-line ren/no-comments -- The turn that a note continues. When a person writes again before the note arrives, the note must not start a second turn.
-const turn = sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
+export const turn = sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
   where ${messages.session_id} = ${chats.id} and ${messages.type} = 'user' and ${messages.removed_at} is null
   order by ${messages.seq} desc, ${messages.id} desc limit 1)`
 
@@ -41,7 +41,7 @@ interface Written {
 }
 
 // oxlint-disable-next-line ren/no-comments -- A chat that already waits to continue keeps its first note, so a step that runs twice writes nothing more.
-const write = Effect.fnUntraced(function* (transaction: Database.Transaction, written: ReadonlyArray<Written>) {
+export const write = Effect.fnUntraced(function* (transaction: Database.Transaction, written: ReadonlyArray<Written>) {
   if (written.length === 0) return
   yield* transaction
     .insert(notes)
@@ -212,6 +212,9 @@ export const interruptChats = Effect.fn("SessionNotes.interruptChats")(function*
 
 export const isContinuing = (brainId: AnyPgColumn): SQL =>
   sql`exists (select 1 from ${notes} inner join ${chats} on ${chats.id} = ${notes.session_id} where ${chats.brain_id} = ${brainId} and ${notes.continues})`
+
+export const waitsToContinue = (sessionId: AnyPgColumn): SQL =>
+  sql`exists (select 1 from ${notes} where ${notes.session_id} = ${sessionId} and ${notes.continues})`
 
 const decode = Schema.decodeUnknownOption(SessionNote.Info)
 

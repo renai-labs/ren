@@ -41,6 +41,7 @@ import { Deployment } from "@ren/core/deployment"
 import { AccountDeletion } from "@ren/core/account-deletion"
 import { Billing } from "@ren/core/billing"
 import { BillingEnrollment } from "@ren/core/billing-enrollment"
+import { DeviceWaits } from "@ren/core/device-waits"
 import { DurableRunner } from "@ren/core/durable-runner"
 import { Docker } from "@ren/core/machine-provider/docker"
 import { SelfHostDocker } from "@ren/core/machine-provider/self-host-docker"
@@ -235,7 +236,7 @@ servers.pipe(
   Layer.provide(IntakeOrigins.layer),
   Layer.provide([
     Layer.mergeAll(
-      Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer).pipe(
+      Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer, DeviceWaits.layer).pipe(
         Layer.provideMerge(host),
         Layer.provideMerge(hands),
         Layer.provide(CredentialEnv.layer),

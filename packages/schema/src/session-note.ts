@@ -25,7 +25,7 @@ export const Info = Schema.Union([
     type: Schema.Literal("turnStopped"),
     reason: Schema.Literals(["machineLostTwice", "tooManyTries"]),
   }),
-  Schema.Struct({ type: Schema.Literal("deviceIsBack"), name: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("deviceIsBack"), name: Schema.String, ...Turn.fields }),
 ]).annotate({
   identifier: "SessionNote.Info",
   description: "The agent reads a text made from it. The app shows it as a marker.",

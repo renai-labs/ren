@@ -460,11 +460,14 @@ export const layer = Layer.effect(
               send({
                 sessionId: note.sessionId,
                 messageId: Session.MessageID.make(note.id),
-                prompt: { text: replacedMachine.text },
+                prompt: { text: note.note.type === "brainReplaced" ? replacedMachine.text : note.text },
                 // oxlint-disable-next-line ren/no-comments -- A steer is delivered before queued messages, so the model reads that its files may be gone before it acts on a message that waited.
                 delivery: "steer",
                 sender: { userId: note.senderId },
-                synthetic: { description: replacedMachine.description, source: replacedMachine.source },
+                synthetic: {
+                  description: note.note.type === "brainReplaced" ? replacedMachine.description : note.description,
+                  source: replacedMachine.source,
+                },
               }),
             ),
             Effect.catchTag(["SessionNotStartedError", "BrainRejectedError"], (error) =>

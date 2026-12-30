@@ -37,6 +37,7 @@ import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { Billing } from "./billing.js"
 import { Brains } from "./brains.js"
+import { DeviceWaits } from "./device-waits.js"
 import { Models } from "./models.js"
 import { Primitive } from "./primitive.js"
 import { PullRequest } from "./pull-request.js"
@@ -536,6 +537,7 @@ export const layer = Layer.effect(
               .update(Database.Schema.agent_session)
               .set({ archived_at: sql`now()` })
               .where(eq(Database.Schema.agent_session.id, id))
+            yield* DeviceWaits.drop(transaction, [id])
             return toInfo(yield* find(transaction, actor, eq(Database.Schema.agent_session.id, id)))
           }),
         )
