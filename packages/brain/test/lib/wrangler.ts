@@ -27,7 +27,9 @@ export const make = async (
   const configure = async (nextVars: Readonly<Record<string, string>>, nextMain: string) => {
     await Bun.write(
       path.join(project, "wrangler.jsonc"),
-      config.replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(brain, nextMain))),
+      config
+        .replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(brain, nextMain)))
+        .replaceAll('"./src/', JSON.stringify(`${brain}/src/`).slice(0, -1)),
     )
     await Bun.write(
       path.join(project, ".dev.vars"),

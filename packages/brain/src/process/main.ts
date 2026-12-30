@@ -213,7 +213,7 @@ const handle = (request: Request): Promise<Response> => {
         const checked = yield* Entry.check(request, {
           keys: keys.current,
           brain: Option.some(brainId),
-          generation: vars.REN_BRAIN_GENERATION,
+          generation: Option.some(vars.REN_BRAIN_GENERATION),
         })
         if (checked instanceof Response) return checked
         return yield* Brain.fetch(checked.request)
