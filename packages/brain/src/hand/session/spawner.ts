@@ -74,11 +74,27 @@ const errorAfterSpawn = (method: string) => (error: unknown) =>
     HandClient.refusalOf(error) ? HandError.failed("lineDropped", "The connection to the device dropped.") : error,
   )
 
+// oxlint-disable-next-line ren/no-comments -- Why a command that ran gives no exit code.
+const lossOf = (error: unknown) => {
+  if (error instanceof HandApi.ProcessNotFoundError)
+    return error.contactLost
+      ? HandError.failed("contactLost", "The command was stopped because Ren lost contact for 30 s.")
+      : HandError.failed("executorRestarted", "The device's worker restarted. The command was stopped.")
+  const failure = HandConnections.failureOf(error)
+  if (failure?.code === "replaced") return failure
+  return HandError.failed(
+    "lineDropped",
+    failure?.code === "clockWrong" ? failure.what : "The connection to the device was lost.",
+  )
+}
+
 export type KilledBySignal = (signal: Signal.Name) => unknown
 
 export interface SpawnOptions {
   readonly variables?: Readonly<Record<string, string>>
   readonly decryptList?: Credential.DecryptList
+  // oxlint-disable-next-line ren/no-comments -- The device went away while the command ran. OpenCode keeps only the text of it.
+  readonly onLost?: (failure: HandError.Failed) => Effect.Effect<void>
 }
 
 export const make = (
@@ -205,15 +221,8 @@ export const make = (
             if (Exit.isFailure(exit) && commandScope.state._tag === "Closed" && Cause.hasInterruptsOnly(exit.cause)) {
               yield* Deferred.interrupt(exitResult)
             } else if (Exit.isFailure(exit) && !(yield* Deferred.isDone(exitReported))) {
-              const error = Cause.squash(exit.cause)
-              const failure = HandConnections.failureOf(error)
-              let lost = HandError.failed("lineDropped", "The connection to the device was lost.")
-              if (failure?.code === "clockWrong") lost = HandError.failed("lineDropped", failure.what)
-              if (failure?.code === "replaced") lost = failure
-              if (error instanceof HandApi.ProcessNotFoundError)
-                lost = error.contactLost
-                  ? HandError.failed("contactLost", "The command was stopped because Ren lost contact for 30 s.")
-                  : HandError.failed("executorRestarted", "The device's worker restarted. The command was stopped.")
+              const lost = lossOf(Cause.squash(exit.cause))
+              if (options.onLost) yield* options.onLost(lost)
               yield* Queue.offer(stderrChunks, new TextEncoder().encode(`\n${lost.message}\n`))
               yield* Deferred.fail(exitResult, childProcessError("output")(lost))
             }

@@ -111,6 +111,26 @@ export interface Interface {
   readonly reset: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep.
   readonly keepAwake: (working: Working) => Effect.Effect<void>
+  readonly lost: Lost
+}
+
+// oxlint-disable-next-line ren/no-comments -- The last command of each chat that ran when its device went away.
+export interface Lost {
+  readonly note: (sessionId: Session.ID, failure: HandError.Failed) => Effect.Effect<void>
+  readonly since: (sessionId: Session.ID, atMs: number) => Effect.Effect<HandError.Failed | undefined>
+}
+
+export const makeLost = (): Lost => {
+  const last = new Map<Session.ID, { readonly failure: HandError.Failed; readonly atMs: number }>()
+  return {
+    note: (sessionId, failure) =>
+      Effect.map(Clock.currentTimeMillis, (atMs) => void last.set(sessionId, { failure, atMs })),
+    since: (sessionId, atMs) =>
+      Effect.sync(() => {
+        const found = last.get(sessionId)
+        return found && found.atMs >= atMs ? found.failure : undefined
+      }),
+  }
 }
 
 export interface Working {
@@ -418,6 +438,7 @@ export const layer = Layer.effect(
           { concurrency: "unbounded", discard: true },
         )
       }),
+      lost: makeLost(),
       release: Effect.fn("HandConnections.release")(function* (sessionId: Session.ID) {
         used.delete(sessionId)
         yield* RcMap.invalidate(connections, sessionId)

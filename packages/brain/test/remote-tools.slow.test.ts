@@ -150,6 +150,38 @@ it.live(
 )
 
 it.live(
+  "a command whose device goes away ends with the reason in its call, and one that a signal ended has none",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* RemoteHand.open()
+      const frozen = yield* FrozenMachine.make
+      const session = yield* RemoteHand.begin(opened, frozen.url)
+      const client = yield* OpenCodeServer.client(opened.harness.fetch)
+      const reason = Effect.gen(function* () {
+        const newestFirst = (yield* client.message.list({ sessionID: SessionID.make(session.sessionId) })).data
+        return newestFirst
+          .toReversed()
+          .flatMap((message) => (message.type === "assistant" ? message.content : []))
+          .flatMap((part) => (part.type === "tool" && part.state.status === "completed" ? [part.state.metadata] : []))
+          .map((metadata) => metadata?.hand)
+      })
+      yield* session.turn(stub.script(RemoteHand.shell("kill -9 $$")))
+      yield* RemoteHand.idle(opened, session.sessionId).pipe(Effect.repeat({ until: (isIdle) => isIdle }))
+      expect(yield* reason).toEqual([undefined])
+      const pidFile = join(RemoteHand.workspace, `${crypto.randomUUID()}.pid`)
+      const cut = stub.script(RemoteHand.shell(`echo $$ > ${pidFile}; exec sleep 600`))
+      yield* session.send(cut)
+      const pid = yield* Pid.read(pidFile)
+      yield* frozen.freeze
+      yield* Effect.promise(() => cut.called(2)).pipe(
+        Effect.ensuring(Effect.sync(() => void Bun.spawnSync(["kill", "-9", String(pid)]))),
+      )
+      expect(yield* reason).toEqual([undefined, expect.objectContaining({ code: "lineDropped", kind: "check" })])
+    }),
+  90_000,
+)
+
+it.live(
   "closing the host during a command on a frozen sandbox completes in its limit, and a later turn works",
   () =>
     Effect.gen(function* () {
