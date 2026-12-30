@@ -11,6 +11,9 @@ import { Sync } from "./sync.js"
 // oxlint-disable-next-line ren/no-comments -- Ren gives a stop 60 seconds per brain; the brain keeps 5 of them to answer.
 const stopWithin = Duration.seconds(55)
 
+// oxlint-disable-next-line ren/no-comments -- A turn that does not end in this time must not keep the brain from saving the other chats.
+const endWithin = Duration.seconds(20)
+
 const key = "ren:cut-off-by-move"
 
 const CutOff = Schema.fromJsonString(Schema.Array(Session.ID))
@@ -49,11 +52,15 @@ export const stop = Effect.fn("Brain.stop")(function* (reason: StopReason) {
         yield* Effect.promise(() => storage.put(key, Schema.encodeSync(CutOff)(ids)))
         yield* Ref.set(cutOff, Option.some(ids))
       }
-      yield* Effect.forEach(sessions, (session) => (session.active ? session.interrupt : Effect.void), {
-        discard: true,
-      })
+      const running = sessions.filter((session) => session.active)
+      yield* Effect.forEach(running, (session) => session.interrupt, { discard: true })
+      yield* Effect.forEach(running, (session) => session.ended, { concurrency: "unbounded", discard: true }).pipe(
+        Effect.timeoutOption(endWithin),
+      )
     }
-    return (yield* sync.flush) && !(yield* sync.hasAside)
+    const isSaved = yield* sync.flush
+    const isRunning = Option.isSome(opened) && (yield* opened.value.sessions).some((session) => session.active)
+    return isSaved && !isRunning && !(yield* sync.hasAside)
   }).pipe(
     Effect.scoped,
     Effect.timeout(stopWithin),

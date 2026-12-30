@@ -109,6 +109,24 @@ it.live(
     }),
 )
 
+it.live("a move ends the running turn, loses nothing, and the turn continues on the next brain without a message", () =>
+  Effect.gen(function* () {
+    const brains = yield* Brains.Service
+    const host = yield* BrainHost.Service
+    const running = stub.script({ hold: true, reply: "never" })
+    const chat = yield* start(yield* Seed.owner(), `first ${running.marker}`)
+    yield* Effect.promise(() => running.called())
+
+    expect(yield* host.stop(chat.brainId, "move")).toEqual([])
+    const before = running.calls.length
+    running.set({ reply: "continued" })
+    yield* brains.retry(chat.sessionId)
+    yield* Host.ready(brains.access(chat.sessionId, { userId: chat.owner.createdBy, memberId: chat.owner.memberId }))
+    const call = yield* Effect.promise(() => running.called(before + 1))
+    expect(JSON.stringify(call.body.messages)).toContain(running.marker)
+  }),
+)
+
 it.live("a person's prompt reaches a brain that slept until its token for Ren expired", () =>
   Effect.gen(function* () {
     const host = yield* BrainHost.Service

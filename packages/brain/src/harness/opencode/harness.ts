@@ -1183,6 +1183,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               .pipe(Effect.orDie)
           }),
           interrupt: server.end(session.id).pipe(Effect.orDie, Effect.asVoid),
+          ended: client.experimental.session.wait({ sessionID: session.id }).pipe(Effect.orDie, Effect.asVoid),
         }
       })
     }),

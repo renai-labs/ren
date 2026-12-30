@@ -235,6 +235,7 @@ const restart = Effect.fnUntraced(function* (
       questionAgeMs: undefined,
       resend: (id: string) => Effect.sync(() => void events.push(`resend:${id}`)),
       interrupt: Effect.sync(() => void events.push("interrupt")),
+      ended: Effect.void,
       ...fields,
     }),
   }

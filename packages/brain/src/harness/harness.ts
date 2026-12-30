@@ -31,6 +31,8 @@ interface SessionState extends Reconcile.Snapshot {
   readonly seq: number
   readonly resend: (id: string) => Effect.Effect<void>
   readonly interrupt: Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Returns when no turn of the chat runs. An interrupt returns before its turn has ended.
+  readonly ended: Effect.Effect<void>
 }
 
 export type Refresh = (endpointId: string) => Effect.Effect<Option.Option<Models.ApiKey>>
