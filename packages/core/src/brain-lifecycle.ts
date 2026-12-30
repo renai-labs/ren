@@ -29,6 +29,7 @@ import {
 import { WorkflowEngine } from "effect/workflow"
 import { HttpClientError } from "effect/http"
 import { BrainClient } from "./brain-client.js"
+import { BrainPlace } from "./brain-place.js"
 import { Bundles } from "./bundles.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Deployment } from "./deployment.js"
@@ -289,16 +290,18 @@ export const layer = Layer.effect(
       return Option.map(changed, (found) => found.row)
     })
 
+    // oxlint-disable-next-line ren/no-comments -- The brains that Ren makes machines for. The others can have a row here too, in a phase that means nothing for a machine.
+    const isMade = not(BrainPlace.isOnDemand(registry))
+
     // oxlint-disable-next-line ren/no-comments -- A brain without a machine gets its space's brain provider, else the deployment's first; one with a machine keeps the provider that made it. Ren does not start when a brain runs on one it does not register.
     const providerOf = Effect.fnUntraced(function* (row: Row): Effect.fn.Return<MachineProvider.Provider> {
-      const chosen =
-        (row.binding ? row.provider : null) ??
-        (yield* database.db
-          .select({ provider: Database.Schema.space.brain_provider })
-          .from(Database.Schema.space)
-          .where(eq(Database.Schema.space.id, row.space_id))
-          .pipe(Effect.orDie)).at(0)?.provider
-      if (!chosen) return yield* Machines.defaultBrain.pipe(Effect.provideService(Machines.Registry, registry))
+      const space = (yield* database.db
+        .select({ provider: Database.Schema.space.brain_provider })
+        .from(Database.Schema.space)
+        .where(eq(Database.Schema.space.id, row.space_id))
+        .pipe(Effect.orDie)).at(0)
+      const chosen = BrainPlace.providerOf({ ...row, spaceProvider: space?.provider ?? null }, registry)
+      if (!chosen) return yield* Effect.die(new Error("This Ren registers no provider for brains"))
       return yield* registry.get(chosen).pipe(Effect.orDie)
     })
 
@@ -651,6 +654,7 @@ export const layer = Layer.effect(
         .innerJoin(table, ownMachine)
         .where(
           and(
+            isMade,
             eq(table.phase, "ready"),
             gt(table.keep_alive_until, at),
             or(
@@ -668,7 +672,7 @@ export const layer = Layer.effect(
           .select({ id: brains.id })
           .from(brains)
           .innerJoin(table, ownMachine)
-          .where(MachineRows.isOverdue(at))
+          .where(and(isMade, MachineRows.isOverdue(at)))
           .pipe(Effect.orDie),
         (row) => machines.recover(row.id),
         { concurrency: 8, discard: true },
@@ -680,6 +684,7 @@ export const layer = Layer.effect(
         .innerJoin(table, ownMachine)
         .where(
           and(
+            isMade,
             or(and(eq(table.phase, "failed"), lt(table.retry_at, at)), eq(table.phase, "creating")),
             SessionNotes.isContinuing(brains.id),
           ),
@@ -765,7 +770,9 @@ export const layer = Layer.effect(
       const busy = yield* database.db
         .selectDistinct({ brainId: chats.brain_id })
         .from(chats)
-        .where(OpenCodeStore.isBusy(chats.id))
+        .innerJoin(brains, eq(brains.id, chats.brain_id))
+        .innerJoin(table, ownMachine)
+        .where(and(OpenCodeStore.isBusy(chats.id), isMade))
         .pipe(Effect.orDie)
       yield* Effect.forEach(busy, (each) => machines.check(each.brainId), { discard: true })
       yield* hands.cleanup

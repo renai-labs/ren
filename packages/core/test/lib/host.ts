@@ -111,7 +111,14 @@ interface StackOptions<E, R> {
   readonly sandbox?: Layer.Layer<Machines.Registry, unknown, HttpClient.HttpClient>
   readonly keepBrains?: boolean
   readonly credentialEnv?: Layer.Layer<CredentialEnv.Service>
+  // oxlint-disable-next-line ren/no-comments -- Brains on machines and on the platform at CELL_URL, in one Ren.
+  readonly each?: boolean
 }
+
+// oxlint-disable-next-line ren/no-comments -- The platform provider of a stack that also has other ones.
+export const cloudflare = Cloudflare.provider.pipe(
+  Effect.provide(BrainClient.layer.pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))),
+)
 
 // oxlint-disable-next-line ren/no-comments -- Each brain is a real Bun brain process on this machine (Local), under root. Brains reach Ren on REN_URL, where serve answers. The runner waits at most 100 ms for runs in flight at shutdown. destroyBrains sits between the runner and the sandbox, so it kills the brains under root after the runs have stopped, unless keepBrains leaves them for a later stack on the same root.
 export const stack = <E, R>(options: StackOptions<E, R>) =>
@@ -122,7 +129,9 @@ export const stack = <E, R>(options: StackOptions<E, R>) =>
   ).pipe(
     Layer.provide(options.credentialEnv ?? CredentialEnv.layerNone),
     Layer.provide(Billing.layerNone),
-    Layer.provideMerge(BrainHost.layerManaged),
+    Layer.provideMerge(
+      options.each ? BrainHost.layerEach.pipe(Layer.provide(MachineEgress.layerNone)) : BrainHost.layerManaged,
+    ),
     Layer.provideMerge(
       BrainLifecycle.layer.pipe(
         Layer.provide(Layer.mergeAll(MachineEgress.layerNone, MachineNetwork.layerNone)),
@@ -304,11 +313,13 @@ export const layerServing = <E, R, A, AE, AR>(
     readonly credentialEnv?: Layer.Layer<CredentialEnv.Service>
     // oxlint-disable-next-line ren/no-comments -- The brain providers, each with its machines under root. The local one by default.
     readonly sandbox?: (root: string) => StackOptions<never, never>["sandbox"]
+    readonly each?: boolean
+    readonly port?: number
   } = {},
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const found = yield* freePort
+      const found = options.port ?? (yield* freePort)
       const home = yield* root
       const sandbox = options.sandbox?.(home)
       return Layer.mergeAll(
@@ -325,6 +336,7 @@ export const layerServing = <E, R, A, AE, AR>(
             hands,
             ...(options.credentialEnv && { credentialEnv: options.credentialEnv }),
             ...(sandbox && { sandbox }),
+            ...(options.each && { each: true }),
           }),
         ),
       )
@@ -404,6 +416,19 @@ export const wranglerLayer = (
   Layer.mergeAll(options.synced ? serveSynced(worker.port) : serve(worker.port), Layer.effectDiscard(Seed.ren())).pipe(
     Layer.provideMerge(cloudflareLayer({ CELL_URL: worker.url, BRAIN_KEYS: workerKeys }, models, noTemplates)),
   )
+
+// oxlint-disable-next-line ren/no-comments -- Brain processes and the Cloudflare brain in one Ren; the processes are the default.
+export const eachLayer = <A, AE, AR>(
+  worker: { readonly url: string; readonly port: number },
+  models: Layer.Layer<Models.Service>,
+  services: Layer.Layer<A, AE, AR>,
+) =>
+  layerServing({ CELL_URL: worker.url, BRAIN_KEYS: workerKeys }, models, noTemplates, services, undefined, {
+    synced: true,
+    each: true,
+    port: worker.port,
+    sandbox: (home) => Machines.layer([local({ root: home }), cloudflare]),
+  })
 
 const LocalBinding = Schema.Struct({ pid: Schema.Int, home: Schema.String })
 

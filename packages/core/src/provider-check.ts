@@ -3,6 +3,7 @@ export * as ProviderCheck from "./provider-check.js"
 import { Database } from "@ren/db/database"
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { Effect, Schema } from "effect"
+import { BrainPlace } from "./brain-place.js"
 import type { MachineProvider } from "./machine-provider.js"
 import { Machines } from "./machines.js"
 
@@ -77,4 +78,5 @@ export const run = Effect.gen(function* () {
     hands,
     { who: "Environment templates name the providers", otherwise: "archive these templates" },
   )
+  yield* BrainPlace.settle
 })

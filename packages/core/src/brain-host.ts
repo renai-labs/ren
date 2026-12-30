@@ -11,6 +11,7 @@ import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
 import { BrainErase } from "./brain-erase.js"
 import { BrainLifecycle } from "./brain-lifecycle.js"
+import { BrainPlace } from "./brain-place.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Hands } from "./hands.js"
 import { MachineEgress } from "./machine-egress.js"
@@ -27,7 +28,7 @@ export class BrainFailed extends Schema.TaggedError<BrainFailed>()("BrainFailed"
 
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Whether Ren manages the brains' machines, so a brain applies its space's settings at its start and wake. A Cloudflare brain has no wake of its own.
-  readonly isManaged: boolean
+  readonly isManaged: (brainId: Brain.ID) => Effect.Effect<boolean>
   readonly target: (brainId: Brain.ID) => Effect.Effect<BrainClient.Target, BrainUnavailable | BrainFailed>
   // oxlint-disable-next-line ren/no-comments -- The brain when it runs now. It wakes nothing.
   readonly awake: (brainId: Brain.ID) => Effect.Effect<Option.Option<BrainClient.Target>>
@@ -101,8 +102,11 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Br
 export const layerCloudflare = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const life = (yield* Machines.defaultBrain).life
-    if (life._tag !== "OnDemand") return yield* Effect.die(new Error("The default brain provider is not Cloudflare"))
+    const registry = yield* Machines.Registry
+    const platform = Machines.brains(registry).find(Machines.isOnDemand)
+    if (platform?.life._tag !== "OnDemand")
+      return yield* Effect.die(new Error("This Ren registers no provider whose platform starts brains"))
+    const life = platform.life
     const database = yield* Database.Service
     const client = yield* BrainClient.Service
     const hands = yield* Hands.Service
@@ -173,7 +177,7 @@ export const layerCloudflare = Layer.effect(
           const retired = {
             brainId: found.brainId,
             organizationId: found.organizationId,
-            provider: row?.provider ?? null,
+            provider: row?.provider ?? platform.id,
             nextGeneration: row?.generation ?? found.generation + 1,
           }
           yield* objects.record(transaction, retired)
@@ -221,10 +225,12 @@ export const layerCloudflare = Layer.effect(
       const unused = yield* database.db
         .select({ id: brains.id })
         .from(brains)
+        .innerJoin(machines, eq(machines.id, brains.machine_id))
         .leftJoin(sessions, eq(sessions.brain_id, brains.id))
         .where(
           and(
             isNull(sessions.id),
+            BrainPlace.isOnDemand(registry),
             lt(brains.created_at, DateTime.toDateUtc(DateTime.subtractDuration(at, unusedAfter))),
           ),
         )
@@ -254,7 +260,8 @@ export const layerCloudflare = Layer.effect(
         { concurrency: 8, discard: true },
       )
       yield* objects.sweep
-      yield* hands.cleanup
+      // oxlint-disable-next-line ren/no-comments -- Beside machines for brains, their daily run cleans the hands.
+      if (Machines.brains(registry).every(Machines.isOnDemand)) yield* hands.cleanup
     }).pipe(Effect.withSpan("BrainHost.cleanup"))
 
     // oxlint-disable-next-line ren/no-comments -- The brains of a deleted organization can still work, so they do not wait for the daily run.
@@ -276,7 +283,7 @@ export const layerCloudflare = Layer.effect(
     )
 
     return Service.of({
-      isManaged: false,
+      isManaged: () => Effect.succeed(false),
       target,
       awake,
       access: Effect.fn("BrainHost.openObject")(function* (brainId: Brain.ID) {
@@ -350,7 +357,7 @@ export const layerManaged = Layer.effect(
     const lifecycle = yield* BrainLifecycle.Service
     const client = yield* BrainClient.Service
     return Service.of({
-      isManaged: true,
+      isManaged: () => Effect.succeed(true),
       target: (brainId) =>
         lifecycle.ready(brainId).pipe(
           Effect.catchTags({
@@ -371,6 +378,43 @@ export const layerManaged = Layer.effect(
       egressLogin: () => Effect.succeedNone,
       cleanup: lifecycle.cleanup,
       onInterrupted: lifecycle.onInterrupted,
+    })
+  }),
+)
+
+// oxlint-disable-next-line ren/no-comments -- For a deployment that runs brains on machines and on a platform that starts them itself: each call goes to the host of its brain. A brain that changes its place stops on the old host before its space names the new one.
+export const layerEach = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const registry = yield* Machines.Registry
+    const database = yield* Database.Service
+    const managed = Context.get(yield* Layer.build(layerManaged), Service)
+    const objects = Context.get(yield* Layer.build(layerCloudflare), Service)
+    const hostOf = (brainId: Brain.ID) =>
+      BrainPlace.find(registry, brainId).pipe(
+        Effect.provideService(Database.Service, database),
+        Effect.map((provider) => (Option.exists(provider, Machines.isOnDemand) ? objects : managed)),
+      )
+    const on =
+      <A, E>(call: (host: Interface, brainId: Brain.ID) => Effect.Effect<A, E>) =>
+      (brainId: Brain.ID) =>
+        Effect.flatMap(hostOf(brainId), (host) => call(host, brainId))
+    return Service.of({
+      isManaged: on((host, brainId) => host.isManaged(brainId)),
+      target: on((host, brainId) => host.target(brainId)),
+      awake: on((host, brainId) => host.awake(brainId)),
+      access: on((host, brainId) => host.access(brainId)),
+      ensure: on((host, brainId) => host.ensure(brainId)),
+      observe: (brain, sessions) => Effect.flatMap(hostOf(brain.brainId), (host) => host.observe(brain, sessions)),
+      hand: on((host, brainId) => host.hand(brainId)),
+      refreshNetwork: on((host, brainId) => host.refreshNetwork(brainId)),
+      unavailable: on((host, brainId) => host.unavailable(brainId)),
+      retry: on((host, brainId) => host.retry(brainId)),
+      notify: on((host, brainId) => host.notify(brainId)),
+      stop: (brainId, reason) => Effect.flatMap(hostOf(brainId), (host) => host.stop(brainId, reason)),
+      egressLogin: (brain, asked) => Effect.flatMap(hostOf(brain.brainId), (host) => host.egressLogin(brain, asked)),
+      cleanup: Effect.andThen(managed.cleanup, objects.cleanup),
+      onInterrupted: (listener) => Effect.andThen(managed.onInterrupted(listener), objects.onInterrupted(listener)),
     })
   }),
 )

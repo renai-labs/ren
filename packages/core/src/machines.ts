@@ -82,6 +82,9 @@ export const scopeOf = (
   return Option.exists(provider, (found) => found.brain._tag === "NeedsHand") ? "session" : space.scope
 }
 
+// oxlint-disable-next-line ren/no-comments -- The brains whose platform starts them, such as Cloudflare. Ren makes no machine for these.
+export const isOnDemand = (provider: Pick<BrainProvider, "life">) => provider.life._tag === "OnDemand"
+
 // oxlint-disable-next-line ren/no-comments -- What a caller gets for a machine that it wants to use now. `since` is when the machine entered its phase.
 export type Access<Target> =
   | { readonly _tag: "Ready"; readonly target: Target }

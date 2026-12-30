@@ -179,7 +179,7 @@ describe("BrainPush (HR10, HR12)", () => {
           BrainHost.Service,
           BrainHost.Service.of({
             awake: () => Effect.succeedNone,
-            isManaged: false,
+            isManaged: () => Effect.succeed(false),
             notify: (brainId) => Queue.offer(notified, brainId).pipe(Effect.asVoid),
             target: () => Effect.die(new Error("a push reads no target")),
             access: () => Effect.die(new Error("a push never resumes a brain")),
