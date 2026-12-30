@@ -502,21 +502,33 @@ export const provider = Effect.gen(function* () {
             `https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?path=%2Fhome%2Fuser%2F.ren%2Fboot.error&username=user`,
           ).pipe(HttpClientRequest.setHeader("x-access-token", token)),
         )
-        if (file.status !== 200) return Option.none<string>()
+        if (file.status !== 200) return Option.none<MachineProvider.BootError>()
         const reason = (yield* file.text).trim()
         switch (reason) {
           case "starter":
-            return Option.some("The machine could not install its starter. Check storage and the archive checksum.")
+            return Option.some({
+              reason: "The machine could not install its starter. Check storage and the archive checksum.",
+              isRelease: true,
+            })
           case "downloads":
-            return Option.some("The machine refused its download list. Check the published release.")
+            return Option.some({
+              reason: "The machine refused its download list. Check the published release.",
+              isRelease: true,
+            })
           case "variables":
-            return Option.some("The machine did not receive its startup variables in time. Retry the start.")
+            return Option.some({
+              reason: "The machine did not receive its startup variables in time. Retry the start.",
+              isRelease: false,
+            })
           default:
-            return Option.some("The machine could not start. Check its downloads and startup log.")
+            return Option.some({
+              reason: "The machine could not start. Check its downloads and startup log.",
+              isRelease: true,
+            })
         }
       },
       Effect.timeout("5 seconds"),
-      Effect.orElseSucceed(() => Option.none<string>()),
+      Effect.orElseSucceed(() => Option.none<MachineProvider.BootError>()),
     ),
     // oxlint-disable-next-line ren/no-comments -- The image is a tag of the template's own E2B template, named by a hash of the system image and the config, so a config built before gives its image at once.
     images: {

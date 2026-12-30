@@ -40,6 +40,12 @@ export interface Labels {
   readonly spaceId: Space.ID
 }
 
+// oxlint-disable-next-line ren/no-comments -- Why a machine says that it cannot start. With `isRelease`, the release is the reason, so the next machine would fail in the same way.
+export interface BootError {
+  readonly reason: string
+  readonly isRelease: boolean
+}
+
 export type EgressTraffic =
   | { readonly _tag: "None" }
   | { readonly _tag: "All"; readonly proxy: Proxy }
@@ -226,7 +232,7 @@ export interface Definition<Config, Binding> {
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Failed>
   // oxlint-disable-next-line ren/no-comments -- Why a machine that does not answer could not start, when it says so.
-  readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<string>>
+  readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
   // oxlint-disable-next-line ren/no-comments -- Installs a new release on a hand that cannot update itself, and keeps its files. Without it, the hand is replaced.
   readonly bootstrapHand?: (
     binding: Binding,
@@ -361,7 +367,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
     ...(definition.bootstrapHand && { bootstrapHand: bound(definition.bootstrapHand) }),
     ...(bootError && {
       bootError: (value: Schema.Json) =>
-        bound(bootError)(value).pipe(Effect.orElseSucceed(() => Option.none<string>())),
+        bound(bootError)(value).pipe(Effect.orElseSucceed(() => Option.none<BootError>())),
     }),
     ...(definition.samples && { samples: bound(definition.samples) }),
     ...(definition.lost && { lost: definition.lost }),

@@ -695,6 +695,26 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
   })
 
+  const cannotStart = Effect.fnUntraced(function* (row: R, reason: string) {
+    yield* Effect.logWarning(`${noun} ${row.id} cannot start: ${reason}`)
+    yield* transition(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "CannotStart", ...resultOf(row), reason, at }),
+      { reason },
+    )
+  })
+
+  const updateFailed = Effect.fnUntraced(function* (row: R, reason: string) {
+    yield* Effect.logWarning(
+      `${noun} ${row.id} did not update (${row.failures + 1}/${MachineState.limitsMs.tries}): ${reason}`,
+    )
+    yield* transition(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "UpdateFailed", ...resultOf(row), reason, at }),
+      { reason },
+    )
+  })
+
   const targetOf = (row: R) =>
     Option.match(definition.target(row), {
       onNone: () => Effect.die(new Error(`${noun} ${row.id} is ${row.phase} and has no address`)),
@@ -708,7 +728,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const limit = downloads ? timing.download : definition.bootWithin
     if (downloads) yield* reserve(row, limit)
     const provider = yield* providerOf(row)
-    const check = definition.boot(yield* targetOf(row), limit, expected)
+    const check = Effect.map(
+      definition.boot(yield* targetOf(row), limit, expected),
+      Option.map((reason): MachineProvider.BootError => ({ reason, isRelease: false })),
+    )
     const failure = yield* provider.bootError && row.binding
       ? Effect.raceFirst(
           check,
@@ -717,7 +740,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
             .pipe(Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("5 seconds") })),
         )
       : check
-    if (Option.isSome(failure)) return yield* noAnswer(row, failure.value)
+    if (Option.isSome(failure))
+      return yield* (failure.value.isRelease ? cannotStart : noAnswer)(row, failure.value.reason)
     yield* answered(row, expected.bundles ? { bundles: expected.bundles } : {})
   })
 
@@ -833,7 +857,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const desired = yield* definition.desiredSetup(row)
     const steps = stepsInPlace(row, desired, provider)
     if (Option.isNone(steps) || !definition.updateInPlace)
-      return yield* noAnswer(row, "its template changed again, and the machine cannot update in place")
+      return yield* updateFailed(row, "its template changed again, and the machine cannot update in place")
     // oxlint-disable-next-line ren/no-comments -- Each try can spend the full download budget, then wait for the new process and wake it.
     yield* reserve(row, Duration.sum(timing.download, definition.bootWithin))
     const failure = yield* definition.updateInPlace(
@@ -842,7 +866,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       steps.value,
       runningFormat(row, provider),
     )
-    if (Option.isSome(failure)) return yield* noAnswer(row, failure.value)
+    if (Option.isSome(failure)) return yield* updateFailed(row, failure.value)
     yield* update(
       row,
       {

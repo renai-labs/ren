@@ -48,6 +48,8 @@ const events = (at: number, generation: number): ReadonlyArray<MachineState.Even
   ...(["move", "shutdown"] as const).map((reason) => ({ _tag: "StopAsked", reason, at, generation }) as const),
   { _tag: "NoAnswer", reason: "silent", at, generation, attempt: 0 },
   { _tag: "Failed", reason: "failed", at, generation, attempt: 0 },
+  { _tag: "CannotStart", reason: "checksum", at, generation, attempt: 0 },
+  { _tag: "UpdateFailed", reason: "checksum", at, generation, attempt: 0 },
   { _tag: "NoRoom", retryAfterMs: 300_000, at, generation, attempt: 0 },
 ]
 
@@ -105,6 +107,7 @@ const checkDeadlines = (state: MachineState.State, options: { movesWork: boolean
 
 // oxlint-disable-next-line ren/no-comments -- An error of the provider says nothing about a machine that Ren has, and a failed update leaves the old code on it. Its files must survive both; only its wake after them can find it silent.
 const checkKept = (state: MachineState.State, event: MachineState.Event, result: MachineState.Next) => {
+  if (event._tag === "UpdateFailed" && state.phase !== "replacing") expect(result.state.phase).not.toBe("replacing")
   const isKept =
     (state.phase === "resuming" && event._tag === "Failed") || (state.phase === "updating" && event._tag !== "Gone")
   if (!isKept || state.stopping) return
