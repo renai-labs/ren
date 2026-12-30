@@ -507,7 +507,6 @@ describe("egress (iron-proxy fork) with Ren", () => {
     () =>
       Effect.gen(function* () {
         const found = yield* setup()
-        const callers = yield* CredentialCallers.Service
         const login = `X-Ren-Login: ${found.login}:${found.password}`
         const placeholder = "Authorization: Bearer ren:STRIPE_API_KEY"
         const before = seen.length
@@ -538,13 +537,7 @@ describe("egress (iron-proxy fork) with Ren", () => {
         )
         expect(badTarget.status).toBe(400)
         const replaced = yield* setup()
-        yield* callers.issue(
-          {
-            workload: { kind: "brain", id: replaced.brainId, generation: 2 },
-            organizationId: replaced.organizationId,
-          },
-          { egressMode: "proxy" },
-        )
+        yield* Seed.updateMachine(replaced.brainId, { generation: 2 })
         expect(yield* refusedAs([`X-Ren-Login: ${replaced.login}:${replaced.password}`])).toEqual(unknown)
         expect(seen.length).toBe(before)
       }),

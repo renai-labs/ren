@@ -1,10 +1,8 @@
--- The following column additions and triggers run in this transaction. Take both locks or neither:
--- a login writer must never queue a save behind a partly locked migration.
+-- The next two migrations change machine in this transaction. Take its lock or nothing: a server's save locks a brain, its machine and then a chat, and must never wait behind a migration that waits itself.
 DO $$
 BEGIN
   FOR attempt IN 1..120 LOOP
     BEGIN
-      LOCK TABLE credential_caller IN SHARE ROW EXCLUSIVE MODE NOWAIT;
       LOCK TABLE machine IN ACCESS EXCLUSIVE MODE NOWAIT;
       IF current_setting('server_version_num')::integer >= 170000 THEN
         PERFORM set_config('transaction_timeout', '10s', true);
@@ -14,5 +12,5 @@ BEGIN
       IF attempt < 120 THEN PERFORM pg_sleep(0.5); END IF;
     END;
   END LOOP;
-  RAISE EXCEPTION 'Could not lock the machine and login tables in 120 tries';
+  RAISE EXCEPTION 'Could not lock the machine table in 120 tries';
 END $$;

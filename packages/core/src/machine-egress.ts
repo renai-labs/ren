@@ -72,9 +72,10 @@ export const layer = Layer.effect(
         ),
         Effect.orDie,
       )
+    const forget = (logins: ReadonlyArray<string>) =>
+      Effect.forEach(logins, (login) => control.invalidate({ login }), { discard: true })
     const retire = Effect.fn("MachineEgress.retire")(function* (workload: Workload.Info) {
-      const revoked = yield* callers.revoke(workload)
-      yield* Effect.forEach(revoked.logins, (login) => control.invalidate({ login }), { discard: true })
+      yield* forget((yield* callers.revoke(workload)).logins)
     })
     return Service.of({
       enabled: true,
@@ -84,7 +85,9 @@ export const layer = Layer.effect(
         const kept = yield* callers.placement(machine)
         const placement = Option.isSome(kept)
           ? kept.value
-          : yield* callers.issue(machine, { egressMode: mode === "split" && machineCan.forward ? "split" : "proxy" })
+          : yield* callers
+              .issue(machine, { egressMode: mode === "split" && machineCan.forward ? "split" : "proxy" })
+              .pipe(Effect.tap((issued) => forget(issued.replaced)))
         const login = { username: placement.username, password: placement.password }
         if (placement.egressMode === "proxy")
           return { _tag: "All", proxy: { address, ...login, ca } } satisfies MachineProvider.EgressTraffic
