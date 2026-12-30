@@ -31,6 +31,7 @@ export interface Options {
 const abilities: Machine.Abilities = [
   Machine.Ability.shell,
   Machine.Ability.files,
+  Machine.Ability.sessionFiles,
   Machine.Ability.driveCopy,
   Machine.Ability.awake,
 ]
