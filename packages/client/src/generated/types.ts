@@ -54,6 +54,16 @@ export type MachineTemplateUpdatePreview = { updated: number; replaced: number; 
 
 export type MachineProviderBrainKind = "HasOwnHand" | "NeedsHand"
 
+export type DeviceOs = "macos" | "linux"
+
+export type DeviceArch = "arm64" | "x64"
+
+export type MachineAbilities = Array<string>
+
+export type DevicePairingID = string
+
+export type DeviceCode = string
+
 export type SessionModel = { endpointId: string; modelId: string; variant?: string }
 
 export type ModelTypesModelRef = { providerId: string; modelId: string }
@@ -699,6 +709,18 @@ export type SessionHandChoice =
   | { placement: "device"; deviceId: DeviceID }
   | { placement: "none" }
 
+export type DeviceClaimed =
+  | { status: "waiting" }
+  | { status: "denied" | "expired" }
+  | {
+      status: "approved"
+      deviceId: DeviceID
+      deviceToken: string
+      deviceName: string
+      organizationName: string
+      approvedBy: string
+    }
+
 export type SpaceCompute = { isPending: boolean; shutdown: "running" | null; lastShutdown: SpaceShutdownReport | null }
 
 export type SpaceMemberActive = {
@@ -777,6 +799,46 @@ export type MachineProviderInfo = {
   life: "Managed" | "OnDemand" | "Connected"
   brain: MachineProviderBrainKind | null
   isHand: boolean
+}
+
+export type DeviceInfo = {
+  id: DeviceID
+  organizationId: AuthOrganizationID
+  ownerUserId: AuthUserID
+  ownerName: string
+  name: string
+  os: DeviceOs
+  arch: DeviceArch
+  abilities: MachineAbilities
+  executorVersion: string | null
+  browsers: Array<string>
+  isOnline: boolean
+  offlineSince: string | null
+  chats: number
+  spaceIds: Array<SpaceID>
+  keepsCheckpoints: boolean
+  letsAgentsMove: boolean
+  isRelayBehind: boolean
+  createdAt: string
+  archivedAt: string | null
+}
+
+export type DevicePairingRequest = {
+  id: DevicePairingID
+  code: DeviceCode
+  name: string
+  os: DeviceOs
+  arch: DeviceArch
+  address: string | null
+  expiresAt: string
+}
+
+export type DevicePairing = {
+  id: DevicePairingID
+  code: DeviceCode
+  secret: string
+  approveUrl: string
+  expiresAt: string
 }
 
 export type ModelTypesDefaults = {
@@ -1538,6 +1600,14 @@ export type InfraMachineDeclaration = {
 }
 
 export type MachineProviderInfos = Array<MachineProviderInfo>
+
+export type DevicePage = {
+  items: Array<DeviceInfo>
+  page: number
+  pageSize: number
+  total: number
+  canConnect: boolean
+}
 
 export type PermissionRuleList = Array<PermissionRule>
 
@@ -2421,6 +2491,14 @@ export type UnavailableError = {
 export const isUnavailableError = (value: unknown): value is UnavailableError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "UnavailableError"
 
+export type TooManyRequestsError = {
+  readonly _tag: "TooManyRequestsError"
+  readonly message: string
+  readonly retryAfterMs: number
+}
+export const isTooManyRequestsError = (value: unknown): value is TooManyRequestsError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TooManyRequestsError"
+
 export type TooLargeError = { readonly _tag: "TooLargeError"; readonly message: string }
 export const isTooLargeError = (value: unknown): value is TooLargeError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TooLargeError"
@@ -3269,6 +3347,86 @@ export type MachineTemplatePreviewUpdateOutput = MachineTemplateUpdatePreview
 export type MachineProviderListOutput = MachineProviderInfos
 
 export type MachineProviderBrainsOutput = MachineProviderInfos
+
+export type DeviceListInput = {
+  readonly owned?: { readonly owned?: boolean | undefined; readonly page: number; readonly pageSize: number }["owned"]
+  readonly page: { readonly owned?: boolean | undefined; readonly page: number; readonly pageSize: number }["page"]
+  readonly pageSize: {
+    readonly owned?: boolean | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["pageSize"]
+}
+
+export type DeviceListOutput = DevicePage
+
+export type DeviceGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+
+export type DeviceGetOutput = DeviceInfo
+
+export type DeviceUpdateInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly name?: {
+    readonly name?: string | undefined
+    readonly spaceIds?: ReadonlyArray<string> | undefined
+    readonly keepsCheckpoints?: boolean | undefined
+    readonly letsAgentsMove?: boolean | undefined
+  }["name"]
+  readonly spaceIds?: {
+    readonly name?: string | undefined
+    readonly spaceIds?: ReadonlyArray<string> | undefined
+    readonly keepsCheckpoints?: boolean | undefined
+    readonly letsAgentsMove?: boolean | undefined
+  }["spaceIds"]
+  readonly keepsCheckpoints?: {
+    readonly name?: string | undefined
+    readonly spaceIds?: ReadonlyArray<string> | undefined
+    readonly keepsCheckpoints?: boolean | undefined
+    readonly letsAgentsMove?: boolean | undefined
+  }["keepsCheckpoints"]
+  readonly letsAgentsMove?: {
+    readonly name?: string | undefined
+    readonly spaceIds?: ReadonlyArray<string> | undefined
+    readonly keepsCheckpoints?: boolean | undefined
+    readonly letsAgentsMove?: boolean | undefined
+  }["letsAgentsMove"]
+}
+
+export type DeviceUpdateOutput = DeviceInfo
+
+export type DeviceArchiveInput = { readonly id: { readonly id: string }["id"] }
+
+export type DeviceArchiveOutput = DeviceInfo
+
+export type DevicePairingFindInput = { readonly code: { readonly code: string }["code"] }
+
+export type DevicePairingFindOutput = DevicePairingRequest
+
+export type DevicePairingApproveInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly isOwnComputer: { readonly isOwnComputer: true }["isOwnComputer"]
+}
+
+export type DevicePairingApproveOutput = DeviceInfo
+
+export type DevicePairingDenyInput = { readonly id: { readonly id: string }["id"] }
+
+export type DevicePairingDenyOutput = void
+
+export type DevicePairingStartStartInput = {
+  readonly name: { readonly name: string; readonly os: "macos" | "linux"; readonly arch: "arm64" | "x64" }["name"]
+  readonly os: { readonly name: string; readonly os: "macos" | "linux"; readonly arch: "arm64" | "x64" }["os"]
+  readonly arch: { readonly name: string; readonly os: "macos" | "linux"; readonly arch: "arm64" | "x64" }["arch"]
+}
+
+export type DevicePairingStartStartOutput = DevicePairing
+
+export type DevicePairingStartClaimInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly secret: { readonly secret: string }["secret"]
+}
+
+export type DevicePairingStartClaimOutput = DeviceClaimed
 
 export type SpaceSettingsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
 

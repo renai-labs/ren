@@ -17,6 +17,7 @@ import { AuthDatabase } from "@ren/db/auth-database"
 import { type AuthenticatedSession } from "@ren/protocol/middleware/authentication"
 import { Auth } from "@ren/schema/auth"
 import { Environment } from "@ren/util/environment"
+import { getIP } from "better-auth/api"
 import { verifyJwsAccessToken } from "better-auth/oauth2"
 import { Cause, Config, Context, Effect, FiberSet, Layer, Option, Redacted, Schema } from "effect"
 import { BetterAuth } from "./better-auth.js"
@@ -34,6 +35,8 @@ interface Interface {
     readonly userId: Auth.UserID
     readonly organizationId: Auth.OrganizationID
   }) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- The network address of a request behind TRUSTED_PROXIES. None when the headers do not say it for sure.
+  readonly addressOf: (headers: Headers) => Option.Option<string>
   readonly mcpChallenge: string
   readonly getActiveMembership: (
     session: AuthenticatedSession,
@@ -255,6 +258,7 @@ export const layer = Layer.effect(
       }) {
         yield* Effect.promise(() => auth.api.addMember({ body: { ...input, role: "member" } }))
       }),
+      addressOf: (headers) => Option.fromNullishOr(getIP(headers, auth.options)),
       mcpChallenge: `Bearer resource_metadata="${new URL(`/.well-known/oauth-protected-resource${mcpPath}`, config.baseURL).href}", scope="${BetterAuth.mcpScope}"`,
       getActiveMembership: Effect.fn("Auth.getActiveMembership")(function* (
         session: AuthenticatedSession,

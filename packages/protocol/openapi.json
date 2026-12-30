@@ -2660,6 +2660,689 @@
         "summary": "List brain providers"
       }
     },
+    "/devices": {
+      "get": {
+        "tags": ["device"],
+        "operationId": "device.list",
+        "parameters": [
+          {
+            "name": "owned",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["true", "false"]
+                }
+              ],
+              "description": "Only the caller’s own devices."
+            },
+            "required": false
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device.Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Page"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return one page of the devices that the caller can see.",
+        "summary": "List devices"
+      }
+    },
+    "/devices/{idOrSlug}": {
+      "get": {
+        "tags": ["device"],
+        "operationId": "device.get",
+        "parameters": [
+          {
+            "name": "idOrSlug",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "description": "The device’s ID."
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Info"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return one device by ID.",
+        "summary": "Get device"
+      }
+    },
+    "/devices/{id}": {
+      "patch": {
+        "tags": ["device"],
+        "operationId": "device.update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Device.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Change one device.",
+        "summary": "Update device",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Device.UpdateInput"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": ["device"],
+        "operationId": "device.archive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Device.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Info"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Archive one device and return it. Archiving an archived device returns it unchanged.",
+        "summary": "Archive device"
+      }
+    },
+    "/device-pairings/find": {
+      "post": {
+        "tags": ["devicePairing"],
+        "operationId": "devicePairing.find",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the approval page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.PairingRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return the computer that waits with this code. A person can try 10 codes a minute. A code that was used or has expired is not found.",
+        "summary": "Find a device pairing by its code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Device.FindPairingInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/device-pairings/{id}/approve": {
+      "post": {
+        "tags": ["devicePairing"],
+        "operationId": "devicePairing.approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Device.PairingID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Connect the computer to the active organization as the caller’s device. Only the caller’s personal space can use it at first. Needs a session in the browser: an access token cannot approve.",
+        "summary": "Approve a device pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Device.ApproveInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/device-pairings/{id}/deny": {
+      "post": {
+        "tags": ["devicePairing"],
+        "operationId": "devicePairing.deny",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Device.PairingID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "End a pairing that waits. Its terminal stops.",
+        "summary": "Deny a device pairing"
+      }
+    },
+    "/device-pairings": {
+      "post": {
+        "tags": ["devicePairingStart"],
+        "operationId": "devicePairingStart.start",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Device.Pairing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Pairing"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return a code that a signed-in person approves in the browser within 10 minutes. Nobody is signed in here, so one network address can start 10 pairings a minute. `NotFoundError` on a Ren that does not connect devices.",
+        "summary": "Start a device pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Device.StartPairingInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/device-pairings/{id}/claim": {
+      "post": {
+        "tags": ["devicePairingStart"],
+        "operationId": "devicePairingStart.claim",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Device.PairingID"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Device.Claimed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Claimed"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "TooManyRequestsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooManyRequestsErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "The terminal calls it every 2 seconds with its secret. After the approval each call returns a new device token and ends the one before it, so a lost answer costs nothing.",
+        "summary": "Ask for the result of a device pairing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string"
+                  }
+                },
+                "required": ["secret"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/space-settings/{idOrSlug}": {
       "get": {
         "tags": ["space-settings"],
@@ -22017,9 +22700,386 @@
         "required": ["name", "op", "value"],
         "additionalProperties": false
       },
+      "Device.ApproveInput": {
+        "type": "object",
+        "properties": {
+          "isOwnComputer": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "The tick “This code is on a computer that I am setting up right now”. Ren refuses the call without it."
+          }
+        },
+        "required": ["isOwnComputer"],
+        "additionalProperties": false
+      },
+      "Device.Arch": {
+        "type": "string",
+        "enum": ["arm64", "x64"]
+      },
+      "Device.Claimed": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["waiting"]
+              }
+            },
+            "required": ["status"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["denied", "expired"]
+              }
+            },
+            "required": ["status"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["approved"]
+              },
+              "deviceId": {
+                "$ref": "#/components/schemas/Device.ID"
+              },
+              "deviceToken": {
+                "type": "string"
+              },
+              "deviceName": {
+                "type": "string"
+              },
+              "organizationName": {
+                "type": "string"
+              },
+              "approvedBy": {
+                "type": "string"
+              }
+            },
+            "required": ["status", "deviceId", "deviceToken", "deviceName", "organizationName", "approvedBy"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "Device.Code": {
+        "type": "string",
+        "pattern": "^[A-HJ-NP-Z]{4}-[2-9]{4}$",
+        "description": "The short code of a pairing, such as KTRW-2948. It is valid for 10 minutes."
+      },
+      "Device.FindPairingInput": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Device.Code"
+          }
+        },
+        "required": ["code"],
+        "additionalProperties": false,
+        "description": "The code is in the body, because servers and browsers keep the URLs of requests."
+      },
       "Device.ID": {
         "type": "string",
         "pattern": "^dev_"
+      },
+      "Device.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Device.ID"
+          },
+          "organizationId": {
+            "$ref": "#/components/schemas/Auth.OrganizationID"
+          },
+          "ownerUserId": {
+            "$ref": "#/components/schemas/Auth.UserID"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "os": {
+            "$ref": "#/components/schemas/Device.Os"
+          },
+          "arch": {
+            "$ref": "#/components/schemas/Device.Arch"
+          },
+          "abilities": {
+            "$ref": "#/components/schemas/Machine.Abilities"
+          },
+          "executorVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "browsers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The browsers that are connected to browse, such as Chrome."
+          },
+          "isOnline": {
+            "type": "boolean"
+          },
+          "offlineSince": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chats": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many chats use it now."
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Space.ID"
+            },
+            "description": "For a caller who is not the owner: only the caller’s spaces."
+          },
+          "keepsCheckpoints": {
+            "type": "boolean"
+          },
+          "letsAgentsMove": {
+            "type": "boolean"
+          },
+          "isRelayBehind": {
+            "type": "boolean",
+            "description": "Ren could not tell the relay about a removal yet, and tries again. The owner sees an error until then."
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the owner removed it."
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "ownerUserId",
+          "ownerName",
+          "name",
+          "os",
+          "arch",
+          "abilities",
+          "executorVersion",
+          "browsers",
+          "isOnline",
+          "offlineSince",
+          "chats",
+          "spaceIds",
+          "keepsCheckpoints",
+          "letsAgentsMove",
+          "isRelayBehind",
+          "createdAt",
+          "archivedAt"
+        ],
+        "additionalProperties": false
+      },
+      "Device.Os": {
+        "type": "string",
+        "enum": ["macos", "linux"]
+      },
+      "Device.Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device.Info"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "canConnect": {
+            "type": "boolean",
+            "description": "False on a Ren that has no relay for devices, so nobody can connect one."
+          }
+        },
+        "required": ["items", "page", "pageSize", "total", "canConnect"],
+        "additionalProperties": false
+      },
+      "Device.Pairing": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Device.PairingID"
+          },
+          "code": {
+            "$ref": "#/components/schemas/Device.Code"
+          },
+          "secret": {
+            "type": "string",
+            "description": "Only this terminal has it. It asks for the device token with it."
+          },
+          "approveUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "code", "secret", "approveUrl", "expiresAt"],
+        "additionalProperties": false
+      },
+      "Device.PairingID": {
+        "type": "string",
+        "pattern": "^dpr_"
+      },
+      "Device.PairingRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Device.PairingID"
+          },
+          "code": {
+            "$ref": "#/components/schemas/Device.Code"
+          },
+          "name": {
+            "type": "string"
+          },
+          "os": {
+            "$ref": "#/components/schemas/Device.Os"
+          },
+          "arch": {
+            "$ref": "#/components/schemas/Device.Arch"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The network address of the terminal that asks. Null when Ren cannot tell it."
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "code", "name", "os", "arch", "address", "expiresAt"],
+        "additionalProperties": false,
+        "description": "What the approval page shows."
+      },
+      "Device.StartPairingInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "os": {
+            "$ref": "#/components/schemas/Device.Os"
+          },
+          "arch": {
+            "$ref": "#/components/schemas/Device.Arch"
+          }
+        },
+        "required": ["name", "os", "arch"],
+        "additionalProperties": false
+      },
+      "Device.UpdateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spaceIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Space.ID"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All spaces that can use it. It replaces the list."
+          },
+          "keepsCheckpoints": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "letsAgentsMove": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Drive.Disposition": {
         "type": "string",
@@ -24601,6 +25661,13 @@
         "required": ["_tag", "key", "percent", "resetsAt", "seat", "providerName", "window", "title"],
         "additionalProperties": false,
         "description": "One window of the seat that served the chat’s last seat call."
+      },
+      "Machine.Abilities": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What the executor can do. A program ignores a name that it does not know."
       },
       "MachineProvider.BrainKind": {
         "type": "string",
@@ -35162,6 +36229,26 @@
         "required": ["_tag", "message"],
         "additionalProperties": false
       },
+      "TooManyRequestsErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TooManyRequestsError"]
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryAfterMs": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Ask again after this many milliseconds."
+          }
+        },
+        "required": ["_tag", "message", "retryAfterMs"],
+        "additionalProperties": false
+      },
       "UnauthorizedErrorEncoded": {
         "type": "object",
         "properties": {
@@ -36787,6 +37874,15 @@
     },
     {
       "name": "machineProvider"
+    },
+    {
+      "name": "device"
+    },
+    {
+      "name": "devicePairing"
+    },
+    {
+      "name": "devicePairingStart"
     },
     {
       "name": "space-settings"

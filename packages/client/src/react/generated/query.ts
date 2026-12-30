@@ -32,6 +32,15 @@ import type {
   MachineTemplateRetryBuildInput,
   MachineTemplateAffectedSpacesInput,
   MachineTemplatePreviewUpdateInput,
+  DeviceListInput,
+  DeviceGetInput,
+  DeviceUpdateInput,
+  DeviceArchiveInput,
+  DevicePairingFindInput,
+  DevicePairingApproveInput,
+  DevicePairingDenyInput,
+  DevicePairingStartStartInput,
+  DevicePairingStartClaimInput,
   SpaceSettingsGetInput,
   SpaceSettingsUpdateInput,
   OrganizationSettingsGetInput,
@@ -542,6 +551,86 @@ export function make(client: ReturnType<typeof Ren.make>) {
           queryOptions({
             queryKey: ["machineProvider", "brains"] as const,
             queryFn: (context) => client["machineProvider"]["brains"]({ signal: context.signal }),
+          }),
+      },
+    },
+    device: {
+      list: {
+        queryKey: (input?: DeviceListInput) =>
+          input === undefined ? (["device", "list"] as const) : (["device", "list", input] as const),
+        queryOptions: (input: DeviceListInput) =>
+          queryOptions({
+            queryKey: ["device", "list", input] as const,
+            queryFn: (context) => client["device"]["list"](input, { signal: context.signal }),
+          }),
+      },
+      get: {
+        queryKey: (input?: DeviceGetInput) =>
+          input === undefined ? (["device", "get"] as const) : (["device", "get", input] as const),
+        queryOptions: (input: DeviceGetInput) =>
+          queryOptions({
+            queryKey: ["device", "get", input] as const,
+            queryFn: (context) => client["device"]["get"](input, { signal: context.signal }),
+          }),
+      },
+      update: {
+        mutationKey: () => ["device", "update"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["device", "update"] as const,
+            mutationFn: (input: DeviceUpdateInput) => client["device"]["update"](input),
+          }),
+      },
+      archive: {
+        mutationKey: () => ["device", "archive"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["device", "archive"] as const,
+            mutationFn: (input: DeviceArchiveInput) => client["device"]["archive"](input),
+          }),
+      },
+    },
+    devicePairing: {
+      find: {
+        mutationKey: () => ["devicePairing", "find"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["devicePairing", "find"] as const,
+            mutationFn: (input: DevicePairingFindInput) => client["devicePairing"]["find"](input),
+          }),
+      },
+      approve: {
+        mutationKey: () => ["devicePairing", "approve"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["devicePairing", "approve"] as const,
+            mutationFn: (input: DevicePairingApproveInput) => client["devicePairing"]["approve"](input),
+          }),
+      },
+      deny: {
+        mutationKey: () => ["devicePairing", "deny"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["devicePairing", "deny"] as const,
+            mutationFn: (input: DevicePairingDenyInput) => client["devicePairing"]["deny"](input),
+          }),
+      },
+    },
+    devicePairingStart: {
+      start: {
+        mutationKey: () => ["devicePairingStart", "start"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["devicePairingStart", "start"] as const,
+            mutationFn: (input: DevicePairingStartStartInput) => client["devicePairingStart"]["start"](input),
+          }),
+      },
+      claim: {
+        mutationKey: () => ["devicePairingStart", "claim"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["devicePairingStart", "claim"] as const,
+            mutationFn: (input: DevicePairingStartClaimInput) => client["devicePairingStart"]["claim"](input),
           }),
       },
     },

@@ -15,6 +15,8 @@ import { CredentialGroup } from "./groups/credential.js"
 import { CredentialConnectGroup } from "./groups/credential-connect.js"
 import { OAuthAppGroup } from "./groups/oauth-app.js"
 import { OAuthSessionGroup } from "./groups/oauth-session.js"
+import { DeviceGroup } from "./groups/device.js"
+import { DevicePairingGroup, DevicePairingStartGroup } from "./groups/device-pairing.js"
 import { DriveGroup } from "./groups/drive.js"
 import { FeedbackGroup } from "./groups/feedback.js"
 import { FilesGroup } from "./groups/files.js"
@@ -64,6 +66,9 @@ export const Api = HttpApi.make("server")
   .add(MachineTemplateGroup)
   .add(MachineTemplatePreviewGroup)
   .add(MachineProviderGroup)
+  .add(DeviceGroup)
+  .add(DevicePairingGroup)
+  .add(DevicePairingStartGroup)
   .add(SpaceSettingsGroup)
   .add(OrganizationSettingsGroup)
   .add(MemoryGroup)

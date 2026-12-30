@@ -67,6 +67,24 @@ import type {
   MachineTemplatePreviewUpdateOutput,
   MachineProviderListOutput,
   MachineProviderBrainsOutput,
+  DeviceListInput,
+  DeviceListOutput,
+  DeviceGetInput,
+  DeviceGetOutput,
+  DeviceUpdateInput,
+  DeviceUpdateOutput,
+  DeviceArchiveInput,
+  DeviceArchiveOutput,
+  DevicePairingFindInput,
+  DevicePairingFindOutput,
+  DevicePairingApproveInput,
+  DevicePairingApproveOutput,
+  DevicePairingDenyInput,
+  DevicePairingDenyOutput,
+  DevicePairingStartStartInput,
+  DevicePairingStartStartOutput,
+  DevicePairingStartClaimInput,
+  DevicePairingStartClaimOutput,
   SpaceSettingsGetInput,
   SpaceSettingsGetOutput,
   SpaceSettingsUpdateInput,
@@ -961,6 +979,122 @@ export function make(options: ClientOptions) {
       brains: (requestOptions?: RequestOptions) =>
         request<MachineProviderBrainsOutput>(
           { method: "GET", path: `/brain-providers`, successStatus: 200, declaredStatuses: [401, 403], empty: false },
+          requestOptions,
+        ),
+    },
+    device: {
+      list: (input: DeviceListInput, requestOptions?: RequestOptions) =>
+        request<DeviceListOutput>(
+          {
+            method: "GET",
+            path: `/devices`,
+            query: { owned: input["owned"], page: input["page"], pageSize: input["pageSize"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      get: (input: DeviceGetInput, requestOptions?: RequestOptions) =>
+        request<DeviceGetOutput>(
+          {
+            method: "GET",
+            path: `/devices/${encodeURIComponent(input.idOrSlug)}`,
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      update: (input: DeviceUpdateInput, requestOptions?: RequestOptions) =>
+        request<DeviceUpdateOutput>(
+          {
+            method: "PATCH",
+            path: `/devices/${encodeURIComponent(input.id)}`,
+            body: {
+              name: input["name"],
+              spaceIds: input["spaceIds"],
+              keepsCheckpoints: input["keepsCheckpoints"],
+              letsAgentsMove: input["letsAgentsMove"],
+            },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      archive: (input: DeviceArchiveInput, requestOptions?: RequestOptions) =>
+        request<DeviceArchiveOutput>(
+          {
+            method: "DELETE",
+            path: `/devices/${encodeURIComponent(input.id)}`,
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    devicePairing: {
+      find: (input: DevicePairingFindInput, requestOptions?: RequestOptions) =>
+        request<DevicePairingFindOutput>(
+          {
+            method: "POST",
+            path: `/device-pairings/find`,
+            body: { code: input["code"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404, 429],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      approve: (input: DevicePairingApproveInput, requestOptions?: RequestOptions) =>
+        request<DevicePairingApproveOutput>(
+          {
+            method: "POST",
+            path: `/device-pairings/${encodeURIComponent(input.id)}/approve`,
+            body: { isOwnComputer: input["isOwnComputer"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      deny: (input: DevicePairingDenyInput, requestOptions?: RequestOptions) =>
+        request<DevicePairingDenyOutput>(
+          {
+            method: "POST",
+            path: `/device-pairings/${encodeURIComponent(input.id)}/deny`,
+            successStatus: 204,
+            declaredStatuses: [401, 403, 404],
+            empty: true,
+          },
+          requestOptions,
+        ),
+    },
+    devicePairingStart: {
+      start: (input: DevicePairingStartStartInput, requestOptions?: RequestOptions) =>
+        request<DevicePairingStartStartOutput>(
+          {
+            method: "POST",
+            path: `/device-pairings`,
+            body: { name: input["name"], os: input["os"], arch: input["arch"] },
+            successStatus: 200,
+            declaredStatuses: [404, 429],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      claim: (input: DevicePairingStartClaimInput, requestOptions?: RequestOptions) =>
+        request<DevicePairingStartClaimOutput>(
+          {
+            method: "POST",
+            path: `/device-pairings/${encodeURIComponent(input.id)}/claim`,
+            body: { secret: input["secret"] },
+            successStatus: 200,
+            declaredStatuses: [404, 429],
+            empty: false,
+          },
           requestOptions,
         ),
     },
