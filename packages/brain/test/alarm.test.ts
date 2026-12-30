@@ -421,6 +421,20 @@ it.effect("a brain that Ren retired stops its turns, starts none, and does not o
   }),
 )
 
+it.effect("a check-up leaves the running turns of a brain that stops to the stop, which names them", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ active: true })]
+    yield* brain.checkUp
+    yield* brain.fence.close("moving")
+    yield* brain.checkUp
+    expect(brain.events).not.toContain("interrupt")
+    yield* brain.fence.retire("moved")
+    yield* brain.checkUp
+    expect(brain.events).toContain("interrupt")
+  }),
+)
+
 it.effect("retirement releases the boot holder after interrupting its turns and closes the harness", () =>
   Effect.gen(function* () {
     const brain = yield* setup
