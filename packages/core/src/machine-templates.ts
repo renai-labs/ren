@@ -126,7 +126,8 @@ export const layer = Layer.effect(
       })
     })
 
-    const buildOf = (provider: MachineProvider.ID) => Option.flatMap(registry.get(provider), (found) => found.images)
+    const buildOf = (provider: MachineProvider.ID) =>
+      Option.flatMap(registry.get(provider), (found) => Option.fromUndefinedOr(found.images))
 
     // oxlint-disable-next-line ren/no-comments -- A build's end counts only while the template still has the config it built; otherwise Ren forgets the build, and the newest config builds next.
     const finish = Effect.fnUntraced(function* (
@@ -171,7 +172,7 @@ export const layer = Layer.effect(
         return
       }
       if (state._tag === "Ready") {
-        const system = Option.flatMap(registry.get(row.provider), (found) => Option.fromNullishOr(found.systemImage))
+        const system = Option.flatMap(registry.get(row.provider), (found) => Option.fromUndefinedOr(found.systemImage))
         if ("system" in state && state.system !== Option.getOrNull(system))
           return yield* finish(row, version, { build_status: "queued" })
         yield* finish(row, version, {
@@ -200,7 +201,7 @@ export const layer = Layer.effect(
         return
       }
       const started = yield* builder.value
-        .start({ environmentTemplateId: row.id, config: row.config })
+        .start({ machineTemplateId: row.id, config: row.config })
         .pipe(Effect.catch((error) => Effect.succeed({ _tag: "Failed", reason: error.message } as const)))
       yield* record(row, row.config_version, started)
     })
@@ -208,9 +209,9 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- A template whose image was built on another system image than its provider's builds again, as after a save; its machines move to it by a replace at their wake. At start every such template; after that only ready ones, because in a rolling deploy the older Ren can still mark a template ready on its own system image.
     const queueStale = (options: { readonly readyOnly: boolean }) =>
       Effect.forEach(
-        registry.providers.filter((provider) => Option.isSome(provider.images)),
+        registry.providers.filter((provider) => Boolean(provider.images)),
         (provider) => {
-          const system = provider.systemImage
+          const system = provider.systemImage ?? null
           return database.db
             .update(table)
             .set({ build_status: "queued", config_version: sql`${table.config_version} + 1` })
@@ -293,13 +294,13 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
       yield* Option.match(registry.get(provider), {
         onNone: () => Effect.void,
-        onSome: (found) =>
+        onSome: ({ life }) =>
           Effect.forEach(
             bound.flatMap((machine) =>
               Predicate.isNotNull(machine.binding) ? [{ id: machine.id, binding: machine.binding }] : [],
             ),
             (machine) =>
-              found.destroy(machine.binding).pipe(
+              (life._tag === "Managed" ? life.destroy(machine.binding) : Effect.void).pipe(
                 Effect.andThen(
                   database.db
                     .delete(machines)

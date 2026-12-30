@@ -20,38 +20,45 @@ const provider = Effect.gen(function* () {
     id: providerId,
     title: "Chaos",
     description: "The chaos lane’s containers, behind its fault proxies.",
-    canEgress: false,
+    egress: [],
     canMount: false,
     config: Schema.Struct({ environmentTemplateId: MachineTemplate.ID }),
     binding: Schema.Struct({ environmentTemplateId: MachineTemplate.ID, generation: Schema.Int }),
-    create: (input) =>
-      Effect.flatMap(read, (file) => {
-        const entry = file[input.config.environmentTemplateId]
-        return entry
-          ? Effect.succeed({
-              binding: { environmentTemplateId: input.config.environmentTemplateId, generation: entry.generation },
-              url: entry.url,
-            })
-          : Effect.fail(
-              new MachineProvider.Failed({ message: `No chaos container of ${input.config.environmentTemplateId}` }),
-            )
-      }),
-    status: (binding) =>
-      Effect.map(read, (file) =>
-        file[binding.environmentTemplateId]?.generation === binding.generation ? "running" : "gone",
-      ),
-    resume: (binding) =>
-      Effect.flatMap(read, (file) => {
-        const entry = file[binding.environmentTemplateId]
-        return entry && entry.generation === binding.generation
-          ? Effect.succeed({ url: entry.url })
-          : Effect.fail(
-              new MachineProvider.Gone({
-                message: `The chaos container of ${binding.environmentTemplateId} was replaced`,
-              }),
-            )
-      }),
-    destroy: () => Effect.void,
+    hand: { root: yield* Config.String("ENVIRONMENT_DIRECTORY").pipe(Config.withDefault("/workspace")), hosts: [] },
+    life: {
+      _tag: "Managed",
+      create: (input) =>
+        Effect.flatMap(read, (file) => {
+          const entry = file[input.config.environmentTemplateId]
+          return entry
+            ? Effect.succeed({
+                binding: { environmentTemplateId: input.config.environmentTemplateId, generation: entry.generation },
+                url: entry.url,
+              })
+            : Effect.fail(
+                new MachineProvider.Failed({ message: `No chaos container of ${input.config.environmentTemplateId}` }),
+              )
+        }),
+      resume: (binding) =>
+        Effect.flatMap(read, (file) => {
+          const entry = file[binding.environmentTemplateId]
+          return entry && entry.generation === binding.generation
+            ? Effect.succeed({ url: entry.url })
+            : Effect.fail(
+                new MachineProvider.Gone({
+                  message: `The chaos container of ${binding.environmentTemplateId} was replaced`,
+                }),
+              )
+        }),
+      destroy: () => Effect.void,
+      status: (binding) =>
+        Effect.map(read, (file) =>
+          file[binding.environmentTemplateId]?.generation === binding.generation
+            ? ("running" as const)
+            : ("gone" as const),
+        ),
+      list: Effect.succeed([]),
+    },
   })
 })
 

@@ -2,6 +2,7 @@ export * as Host from "./host.js"
 
 import { HandProvider } from "../../src/hand-provider.js"
 import { BrainProvider } from "../../src/brain-provider.js"
+import { MachineProvider } from "../../src/machine-provider.js"
 import { BunCrypto } from "@effect/platform-bun"
 import { Shared, TestToken, Wrangler } from "@ren/brain/testing"
 import { TestHand } from "@ren/executor/testing"
@@ -260,10 +261,10 @@ const serveSynced = (port: number) =>
 
 export const destroyBrains = Layer.effectDiscard(
   Effect.gen(function* () {
-    const provider = yield* BrainProvider.first
+    const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
     yield* Effect.addFinalizer(() =>
-      provider.list.pipe(
-        Effect.flatMap((all) => Effect.forEach(all, (each) => provider.destroy(each.binding).pipe(Effect.ignore))),
+      provider.life.list.pipe(
+        Effect.flatMap((all) => Effect.forEach(all, (each) => provider.life.destroy(each.binding).pipe(Effect.ignore))),
         Effect.ignore,
       ),
     )
@@ -369,8 +370,8 @@ const LocalBinding = Schema.Struct({ pid: Schema.Int, home: Schema.String })
 
 // oxlint-disable-next-line ren/no-comments -- Stops a local brain, changes its disk while no brain process runs, and lets the restart loop boot it again.
 export const restart = Effect.fnUntraced(function* (brainId: Brain.ID, change: (home: string) => Promise<unknown>) {
-  const provider = yield* BrainProvider.first
-  const found = (yield* provider.list.pipe(Effect.orDie)).find((each) => each.id === brainId)
+  const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+  const found = (yield* provider.life.list.pipe(Effect.orDie)).find((each) => each.id === brainId)
   if (!found) return yield* Effect.die(new Error(`Brain ${brainId} has no sandbox`))
   const binding = Schema.decodeUnknownSync(LocalBinding)(found.binding)
   const brains = () =>

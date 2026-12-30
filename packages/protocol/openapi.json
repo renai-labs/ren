@@ -21852,9 +21852,39 @@
           "canColocate": {
             "type": "boolean",
             "description": "Its machines can run a brain and its tools on one machine: its templates can be co-located hands."
+          },
+          "life": {
+            "type": "string",
+            "enum": ["Managed", "OnDemand", "Connected"],
+            "description": "Managed: Ren makes and destroys its machines. OnDemand: its platform starts them. Connected: a person does."
+          },
+          "brain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineProvider.BrainKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: its machines cannot run a brain."
+          },
+          "isHand": {
+            "type": "boolean",
+            "description": "Its machines can be a separate hand."
           }
         },
-        "required": ["id", "title", "description", "configSchema", "canLimitHosts", "canColocate"],
+        "required": [
+          "id",
+          "title",
+          "description",
+          "configSchema",
+          "canLimitHosts",
+          "canColocate",
+          "life",
+          "brain",
+          "isHand"
+        ],
         "additionalProperties": false
       },
       "EnvironmentProvider.Infos": {
@@ -24629,6 +24659,11 @@
         "required": ["_tag", "key", "percent", "resetsAt", "seat", "providerName", "window", "title"],
         "additionalProperties": false,
         "description": "One window of the seat that served the chat’s last seat call."
+      },
+      "MachineProvider.BrainKind": {
+        "type": "string",
+        "enum": ["HasOwnHand", "NeedsHand"],
+        "description": "HasOwnHand: a machine that runs a brain can run its tools too. NeedsHand: the brain needs a separate hand."
       },
       "Mcp.Auth": {
         "anyOf": [

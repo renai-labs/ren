@@ -44,6 +44,7 @@ import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BrainProvider } from "@ren/core/brain-provider"
+import { MachineProvider } from "@ren/core/machine-provider"
 import { E2BSandbox } from "@ren/core/machine-provider/e2b"
 import { Sandbox } from "e2b"
 import { EgressRoutes } from "../src/egress.js"
@@ -892,9 +893,13 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
           (started) => Effect.promise(started.stop),
         )
         const live = Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch)
-        const provider = yield* BrainProvider.first.pipe(Effect.provide(e2bProvider), live)
+        const provider = yield* BrainProvider.first.pipe(
+          Effect.flatMap(MachineProvider.managed),
+          Effect.provide(e2bProvider),
+          live,
+        )
         const created = yield* Effect.acquireRelease(
-          provider
+          provider.life
             .create({
               labels: { kind: "brain", id: found.brainId, generation: 1, ...found },
               config: {},
@@ -909,7 +914,7 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
               },
             })
             .pipe(live, Effect.orDie),
-          (made) => provider.destroy(made.binding).pipe(live, Effect.ignore),
+          (made) => provider.life.destroy(made.binding).pipe(live, Effect.ignore),
         )
         const sandboxId = Schema.decodeUnknownSync(Schema.Struct({ sandboxId: Schema.String }))(
           created.binding,
