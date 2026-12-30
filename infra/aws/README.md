@@ -73,11 +73,11 @@ Writers create archives with a single `PutObject` and `If-None-Match: *`. Multip
 
 ## Secrets
 
-| Secret          | Keys                                                                                                                                                                                                                           |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `<name>/server` | Each key in `server_secret_keys`. PEM values (`EGRESS_*`, `NODE_EXTRA_CA_CERTS`) become files at start                                                                                                                         |
-| `<name>/egress` | `ca_cert`, `cert`, `key` (mTLS with the server), `mitm_ca_cert`, `mitm_ca_key` (the sandbox CA); optional `passthrough_hosts`, a JSON array of host names whose tunnels the egress does not decrypt                            |
-| `<name>/deploy` | `E2B_API_KEY`, for the template build; `POSTHOG_CLI_API_KEY`, for the app's source maps (optional); for a relay on Cloudflare, `CLOUDFLARE_API_TOKEN` and `HAND_PUBLIC_KEYS` (see [Relay on Cloudflare](#relay-on-cloudflare)) |
+| Secret          | Keys                                                                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<name>/server` | Each key in `server_secret_keys`. PEM values (`EGRESS_*`, `NODE_EXTRA_CA_CERTS`) become files at start                                                                                                  |
+| `<name>/egress` | `ca_cert`, `cert`, `key` (mTLS with the server), `mitm_ca_cert`, `mitm_ca_key` (the sandbox CA); optional `passthrough_hosts`, a JSON array of host names whose tunnels the egress does not decrypt     |
+| `<name>/deploy` | `E2B_API_KEY`, for the template build; `POSTHOG_CLI_API_KEY`, for the app's source maps (optional); for a relay on Cloudflare, `CLOUDFLARE_API_TOKEN` (see [Relay on Cloudflare](#relay-on-cloudflare)) |
 
 The mTLS certificates: one CA signs a server certificate for `server.<name>.internal` and an egress certificate for `egress.<name>.internal`, both with `serverAuth` and `clientAuth`. The sandbox CA is separate. `repos/iron-proxy/script/certificates.ts` shows the commands.
 
@@ -135,15 +135,8 @@ domains.
 People's own computers keep a line open to a relay (`packages/relay`). The `relay` job of the deploy workflow puts it on Cloudflare when the running server has `DEVICE_RELAY=cloudflare`. Without that setting nobody can connect a computer, and the job only says so.
 
 1. Create a Cloudflare token with Workers Scripts Edit for the one account. Store it as `CLOUDFLARE_API_TOKEN` in `<name>/deploy`.
-2. Make the public keys from the server's signing keys, and store the output as `HAND_PUBLIC_KEYS` in `<name>/deploy`:
-
-   ```sh
-   aws secretsmanager get-secret-value --secret-id <name>/server --query SecretString --output text \
-     | jq -r .ENVIRONMENT_KEYS | bun packages/schema/script/public-keys.ts
-   ```
-
-3. Set the variable `CLOUDFLARE_ACCOUNT_ID` in the GitHub environment.
-4. Add to `server_environment`, then apply and run the deploy workflow. `REN_URL` must be there too, with an address that Cloudflare can reach.
+2. Set the variable `CLOUDFLARE_ACCOUNT_ID` in the GitHub environment.
+3. Add to `server_environment`, then apply and run the deploy workflow. `REN_URL` must be there too, with an address that Cloudflare can reach.
 
    ```hcl
    DEVICE_RELAY     = "cloudflare"
@@ -152,11 +145,11 @@ People's own computers keep a line open to a relay (`packages/relay`). The `rela
 
 For another address, connect a custom domain to the worker `ren-relay` one time, and use it as `DEVICE_RELAY_URL`. The job ends red when no relay answers there.
 
-The job compares the built worker and its settings with the live one, and deploys only a difference. A deploy leaves a quiet computer connected. Cloudflare closes the line of a computer in use about 5 minutes later. It connects again by itself in about 2 seconds, and a command that runs goes on; its output pauses for about 15 seconds.
+The job asks Ren for its public keys, compares the built worker and its settings with the live one, and deploys only a difference. A deploy leaves a quiet computer connected. Cloudflare closes the line of a computer in use about 5 minutes later. It connects again by itself in about 2 seconds, and a command that runs goes on; its output pauses for about 15 seconds.
 
-**A new signing key.** The relay must know a key before the server signs with it. Put the old and the new public key in `HAND_PUBLIC_KEYS`, run the deploy workflow, and wait some minutes, because Cloudflare's locations do not all change at once. Only then add the new key to `ENVIRONMENT_KEYS`. Remove an old key from the relay last.
+**A new signing key.** Ren signs with the first key in `HAND_KEYS` (before: `ENVIRONMENT_KEYS`), and the relay must know a key before that. So add the new key as the second one, start the server again (`aws ecs update-service --cluster <name> --service server --force-new-deployment`), because a changed secret counts only from then, and run the deploy workflow. Wait 10 minutes: some of Cloudflare's locations change later, and an object in use keeps its old settings for up to 5 minutes. Then put the new key first and start the server again. A connected computer gets the new key at the first call that uses it: it answers that call with 401 and connects again.
 
-**Another relay.** From `server` to `cloudflare` the computers move by themselves: the server tells them to connect again when it stops. Away from a relay on Cloudflare, or to another `DEVICE_RELAY_URL`, they do not. A computer asks Ren for the address only when it connects, so it stays with the old relay, and Ren shows it as offline until its owner starts the program there again. Choose the address before the first computer connects. Do not delete the old worker first: Cloudflare keeps a quiet line open for a worker that is gone, and the computer does not notice.
+**Another relay.** Change `DEVICE_RELAY` or `DEVICE_RELAY_URL` and deploy the server. This works in each direction, also back. From `server` the computers move at once. From Cloudflare each one asks Ren once an hour, and moves when no command runs, or after 24 hours. Until then it works through the old relay, so keep the old worker for 25 hours before you delete it. A computer notices a deleted worker after about 5 minutes and connects to the new relay; a command that runs then can be lost.
 
 ## GitHub environment
 
