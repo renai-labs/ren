@@ -327,6 +327,39 @@ test("the notes migration never waits with the brains locked while a chat is cre
   )
 }, 20_000)
 
+test.each(["agent_session", "machine"])(
+  "the notes migration takes %s for the migrations after it, or waits with nothing locked",
+  async (table) => {
+    await Migration.before("session_note", (run) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const reading = yield* Latch.make()
+        const migrating = yield* Latch.make()
+        const read = sql.withTransaction(
+          sql`lock table ${sql(table)} in access share mode`.pipe(
+            Effect.andThen(reading.open),
+            Effect.andThen(migrating.await),
+          ),
+        )
+        const waiting = reading.await.pipe(
+          Effect.andThen(
+            sql<{
+              waiting: string
+            }>`select wait_event as waiting from pg_stat_activity where datname = current_database()
+            and pid <> pg_backend_pid() and state = 'active' and (wait_event = 'PgSleep' or wait_event_type = 'Lock')`.pipe(
+              Effect.repeat({ until: (rows) => rows.length > 0 }),
+            ),
+          ),
+          Effect.ensuring(migrating.open),
+        )
+        const result = yield* Effect.all([read, reading.await.pipe(Effect.andThen(run)), waiting], { concurrency: 3 })
+        expect(result[2]).toEqual([{ waiting: "PgSleep" }])
+      }),
+    )
+  },
+  20_000,
+)
+
 test("no SQL in the code names an old table or column of brains, hands and chats' hands", async () => {
   const root = new URL("../../..", import.meta.url).pathname
   const old =

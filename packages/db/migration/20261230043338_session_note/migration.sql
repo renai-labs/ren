@@ -2,8 +2,8 @@ DO $$
 BEGIN
   FOR attempt IN 1..120 LOOP
     BEGIN
-      LOCK TABLE brain IN ACCESS EXCLUSIVE MODE NOWAIT;
-      LOCK TABLE agent_session, "user" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE brain, agent_session, machine IN ACCESS EXCLUSIVE MODE NOWAIT;
+      LOCK TABLE "user" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
       IF current_setting('server_version_num')::integer >= 170000 THEN
         PERFORM set_config('transaction_timeout', '10s', true);
       END IF;
