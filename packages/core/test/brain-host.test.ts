@@ -1036,9 +1036,9 @@ describe("BrainHost on Cloudflare", () => {
       )
       const stopping = yield* Effect.gen(function* () {
         const host = yield* BrainHost.Service
-        const problems = yield* host.stop(brainId).pipe(Effect.provideService(Clock.Clock, clock))
+        const problems = yield* host.stop(brainId, "shutdown").pipe(Effect.provideService(Clock.Clock, clock))
         yield* host.notify(brainId)
-        return { problems, again: yield* host.stop(brainId), access: (yield* host.access(brainId))._tag }
+        return { problems, again: yield* host.stop(brainId, "shutdown"), access: (yield* host.access(brainId))._tag }
       }).pipe(Effect.provide(cloudflareBrain(brain.url)), Effect.forkChild)
       // oxlint-disable-next-line ren/no-comments -- The clock moves only while the stop waits before it asks again. The calls are real ones, and a clock that runs during them reaches the limit of the stop.
       yield* Queue.take(pauses).pipe(
@@ -1068,7 +1068,7 @@ describe("BrainHost on Cloudflare", () => {
         "/ren/stop": () => new Response(null, { status: 500 }),
         "/ren/erase": () => new Response(null, { status: 500 }),
       })
-      const stopping = yield* BrainHost.Service.use((host) => host.stop(caller.brainId)).pipe(
+      const stopping = yield* BrainHost.Service.use((host) => host.stop(caller.brainId, "shutdown")).pipe(
         Effect.provide(cloudflareBrain(brain.url)),
         Effect.forkChild,
       )
@@ -1098,31 +1098,78 @@ describe("BrainHost on Cloudflare", () => {
     }),
   )
 
-  it.live("the daily run erases a brain whose last chat was deleted, and keeps its rows while it cannot", () =>
+  it.live("the daily run removes a brain whose last chat was deleted, and Ren erases it once its object answers", () =>
     Effect.gen(function* () {
       const subject = yield* seeded
       const other = yield* Seed.session(subject.owner)
       const database = yield* Database.Service
       const sessions = Database.Schema.agent_session
       const brains = Database.Schema.brain
+      const waiting = Database.Schema.brain_erase
       yield* database.db.update(brains).set({ created_at: new Date(Date.now() - Duration.toMillis("2 days")) })
       yield* database.db.delete(sessions).where(eq(sessions.id, subject.sessionId))
-      const left = Effect.map(database.db.select({ id: brains.id }).from(brains), (rows) =>
-        [subject.sessionId, other].map((id) => rows.some((row) => row.id === Brain.ofSession(id))),
-      )
       const state = { isUp: false }
       const brain = yield* answering({
         "/ren/erase": () => new Response(null, { status: state.isUp ? 204 : 500 }),
       })
+      const left = Effect.map(database.db.select().from(waiting), (rows) => rows.map((row) => row.brain_id))
       yield* Effect.gen(function* () {
         const host = yield* BrainHost.Service
         yield* host.cleanup
-        expect([new Set(brain.paths), yield* left]).toEqual([new Set(["/ren/erase"]), [true, true]])
+        const kept = yield* database.db.select({ id: brains.id }).from(brains)
+        expect(kept).toEqual([{ id: Brain.ofSession(other) }])
+        expect(yield* left).toEqual([Brain.ofSession(subject.sessionId)])
         state.isUp = true
+        yield* database.db.update(waiting).set({ next_try_at: new Date(0) })
         yield* host.cleanup
-        expect(yield* left).toEqual([false, true])
+        expect(yield* left).toEqual([])
+        expect(new Set(brain.paths)).toEqual(new Set(["/ren/erase"]))
       }).pipe(Effect.provide(cloudflareBrain(brain.url)))
     }),
+  )
+
+  it.live(
+    "a move continues the turns that the brain cut off, tells what was not saved, and erases the object later",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* seeded
+        const finished = yield* Seed.session(subject.owner)
+        const database = yield* Database.Service
+        const caller = SyncFixture.caller(subject.owner.organizationId, subject.sessionId)
+        yield* SyncFixture.pass(
+          caller,
+          SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
+          1,
+          [],
+        ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
+        const during: Array<unknown> = []
+        const brain = yield* serve(async (request) => {
+          const url = new URL(request.url)
+          if (url.pathname !== "/ren/stop") return new Response(null, { status: 500 })
+          during.push(url.searchParams.get("reason"))
+          during.push(
+            await Effect.runPromise(SessionNotes.waiting(database.db, { brainId: caller.brainId, generation: 1 })),
+          )
+          return Response.json({ drained: true, interrupted: [subject.sessionId] })
+        })
+        const problems = yield* BrainHost.Service.use((host) => host.stop(caller.brainId, "move")).pipe(
+          Effect.provide(cloudflareBrain(brain.url.origin)),
+        )
+        expect(during).toEqual(["move", []])
+        expect(problems).toEqual([expect.stringContaining("was not erased")])
+        const machines = Database.Schema.machine
+        const machine = (yield* database.db
+          .select({ generation: machines.generation, phase: machines.phase, stopping: machines.stopping })
+          .from(machines)
+          .where(eq(machines.id, Machine.ofBrain(caller.brainId)))).at(0)
+        expect(machine).toEqual({ generation: 2, phase: "stopped", stopping: null })
+        const notes = yield* SessionNotes.waiting(database.db, { brainId: caller.brainId, generation: 2 })
+        expect(notes).toMatchObject([{ sessionId: subject.sessionId, continues: true }])
+        expect(notes.some((note) => note.sessionId === finished)).toBe(false)
+        expect(yield* database.db.select().from(Database.Schema.brain_erase)).toMatchObject([
+          { brain_id: caller.brainId, provider: "cloudflare", next_generation: 2 },
+        ])
+      }),
   )
 })
 

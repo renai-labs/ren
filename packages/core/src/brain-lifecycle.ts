@@ -48,6 +48,8 @@ import { SpaceCompute } from "./space-compute.js"
 
 export type Access = Machines.Access<BrainClient.Target>
 
+export type StopReason = "shutdown" | "move"
+
 export interface Interface extends Machines.Interface<Brain.ID, BrainClient.Target> {
   readonly ready: (
     brainId: Brain.ID,
@@ -60,7 +62,7 @@ export interface Interface extends Machines.Interface<Brain.ID, BrainClient.Targ
   readonly refreshNetwork: (brainId: Brain.ID) => Effect.Effect<void>
   readonly cleanup: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Stops the brain: an awake one refuses new work and saves within timing.stop; then Ren retires its generation, destroys its machine and keeps it stopped until new work. After a shutdown no turn continues; after a move each cut-off turn continues on the next brain. Returns what it could not confirm.
-  readonly stop: (brainId: Brain.ID, reason: "shutdown" | "move") => Effect.Effect<ReadonlyArray<string>>
+  readonly stop: (brainId: Brain.ID, reason: StopReason) => Effect.Effect<ReadonlyArray<string>>
   readonly onInterrupted: (listener: (interrupted: Interrupted) => Effect.Effect<void>) => Effect.Effect<void>
 }
 
