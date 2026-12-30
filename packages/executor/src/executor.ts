@@ -7,6 +7,7 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import { HandToken } from "@ren/hand-api/hand-token"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Brain } from "@ren/schema/brain"
+import { Machine } from "@ren/schema/machine"
 import { Config, Context, Duration, Effect, Layer, Option, Schedule, type Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { constants } from "node:fs"
@@ -20,6 +21,7 @@ import { Drives } from "./drives.js"
 import { Files } from "./files.js"
 import { Processes } from "./processes.js"
 import { Setup } from "./setup.js"
+import { Update } from "./update.js"
 
 export interface Interface {
   readonly hello: HandApi.Hello
@@ -85,6 +87,7 @@ export interface Interface {
   readonly refresh: (input: HandApi.RefreshInput) => Effect.Effect<void, HandApi.MountError>
   readonly uploaded: (input: HandApi.UploadedInput) => Effect.Effect<void, HandApi.MountError>
   readonly setup: (entries: ReadonlyArray<HandApi.SetupEntry>) => Effect.Effect<void, HandApi.SetupFailedError>
+  readonly update: (input: HandApi.UpdateInput) => Effect.Effect<void, HandApi.UpdateFailedError>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/executor/Executor") {}
@@ -104,6 +107,7 @@ export const layer = Layer.effect(
       hidden: Config.String(HiddenVariables.key).pipe(Config.withDefault("")),
       setupDirectory: Config.String("EXECUTOR_SETUP_DIRECTORY").pipe(Config.withDefault(join(tmpdir(), "ren-setup"))),
       forwarderFolder: Config.option(Config.String("REN_FORWARD_DIR")),
+      startScript: Config.option(Config.String("REN_START_SCRIPT")),
     })
     // oxlint-disable-next-line ren/no-comments -- A remote hand's list changes at its next command.
     const writeDecryptList = (list: HandApi.SpawnInput["decryptList"]) =>
@@ -151,6 +155,9 @@ export const layer = Layer.effect(
         Effect.forkScoped,
       )
 
+    const canMount = yield* Drives.canMount
+    const ability = Machine.Ability
+
     return Service.of({
       hello: {
         protocol: HandApi.protocol,
@@ -160,7 +167,14 @@ export const layer = Layer.effect(
         os: process.platform,
         arch: process.arch,
         shells,
-        mount: yield* Drives.canMount,
+        mount: canMount,
+        abilities: [
+          ability.shell,
+          ability.files,
+          ability.setup,
+          ...(canMount ? [ability.drivesMount] : []),
+          ...(Option.isSome(config.startScript) ? [ability.update] : []),
+        ],
       },
       ...processes,
       accepts: brains.accepts,
@@ -171,6 +185,16 @@ export const layer = Layer.effect(
       pack: Archive.pack(workspace),
       ...Drives.make(workspace),
       setup: Setup.make({ spawner, workspace, directory: config.setupDirectory, variables: visible }),
+      update: Update.make({
+        spawner,
+        script: config.startScript,
+        version: config.version,
+        restart: Effect.sleep("500 millis").pipe(
+          Effect.andThen(Effect.sync(() => process.kill(process.pid, "SIGTERM"))),
+          Effect.forkDetach,
+          Effect.asVoid,
+        ),
+      }),
     })
   }),
 )

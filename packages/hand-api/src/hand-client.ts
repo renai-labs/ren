@@ -22,6 +22,7 @@ const answerWithinFor: Readonly<Record<string, Duration.Duration>> = {
   "drives.refresh": Duration.minutes(1),
   "drives.uploaded": Duration.minutes(3),
   "setup.run": Duration.minutes(15),
+  "executor.update": Duration.minutes(10),
 } satisfies Partial<Record<RpcGroup.Rpcs<typeof HandApi.Rpcs>["_tag"], Duration.Duration>>
 
 const unauthorizedResponse = (error: unknown) =>

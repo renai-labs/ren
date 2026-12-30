@@ -1,5 +1,6 @@
 export * as HandApi from "./hand-api.js"
 
+import { Bundle } from "@ren/schema/bundle"
 import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
 import { Hand } from "@ren/schema/hand"
@@ -55,6 +56,7 @@ export const Hello = Schema.Struct({
   mount: Schema.optionalKey(
     Schema.Boolean.annotate({ description: "Whether this machine has rclone and a usable /dev/fuse." }),
   ),
+  abilities: Schema.optionalKey(Machine.Abilities),
 }).annotate({ identifier: "Executor.Hello" })
 
 export interface SpawnInput extends Schema.Schema.Type<typeof SpawnInput> {}
@@ -316,6 +318,16 @@ export const RefuseInput = Schema.Struct({
   }),
 }).annotate({ identifier: "Executor.RefuseInput" })
 
+export class UpdateFailedError extends Schema.TaggedError<UpdateFailedError>()("UpdateFailedError", {
+  message: Schema.String,
+}) {}
+
+export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
+export const UpdateInput = Schema.Struct({
+  parts: Schema.Array(Bundle.Download),
+  steps: Schema.Array(Packages.Step),
+}).annotate({ identifier: "Executor.UpdateInput" })
+
 const Path = Schema.Struct({ path: Schema.String })
 
 const ProcessRef = { id: ProcessID }
@@ -395,7 +407,8 @@ export const Rpcs = RpcGroup.make(
 )
   .middleware(Authentication)
   .merge(
-    RpcGroup.make(Rpc.make("executor.refuseBrain", { payload: RefuseInput, error: FileSystemError })).middleware(
-      RenAuthentication,
-    ),
+    RpcGroup.make(
+      Rpc.make("executor.refuseBrain", { payload: RefuseInput, error: FileSystemError }),
+      Rpc.make("executor.update", { payload: UpdateInput, error: UpdateFailedError }),
+    ).middleware(RenAuthentication),
   )

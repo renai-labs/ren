@@ -43,9 +43,10 @@ const authenticationCheck = Effect.gen(function* () {
       })
       return Option.filter(verified, isForThisHand)
     }),
-    isRefusal: Effect.fnUntraced(function* (header: string | undefined) {
+    ren: Effect.fnUntraced(function* (header: string | undefined) {
       const token = bearerOf(header)
-      return token !== "" && Option.exists(yield* HandToken.verifyRefuse(variables.publicKeys, token), isForThis)
+      if (!token) return Option.none()
+      return Option.filter(yield* HandToken.verifyRen(variables.publicKeys, token), isForThis)
     }),
   }
 })
@@ -64,7 +65,7 @@ const httpAuthentication = HttpRouter.middleware()(
           })
         const isAccepted = Option.isSome(claims.success)
           ? yield* executor.accepts(claims.success.value)
-          : yield* check.isRefusal(authorization)
+          : Option.isSome(yield* check.ren(authorization))
         if (!isAccepted)
           return HttpServerResponse.jsonUnsafe(Schema.encodeSync(HandApi.UnauthorizedError)(unauthorized), {
             status: 401,
@@ -112,13 +113,18 @@ const rpcAuthentication = Layer.effect(
   }),
 )
 
+const renTokens: Readonly<Record<string, string>> = {
+  "executor.refuseBrain": "executor-refuse",
+  "executor.update": "executor-update",
+}
+
 const renAuthentication = Layer.effect(
   HandApi.RenAuthentication,
   Effect.gen(function* () {
     const check = yield* authenticationCheck
     return (next, request) =>
-      Effect.flatMap(check.isRefusal(authorizationOf(request)), (isRefusal) =>
-        isRefusal ? next : Effect.fail(unauthorized),
+      Effect.flatMap(check.ren(authorizationOf(request)), (claims) =>
+        Option.exists(claims, (found) => found.typ === renTokens[request.rpc._tag]) ? next : Effect.fail(unauthorized),
       )
   }),
 )
@@ -129,6 +135,7 @@ const operations = HandApi.Rpcs.toLayer(
     return HandApi.Rpcs.of({
       "executor.hello": () => Effect.succeed(executor.hello),
       "executor.refuseBrain": (input) => executor.refuse(input),
+      "executor.update": (input) => executor.update(input),
       "process.spawn": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.spawn(caller, input)),
       "process.output": (input) =>
         Stream.unwrap(
