@@ -837,8 +837,7 @@ export const layer = Layer.effect(
       }),
       hand: Effect.fn("BrainLifecycle.hand")(function* (brainId: Brain.ID) {
         const row = yield* read(brainId)
-        // oxlint-disable-next-line ren/no-comments -- A brain made for remote hands runs no executor, so its own machine is no hand.
-        if (!row.binding || row.hand_placement === "remote") return Option.none()
+        if (!row.binding) return Option.none()
         const provider = yield* providerOf(row)
         if (provider.brain?._tag !== "HasOwnHand") return Option.none()
         const own = provider.brain.ownHand(row.binding)
@@ -847,6 +846,7 @@ export const layer = Layer.effect(
           generation: row.generation,
           hasOldId: Boolean(row.old_id),
           url: own.url,
+          readySince: row.phase_since,
           workspace: own.root,
           egress: row.egress,
           canMount: provider.canMount,

@@ -431,6 +431,7 @@ describe("Hands", () => {
         generation: session.generation,
         hasOldId: false,
         url: "http://localhost",
+        readySince: new Date(),
         workspace: "/workspace",
         egress: false,
         canMount: false,
@@ -533,6 +534,52 @@ describe("Hands", () => {
       expect((yield* bindingOf(session)).machineId).not.toBeNull()
       expect((yield* handsOf(template)).map((hand) => hand.sessions)).toEqual([1])
     }).pipe(Effect.timeout("4.5 seconds")),
+  )
+
+  it.live("two chats of one brain get access to different hands: its own machine and a machine of a template", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const first = yield* subjectIn(organizationId)
+      const creator = yield* Seed.user()
+      const second = {
+        ...first,
+        sessionId: yield* Seed.session({ ...first, createdBy: creator.id }),
+      }
+      const own = {
+        _tag: "Own",
+        hand: Option.some({
+          brainId: first.brainId,
+          generation: 1,
+          hasOldId: false,
+          url: "http://own-machine.test",
+          readySince: new Date(),
+          workspace: "/home/user/workspace",
+          egress: false,
+          canMount: true,
+        }),
+      } satisfies Hands.Applied
+      yield* subject.hands.bind(second, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const accesses = yield* Effect.forEach([first, second], (chat) => subject.hands.access(chat, own))
+      const claims = yield* Effect.forEach(accesses, (access) =>
+        Effect.map(HandToken.verify([keys[0].publicKey], Redacted.value(access.token)), Option.getOrThrow),
+      )
+      const machineId = String((yield* bindingOf(second)).machineId)
+      expect(claims.map((claim) => (claim.typ === "hand" ? String(claim.machine) : undefined))).toEqual([
+        Machine.ofBrain(first.brainId),
+        machineId,
+      ])
+      expect(accesses.map((access) => [String(access.machineId), access.directory, access.canGetKeys])).toEqual([
+        [Machine.ofBrain(first.brainId), `/home/user/workspace/${first.sessionId}`, true],
+        [machineId, `/workspace/${second.sessionId}`, true],
+      ])
+      expect(accesses.map((access) => access.abilities?.includes(Machine.Ability.drivesMount))).toEqual([true, false])
+      const hands = yield* subject.hands.ofChats(organizationId, [first.sessionId, second.sessionId], own)
+      expect([first, second].map((chat) => hands.get(chat.sessionId))).toMatchObject([
+        { placement: "colocated", machineId: Machine.ofBrain(first.brainId), folder: accesses[0]?.directory },
+        { placement: "remote", machineId, folder: accesses[1]?.directory, name: "Sandbox", status: "ready" },
+      ])
+    }),
   )
 
   it.live("a late request to bind a chat in its former space cannot change the new chat", () =>
@@ -696,10 +743,8 @@ describe("Hands", () => {
       yield* sql`insert into session_hand (id, session_id, state, template_id, reserved_until)
         values ('shd_prior', ${session.sessionId}, 'leaving', ${template}, now() + interval '1 hour')`
       yield* subject.hands.renew([session.sessionId])
-      expect(yield* subject.hands.findDirectory(session, { _tag: "Remote" })).toEqual(Option.none())
-      expect(yield* subject.hands.capabilities(organizationId, [session.sessionId], { _tag: "Remote" })).toEqual(
-        new Map(),
-      )
+      const hands = yield* subject.hands.ofChats(organizationId, [session.sessionId], { _tag: "Remote" })
+      expect(hands.get(session.sessionId)).toMatchObject({ folder: null, machineId: null, capability: Option.none() })
       expect(yield* sql`select reserved_until < now() + interval '2 hours' as unchanged from session_hand`).toEqual([
         { unchanged: true },
       ])
@@ -769,13 +814,15 @@ describe("Hands", () => {
       const session = yield* subjectIn(organizationId)
       const binding = yield* subject.hands.bind(session, Seed.version(environmentTemplateId))
       expect(binding).toMatchObject({ directory: `/workspace/${session.sessionId}`, isNew: true })
-      expect(yield* subject.hands.findDirectory(session, { _tag: "Remote" })).toEqual(Option.some(binding.directory))
-      expect(
-        yield* subject.hands.findDirectory(
-          { ...session, organizationId: yield* Seed.organization() },
-          { _tag: "Remote" },
-        ),
-      ).toEqual(Option.none())
+      const hands = yield* subject.hands.ofChats(organizationId, [session.sessionId], { _tag: "Remote" })
+      expect(hands.get(session.sessionId)).toMatchObject({
+        folder: binding.directory,
+        machineId: null,
+        status: "asleep",
+      })
+      expect(yield* subject.hands.ofChats(yield* Seed.organization(), [session.sessionId], { _tag: "Remote" })).toEqual(
+        new Map(),
+      )
       expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
     }),
   )

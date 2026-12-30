@@ -480,10 +480,10 @@ describe("BrainHost pull", () => {
         spaceId: subject.owner.spaceId,
         generation: 1,
       }
-      const hasHand = Effect.map(
-        brain.pull(caller, { version: "test", keyIds: [], sessions: [] }),
-        (reply) => reply.chats.find((chat) => chat.id === subject.sessionId)?.hasHand,
-      )
+      const hasHand = Effect.map(brain.pull(caller, { version: "test", keyIds: [], sessions: [] }), (reply) => {
+        const chat = reply.chats.find((each) => each.id === subject.sessionId)
+        return [chat?.hasHand, chat?.hand?.placement]
+      })
       const before = yield* hasHand
       yield* database.db
         .update(Database.Schema.space)
@@ -494,7 +494,11 @@ describe("BrainHost pull", () => {
         .update(Database.Schema.brain)
         .set({ hand: { placement: "none" } })
         .where(eq(Database.Schema.brain.id, brainId))
-      expect([before, pending, yield* hasHand]).toEqual([true, true, false])
+      expect([before, pending, yield* hasHand]).toEqual([
+        [true, "colocated"],
+        [true, "colocated"],
+        [false, "none"],
+      ])
     }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
