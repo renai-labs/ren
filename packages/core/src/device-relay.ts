@@ -19,6 +19,8 @@ export interface Address {
 }
 
 export interface Interface {
+  // oxlint-disable-next-line ren/no-comments -- Whether the lines of this relay stay open while this server restarts.
+  readonly keepsLines: boolean
   readonly address: (device: Device.ID) => Address
   readonly disconnect: (device: Device.ID) => Effect.Effect<void, Unavailable>
   readonly refuse: (device: Device.ID, refusal: HandApi.RefuseInput) => Effect.Effect<void, Unavailable>
@@ -57,6 +59,7 @@ export const layer = Layer.effect(
       Effect.mapError((error) => new Unavailable({ message: `The relay of devices does not answer: ${error._tag}` })),
     )
     return Option.some<Interface>({
+      keepsLines: kind.value === "cloudflare",
       address: (device) => ({
         connectUrl: `${publicBase}${RelayApi.paths.connect(device)}`,
         callUrl: `${base}/devices/${device}`,

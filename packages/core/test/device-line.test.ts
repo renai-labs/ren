@@ -6,12 +6,13 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import { RelayApi } from "@ren/hand-api/relay-api"
 import type { Auth } from "@ren/schema/auth"
 import type { Device as DeviceSchema } from "@ren/schema/device"
-import type { Machine } from "@ren/schema/machine"
+import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
 import { SessionHand } from "@ren/schema/session-hand"
-import { eq } from "drizzle-orm"
-import { ConfigProvider, DateTime, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { eq, sql } from "drizzle-orm"
+import { ConfigProvider, Context, DateTime, Effect, Latch, Layer, Option, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
+import { SqlClient } from "effect/sql"
 import { Access } from "../src/access.js"
 import { Device } from "../src/device.js"
 import { DeviceRelay } from "../src/device-relay.js"
@@ -108,7 +109,7 @@ const chatOn = Effect.fnUntraced(function* (
     .values({ id: SessionHand.ID.create(), session_id: chat.sessionId, placement: "device", machine_id: machineId })
   if (options.sharedWith)
     yield* database.db.insert(Database.Schema.device_space).values({ device_id: options.sharedWith, space_id: spaceId })
-  return { spaceId, brain: chat.brainId }
+  return { spaceId, sessionId: chat.sessionId, brain: chat.brainId }
 })
 
 it.live("gives a device what it needs for one line, and each line has a greater id", () =>
@@ -228,16 +229,166 @@ it.live("a space that loses a device has its brains refused there, and no other 
     yield* line.connect(id, input)
     const kept = yield* chatOn(organizationId, machineId, { sharedWith: id })
     const lost = yield* chatOn(organizationId, machineId, { sharedWith: id })
+    const moved = yield* chatOn(organizationId, machineId, { sharedWith: id })
+    const deleted = yield* chatOn(organizationId, machineId, { sharedWith: id })
+    const database = yield* Database.Service
+    const { session_hand: hands, agent_session: chats } = Database.Schema
+    yield* database.db.delete(hands).where(eq(hands.session_id, moved.sessionId))
+    yield* database.db.delete(chats).where(eq(chats.id, deleted.sessionId))
     yield* Seed.join(kept.spaceId, owner.userId)
     heard.length = 0
     const before = Math.floor(Date.now() / 1000)
     yield* service.update(owner, id, { spaceIds: [kept.spaceId] })
-    expect(heard.map((call) => call.path)).toEqual([`/relay${RelayApi.paths.refuse(id)}`])
-    const refusal = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.RefuseInput))(heard.at(0)?.body)
-    expect(refusal.brain).toBe(lost.brain)
-    expect(refusal.before).toBeGreaterThanOrEqual(before)
+    expect(heard.map((call) => call.path)).toEqual(Array(3).fill(`/relay${RelayApi.paths.refuse(id)}`))
+    const refusals = heard.map((call) =>
+      Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.RefuseInput))(call.body),
+    )
+    const gone = [lost, moved, deleted].map((chat) => chat.brain).toSorted()
+    expect(refusals.map((each) => each.brain).toSorted()).toEqual(gone)
+    expect(Math.min(...refusals.map((each) => each.before))).toBeGreaterThanOrEqual(before)
     const again = yield* line.connect(id, input)
-    expect(again.refusals.map((each) => each.brain)).toEqual([lost.brain])
+    expect(new Set(again.refusals)).toEqual(new Set(refusals))
     expect(again.spaceIds).toEqual([kept.spaceId])
+  }),
+)
+
+it.live("a brain that Ren retired is refused on every device of its space for 16 minutes", () =>
+  Effect.gen(function* () {
+    const line = yield* DeviceLine.Service
+    const database = yield* Database.Service
+    const { id, machineId, organizationId } = yield* paired
+    const replaced = yield* chatOn(organizationId, machineId, { sharedWith: id })
+    const deleted = yield* chatOn(organizationId, machineId, { sharedWith: id })
+    yield* chatOn(organizationId, machineId, { sharedWith: id })
+    yield* database.db.delete(Database.Schema.session_hand)
+    expect((yield* line.connect(id, input)).refusals).toEqual([])
+    heard.length = 0
+    yield* database.db
+      .update(machines)
+      .set({ generation: sql`${machines.generation} + 1` })
+      .where(eq(machines.id, Machine.ofBrain(replaced.brain)))
+    const brains = Database.Schema.brain
+    yield* database.db.delete(brains).where(eq(brains.id, deleted.brain))
+    yield* database.db.delete(machines).where(eq(machines.id, Machine.ofBrain(deleted.brain)))
+    yield* line.catchUp(id)
+    const { refusals } = yield* line.connect(id, input)
+    expect(refusals.map((each) => each.brain)).toEqual([replaced.brain, deleted.brain])
+    expect(heard).toHaveLength(2)
+    expect((yield* rowOf(id)).device.relay_behind_since).toBeNull()
+    yield* database.db
+      .update(machines)
+      .set({
+        refusals: refusals.map((each) => ({ brain: each.brain, before: each.before - 17 * 60, confirmedAt: null })),
+      })
+      .where(eq(machines.id, machineId))
+    expect((yield* line.connect(id, input)).refusals).toEqual([])
+  }),
+)
+
+it.live("a brain with a chat on a device can retire while that device connects", () =>
+  Effect.gen(function* () {
+    const line = yield* DeviceLine.Service
+    const database = yield* Database.Service
+    const client = yield* SqlClient.SqlClient
+    const { id, machineId, organizationId } = yield* paired
+    yield* line.connect(id, input)
+    const chat = yield* chatOn(organizationId, machineId, { sharedWith: id })
+    const connecting = yield* Latch.make()
+    const retiring = yield* Latch.make()
+    const connect = client.withTransaction(
+      client`update device set root = '/home/ada' where id = ${id}`.pipe(
+        Effect.andThen(connecting.open),
+        Effect.andThen(retiring.await),
+        Effect.andThen(client`update machine set url = 'http://relay.test/' where id = ${machineId}`),
+      ),
+    )
+    const retire = connecting.await.pipe(
+      Effect.andThen(
+        database.db
+          .update(machines)
+          .set({ generation: sql`${machines.generation} + 1` })
+          .where(eq(machines.id, Machine.ofBrain(chat.brain))),
+      ),
+    )
+    const observe = connecting.await.pipe(
+      Effect.andThen(
+        client`select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`.pipe(
+          Effect.repeat({ until: (rows) => rows.length > 0 }),
+        ),
+      ),
+      Effect.ensuring(retiring.open),
+    )
+    yield* Effect.all([connect, retire, observe], { concurrency: 3 })
+    const row = yield* rowOf(id)
+    expect(row.machine.url).toBe("http://relay.test/")
+    expect(row.machine.refusals.map((each) => each.brain)).toEqual([chat.brain])
+  }),
+)
+
+it.live("a line that was open for longer than its token lives can still say that it closed", () =>
+  Effect.gen(function* () {
+    const line = yield* DeviceLine.Service
+    const { id } = yield* paired
+    const { reportToken } = yield* line.connect(id, input)
+    const token = Redacted.value(reportToken)
+    yield* line.report(token, { isOnline: true, at: at("10:00") })
+    const claims = Option.getOrThrow(yield* Signature.verify([key.publicKey], DeviceToken.ReportClaims, token))
+    const expired = yield* Signature.sign(key.privateKey, {
+      typ: claims.typ,
+      device: claims.device,
+      connection: claims.connection,
+      exp: claims.exp - 2 * DeviceToken.lifetimeSeconds.report,
+    })
+    expect(yield* refused(line.report(expired, { isOnline: true, at: at("10:01") }))).toBe("DeviceLine.ReportRefused")
+    yield* line.report(expired, { isOnline: false, at: at("10:02") })
+    expect((yield* rowOf(id)).machine.phase).toBe("offline")
+  }),
+)
+
+it.live("a server that starts forgets the lines of a relay that Ren does not use any more", () =>
+  Effect.gen(function* () {
+    const inServer = yield* DeviceLine.Service
+    const built = yield* Layer.build(
+      Layer.fresh(DeviceLine.layer).pipe(
+        Layer.provide(Layer.fresh(DeviceRelay.layer)),
+        Layer.provide([Layer.fresh(Signer.layerLocal), FetchHttpClient.layer]),
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              DEVICE_RELAY: "cloudflare",
+              DEVICE_RELAY_URL: "https://relay.example",
+              HAND_KEYS: Schema.encodeSync(Signature.PrivateKeys)([key.privateKey]),
+            }),
+          ),
+        ),
+      ),
+    )
+    const elsewhere = Context.get(built, DeviceLine.Service)
+    const onlineAt = Effect.fnUntraced(function* (line: DeviceLine.Interface) {
+      const { id } = yield* paired
+      const { reportToken } = yield* line.connect(id, input)
+      yield* line.report(Redacted.value(reportToken), { isOnline: true, at: at("10:00") })
+      return id
+    })
+    const kept = yield* onlineAt(elsewhere)
+    const lost = yield* onlineAt(inServer)
+    yield* elsewhere.forgetLines
+    const rows = [yield* rowOf(kept), yield* rowOf(lost)]
+    expect(rows.map((row) => row.machine.phase)).toEqual(["ready", "offline"])
+    expect(rows.map((row) => row.device.online_since?.toISOString())).toEqual(["2026-12-30T10:00:00.000Z", undefined])
+  }),
+)
+
+it.live("a Ren without a relay says so to a device", () =>
+  Effect.gen(function* () {
+    const { id } = yield* paired
+    const built = yield* Layer.build(
+      Layer.fresh(DeviceLine.layer).pipe(
+        Layer.provide([Layer.succeed(DeviceRelay.Service)(Option.none()), Signer.layerLocal]),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+      ),
+    )
+    const line = Context.get(built, DeviceLine.Service)
+    expect(yield* refused(line.connect(id, input))).toBe("DeviceLine.NoRelay")
   }),
 )

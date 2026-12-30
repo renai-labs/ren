@@ -8,12 +8,15 @@ import type { Device } from "@ren/schema/device"
 import { Identifier } from "@ren/schema/identifier"
 import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
-import { and, eq, exists, isNotNull, isNull, notExists, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schedule, Schema } from "effect"
 import { DeviceRelay } from "../device-relay.js"
 import { Signer } from "../signer.js"
+import { DeviceRemoval } from "./removal.js"
 
 export class Removed extends Schema.TaggedError<Removed>()("DeviceLine.Removed", { message: Schema.String }) {}
+
+export class NoRelay extends Schema.TaggedError<NoRelay>()("DeviceLine.NoRelay", { message: Schema.String }) {}
 
 export class TooOld extends Schema.TaggedError<TooOld>()("DeviceLine.TooOld", {
   message: Schema.String,
@@ -28,13 +31,13 @@ export interface Interface {
   readonly connect: (
     id: Device.ID,
     input: DeviceApi.ConnectInput,
-  ) => Effect.Effect<DeviceApi.Connection, Removed | TooOld>
+  ) => Effect.Effect<DeviceApi.Connection, NoRelay | Removed | TooOld>
   // oxlint-disable-next-line ren/no-comments -- Only the report of the newest connection changes something. Ren makes the ids, and a later one is greater.
   readonly report: (
     token: string,
     report: { readonly isOnline: boolean; readonly at: DateTime.Utc },
   ) => Effect.Effect<void, ReportRefused>
-  // oxlint-disable-next-line ren/no-comments -- For a relay that keeps its lines in the memory of this server: after a start no device has one.
+  // oxlint-disable-next-line ren/no-comments -- For the start of this server. A line in the memory of a server is gone then, and so is a line of a relay that this Ren does not use any more: nobody would ever report that it closed.
   readonly forgetLines: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Tells the relay what a removal changed. A relay that does not answer is told again later.
   readonly catchUp: (id: Device.ID) => Effect.Effect<void>
@@ -49,9 +52,6 @@ const toleranceSeconds = 60
 const device = Database.Schema.device
 const machine = Database.Schema.machine
 const shared = Database.Schema.device_space
-const hands = Database.Schema.session_hand
-const chats = Database.Schema.agent_session
-const brains = Database.Schema.brain
 
 const parts = (version: string) => /^(\d+)\.(\d+)\.(\d+)$/u.exec(version)?.slice(1).map(Number)
 
@@ -77,32 +77,20 @@ export const layer = Layer.effect(
     const signer = yield* Signer.Service
     const minimum = yield* Config.String("MINIMUM_EXECUTOR").pipe(Config.withDefault("0.0.0"))
 
-    // oxlint-disable-next-line ren/no-comments -- The brains with a chat on this device whose space cannot use it now. It is worked out again each time, so a space that got the device back is not refused.
-    const refusals = Effect.fnUntraced(function* (
-      client: Pick<Database.Transaction, "selectDistinct" | "select">,
-      id: Device.ID,
-    ) {
-      const rows = yield* client
-        .selectDistinct({
-          brain: brains.id,
-          before: sql<number>`ceil(extract(epoch from clock_timestamp()))`.mapWith(Number),
+    const refusals = Effect.fnUntraced(function* (client: Pick<Database.Transaction, "select">, id: Device.ID) {
+      const row = (yield* client
+        .select({
+          refusals: machine.refusals,
+          now: sql<number>`extract(epoch from clock_timestamp())`.mapWith(Number),
         })
         .from(device)
-        .innerJoin(hands, eq(hands.machine_id, device.machine_id))
-        .innerJoin(chats, eq(chats.id, hands.session_id))
-        .innerJoin(brains, eq(brains.id, chats.brain_id))
-        .where(
-          and(
-            eq(device.id, id),
-            notExists(
-              client
-                .select({ id: shared.space_id })
-                .from(shared)
-                .where(and(eq(shared.device_id, device.id), eq(shared.space_id, brains.space_id))),
-            ),
-          ),
-        )
-      return rows satisfies ReadonlyArray<HandApi.RefuseInput>
+        .innerJoin(machine, eq(machine.id, device.machine_id))
+        .where(eq(device.id, id))).at(0)
+      return (row?.refusals ?? []).flatMap((entry): ReadonlyArray<HandApi.RefuseInput> =>
+        entry.before > (row?.now ?? 0) - DeviceRemoval.refusedForSeconds
+          ? [{ brain: entry.brain, before: entry.before }]
+          : [],
+      )
     })
 
     const catchUp = Effect.fn("DeviceLine.catchUp")(function* (id: Device.ID) {
@@ -135,7 +123,7 @@ export const layer = Layer.effect(
     return Service.of({
       catchUp,
       connect: Effect.fn("DeviceLine.connect")(function* (id: Device.ID, input: DeviceApi.ConnectInput) {
-        if (Option.isNone(relay)) return yield* Effect.die(new Error("This Ren has no relay for devices"))
+        if (Option.isNone(relay)) return yield* new NoRelay({ message: "This Ren connects no devices." })
         if (isBelow(input.executorVersion, minimum))
           return yield* new TooOld({
             message: "This version is too old to connect. Update it, then connect again.",
@@ -200,7 +188,10 @@ export const layer = Layer.effect(
       }),
       report: Effect.fn("DeviceLine.report")(function* (token, report) {
         const keys = yield* signer.publicKeys("hand").pipe(Effect.orDie)
-        const claims = yield* Signature.verify(keys, DeviceToken.ReportClaims, token, { toleranceSeconds })
+        // oxlint-disable-next-line ren/no-comments -- A line can stay open for longer than its token lives, and Ren must still hear that it closed. Only the newest connection can say so.
+        const claims = yield* Signature.verify(keys, DeviceToken.ReportClaims, token, {
+          toleranceSeconds: report.isOnline ? toleranceSeconds : Number.MAX_SAFE_INTEGER,
+        })
         if (Option.isNone(claims)) return yield* new ReportRefused({ message: "The report token is not valid." })
         const { connection, device: id } = claims.value
         const at = DateTime.toDateUtc(report.at)
@@ -226,16 +217,39 @@ export const layer = Layer.effect(
       forgetLines: database
         .transaction((transaction) =>
           Effect.gen(function* () {
+            const online = yield* transaction
+              .select({ id: device.id, machineId: device.machine_id, url: machine.url })
+              .from(device)
+              .innerJoin(machine, eq(machine.id, device.machine_id))
+              .where(or(eq(machine.phase, "ready"), isNotNull(device.online_since)))
+              .orderBy(device.id)
+              // oxlint-disable-next-line ren/no-comments -- Another copy of this server can connect a device now.
+              .for("update", { of: device })
+            const gone = online.filter(
+              (row) => !Option.exists(relay, (each) => each.keepsLines && each.address(row.id).callUrl === row.url),
+            )
+            if (gone.length === 0) return
             yield* transaction
               .update(machine)
               .set({ phase: "offline", phase_since: sql`now()`, offline_since: sql`now()` })
               .where(
                 and(
                   eq(machine.phase, "ready"),
-                  exists(transaction.select({ id: device.id }).from(device).where(eq(device.machine_id, machine.id))),
+                  inArray(
+                    machine.id,
+                    gone.map((row) => row.machineId),
+                  ),
                 ),
               )
-            yield* transaction.update(device).set({ online_since: null }).where(isNotNull(device.online_since))
+            yield* transaction
+              .update(device)
+              .set({ online_since: null })
+              .where(
+                inArray(
+                  device.id,
+                  gone.map((row) => row.id),
+                ),
+              )
           }),
         )
         .pipe(Effect.withSpan("DeviceLine.forgetLines")),

@@ -39,7 +39,16 @@ const inThisServer = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
 
 const forgetLines = Layer.effectDiscard(Effect.flatMap(DeviceLine.Service, (line) => line.forgetLines))
 
-export const layer = inThisServer(RelayServer.layer.pipe(Layer.provide(relay), Layer.provide(forgetLines)))
+export const layer = Layer.unwrap(
+  Effect.map(
+    Deployment.deviceRelay,
+    Option.match({
+      onNone: () => Layer.empty,
+      onSome: (kind) =>
+        kind === "server" ? RelayServer.layer.pipe(Layer.provide(relay), Layer.provide(forgetLines)) : forgetLines,
+    }),
+  ),
+)
 
 // oxlint-disable-next-line ren/no-comments -- Build it after the HTTP server.
 export const reconnectBeforeStop = inThisServer(RelayServer.reconnectBeforeStop.pipe(Layer.provide(relay)))
