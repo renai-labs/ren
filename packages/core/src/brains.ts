@@ -31,6 +31,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
+import { MachineProvider } from "@ren/schema/machine-provider"
 import { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
@@ -57,6 +58,7 @@ import { AppResolve } from "./app/resolve.js"
 import { BrainClient } from "./brain-client.js"
 import { CredentialEnv } from "./credential-env.js"
 import { BrainHost } from "./brain-host.js"
+import type { BrainLifecycle } from "./brain-lifecycle.js"
 import { ChannelInstallQueries } from "./channel-install/queries.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
@@ -117,6 +119,8 @@ export interface Interface {
   readonly prepare: (spaceId: Space.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- A chat of the brain has another hand: an awake brain may reach it, and learns of it now.
   readonly handChanged: (brainId: Brain.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Starts a brain whose chats wait to continue. It gets their notes with its first pull.
+  readonly continueChats: (brainId: Brain.ID) => Effect.Effect<void>
   readonly flush: (sessionId: Session.ID) => Effect.Effect<Synced, BrainHost.BrainUnavailable | BrainRejectedError>
   readonly retry: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- What the chat's commands run on, from Ren's rows only: it wakes no brain and no hand.
@@ -244,6 +248,22 @@ const replacedMachine = {
 
 const failedAsUnavailable = (cause: BrainHost.BrainFailed) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))
 
+// oxlint-disable-next-line ren/no-comments -- What the app shows for a brain that a person cannot reach yet.
+const notReady = (state: Exclude<BrainLifecycle.Access, { readonly _tag: "Ready" }>): Session.ClientAccess => {
+  switch (state._tag) {
+    case "Starting":
+      return { status: "starting", phase: state.phase, since: DateTime.makeUnsafe(state.since) }
+    case "Failed":
+      return { status: "failed", reason: state.reason, retryAt: state.retryAt && DateTime.makeUnsafe(state.retryAt) }
+    case "Stopped":
+      return { status: "stopped" }
+    case "Capacity":
+      return { status: "starting", phase: "waiting for capacity" }
+    case "Offline":
+      return { status: "starting", phase: "offline" }
+  }
+}
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -290,8 +310,73 @@ export const layer = Layer.effect(
       return row
     })
 
+    // oxlint-disable-next-line ren/no-comments -- The provider that the brain's space changes to, while its old brains stop and its chats get their new ones. No brain of the space gets a message or wakes then.
+    const changingTo = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      const row = (yield* database.db
+        .select({ input: Database.Schema.space.brain_change_input })
+        .from(Database.Schema.brain)
+        .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.brain.space_id))
+        .where(
+          and(
+            eq(Database.Schema.brain.id, brainId),
+            inArray(Database.Schema.space.brain_change_step, ["stop", "switch"]),
+          ),
+        )
+        .pipe(Effect.orDie)).at(0)
+      return Option.map(Option.fromNullishOr(row?.input?.brain.provider), (to) => MachineProvider.ID.make(to))
+    })
+
+    const changesOf = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      const row = (yield* database.db
+        .select({
+          epoch: Database.Schema.space.brain_change_epoch,
+          state: Database.Schema.space.brain_change_state,
+          report: Database.Schema.space.brain_change_report,
+          shutdownState: Database.Schema.space.shutdown_state,
+          shutdownReport: Database.Schema.space.shutdown_report,
+        })
+        .from(Database.Schema.brain)
+        .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.brain.space_id))
+        .where(eq(Database.Schema.brain.id, brainId))
+        .pipe(Effect.orDie)).at(0)
+      if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
+      const lastShutdown = row.shutdownReport?.finishedAt ?? ""
+      return {
+        epoch: row.epoch,
+        isRunning: Boolean(row.state),
+        // oxlint-disable-next-line ren/no-comments -- Whether the space's brains are stopped because their chats changed the brain, not because someone shut the space down.
+        isStoppedByChange: !row.shutdownState && Boolean(row.report?.isChanged && row.report.finishedAt > lastShutdown),
+      }
+    })
+
+    const targetOf = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      const to = yield* changingTo(brainId)
+      if (Option.isSome(to))
+        return yield* new BrainHost.BrainUnavailable({
+          cause: new Error(`The space of brain ${brainId} changes to ${to.value}`),
+        })
+      return yield* brainHost.target(brainId)
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- A change of the space's brain can stop the brain while work waits minutes for its start, or close it just before the work arrives. That work goes on with the chat's new brain, so it is tried again and does not end as for a brain that failed or refused it.
+    const throughChange = <A, E, R>(brainId: Brain.ID, work: Effect.Effect<A, E, R>) =>
+      Effect.gen(function* () {
+        const before = yield* changesOf(brainId)
+        return yield* work.pipe(
+          Effect.tapError(
+            Effect.fnUntraced(function* (cause) {
+              if (!(cause instanceof BrainHost.BrainFailed) && !(cause instanceof BrainRejectedError)) return
+              const after = yield* changesOf(brainId)
+              if (before.isRunning || after.isRunning || after.epoch !== before.epoch)
+                return yield* new BrainHost.BrainUnavailable({ cause })
+            }),
+          ),
+        )
+      })
+
     // oxlint-disable-next-line ren/no-comments -- New work waits for no shutdown: it is refused while one runs, and it wakes a brain that a finished shutdown stopped. A reconnect or a file poll never comes here.
     const admit = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      if (Option.isSome(yield* changingTo(brainId))) return
       const row = (yield* database.db
         .select({ phase: Database.Schema.machine.phase, shutdown: Database.Schema.space.shutdown_state })
         .from(Database.Schema.brain)
@@ -400,12 +485,16 @@ export const layer = Layer.effect(
       )
     })
 
-    const startNow = Effect.fn("Brains.startNow")(function* (input: Session.StartInput, placement: Placement) {
+    const startNow = Effect.fn("Brains.startNow")(function* (input: Session.StartInput, planned: Placement) {
+      // oxlint-disable-next-line ren/no-comments -- The run keeps the brain that the chat had when it was created. A change of the space's brain can give the chat another one before it starts.
+      const placement = { ...planned, brainId: (yield* brainOf(input.sessionId)).brainId }
       if (!(yield* creatorSees(input.sessionId, placement)))
         return yield* new BrainRejectedError({
           message: `The creator of ${input.sessionId} can no longer see its space`,
         })
-      const target = yield* brainHost.target(placement.brainId)
+      // oxlint-disable-next-line ren/no-comments -- The chat's brain can be another one than when the run began, and `stopped` after a change of the space's brain.
+      yield* admit(placement.brainId)
+      const target = yield* targetOf(placement.brainId)
       // oxlint-disable-next-line ren/no-comments -- A host with no wake of its own applies the space's settings at each start.
       if (!brainHost.isManaged) yield* compute.applySettings(placement.brainId, { machine: "none" })
       yield* compute.giveHands(placement.brainId)
@@ -448,10 +537,15 @@ export const layer = Layer.effect(
       yield* validatePrompt(input.prompt)
       const session = yield* brainOf(input.sessionId)
       yield* admit(session.brainId)
-      const target = yield* brainHost.target(session.brainId).pipe(Effect.catchTag("BrainFailed", failedAsUnavailable))
-      const api = yield* client.brain(target)
-      return yield* call(
-        api.brain["brain.send"]({ params: { id: input.sessionId }, payload: Struct.omit(input, ["sessionId"]) }),
+      return yield* throughChange(
+        session.brainId,
+        Effect.gen(function* () {
+          const target = yield* targetOf(session.brainId).pipe(Effect.catchTag("BrainFailed", failedAsUnavailable))
+          const api = yield* client.brain(target)
+          return yield* call(
+            api.brain["brain.send"]({ params: { id: input.sessionId }, payload: Struct.omit(input, ["sessionId"]) }),
+          )
+        }),
       ).pipe(
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(session.brainId)),
@@ -578,7 +672,7 @@ export const layer = Layer.effect(
     yield* DurableRunner.register(StartRun, (payload) =>
       DurableRunner.supervise(
         `start:${payload.input.sessionId}`,
-        startNow(payload.input, payload.placement).pipe(
+        throughChange(payload.placement.brainId, startNow(payload.input, payload.placement)).pipe(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
           Effect.catchTag("BrainFailed", (error) =>
             Effect.logWarning(
@@ -628,6 +722,14 @@ export const layer = Layer.effect(
       ),
     )
 
+    // oxlint-disable-next-line ren/no-comments -- A change of the space's brain leaves the new brains stopped until a chat needs them. Opening the chat starts its brain, as for one that sleeps.
+    const openBrain = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      const found = yield* brainHost.access(brainId)
+      if (found._tag !== "Stopped" || !(yield* changesOf(brainId)).isStoppedByChange) return found
+      yield* admit(brainId).pipe(Effect.ignore)
+      return yield* brainHost.access(brainId)
+    })
+
     return Service.of({
       start: Effect.fn("Brains.start")(function* (input: Session.StartInput, placement: Placement) {
         if (input.initialMessage) yield* validatePrompt(input.initialMessage.prompt)
@@ -648,25 +750,17 @@ export const layer = Layer.effect(
       ) {
         yield* Effect.annotateCurrentSpan("ren.session.id", sessionId)
         const session = yield* brainOf(sessionId)
-        // oxlint-disable-next-line ren/no-comments -- The app could not reach the brain's URL: Ren checks the machine before Ren answers.
-        if (options.unreachable) yield* brainHost.unavailable(session.brainId)
-        const state = yield* brainHost.access(session.brainId)
-        if (state._tag === "Starting")
+        const to = yield* changingTo(session.brainId)
+        if (Option.isSome(to))
           return {
             status: "starting",
-            phase: state.phase,
-            since: DateTime.makeUnsafe(state.since),
+            phase: "changing the brain",
+            changingTo: to.value,
           } satisfies Session.ClientAccess
-        if (state._tag === "Failed")
-          return {
-            status: "failed",
-            reason: state.reason,
-            retryAt: state.retryAt && DateTime.makeUnsafe(state.retryAt),
-          } satisfies Session.ClientAccess
-        if (state._tag === "Stopped") return { status: "stopped" } satisfies Session.ClientAccess
-        if (state._tag === "Capacity")
-          return { status: "starting", phase: "waiting for capacity" } satisfies Session.ClientAccess
-        if (state._tag === "Offline") return { status: "starting", phase: "offline" } satisfies Session.ClientAccess
+        // oxlint-disable-next-line ren/no-comments -- The app could not reach the brain's URL: Ren checks the machine before Ren answers.
+        if (options.unreachable) yield* brainHost.unavailable(session.brainId)
+        const state = yield* openBrain(session.brainId)
+        if (state._tag !== "Ready") return notReady(state)
         if (!session.startedAt) return yield* startingChat(session)
         const signed = yield* client.clientToken(state.target, {
           sid: sessionId,
@@ -684,7 +778,7 @@ export const layer = Layer.effect(
       }, Observability.Trace.chatOpen),
       prepare: Effect.fn("Brains.prepare")(function* (spaceId: Space.ID) {
         const brain = yield* spaceBrain(spaceId)
-        if (Option.isNone(brain)) return
+        if (Option.isNone(brain) || Option.isSome(yield* changingTo(brain.value))) return
         const now = yield* Clock.currentTimeMillis
         if (now - (prepared.get(brain.value) ?? 0) < 5 * 60_000) return
         prepared.set(brain.value, now)
@@ -694,8 +788,13 @@ export const layer = Layer.effect(
         yield* brainHost.refreshNetwork(brainId)
         yield* brainHost.notify(brainId)
       }),
+      continueChats: Effect.fn("Brains.continueChats")(function* (brainId: Brain.ID) {
+        yield* admit(brainId).pipe(Effect.ignore)
+        yield* brainHost.access(brainId)
+      }),
       retry: Effect.fn("Brains.retry")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)
+        if (Option.isSome(yield* changingTo(session.brainId))) return
         yield* admit(session.brainId).pipe(Effect.ignore)
         yield* brainHost.retry(session.brainId)
       }),

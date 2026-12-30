@@ -1,0 +1,846 @@
+import { describe, expect, setDefaultTimeout } from "bun:test"
+import { Database } from "@ren/db/database"
+import { Testing } from "@ren/db/testing"
+import { Auth } from "@ren/schema/auth"
+import { Brain } from "@ren/schema/brain"
+import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
+import { MachineTemplate } from "@ren/schema/machine-template"
+import { Session } from "@ren/schema/session"
+import { SpaceChanges } from "@ren/schema/space-changes"
+import { and, eq } from "drizzle-orm"
+import { Context, Effect, Exit, Fiber, FiberSet, Layer, Option, Redacted, Schedule, Schema, Scope } from "effect"
+import { SqlClient } from "effect/sql"
+import { Access } from "../src/access.js"
+import { BrainClient } from "../src/brain-client.js"
+import { Machines } from "../src/machines.js"
+import { BrainRegistry } from "../src/brain-registry.js"
+import { Brains } from "../src/brains.js"
+import { EgressControl } from "../src/egress-control.js"
+import { HandChoices } from "../src/hand-choices.js"
+import { MachineProvider } from "../src/machine-provider.js"
+import { Onboarding } from "../src/onboarding.js"
+import { SessionRunner } from "../src/session/runner.js"
+import { SpaceBrain } from "../src/space-brain.js"
+import { Space } from "../src/space.js"
+import { Configured } from "./lib/configured.js"
+import { testEffect } from "./lib/effect.js"
+import { Host } from "./lib/host.js"
+import { TestProvider } from "./lib/hand-provider.js"
+import { Seed } from "./lib/seed.js"
+
+setDefaultTimeout(60_000)
+
+const it = testEffect(Testing.layer)
+
+const alpha = MachineProvider.ID.make("alpha")
+const beta = MachineProvider.ID.make("beta")
+
+const tables = Database.Schema
+
+type Call = {
+  readonly host: string
+  readonly brain: string
+  readonly generation: number
+  readonly call: "start" | "send" | "stop"
+  readonly session?: string
+  readonly message?: string
+}
+
+const Sent = Schema.Struct({ messageId: Schema.String })
+
+const Started = Schema.Struct({ sessionId: Schema.String })
+
+// oxlint-disable-next-line ren/no-comments -- A host whose machines all are this server: it answers for the brain and the generation in the path, and records what Ren asks of them.
+const fakeHost = Effect.fnUntraced(function* (
+  id: typeof MachineProvider.ID.Type,
+  options: {
+    readonly canColocate: boolean
+    readonly calls: Array<Call>
+    readonly pull: (brainId: Brain.ID, generation: number) => void
+  },
+) {
+  const state = {
+    isFull: false,
+    isDrained: true,
+    onCreate: (): Promise<void> => Promise.resolve(),
+    onStop: (): Promise<void> => Promise.resolve(),
+    destroyed: [] as Array<string>,
+  }
+  const server = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        idleTimeout: 0,
+        fetch: async (request) => {
+          const [brain = "", generation = "0", , ...rest] = new URL(request.url).pathname.split("/").slice(1)
+          const at = { host: id, brain, generation: Number(generation) }
+          const path = rest.join("/")
+          if (path === "state") {
+            options.pull(Brain.ID.make(brain), at.generation)
+            return Response.json({
+              brain,
+              generation: at.generation,
+              version: "test",
+              isOpen: true,
+              holders: 0,
+              waitingSince: null,
+              nextReconcileAt: null,
+              pulledAt: new Date().toISOString(),
+            })
+          }
+          if (path === "stop") {
+            options.calls.push({ ...at, call: "stop" })
+            await state.onStop()
+            return Response.json({ drained: state.isDrained })
+          }
+          if (path === "sessions") {
+            const body = Schema.decodeUnknownSync(Started)(await request.json())
+            options.calls.push({ ...at, call: "start", session: body.sessionId })
+            return Response.json({ sessionId: body.sessionId, harness: "opencode" })
+          }
+          if (rest[0] === "sessions" && rest[2] === "messages") {
+            const body = Schema.decodeUnknownSync(Sent)(await request.json())
+            options.calls.push({ ...at, call: "send", session: rest[1] ?? "", message: body.messageId })
+            return Response.json({ messageId: body.messageId })
+          }
+          return new Response(null, { status: 202 })
+        },
+      }),
+    ),
+    (running) => Effect.promise(() => running.stop(true)),
+  )
+  const provider = MachineProvider.make({
+    id,
+    title: id === alpha ? "Alpha" : "Beta",
+    description: "Machines that are one test server.",
+    egress: [],
+    canMount: false,
+    brain: options.canColocate
+      ? {
+          _tag: "HasOwnHand" as const,
+          ownHand: () => ({
+            url: "http://own.test/",
+            renUrl: "http://own.test/",
+            root: Hand.Directory.make("/workspace"),
+          }),
+        }
+      : { _tag: "NeedsHand" as const },
+    config: Schema.Struct({}),
+    binding: Schema.Struct({ brain: Schema.String, generation: Schema.Int }),
+    life: {
+      _tag: "Managed",
+      create: (input) =>
+        state.isFull
+          ? Effect.fail(new MachineProvider.Failed({ message: "the image is broken" }))
+          : Effect.promise(() => state.onCreate()).pipe(
+              Effect.as({
+                binding: { brain: input.labels.id, generation: input.labels.generation },
+                url: `${server.url.origin}/${input.labels.id}/${input.labels.generation}`,
+              }),
+            ),
+      resume: (binding) => Effect.succeed({ url: `${server.url.origin}/${binding.brain}/${binding.generation}` }),
+      destroy: (binding) => Effect.sync(() => void state.destroyed.push(`${binding.brain}/${binding.generation}`)),
+      list: Effect.succeed([]),
+      status: () => Effect.succeed("running" as const),
+    },
+  })
+  return { state, provider, origin: server.url.origin }
+})
+
+const hosts = Effect.gen(function* () {
+  const calls: Array<Call> = []
+  // oxlint-disable-next-line ren/no-comments -- A brain pulls when it runs. These are older brains, which get what continues a chat as a message.
+  const ren: { pull: (brainId: Brain.ID, generation: number) => void } = { pull: () => {} }
+  const pull = (brainId: Brain.ID, generation: number) => ren.pull(brainId, generation)
+  return {
+    ren,
+    calls,
+    alpha: yield* fakeHost(alpha, { canColocate: true, calls, pull }),
+    beta: yield* fakeHost(beta, { canColocate: false, calls, pull }),
+  }
+})
+
+type Hosts = Effect.Success<typeof hosts>
+
+// oxlint-disable-next-line ren/no-comments -- One Ren on the test's database. Closing its scope is a stop of Ren: what it stored is all that the next one has.
+const startRen = Effect.fnUntraced(function* (world: Hosts, options: { readonly hasStandardMachine?: boolean } = {}) {
+  const scope = yield* Scope.make()
+  yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+  const context = yield* Layer.build(
+    Layer.fresh(
+      Layer.merge(SpaceBrain.layer, SessionRunner.layer).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            BrainRegistry.layer,
+            Space.layer.pipe(Layer.provide([Onboarding.layer, Access.layer, EgressControl.layerNone])),
+          ),
+        ),
+        Layer.provideMerge(
+          Host.stack({
+            port: 1,
+            root: "/nonexistent",
+            config: {},
+            models: Configured.models,
+            hands: Host.noTemplates,
+            keepBrains: true,
+            sandbox: Machines.layer([
+              Effect.succeed(world.alpha.provider),
+              Effect.succeed(world.beta.provider),
+              ...(options.hasStandardMachine
+                ? [Effect.map(TestProvider.make({ stepsBetween: () => Option.none() }), (each) => each.provider)]
+                : []),
+            ]),
+          }),
+        ),
+      ),
+    ),
+  ).pipe(Scope.provide(scope))
+  const brains = Context.get(context, Brains.Service)
+  const database = yield* Database.Service
+  const fork = yield* FiberSet.makeRuntime().pipe(Scope.provide(scope))
+  world.ren.pull = (brainId, generation) =>
+    void fork(
+      Effect.gen(function* () {
+        const row = (yield* database.db.select().from(tables.brain).where(eq(tables.brain.id, brainId))).at(0)
+        if (!row) return
+        yield* brains.pull(
+          { brainId, generation, organizationId: row.organization_id, spaceId: row.space_id },
+          { version: "test", keyIds: [], sessions: [] },
+        )
+      }).pipe(Effect.ignore),
+    )
+  return {
+    brains,
+    client: Context.get(context, BrainClient.Service),
+    registry: Context.get(context, BrainRegistry.Service),
+    spaces: Context.get(context, Space.Service),
+    changes: Context.get(context, SpaceBrain.Service),
+    sessions: Context.get(context, SessionRunner.Service),
+    stop: Scope.close(scope, Exit.void),
+  }
+})
+
+type Ren = Effect.Success<ReturnType<typeof startRen>>
+
+const seeded = Effect.gen(function* () {
+  const database = yield* Database.Service
+  const owner = yield* Seed.owner()
+  const shared = Brain.ID.create()
+  const chats = [
+    yield* Seed.session({ ...owner, brainId: shared }),
+    yield* Seed.session({ ...owner, brainId: shared }),
+  ] as const
+  yield* database.db
+    .update(tables.space)
+    .set({ brain_provider: alpha, hand_placement: "none" })
+    .where(eq(tables.space.id, owner.spaceId))
+  return {
+    owner,
+    actor: { userId: owner.createdBy, organizationId: owner.organizationId, roles: ["owner"] },
+    shared,
+    chats,
+  }
+})
+
+type Seeded = Effect.Success<typeof seeded>
+
+const suspended = Effect.fnUntraced(function* (sessionId: Session.ID, options: { readonly isBusy: boolean }) {
+  const database = yield* Database.Service
+  const row = {
+    session_id: sessionId,
+    project_id: "global",
+    slug: "chat",
+    directory: "/",
+    version: "1",
+    cost: 0,
+    tokens_input: 0,
+    tokens_output: 0,
+    tokens_reasoning: 0,
+    tokens_cache_read: 0,
+    tokens_cache_write: 0,
+    time_created: 1,
+    time_updated: 1,
+    time_suspended: options.isBusy ? 1 : null,
+  }
+  yield* database.db
+    .insert(tables.opencode_session)
+    .values(row)
+    .onConflictDoUpdate({ target: tables.opencode_session.session_id, set: { time_suspended: row.time_suspended } })
+})
+
+const send = (ren: Ren, sessionId: Session.ID, messageId = Session.MessageID.create()) =>
+  ren.brains
+    .send({ sessionId, messageId, prompt: { text: "Plot the sales" }, delivery: "steer", sender: { userId: "user_1" } })
+    .pipe(Effect.as(messageId))
+
+const to = (
+  provider: typeof MachineProvider.ID.Type,
+  rest: Partial<SpaceChanges.ChangeBrainInput> = {},
+): SpaceChanges.ChangeBrainInput => ({ brain: { provider, machineTemplateId: null }, ...rest })
+
+const change = (ren: Ren, subject: Seeded, input: SpaceChanges.ChangeBrainInput) =>
+  ren.spaces
+    .changeBrain(subject.actor, subject.owner.spaceId, input)
+    .pipe(Effect.tap(() => ren.changes.start(subject.owner.spaceId)))
+
+const spaceOf = Effect.fnUntraced(function* (subject: Seeded) {
+  const database = yield* Database.Service
+  const row = (yield* database.db.select().from(tables.space).where(eq(tables.space.id, subject.owner.spaceId))).at(0)
+  return row ?? (yield* Effect.die(new Error("The space is gone")))
+})
+
+const until = <A, E, R>(effect: Effect.Effect<A, E, R>, isDone: (value: A) => boolean) =>
+  effect.pipe(
+    Effect.repeat({ until: isDone, schedule: Schedule.spaced("20 millis") }),
+    Effect.timeoutOrElse({ duration: "30 seconds", orElse: () => Effect.die(new Error("It never happened")) }),
+  )
+
+const settled = (subject: Seeded) => until(spaceOf(subject), (space) => space.brain_change_state === null)
+
+const brainOf = Effect.fnUntraced(function* (sessionId: Session.ID) {
+  const database = yield* Database.Service
+  const row = (yield* database.db
+    .select({ chat: tables.agent_session, machine: tables.machine })
+    .from(tables.agent_session)
+    .innerJoin(tables.brain, eq(tables.brain.id, tables.agent_session.brain_id))
+    .innerJoin(tables.machine, eq(tables.machine.id, tables.brain.machine_id))
+    .where(eq(tables.agent_session.id, sessionId))).at(0)
+  return row ?? (yield* Effect.die(new Error("The chat has no brain")))
+})
+
+const handsOf = Effect.fnUntraced(function* (chats: ReadonlyArray<Session.ID>) {
+  const database = yield* Database.Service
+  const rows = yield* database.db.select().from(tables.session_hand).where(eq(tables.session_hand.state, "current"))
+  const byChat = new Map(rows.map((row) => [row.session_id, row.placement]))
+  return chats.map((chat) => byChat.get(chat))
+})
+
+const waitingNotes = Effect.fnUntraced(function* (sessionId: Session.ID) {
+  const database = yield* Database.Service
+  const rows = yield* database.db
+    .select({ id: tables.session_note.id })
+    .from(tables.session_note)
+    .where(and(eq(tables.session_note.session_id, sessionId), eq(tables.session_note.continues, true)))
+  return rows.length
+})
+
+const held = () => {
+  const entered = Promise.withResolvers<void>()
+  const released = Promise.withResolvers<void>()
+  return {
+    entered: Effect.promise(() => entered.promise),
+    release: Effect.sync(() => released.resolve()),
+    wait: () => {
+      entered.resolve()
+      return released.promise
+    },
+  }
+}
+
+const sendsOf = (world: Hosts, sessionId: Session.ID) =>
+  world.calls.filter((each) => each.call === "send" && each.session === sessionId)
+
+const lockWaits = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  const rows = yield* sql<{ waiting: number }>`
+    select count(*)::int as waiting from pg_stat_activity
+    where datname = current_database() and wait_event_type = 'Lock'`
+  return rows.at(0)?.waiting ?? 0
+})
+
+describe("a change of a space's brain", () => {
+  it.live("a chat in a turn continues once on its new brain, and messages sent meanwhile arrive once", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const [working, idle] = subject.chats
+      yield* send(ren, working)
+      yield* suspended(working, { isBusy: true })
+      yield* suspended(idle, { isBusy: false })
+      const stopping = held()
+      world.alpha.state.onStop = stopping.wait
+      const info = yield* change(ren, subject, to(beta))
+      expect(info.compute.brainChange).toMatchObject({ to: beta })
+      yield* stopping.entered
+      const access = yield* ren.brains.access(idle, {
+        userId: subject.owner.createdBy,
+        memberId: Auth.MemberID.create(),
+      })
+      expect(access).toMatchObject({ status: "starting", changingTo: beta })
+      const early = yield* Effect.flip(send(ren, idle))
+      expect(early._tag).toBe("BrainUnavailable")
+      // oxlint-disable-next-line ren/no-comments -- The last save of the old brain says that no chat is busy.
+      yield* suspended(working, { isBusy: false })
+      yield* stopping.release
+      const space = yield* settled(subject)
+      expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+        beta,
+        { isChanged: true, chatsNotCopied: 0, problems: [] },
+      ])
+      yield* until(
+        Effect.sync(() => sendsOf(world, working).filter((each) => each.host === beta)),
+        (sent) => sent.length > 0,
+      )
+      const late = yield* send(ren, idle)
+      for (const chat of subject.chats) {
+        const found = yield* brainOf(chat)
+        expect([found.chat.brain_id, found.machine.provider]).toEqual([Brain.ofSession(chat), beta])
+        expect(sendsOf(world, chat).filter((each) => each.host === beta)).toHaveLength(1)
+      }
+      expect(sendsOf(world, idle)).toMatchObject([{ host: beta, brain: Brain.ofSession(idle), message: late }])
+      const stops = world.calls.filter((each) => each.call === "stop")
+      expect(new Set(stops.map((each) => `${each.brain}/${each.generation}`))).toEqual(new Set([`${subject.shared}/1`]))
+      expect(world.alpha.state.destroyed).toEqual([`${subject.shared}/1`])
+      expect(yield* waitingNotes(working)).toBe(0)
+    }),
+  )
+
+  for (const step of ["files", "stop", "switch"] as const)
+    it.live(`Ren stops in the step ${step}: the next Ren ends the change, and the working chat continues once`, () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const first = yield* startRen(world)
+        const subject = yield* seeded
+        const [working] = subject.chats
+        yield* send(first, working)
+        yield* suspended(working, { isBusy: true })
+        const database = yield* Database.Service
+        const input = Schema.encodeSync(SpaceChanges.ChangeBrainInput)(to(beta))
+        if (step === "stop") {
+          const stopping = held()
+          world.alpha.state.onStop = stopping.wait
+          yield* change(first, subject, to(beta))
+          yield* stopping.entered
+          yield* first.stop
+          world.alpha.state.onStop = () => Promise.resolve()
+          yield* stopping.release
+        } else {
+          yield* first.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta))
+          yield* first.stop
+          if (step === "switch") {
+            yield* database.db
+              .update(tables.space)
+              .set({ brain_change_step: "switch", brain_change_input: input })
+              .where(eq(tables.space.id, subject.owner.spaceId))
+          }
+        }
+        yield* startRen(world)
+        yield* settled(subject)
+        yield* until(
+          Effect.sync(() => sendsOf(world, working).filter((each) => each.host === beta)),
+          (sent) => sent.length > 0,
+        )
+        expect((yield* brainOf(working)).chat.brain_id).toBe(Brain.ofSession(working))
+        expect(
+          new Set(
+            sendsOf(world, working)
+              .filter((each) => each.host === beta)
+              .map((each) => each.message),
+          ).size,
+        ).toBe(1)
+      }),
+    )
+
+  it.live("the old brain can neither save nor reach a hand after the switch", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      yield* send(ren, chat)
+      const old = {
+        brainId: subject.shared,
+        organizationId: subject.owner.organizationId,
+        spaceId: subject.owner.spaceId,
+        generation: 1,
+      }
+      const token = Redacted.make(yield* ren.client.brainToken(old))
+      expect((yield* ren.brains.authenticateBrain(token)).brainId).toBe(subject.shared)
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      expect((yield* Effect.flip(ren.brains.authenticateBrain(token)))._tag).toBe("GenerationRetiredError")
+      expect((yield* Effect.flip(ren.brains.accessHand(old, chat)))._tag).toBe("ForbiddenError")
+    }),
+  )
+
+  it.live("a change back in the middle: the last choice wins, and the working chat continues where it was", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const [working] = subject.chats
+      yield* send(ren, working)
+      yield* suspended(working, { isBusy: true })
+      const stopping = held()
+      world.alpha.state.onStop = stopping.wait
+      yield* change(ren, subject, to(beta))
+      yield* stopping.entered
+      yield* change(ren, subject, to(alpha))
+      yield* stopping.release
+      const space = yield* settled(subject)
+      expect(space.brain_provider).toBe(alpha)
+      yield* until(
+        Effect.sync(() => sendsOf(world, working)),
+        (sent) => sent.length === 2,
+      )
+      expect((yield* brainOf(working)).chat.brain_id).toBe(subject.shared)
+      expect(world.calls.filter((each) => each.host === beta)).toEqual([])
+    }),
+  )
+
+  it.live("two people who change it at the same time get one brain, the one of the last request", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      yield* send(ren, subject.chats[0])
+      yield* Effect.all(
+        [change(ren, subject, to(beta)), change(ren, subject, to(alpha)), change(ren, subject, to(beta))],
+        {
+          concurrency: "unbounded",
+        },
+      )
+      const wanted = (yield* spaceOf(subject)).brain_change_input?.brain.provider
+      const space = yield* settled(subject)
+      if (wanted) expect(space.brain_provider).toBe(MachineProvider.ID.make(wanted))
+      for (const chat of subject.chats)
+        expect((yield* brainOf(chat)).machine.provider).toBe(space.brain_provider ?? "none")
+    }),
+  )
+
+  it.live("a new brain that never starts loses nothing: the space changes back, and the chat goes on", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const [working] = subject.chats
+      yield* send(ren, working)
+      yield* suspended(working, { isBusy: true })
+      world.beta.state.isFull = true
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      const member = { userId: subject.owner.createdBy, memberId: Auth.MemberID.create() }
+      const failed = yield* until(ren.brains.access(working, member), (access) => access.status === "failed")
+      expect(failed).toMatchObject({ status: "failed", reason: expect.stringContaining("the image is broken") })
+      expect(yield* waitingNotes(working)).toBe(1)
+      yield* change(ren, subject, to(alpha))
+      yield* settled(subject)
+      yield* until(
+        Effect.sync(() => sendsOf(world, working).filter((each) => each.host === alpha)),
+        (sent) => sent.length === 2,
+      )
+      expect(sendsOf(world, working).filter((each) => each.host === beta)).toEqual([])
+    }),
+  )
+
+  it.live("a chat whose files are on the machine of its brain stops the change before anything stops", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* database.db
+        .update(tables.space)
+        .set({ hand_placement: "colocated" })
+        .where(eq(tables.space.id, subject.owner.spaceId))
+      yield* send(ren, subject.chats[0])
+      const without = yield* Effect.flip(change(ren, subject, to(beta)))
+      expect(without).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
+      const none = yield* Effect.flip(change(ren, subject, to(beta, { ownHandTo: { placement: "none" } })))
+      expect(none).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      const ownHandTo = { placement: "remote", machineTemplateId } as const
+      yield* change(ren, subject, to(beta, { ownHandTo }))
+      const refused = yield* settled(subject)
+      expect([refused.brain_provider, refused.brain_change_report]).toMatchObject([
+        alpha,
+        { isChanged: false, chatsNotCopied: 2 },
+      ])
+      expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
+      yield* send(ren, subject.chats[0])
+      yield* change(ren, subject, to(beta, { ownHandTo, files: "leave" }))
+      const changed = yield* settled(subject)
+      expect([changed.brain_provider, changed.hand_placement]).toEqual([beta, "remote"])
+      expect(yield* handsOf(subject.chats)).toEqual(["remote", "remote"])
+    }),
+  )
+
+  it.live("a brain that needs a hand gives the chats Ren's standard machine, which they keep after a change back", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* database.db
+        .update(tables.space)
+        .set({ hand_placement: "colocated" })
+        .where(eq(tables.space.id, subject.owner.spaceId))
+      // oxlint-disable-next-line ren/no-comments -- The chats of `seeded` have no hand of their own yet, as from an older Ren. This one picked a machine of a template.
+      const picked = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+      yield* Seed.bind({ sessionId: picked }, yield* Seed.machineTemplate(subject.owner.organizationId))
+      for (const provider of [beta, alpha]) {
+        yield* change(ren, subject, to(provider))
+        const changed = yield* settled(subject)
+        expect([changed.brain_provider, changed.hand_placement]).toEqual([provider, "standard"])
+        expect(yield* handsOf([...subject.chats, picked])).toEqual(["standard", "standard", "remote"])
+      }
+    }),
+  )
+
+  it.live(
+    "an older Ren that wakes a stopped brain before the switch delays it, and no chat stays on the old brain",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        yield* send(ren, subject.chats[0])
+        const other = yield* Seed.session(subject.owner)
+        const older = { woke: false }
+        world.alpha.state.onStop = () => Promise.resolve()
+        yield* send(ren, other)
+        const stopping = held()
+        world.alpha.state.onStop = () => {
+          if (older.woke) return Promise.resolve()
+          older.woke = true
+          return stopping.wait()
+        }
+        yield* change(ren, subject, to(beta))
+        yield* stopping.entered
+        yield* until(database.db.select({ phase: tables.machine.phase }).from(tables.machine), (rows) =>
+          rows.some((row) => row.phase === "stopped"),
+        )
+        yield* database.db.update(tables.machine).set({ phase: "creating" }).where(eq(tables.machine.phase, "stopped"))
+        yield* stopping.release
+        yield* settled(subject)
+        for (const chat of [...subject.chats, other]) {
+          const found = yield* brainOf(chat)
+          expect([found.chat.brain_id, found.machine.provider, found.machine.phase]).toEqual([
+            Brain.ofSession(chat),
+            beta,
+            "stopped",
+          ])
+        }
+      }),
+  )
+
+  it.live("a chat that was created before the switch starts on the new brain, not on the one it was given", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* send(ren, subject.chats[0])
+      const stopping = held()
+      world.alpha.state.onStop = stopping.wait
+      yield* change(ren, subject, to(beta))
+      yield* stopping.entered
+      const [, waiting] = subject.chats
+      yield* database.db
+        .update(tables.agent_session)
+        .set({ started_at: null })
+        .where(eq(tables.agent_session.id, waiting))
+      yield* ren.brains.start(
+        { sessionId: waiting, harness: "opencode", interactive: true },
+        { organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId, brainId: subject.shared },
+      )
+      yield* stopping.release
+      yield* settled(subject)
+      const starts = yield* until(
+        Effect.sync(() => world.calls.filter((each) => each.call === "start")),
+        (found) => found.length > 0,
+      )
+      expect(starts).toMatchObject([{ host: beta, brain: Brain.ofSession(waiting), session: waiting }])
+    }),
+  )
+
+  for (const origin of ["chat", "schedule"] as const)
+    it.live(`a new chat (${origin}) whose brain was still starting gets its first message on the new brain`, () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const creating = held()
+        world.alpha.state.onCreate = creating.wait
+        const sessionId = Session.ID.create()
+        yield* ren.sessions.create(
+          { ...subject.owner, origin },
+          {
+            sessionId,
+            harness: "opencode",
+            interactive: true,
+            initialMessage: {
+              messageId: Session.MessageID.create(),
+              prompt: { text: "Plot the sales" },
+              sender: { userId: subject.owner.createdBy },
+            },
+          },
+        )
+        yield* creating.entered
+        yield* change(ren, subject, to(beta))
+        yield* settled(subject)
+        yield* creating.release
+        const starts = yield* until(
+          Effect.sync(() => world.calls.filter((each) => each.call === "start")),
+          (found) => found.length > 0,
+        )
+        expect(starts).toMatchObject([{ host: beta, brain: Brain.ofSession(sessionId), session: sessionId }])
+      }),
+    )
+
+  it.live("a chat that is created while the switch commits gets the new brain, not the one of before", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const agentId = yield* Seed.agent(subject.owner, "build", { isSubagent: false })
+      const locked = held()
+      const sessionId = Session.ID.create()
+      const lock = yield* database
+        .transaction((transaction) =>
+          transaction
+            .select({ id: tables.agent.id })
+            .from(tables.agent)
+            .where(eq(tables.agent.id, agentId))
+            .for("update")
+            .pipe(Effect.andThen(Effect.promise(() => locked.wait()))),
+        )
+        .pipe(Effect.forkScoped)
+      yield* locked.entered
+      const creating = yield* ren.sessions
+        .create(subject.owner, { sessionId, harness: "opencode", interactive: true }, { agentId })
+        .pipe(Effect.forkScoped)
+      yield* until(lockWaits, (waiting) => waiting > 0)
+      const changing = yield* change(ren, subject, to(beta)).pipe(Effect.forkScoped)
+      yield* until(
+        Effect.all({ space: spaceOf(subject), waiting: lockWaits }),
+        (found) => found.space.brain_change_report !== null || found.waiting > 1,
+      )
+      yield* locked.release
+      yield* Fiber.join(lock)
+      yield* Fiber.join(creating)
+      yield* Fiber.join(changing)
+      yield* settled(subject)
+      expect((yield* brainOf(sessionId)).chat.brain_id).toBe(Brain.ofSession(sessionId))
+    }),
+  )
+
+  it.live("an idle chat opens on its new brain after a change: it does not say that the space was shut down", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* database.db
+        .update(tables.agent_session)
+        .set({ started_at: new Date() })
+        .where(eq(tables.agent_session.id, chat))
+      yield* send(ren, chat)
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      const member = { userId: subject.owner.createdBy, memberId: Auth.MemberID.create() }
+      expect(yield* ren.brains.access(chat, member)).toMatchObject({ status: "starting" })
+      const opened = yield* until(ren.brains.access(chat, member), (access) => access.status !== "starting")
+      expect(opened).toMatchObject({ status: "ready", url: expect.stringContaining(world.beta.origin) })
+    }),
+  )
+
+  it.live("the report of a change names what an old brain could not confirm", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      yield* send(ren, subject.chats[0])
+      world.alpha.state.isDrained = false
+      yield* change(ren, subject, to(beta))
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({
+        isChanged: true,
+        problems: [expect.stringContaining("did not sync all its chats")],
+      })
+    }),
+  )
+
+  it.live("a space cannot shut down in the middle of a change", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta))
+      const refused = yield* Effect.flip(ren.spaces.shutdown(subject.actor, subject.owner.spaceId, {}))
+      expect(refused._tag).toBe("Primitive.Conflict")
+    }),
+  )
+
+  it.live("a new default hand is saved with the new brain, and not when the change does not start", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      yield* change(ren, subject, to(alpha, { hand: { placement: "colocated" } }))
+      expect((yield* settled(subject)).hand_placement).toBe("colocated")
+      // oxlint-disable-next-line ren/no-comments -- A new default counts for new chats, and this one has files on the brain's machine.
+      const later = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+      const database = yield* Database.Service
+      yield* database.transaction((transaction) => HandChoices.give(transaction, [later], { placement: "colocated" }))
+      yield* send(ren, later)
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      yield* change(ren, subject, to(beta, { hand: { placement: "remote", machineTemplateId } }))
+      const refused = yield* settled(subject)
+      expect([refused.brain_provider, refused.hand_placement]).toEqual([alpha, "colocated"])
+    }),
+  )
+
+  it.live("a space with chats cannot change its provider with a save of its settings", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const refused = yield* Effect.flip(
+        ren.spaces.update(subject.actor, subject.owner.spaceId, {
+          brain: { provider: beta, machineTemplateId: null },
+        }),
+      )
+      expect(refused).toMatchObject({ _tag: "Primitive.Invalid", field: "brain" })
+      const unknown = yield* Effect.flip(change(ren, subject, to(MachineProvider.ID.make("gamma"))))
+      expect(unknown).toMatchObject({ _tag: "Primitive.Invalid", field: "brain" })
+      const missing = yield* Effect.flip(
+        change(ren, subject, {
+          brain: { provider: beta, machineTemplateId: MachineTemplate.ID.create() },
+        }),
+      )
+      expect(missing._tag).toBe("Primitive.Invalid")
+      expect(world.calls).toEqual([])
+    }),
+  )
+
+  it.live("a brain that needs a hand serves one chat, and a change back shares the space's brain again", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      const database = yield* Database.Service
+      const placement = { organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId }
+      const created = Session.ID.create()
+      const assign = (sessionId: Session.ID) =>
+        database.transaction((transaction) => ren.registry.assign(transaction, { ...placement, sessionId }))
+      expect(yield* assign(created)).toBe(Brain.ofSession(created))
+      yield* change(ren, subject, to(alpha))
+      yield* settled(subject)
+      expect(yield* assign(Session.ID.create())).toBe(subject.shared)
+      for (const chat of subject.chats) {
+        const found = yield* brainOf(chat)
+        expect([found.chat.brain_id, found.machine.id]).toEqual([subject.shared, Machine.ofBrain(subject.shared)])
+      }
+    }),
+  )
+})

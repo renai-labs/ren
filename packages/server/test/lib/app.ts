@@ -8,6 +8,7 @@ import { MachineNetwork } from "@ren/core/machine-network"
 import { Bundles } from "@ren/core/bundles"
 import { BrainClient } from "@ren/core/brain-client"
 import { BrainHost } from "@ren/core/brain-host"
+import { SpaceBrain } from "@ren/core/space-brain"
 import { SpaceShutdown } from "@ren/core/space-shutdown"
 import { Brains } from "@ren/core/brains"
 import { ChannelNotice } from "@ren/core/channel-notice"
@@ -131,11 +132,14 @@ export const environment = (baseURL = config.BETTER_AUTH_URL, overrides?: Readon
 export const servicesWith = (models: Layer.Layer<Models.Service>) =>
   Layer.mergeAll(
     DurableRunner.layerMemory,
-    Layer.mergeAll(
-      Brains.layer,
-      SpaceShutdown.layer,
-      SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
-    ).pipe(
+    SpaceBrain.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Brains.layer,
+          SpaceShutdown.layer,
+          SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
+        ),
+      ),
       Layer.provideMerge(BrainHost.layerCloudflare.pipe(Layer.provide(MachineEgress.layerNone))),
       Layer.provideMerge(
         ClusterWorkflowEngine.layer.pipe(

@@ -522,6 +522,8 @@ const elsewhere = new Map([
   ["chat.messages", "Chat commands, which stream."],
   ["chat.retry", "Chat commands, which stream."],
   ["chat.state", "The status line of the app."],
+  ["space-brain.preview", "ren infra plan"],
+  ["space-brain.change", "ren infra apply"],
   ["chat.retryHand", "The Retry button of the status line in the app."],
   ["chat.setHand", "The device menu of the app."],
   ["chat.previewHand", "The move dialog of the app."],

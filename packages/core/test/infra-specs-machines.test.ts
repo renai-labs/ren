@@ -1,6 +1,8 @@
 import { describe, expect } from "bun:test"
 import { Database } from "@ren/db/database"
+import { Brain } from "@ren/schema/brain"
 import { Infra } from "@ren/schema/infra"
+import { Machine } from "@ren/schema/machine"
 import { MachineProvider } from "@ren/schema/machine-provider"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
@@ -224,7 +226,11 @@ describe("InfraSpecs machines", () => {
         const cloud = (hand?: Record<string, unknown>) =>
           InfraFixture.current(
             o.admin,
-            folder(o, { home: { name: "Home", brain: { provider: "cloud" }, ...(hand && { hand }) } }, {}),
+            folder(
+              o,
+              { home: { name: "Home" }, lab: { name: "Lab", brain: { provider: "cloud" }, ...(hand && { hand }) } },
+              {},
+            ),
           )
         const problems = yield* Effect.forEach(["colocated", "none", "standard"], (placement) =>
           cloud({ placement }).pipe(
@@ -235,13 +241,13 @@ describe("InfraSpecs machines", () => {
         expect(problems).toEqual([
           [
             {
-              path: "spaces/home/hand",
+              path: "spaces/lab/hand",
               message: "The brain of this space needs a hand: “standard” or “remote”, not “colocated”.",
             },
           ],
           [
             {
-              path: "spaces/home/hand",
+              path: "spaces/lab/hand",
               message: "The brain of this space needs a hand: “standard” or “remote”, not “none”.",
             },
           ],
@@ -251,10 +257,10 @@ describe("InfraSpecs machines", () => {
         const plan = yield* infra.plan(o.admin, input)
         yield* infra.apply(o.admin, { ...input, digest: plan.digest })
         const spaces = yield* Space.Service
-        expect((yield* spaces.get(o.admin, o.home.id)).defaultHand).toEqual({ placement: "standard" })
+        expect((yield* spaces.get(o.admin, "lab")).defaultHand).toEqual({ placement: "standard" })
         const pulled = Schema.encodeSync(Infra.Pulled)(yield* infra.pull(o.admin, {}))
-        expect(pulled.spec.spaces.home).toMatchObject({ brain: { provider: "cloud" } })
-        expect(pulled.spec.spaces.home).not.toHaveProperty("hand")
+        expect(pulled.spec.spaces.lab).toMatchObject({ brain: { provider: "cloud" } })
+        expect(pulled.spec.spaces.lab).not.toHaveProperty("hand")
       }),
   )
 
@@ -271,6 +277,57 @@ describe("InfraSpecs machines", () => {
       const pulled = Schema.encodeSync(Infra.Pulled)(yield* infra.pull(o.admin, {}))
       expect(pulled.spec.spaces.home).toMatchObject({ hand: { placement: "standard" } })
     }),
+  )
+
+  it.live(
+    "a folder that changes a space's brain provider says how many chats switch, and apply starts the change",
+    () =>
+      Effect.gen(function* () {
+        const infra = yield* InfraSpecs.Service
+        const database = yield* Database.Service
+        const o = yield* InfraFixture.org
+        const chat = { organizationId: o.admin.organizationId, spaceId: o.home.id, createdBy: o.admin.userId }
+        const shared = Brain.ID.create()
+        yield* Seed.session({ ...chat, brainId: shared })
+        const wanted = yield* InfraFixture.current(
+          o.admin,
+          folder(o, { home: { name: "Home", brain: { provider: "cloud" } } }, {}),
+        )
+        const planned = yield* infra.plan(o.admin, wanted)
+        expect(planned.problems).toEqual([])
+        expect(planned.changes).toMatchObject([
+          {
+            path: "spaces/home",
+            fields: ["brain", "hand"],
+            consequences: [{ type: "brainSwitches", from: "Test", to: "Test", chats: 1, working: 0 }],
+          },
+        ])
+        yield* Seed.session(chat)
+        yield* database.db
+          .update(Database.Schema.brain)
+          .set({ hand: { placement: "colocated" } })
+          .where(eq(Database.Schema.brain.id, shared))
+        yield* database.db
+          .update(Database.Schema.machine)
+          .set({ binding: { name: "one" } })
+          .where(eq(Database.Schema.machine.id, Machine.ofBrain(shared)))
+        const later = yield* infra.plan(o.admin, wanted)
+        expect([later.changes[0]?.consequences, later.digest]).toMatchObject([
+          [{ chats: 2, withFiles: 1 }],
+          planned.digest,
+        ])
+        yield* infra.apply(o.admin, { ...wanted, digest: planned.digest })
+        const space = (yield* database.db
+          .select()
+          .from(Database.Schema.space)
+          .where(eq(Database.Schema.space.id, o.home.id))).at(0)
+        expect(space).toMatchObject({
+          brain_change_state: "running",
+          brain_change_step: "files",
+          brain_change_input: { brain: { provider: "cloud" }, hand: { placement: "standard" } },
+          hand_placement: "colocated",
+        })
+      }),
   )
 
   it.live("a plan reports each part that apply would refuse: providers, configs and templates not built yet", () =>

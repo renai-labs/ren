@@ -9,6 +9,7 @@ import { Infra } from "@ren/schema/infra"
 import { Settings } from "@ren/schema/settings"
 import { MachineProvider } from "@ren/schema/machine-provider"
 import type { SessionHand } from "@ren/schema/session-hand"
+import type { SpaceChanges } from "@ren/schema/space-changes"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import { and, asc, eq, isNull } from "drizzle-orm"
 import { Context, Effect, Equal, Layer, Option, Predicate, Schema, Struct } from "effect"
@@ -62,6 +63,8 @@ interface LiveSpace {
   readonly brainScope: Brain.Scope
   readonly brain: SpaceQueries.BrainMachine
   readonly hand: SessionHand.Choice
+  readonly chats: SpaceChanges.BrainChangePreview
+  readonly withFiles: number
 }
 
 interface LiveAgent {
@@ -205,6 +208,15 @@ const step = InfraPlan.step
 
 const byPath = InfraPlan.byPath
 
+// oxlint-disable-next-line ren/no-comments -- The change saves the new hand together with the new brain. A hand that was saved first would stay when files stop the change, and the next wake would replace the machine with these files.
+const switchInput = (
+  current: LiveSpace,
+  input: Pick<SpaceSchema.UpdateInput, "brain" | "hand">,
+): SpaceChanges.ChangeBrainInput => {
+  const hand = input.hand ? SpaceQueries.choiceOf(input.hand) : current.hand
+  return { brain: input.brain ?? current.brain, hand, ...(hand.placement !== "device" && { ownHandTo: hand }) }
+}
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -327,6 +339,9 @@ export const layer = Layer.effect(
                 ),
               )
               .orderBy(asc(Database.Schema.space.slug))
+            const spaceIds = spaceRows.map((row) => row.space.id)
+            const chats = yield* SpaceQueries.brainChangePreviews(transaction, spaceIds)
+            const withFiles = yield* SpaceQueries.chatsWithOwnFiles(transaction, spaceIds)
             const agentRows = yield* transaction
               .select({ agent: Database.Schema.agent, settings: Database.Schema.settings })
               .from(Database.Schema.agent)
@@ -398,6 +413,8 @@ export const layer = Layer.effect(
                     { ...row.space, isDefaultDeviceGone: row.isDefaultDeviceGone },
                     StandardHand.brainKindOf(registry, row.space.brain_provider),
                   ),
+                  chats: chats.get(row.space.id) ?? { working: 0, keepHand: 0, onOwnHand: 0, withoutHand: 0 },
+                  withFiles: withFiles.get(row.space.id) ?? 0,
                 })),
               ),
               agents: yield* Effect.forEach(
@@ -780,6 +797,32 @@ export const layer = Layer.effect(
         }),
       )
 
+      const titleOf = (provider: string | null) =>
+        Option.match(Machines.brain(registry, provider), {
+          onNone: () => provider ?? "none",
+          onSome: (found) => found.info.title,
+        })
+
+      // oxlint-disable-next-line ren/no-comments -- What happens to the chats of a space whose brain changes its provider. None: the brains keep theirs, and take a new setting at their next wake.
+      const switchOf = (
+        runtime: (typeof runtimes)[number],
+        current: LiveSpace,
+      ): Option.Option<ReadonlyArray<Infra.Consequence>> => {
+        const chats = current.chats.keepHand + current.chats.onOwnHand + current.chats.withoutHand
+        if (current.brain.provider === runtime.wanted.brain.provider) return Option.none()
+        if (chats === 0) return Option.some([])
+        return Option.some([
+          {
+            type: "brainSwitches",
+            from: titleOf(current.brain.provider),
+            to: titleOf(runtime.wanted.brain.provider),
+            chats,
+            working: current.chats.working,
+            ...(current.withFiles > 0 && { withFiles: current.withFiles }),
+          },
+        ])
+      }
+
       const spaceSteps = runtimes.flatMap((runtime): Array<Step> => {
         const match = runtime.match
         const path = `spaces/${match.slug}`
@@ -804,6 +847,7 @@ export const layer = Layer.effect(
               }),
             ),
           ]
+        const switches = switchOf(runtime, current)
         const fields = [
           ...changed({
             slug: current.slug !== match.slug,
@@ -826,12 +870,18 @@ export const layer = Layer.effect(
                 yield* spaces.update(actor, current.id, {
                   ...(fields.includes("name") && { name: declaration.name }),
                   ...(fields.includes("description") && { description: declaration.description ?? null }),
-                  ...(yield* runtime.input),
+                  ...Struct.omit(yield* runtime.input, Option.isSome(switches) ? ["brain", "hand"] : []),
                 })
+              if (Option.isSome(switches))
+                yield* spaces.changeBrain(actor, current.id, switchInput(current, yield* runtime.input))
               if (fields.includes("settings"))
                 yield* spaceSettings.update(actor, current.id, { settings: declaration.settings })
             }),
-            { fields, ...(current.slug !== match.slug && { from: `spaces/${current.slug}` }) },
+            {
+              fields,
+              ...(current.slug !== match.slug && { from: `spaces/${current.slug}` }),
+              ...(Option.isSome(switches) && { consequences: switches.value }),
+            },
           ),
         ]
       })

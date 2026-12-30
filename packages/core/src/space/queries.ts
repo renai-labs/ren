@@ -6,11 +6,13 @@ import { MachineProvider } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
+import type { SpaceChanges } from "@ren/schema/space-changes"
 import { and, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Effect, Option } from "effect"
+import { Effect, Option, Struct } from "effect"
 import type { Access } from "../access.js"
 import { Actor } from "../actor.js"
+import { OpenCodeStore } from "../session/opencode-store.js"
 import { SessionPolicy } from "../session/policy.js"
 import { StandardHand } from "../standard-hand.js"
 import { SpacePolicy } from "./policy.js"
@@ -76,6 +78,77 @@ export const handColumns = (hand: SessionHand.Choice) => ({
   hand_template_id: hand.placement === "remote" ? hand.machineTemplateId : null,
   hand_device_id: hand.placement === "device" ? hand.deviceId : null,
 })
+
+// oxlint-disable-next-line ren/no-comments -- Where a chat runs its commands. One that an older Ren started has no hand of its own yet: it uses the one that its brain applied.
+const placementOf = sql`coalesce(${Database.Schema.session_hand.placement}, ${Database.Schema.brain.hand}->>'placement', ${Database.Schema.space.hand_placement})`
+
+const handOfChat = and(
+  eq(Database.Schema.session_hand.session_id, Database.Schema.agent_session.id),
+  eq(Database.Schema.session_hand.state, "current"),
+)
+
+const isOpenChatOf = (spaceIds: ReadonlyArray<Space.ID>) =>
+  and(
+    inArray(Database.Schema.agent_session.space_id, [...spaceIds]),
+    isNull(Database.Schema.agent_session.parent_id),
+    isNull(Database.Schema.agent_session.archived_at),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- The chats of each space that people can open, by where they run their commands now.
+export const brainChangePreviews = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  spaceIds: ReadonlyArray<Space.ID>,
+) {
+  const chats = Database.Schema.agent_session
+  const on = (...wanted: ReadonlyArray<MachineProvider.Placement>) =>
+    sql<number>`count(*) filter (where ${inArray(placementOf, wanted)})::int`
+  const rows =
+    spaceIds.length === 0
+      ? []
+      : yield* transaction
+          .select({
+            spaceId: chats.space_id,
+            working: sql<number>`count(*) filter (where ${OpenCodeStore.isBusy(chats.id)})::int`,
+            keepHand: on("remote", "standard", "device"),
+            onOwnHand: on("colocated"),
+            withoutHand: on("none"),
+          })
+          .from(chats)
+          .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
+          .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
+          .leftJoin(Database.Schema.session_hand, handOfChat)
+          .where(isOpenChatOf(spaceIds))
+          .groupBy(chats.space_id)
+  const found = new Map(rows.map((row) => [row.spaceId, Struct.omit(row, ["spaceId"])]))
+  return new Map<Space.ID, SpaceChanges.BrainChangePreview>(
+    spaceIds.map((id) => [id, found.get(id) ?? { working: 0, keepHand: 0, onOwnHand: 0, withoutHand: 0 }]),
+  )
+})
+
+// oxlint-disable-next-line ren/no-comments -- How many chats of each space have their files only on the machine of their brain, which goes with it.
+export const chatsWithOwnFiles = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  spaceIds: ReadonlyArray<Space.ID>,
+) {
+  const chats = Database.Schema.agent_session
+  const rows =
+    spaceIds.length === 0
+      ? []
+      : yield* transaction
+          .select({ spaceId: chats.space_id, count: sql<number>`count(*)::int` })
+          .from(chats)
+          .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
+          .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
+          .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
+          .leftJoin(Database.Schema.session_hand, handOfChat)
+          .where(
+            and(isOpenChatOf(spaceIds), isNotNull(Database.Schema.machine.binding), sql`${placementOf} = 'colocated'`),
+          )
+          .groupBy(chats.space_id)
+  return new Map(rows.map((row) => [row.spaceId, row.count]))
+})
+
+export const choiceOf = Space.choiceOf
 
 export interface BrainMachine {
   readonly provider: MachineProvider.ID | null

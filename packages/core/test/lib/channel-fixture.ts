@@ -1,6 +1,7 @@
 export * as ChannelFixture from "./channel-fixture.js"
 
 import { OpenCodeTranscript } from "@ren/opencode-transcript/transcript"
+import { BrainProviders } from "./brain-providers.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import type { Auth } from "@ren/schema/auth"
@@ -382,7 +383,7 @@ const core = (held: boolean) =>
     ),
     Layer.provideMerge(
       Layer.mergeAll(
-        BrainRegistry.layer,
+        BrainRegistry.layer.pipe(Layer.provide(BrainProviders.none)),
         ChannelProvider.layer(providers),
         Access.layer,
         Drives.layer.pipe(Layer.provide(Access.layer), Layer.provide(TestDrives.layer)),
