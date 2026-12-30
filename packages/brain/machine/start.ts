@@ -750,7 +750,8 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     const own = {
       ...tools.env,
       PORT: executorPort,
-      EXECUTOR_HOST: mode === "hand" ? "0.0.0.0" : "127.0.0.1",
+      // oxlint-disable-next-line ren/no-comments -- Ren calls the executor of a brain too, when a chat moves. Each call needs a hand token for this machine and its generation.
+      EXECUTOR_HOST: "0.0.0.0",
       EXECUTOR_WORKSPACE: join(home, "workspace"),
       REN_EXECUTOR_VERSION: version,
       ...(mode === "hand" && { REN_START_SCRIPT: import.meta.path }),

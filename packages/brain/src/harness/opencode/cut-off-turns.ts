@@ -91,6 +91,8 @@ const settleMessage = (bus: Bus.Interface, sessionID: SessionID, message: Sessio
 export interface Options {
   readonly storage: BrainStorage.Service["Service"]
   readonly archived: Effect.Effect<ReadonlySet<string>>
+  // oxlint-disable-next-line ren/no-comments -- The chats that move to another hand and may not work.
+  readonly held?: Effect.Effect<ReadonlySet<string>>
 }
 
 export const make = Effect.fnUntraced(function* (
@@ -304,7 +306,9 @@ export const make = Effect.fnUntraced(function* (
       ),
     // oxlint-disable-next-line ren/no-comments -- Before OpenCode continues its cut-off turns: it continues each one, also one that a person stopped or whose chat is archived.
     prepare: Effect.gen(function* () {
-      const archived = options ? yield* options.archived : new Set<string>()
+      const archived = options
+        ? new Set([...(yield* options.archived), ...(options.held ? yield* options.held : [])])
+        : new Set<string>()
       const running = yield* services.sessions.active
       // oxlint-disable-next-line ren/no-comments -- OpenCode 2.6.7 still transfers old inbox wakes to the doorbell at restart. Silence both in an archived tree without removing its messages.
       if (archived.size > 0) {

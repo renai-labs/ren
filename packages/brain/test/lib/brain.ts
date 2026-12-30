@@ -28,6 +28,7 @@ import { OpenCodeHarness } from "../../src/harness/opencode/harness.js"
 import { OpenCodeServer } from "../../src/harness/opencode/server.js"
 import { OpenCodeEvents } from "../../src/harness/opencode/events.js"
 import { Fence } from "../../src/fence.js"
+import { Holds } from "../../src/holds.js"
 import { CurrentToken } from "../../src/current-token.js"
 import { HotReload } from "../../src/hot-reload.js"
 import { ModelCatalog } from "../../src/model-catalog.js"
@@ -122,6 +123,7 @@ export const make = Effect.fnUntraced(function* (
       }),
       ChatSettings.layer,
       ModelCatalog.layer,
+      Holds.layer,
     ).pipe(Layer.provideMerge(ModelsTest.storage(options.stored))),
   )
   const settings = Context.get(services, ChatSettings.Service)
@@ -162,6 +164,7 @@ export const make = Effect.fnUntraced(function* (
       turns: {
         storage: Context.get(services, BrainStorage.Service),
         archived: Effect.map(settings.chats, ChatSettings.archived),
+        held: Context.get(services, Holds.Service).stopped,
       },
     },
   )
@@ -193,6 +196,7 @@ export const make = Effect.fnUntraced(function* (
     Option.none(),
     Option.none(),
     Context.get(services, Fence.Service),
+    Context.get(services, Holds.Service),
   ).pipe(Effect.provide(services))
   const brain = Context.merge(
     services,

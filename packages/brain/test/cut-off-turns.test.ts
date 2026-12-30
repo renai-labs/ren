@@ -4,6 +4,7 @@ import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
 import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Session } from "@ren/schema/session"
+import { SessionFiles } from "@ren/schema/session-files"
 import { Deferred, type Duration, Effect, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -996,6 +997,40 @@ it.live(
       yield* chat.brain.checkUp
       yield* continued(script.marker)
       yield* ended(chat.brain)
+    }),
+  limit,
+)
+
+it.live(
+  "a brain that died while its chat moved does not continue the chat, and continues it once when Ren gives it back",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ hold: true })
+      yield* chat.brain.send(script.marker)
+      yield* Effect.promise(() => script.called())
+      yield* chat.crash()
+      const params = { id: chat.brain.id }
+      const moveId = SessionFiles.MoveID.create()
+      const first = yield* chat.brain.client.brain["brain.holdSession"]({
+        params,
+        payload: { moveId, forMs: 600_000 },
+      })
+      expect(first.wasRunning).toBe(true)
+      script.set({ reply: "continued" })
+      const restarted = yield* chat.restart()
+      yield* restarted.checkUp
+      expect(yield* restarted.opencode.session.active()).toEqual({})
+      const second = yield* restarted.client.brain["brain.holdSession"]({ params, payload: { moveId, forMs: 600_000 } })
+      expect(second.heldSince).toEqual(first.heldSince)
+      expect(second.wasRunning).toBe(true)
+      expect(script.calls).toHaveLength(1)
+      yield* restarted.client.brain["brain.releaseSession"]({ params, payload: { moveId, note: null } })
+      yield* Effect.promise(() => script.called(2))
+      yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+      yield* restarted.checkUp
+      expect(script.calls).toHaveLength(2)
+      expect((yield* kinds(restarted, chat.sessionID)).at(-1)).toBe("idle:succeeded")
     }),
   limit,
 )

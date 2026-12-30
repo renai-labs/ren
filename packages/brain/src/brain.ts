@@ -12,6 +12,7 @@ import { MemoryStore } from "./memory-store.js"
 import { Env } from "./env.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
+import { Holds } from "./holds.js"
 import { CredentialEnv } from "./credential-env.js"
 import { GitSources } from "./git-sources.js"
 import { CurrentToken } from "./current-token.js"
@@ -195,6 +196,7 @@ export const servicesLayer = Layer.unwrap(
       Layer.provideMerge(
         Layer.mergeAll(
           ModelStore.layer,
+          Holds.layer,
           CredentialEnv.layer,
           AppStore.layer,
           ChannelStore.layer,

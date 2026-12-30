@@ -134,7 +134,8 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     directoryOf: (sessionId) => `/workspace/${sessionId}`,
   },
 ): Effect.fn.Return<Instance, Error, Scope.Scope> {
-  const executions = OpenCodeExecution.make()
+  const scope = yield* Effect.scope
+  const executions = OpenCodeExecution.make(options.turns?.held)
   const runtime = yield* Effect.acquireRelease(
     Effect.sync(() => ManagedRuntime.make(routes([executions.replacement]))),
     (opened) => opened.disposeEffect,
@@ -315,6 +316,18 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       Effect.orDie,
       Effect.map((page) => page.data),
     ),
+    resume: (sessionId) =>
+      sessions.resume(SessionID.make(sessionId)).pipe(
+        Effect.catchCause((cause) => Effect.logWarning(`The turn of chat ${sessionId} ended`, cause)),
+        Effect.forkIn(scope),
+        Effect.asVoid,
+      ),
+    unload: (sessionId) =>
+      sessions.get(SessionID.make(sessionId)).pipe(
+        Effect.flatMap((session) => locationServices.invalidate(session.location)),
+        Effect.timeout("10 seconds"),
+        Effect.catchCause((cause) => Effect.logWarning(`The tools of chat ${sessionId} did not all end`, cause)),
+      ),
     shells: (sessionId, use) => located(sessionId, Shell.Service).pipe(Effect.flatMap(use)),
     isLoaded: (sessionId) =>
       sessions.get(SessionID.make(sessionId)).pipe(
@@ -418,6 +431,9 @@ export interface Instance {
   readonly changes: Stream.Stream<unknown>
   readonly needsRecovery: boolean
   readonly continueTurns: Effect.Effect<void>
+  readonly resume: (sessionId: string) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Ends all that OpenCode runs in the chat’s folder, such as the MCP servers of apps. The next use starts it again, on the hand that the chat has then.
+  readonly unload: (sessionId: string) => Effect.Effect<void>
   readonly models: Effect.Effect<Effect.Success<ReturnType<OpenCodeClient["model"]["list"]>>["data"]>
   readonly shells: <A, E>(
     sessionId: string,

@@ -451,11 +451,12 @@ describe("start.js", () => {
     await started(
       home,
       { REN_HAND_PLACEMENT: "remote" },
-      `#!/bin/sh\ncurl -s --data "$1" "$REPORTS/start"\nexec sleep 30\n`,
+      `#!/bin/sh\ncurl -s --data "$1 $EXECUTOR_HOST" "$REPORTS/start"\nexec sleep 30\n`,
     )
     const seen = (await reported(home, "start", 2)).join(" ")
     expect(seen).toContain(Entrypoints.brain)
-    expect(seen).toContain(Entrypoints.executor)
+    // oxlint-disable-next-line ren/no-comments -- Ren itself calls it from outside, when a chat moves.
+    expect(seen).toContain(`${Entrypoints.executor} 0.0.0.0`)
   })
 })
 

@@ -7,11 +7,14 @@ import { SessionContext } from "@opencode/core/session/context"
 import { SessionRunner } from "@opencode/core/session/runner/index"
 import { SessionRunnerLLM } from "@opencode/core/session/runner/llm"
 import { SessionStore } from "@opencode/core/session/store"
+import type { SessionID } from "@opencode/schema/session-id"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Deferred, Effect, Layer } from "effect"
 import { CutOffTurns } from "./cut-off-turns.js"
 
-export const make = (): {
+export const make = (
+  held: Effect.Effect<ReadonlySet<string>> = Effect.succeed(new Set<string>()),
+): {
   readonly get: (location: { readonly directory: string; readonly workspaceID?: string | undefined }) => Boundary
   readonly replacement: LayerNode.Replacement
 } => {
@@ -58,14 +61,28 @@ export const make = (): {
             const runner = yield* SessionRunner.Service
             const location = yield* Location.Service
             const boundary = get(location)
+            const store = yield* SessionStore.Service
+            const rootOf = (id: SessionID): Effect.Effect<string> =>
+              Effect.flatMap(store.get(id), (session) =>
+                session?.parentID ? rootOf(session.parentID) : Effect.succeed(id),
+              )
             const askAgain = CutOffTurns.askAgain({
               activated: (yield* Plugin.Service).awaitActivation,
               context: yield* SessionContext.Service,
-              store: yield* SessionStore.Service,
+              store,
               bus: yield* Bus.Service,
             })
             return SessionRunner.Service.of({
-              drain: (input) => boundary.run(Effect.andThen(askAgain(input), runner.drain(input))),
+              drain: (input) =>
+                Effect.gen(function* () {
+                  const chats = yield* held
+                  // oxlint-disable-next-line ren/no-comments -- A command or a subagent that ends wakes its chat. A held chat keeps the notice for its next turn.
+                  if (chats.size > 0 && chats.has(yield* rootOf(input.sessionID))) {
+                    if (input.stopReason) yield* input.stopReason("user")
+                    return yield* Effect.interrupt
+                  }
+                  return yield* boundary.run(Effect.andThen(askAgain(input), runner.drain(input)))
+                }),
             })
           }),
         ),

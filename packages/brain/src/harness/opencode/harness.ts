@@ -41,6 +41,7 @@ import { ChannelStore } from "../../channel-store.js"
 import { MemoryStore } from "../../memory-store.js"
 import { Brain } from "../../brain.js"
 import { Fence } from "../../fence.js"
+import { Holds } from "../../holds.js"
 import { ChatSettings } from "../../chat-settings.js"
 import { Sync } from "../../sync.js"
 import { GitSources } from "../../git-sources.js"
@@ -76,6 +77,9 @@ const notSupported = (sessionId: string) =>
 
 const keepWork = "Files that are only on this machine can be lost. Push your code, and put finished files in the drive."
 
+const movable =
+  "Your chat can move to another device. Everything in your chat folder moves with you, also commits that are not pushed. These do not move: files that git ignores (such as `.env` and `node_modules`), everything outside your chat folder (such as `/tmp`), installed programs, and running commands. Push your code, and put finished files in the drive."
+
 const handInstructions = (
   server: OpenCodeServer.Instance,
   handDirectory: Option.Option<string>,
@@ -89,7 +93,7 @@ const handInstructions = (
     return {
       [handInstructionKey]:
         `Your file and shell tools run ${hand?.isOwnMachine === false ? "on a separate machine, " : ""}in ${handDirectory.value}, the chat folder. ` +
-        `Your shell commands have full access to that machine. The file tools work only in the chat folder, not in /tmp.\n\n${keepWork}`,
+        `Your shell commands have full access to that machine. The file tools work only in the chat folder, not in /tmp.\n\n${movable}`,
     }
   if (!server.hasHandConnections) return {}
   return {
@@ -113,6 +117,19 @@ const findSession = (client: OpenCodeClient, sessionID: Session.ID) =>
     Effect.map(Option.some),
     Effect.catchTag("SessionNotFoundError", () => Effect.succeed(Option.none())),
     Effect.orDie,
+  )
+
+// oxlint-disable-next-line ren/no-comments -- A chat and all its subagents, also the ones of a subagent.
+const treeOf = (server: OpenCodeServer.Instance, sessionId: string): Effect.Effect<ReadonlyArray<Session.ID>> =>
+  Stream.paginate(undefined, (cursor: SessionListInput["cursor"]) =>
+    server.client.session.list({ parentID: Session.ID.make(sessionId), cursor }).pipe(
+      Effect.orDie,
+      Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const),
+    ),
+  ).pipe(
+    Stream.runCollect,
+    Effect.flatMap((children) => Effect.forEach(children, (child) => treeOf(server, child.id))),
+    Effect.map((trees) => [Session.ID.make(sessionId), ...trees.flat()]),
   )
 
 const rootSessions = (client: OpenCodeClient) =>
@@ -578,12 +595,14 @@ export const layerWith = (opener: Opener, machine: { readonly home?: string } = 
           : Option.none()
       const storage = yield* BrainStorage.Service
       const sync = yield* Effect.serviceOption(Sync.Service)
+      const holds = yield* Effect.serviceOption(Holds.Service)
       const turns: CutOffTurns.Options = {
         storage,
         archived: Option.match(settings, {
           onNone: () => Effect.succeed(new Set<string>()),
           onSome: (each) => Effect.map(each.chats, ChatSettings.archived),
         }),
+        ...(Option.isSome(holds) && { held: holds.value.stopped }),
       }
       const prepare = HarnessStorage.prepare(
         version,
@@ -629,6 +648,7 @@ export const layerWith = (opener: Opener, machine: { readonly home?: string } = 
                 Option.some({ catalog, refreshKey }),
                 Option.isSome(memory) ? yield* memory.value.current : Option.none(),
                 fence,
+                Option.getOrUndefined(holds),
               )
               yield* Jobs.watch(opened).pipe(
                 Effect.provideService(Scheduler.Service, scheduler),
@@ -683,15 +703,20 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
   }> = Option.none(),
   memory: Option.Option<PullMemory> = Option.none(),
   admission?: Fence.Interface,
+  holds?: Holds.Interface,
 ) {
   const client = server.client
   const fence = admission ?? (yield* Fence.make)
   const eligibility = Option.isSome(settings) ? settings : yield* Effect.serviceOption(ChatSettings.Service)
   const chats = Option.isSome(eligibility) ? eligibility.value.chats : Effect.succeed([])
+  const moving = holds?.refusing ?? Effect.succeed(new Set<string>())
   const admit: Harness.Admit = (chat, accept, options = { restoring: false }) =>
     fence.dispatch(
       Effect.gen(function* () {
-        const closed = yield* fence.closed
+        const held = yield* moving
+        const closed = Option.orElse(yield* fence.closed, () =>
+          held.has(chat) ? Option.some(Holds.message) : Option.none(),
+        )
         // oxlint-disable-next-line ren/no-comments -- Ren already accepted a restored first message. If shutdown won after creation, keep it in the local inbox: the next restore can skip a session that exists.
         if (Option.isSome(closed)) {
           if (options.restoring) return yield* accept({ resume: false })
@@ -876,6 +901,51 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             )
           }),
         ),
+      isWorking: (chat) =>
+        Effect.gen(function* () {
+          const unfinished = yield* server.unfinished
+          const active = yield* server.sessions.active
+          return (yield* treeOf(server, chat)).some((id) => active.has(id) || unfinished.has(id))
+        }),
+      stop: Effect.fn("OpenCodeHarness.stop")(function* (chat) {
+        const stopped = (yield* server.isLoaded(chat))
+          ? yield* server
+              .shells(chat, (shells) =>
+                shells.list().pipe(
+                  Effect.flatMap((all) =>
+                    Effect.forEach(
+                      all.filter((shell) => shell.status === "running"),
+                      // oxlint-disable-next-line ren/no-comments -- A hand that does not answer cannot stop its commands. Before the files are packed, the hand itself looks for changes.
+                      (shell) => shells.stop(shell.id, "killed").pipe(Effect.timeout("10 seconds"), Effect.ignore),
+                      { concurrency: 8 },
+                    ),
+                  ),
+                ),
+              )
+              .pipe(
+                Effect.map((shells) => shells.length),
+                Effect.orElseSucceed(() => 0),
+              )
+          : 0
+        const active = Effect.gen(function* () {
+          const tree = yield* treeOf(server, chat)
+          const running = yield* server.sessions.active
+          return tree.filter((id) => running.has(id))
+        })
+        const end = Effect.gen(function* () {
+          const running = yield* active
+          yield* Effect.forEach(running, (sessionID) => server.end(sessionID).pipe(Effect.ignore), {
+            discard: true,
+          })
+          yield* Effect.forEach(running, (id) => server.sessions.wait(id).pipe(Effect.ignore), { discard: true })
+          return (yield* active).length
+        })
+        yield* end.pipe(Effect.repeat({ until: (left) => left === 0 }))
+        yield* server.unload(chat)
+        return stopped
+      }),
+      resume: (chat) => server.resume(chat),
+      unload: (chat) => server.unload(chat),
       drop: (chat) =>
         mutations.withPermit(
           client.session.remove({ sessionID: Session.ID.make(chat) }).pipe(

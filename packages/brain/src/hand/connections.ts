@@ -107,6 +107,8 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Ren’s links to the files of a chat’s drives, for a chat on a person’s own device.
   readonly links?: (sessionId: Session.ID) => DriveCopy.Ren
   readonly release: (sessionId: Session.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Ends each connection of a chat that moves, also the one of work that goes on after its turn. The next call asks Ren again.
+  readonly drop: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Closes every connection after Ren applied another hand at the brain's start or wake; the next call of each session asks Ren for its access again.
   readonly reset: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep.
@@ -439,6 +441,14 @@ export const layer = Layer.effect(
         )
       }),
       lost: makeLost(),
+      drop: (sessionId: Session.ID) =>
+        Effect.sync(() => {
+          unanswered.delete(sessionId)
+          sessions.delete(sessionId)
+          // oxlint-disable-next-line ren/no-comments -- The chat leaves this device, so it must not keep it awake.
+          used.delete(sessionId)
+          canSleep.delete(sessionId)
+        }).pipe(Effect.andThen(RcMap.invalidate(connections, sessionId))),
       release: Effect.fn("HandConnections.release")(function* (sessionId: Session.ID) {
         used.delete(sessionId)
         yield* RcMap.invalidate(connections, sessionId)

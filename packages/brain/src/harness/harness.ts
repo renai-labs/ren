@@ -190,6 +190,13 @@ interface Transcript {
   readonly addNote: (note: PullNote) => Effect.Effect<void, SyncUnavailableError>
   // oxlint-disable-next-line ren/no-comments -- A person stops a chat that is not here yet. It must come before the restore, which then starts no turn, also when another process ends the restore.
   readonly stopping: (chat: Session.ID) => Effect.Effect<void>
+  readonly isWorking: (chat: Session.ID) => Effect.Effect<boolean>
+  // oxlint-disable-next-line ren/no-comments -- Ends every turn and every command of a chat and its subagents, and answers when no turn runs. It gives the number of commands.
+  readonly stop: (chat: Session.ID) => Effect.Effect<number>
+  // oxlint-disable-next-line ren/no-comments -- Continues a stopped chat from its history. It does not wait for the turn.
+  readonly resume: (chat: Session.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Ends the MCP servers that apps run on the chat’s hand. The next use starts them again.
+  readonly unload: (chat: Session.ID) => Effect.Effect<void>
   readonly drop: (chat: Session.ID) => Effect.Effect<void>
   readonly removeFolder: (chat: Session.ID) => Effect.Effect<void>
 }
