@@ -147,7 +147,7 @@ export const PullHand = Schema.Struct({
   }),
   canGetKeys: Schema.Boolean.annotate({ description: "False: the brain gives this hand no `delivered` key." }),
   status: Schema.String.annotate({ description: "The state of the hand’s machine. An unknown one means nothing." }),
-  changedAt: Schema.DateTimeUtc.annotate({
+  changedAt: Schema.DateTimeUtcFromString.annotate({
     description: "When the hand or its state last changed. The brain then drops a remembered error.",
   }),
 }).annotate({ identifier: "RenApi.PullHand", description: "Where the tools of one chat run." })
