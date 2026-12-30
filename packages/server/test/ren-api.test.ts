@@ -208,6 +208,48 @@ describe("Ren API: brain token checks", () => {
     }),
   )
 
+  it.live("a request of an older brain, which names no feature, gets no access to a person's own device", () =>
+    Effect.gen(function* () {
+      const owner = yield* Seed.owner()
+      const sessionId = yield* Seed.session(owner)
+      const device = yield* Seed.device(owner, {
+        url: "http://laptop.test",
+        root: "/Users/ada/.ren/chats",
+        spaceIds: [owner.spaceId],
+      })
+      yield* Seed.onDevice(sessionId, device.machineId)
+      const http = yield* HttpClient.HttpClient
+      const token = yield* brainToken(Brain.ofSession(sessionId), owner.organizationId)
+      const ask = Effect.fnUntraced(function* (query: string) {
+        const response = yield* http.execute(
+          HttpClientRequest.post(`/host/sessions/${sessionId}/environment/access${query}`).pipe(
+            HttpClientRequest.bearerToken(token),
+          ),
+        )
+        return { status: response.status, body: yield* response.text }
+      })
+      const older = yield* ask("")
+      expect([older.status, older.body.includes("laptop.test"), older.body.includes("token")]).toEqual([
+        503,
+        false,
+        false,
+      ])
+      const current = yield* ask("?features=delivered")
+      expect([current.status, current.body.includes('"canGetKeys":false')]).toEqual([200, true])
+      const database = yield* Database.Service
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ phase: "offline" })
+        .where(eq(Database.Schema.machine.id, device.machineId))
+      const asleep = yield* http.execute(
+        HttpClientRequest.post(`/host/sessions/${sessionId}/hand/access?features=delivered`).pipe(
+          HttpClientRequest.bearerToken(token),
+        ),
+      )
+      expect(yield* asleep.json).toMatchObject({ _tag: "HandOfflineError", name: "Ada’s MacBook" })
+    }),
+  )
+
   it.live("a pull reports contention when it cannot renew the batch and succeeds after release", () =>
     Effect.gen(function* () {
       const owner = yield* Seed.owner()

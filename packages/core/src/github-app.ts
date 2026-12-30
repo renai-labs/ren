@@ -356,7 +356,7 @@ export const personCredential = (
   ...(token.expiresIn && { expiresAt: new Date(now + token.expiresIn * 1000) }),
 })
 
-export const variables = (app: Settings, person: Option.Option<PersonCredentials.Account>): PullEnv => {
+export const variables = (app: Settings, person: Option.Option<PersonCredentials.Account>): Required<PullEnv> => {
   const placeholder = Credential.placeholder(label)
   const name = Option.match(person, { onNone: () => `${app.slug}[bot]`, onSome: (account) => account.name })
   const email = Option.match(person, {
@@ -372,6 +372,7 @@ export const variables = (app: Settings, person: Option.Option<PersonCredentials
       GIT_COMMITTER_NAME: name,
       GIT_COMMITTER_EMAIL: email,
     },
+    delivered: {},
     placeholders: {
       GITHUB_TOKEN: placeholder,
       GH_TOKEN: placeholder,
