@@ -97,8 +97,8 @@ export const make = Effect.fnUntraced(function* (
             path: `${lookup.repository.host}/${GitHosts.nameOf(lookup.repository)}/${lookup.commit.slice(0, 12)}`,
             copy: {
               type: "archive",
+              lookup,
               unpack: {
-                ...lookup.archive,
                 folder: ".",
                 maxBytes: HandApi.maxReferenceBytes,
                 maxFiles: HandApi.maxReferenceFiles,

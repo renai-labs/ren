@@ -3,10 +3,12 @@ export * as HandCopies from "./copies.js"
 import type { HandApi } from "@ren/hand-api/hand-api"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Drive } from "@ren/schema/drive"
+import { Machine } from "@ren/schema/machine"
 import { Packages } from "@ren/schema/packages"
 import type { Session } from "@ren/schema/session"
 import { Skill } from "@ren/schema/skill"
 import { Effect, Hash, Option, Schema, Semaphore } from "effect"
+import type { GitHosts } from "../git/hosts.js"
 import type { HandConnections } from "./connections.js"
 
 export interface File {
@@ -16,7 +18,11 @@ export interface File {
 
 // oxlint-disable-next-line ren/no-comments -- The hand downloads an archive itself, so its bytes never pass through the brain. The archive and inline forms fill a staging folder that moves into place, so a folder that exists is complete.
 export type Copy =
-  | { readonly type: "archive"; readonly unpack: Omit<HandApi.UnpackInput, "path"> }
+  | {
+      readonly type: "archive"
+      readonly lookup: GitHosts.Lookup
+      readonly unpack: Omit<HandApi.UnpackInput, "path" | "url" | "headers">
+    }
   | { readonly type: "inline"; readonly files: ReadonlyArray<File> }
   | { readonly type: "mount"; readonly remote: Drive.Remote; readonly access: Drive.Access }
   | { readonly type: "setup"; readonly entries: ReadonlyArray<HandApi.SetupEntry> }
@@ -40,21 +46,40 @@ export interface Interface {
 
 const isInside = Schema.is(Skill.SourceDirectory)
 
-const copyWith = (connection: HandConnections.Connection, item: Item) => {
+const isExpired = (error: { readonly _tag: string }) =>
+  error._tag === "ArchiveError" && "status" in error && (error.status === 403 || error.status === 404)
+
+// oxlint-disable-next-line ren/no-comments -- An older hand names no abilities and has all that an older hand can have.
+const can = (connection: HandConnections.Connection, ability: string) =>
+  connection.abilities?.includes(ability) !== false
+
+const copyWith = (connection: HandConnections.Connection, item: Item, hosts: Pick<GitHosts.Interface, "link">) => {
   const client = connection.client
   const copy = item.copy
-  if (copy.type === "archive") return client["files.unpack"]({ ...copy.unpack, path: item.path })
-  if (copy.type === "setup") return client["setup.run"]({ entries: copy.entries })
+  // oxlint-disable-next-line ren/no-comments -- Ren installs nothing on a person's own device; the agent's instructions name the apps that need a program.
+  if (copy.type === "setup")
+    return can(connection, Machine.Ability.setup) ? client["setup.run"]({ entries: copy.entries }) : Effect.void
   if (copy.type === "mount")
-    return connection.hello.mount
+    return connection.hello.mount && can(connection, Machine.Ability.drivesMount)
       ? client["drives.mount"]({ path: item.path, remote: copy.remote, access: copy.access })
       : Effect.fail({ message: "its environment has no rclone or no usable /dev/fuse" })
+  const isThere = client["files.stat"]({ path: item.path }).pipe(
+    Effect.as(true),
+    Effect.catchTag("FileNotFoundError", () => Effect.succeed(false)),
+  )
+  if (copy.type === "archive") {
+    if (connection.egress || copy.lookup.access === "anonymous")
+      return client["files.unpack"]({ ...copy.lookup.archive, ...copy.unpack, path: item.path })
+    return Effect.gen(function* () {
+      if (yield* isThere) return
+      yield* hosts.link(copy.lookup).pipe(
+        Effect.flatMap((url) => client["files.unpack"]({ ...copy.unpack, url, path: item.path })),
+        Effect.retry({ times: 1, while: isExpired }),
+      )
+    })
+  }
   return Effect.gen(function* () {
-    const exists = yield* client["files.stat"]({ path: item.path }).pipe(
-      Effect.as(true),
-      Effect.catchTag("FileNotFoundError", () => Effect.succeed(false)),
-    )
-    if (exists) return
+    if (yield* isThere) return
     const staging = `${item.path}.${crypto.randomUUID()}.staging`
     yield* Effect.forEach(
       copy.files,
@@ -89,7 +114,11 @@ export const setupOf = (apps: ReadonlyArray<AppCatalog.AppEntry>): Option.Option
 }
 
 // oxlint-disable-next-line ren/no-comments -- Destination identity and generation come from one connection. Serialize callers so a failed mount or setup is attempted only once per turn.
-export const make = (connections: HandConnections.Interface, sessionId: Session.ID): Interface => {
+export const make = (
+  connections: HandConnections.Interface,
+  sessionId: Session.ID,
+  hosts: Pick<GitHosts.Interface, "link">,
+): Interface => {
   const lock = Semaphore.makeUnsafe(1)
   const copied = { destination: "", generation: Number.NaN, paths: new Map<string, Option.Option<string>>() }
   return {
@@ -106,7 +135,7 @@ export const make = (connections: HandConnections.Interface, sessionId: Session.
             (item) => {
               const cached = copied.paths.get(item.path)
               if (cached) return Effect.succeed(Option.map(cached, (message) => ({ item, message })))
-              return copyWith(connection, item).pipe(
+              return copyWith(connection, item, hosts).pipe(
                 Effect.as(Option.none<Failure<I>>()),
                 Effect.catch((error: { readonly message: string }) =>
                   Effect.succeed(Option.some({ item, message: error.message })),
