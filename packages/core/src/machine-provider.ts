@@ -11,7 +11,7 @@ import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import type { Workload } from "@ren/schema/workload"
 import type { Usage } from "@ren/schema/usage"
-import { type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream, Struct } from "effect"
+import { type Array, type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream, Struct } from "effect"
 import { type HttpClient, HttpClientRequest } from "effect/http"
 
 export { ID, Info, Infos }
@@ -201,6 +201,22 @@ export interface MachineUsage {
   readonly costMicroUsd: number
 }
 
+// oxlint-disable-next-line ren/no-comments -- What measures one part of a provider's machines. Its source names its usage rows and holds its reading position, so a part that cannot be read does not keep the others.
+export interface Metered {
+  readonly _tag: "Metered"
+  readonly source: string
+  readonly read: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<MachineUsage>, Failed>
+}
+
+// oxlint-disable-next-line ren/no-comments -- A part for which Ren records no cost, and why. Ren writes it in the log when it starts.
+export interface Unmetered {
+  readonly _tag: "Unmetered"
+  readonly part: string
+  readonly reason: string
+}
+
+export type Meter = Metered | Unmetered
+
 export interface Sample {
   readonly at: DateTime.Utc
   readonly memory: number
@@ -251,7 +267,8 @@ export interface Definition<Config, Binding> {
   // oxlint-disable-next-line ren/no-comments -- The newest measurement of the machine. None: the provider knows that it takes none now. Failed: it does not say.
   readonly samples?: (binding: Binding) => Effect.Effect<Option.Option<Sample>, Failed>
   readonly lost?: Stream.Stream<Lost>
-  readonly usage?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<MachineUsage>, Failed>
+  // oxlint-disable-next-line ren/no-comments -- What its machines cost, for each part that Ren pays for. A provider that costs Ren nothing says so.
+  readonly usage: Array.NonEmptyReadonlyArray<Meter>
 }
 
 // oxlint-disable-next-line ren/no-comments -- A definition with its configs and bindings as stored JSON. A part that the provider cannot do stays missing.

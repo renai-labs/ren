@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
+import { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
 import { asc, eq, sql } from "drizzle-orm"
 import { Clock, ConfigProvider, DateTime, Duration, Effect, Layer, Logger, Order, Schema } from "effect"
@@ -24,9 +25,28 @@ const thisHour = DateTime.startOf(DateTime.nowUnsafe(), "hour")
 const hoursAgo = (hours: number) => DateTime.formatIso(DateTime.subtractDuration(thisHour, Duration.hours(hours)))
 
 interface Row {
-  readonly dimensions: { readonly datetimeHour: string; readonly name: string; readonly objectId: string }
+  readonly dimensions: {
+    readonly datetimeHour: string
+    readonly name: string
+    readonly objectId: string
+    readonly type?: string
+  }
   readonly sum: Readonly<Record<string, number>>
   readonly avg?: { readonly sampleInterval: number }
+  readonly namespace?: string
+}
+
+interface Container {
+  readonly dimensions: {
+    readonly datetimeHour: string
+    readonly instanceId: string
+    readonly brain: string
+    readonly memoryMib: string
+  }
+  readonly sum: Readonly<Record<string, number>>
+  readonly confidence: {
+    readonly sum: { readonly allocatedMemory: { readonly lower: number; readonly upper: number } }
+  }
 }
 
 const Condition = Schema.Record(Schema.String, Schema.String)
@@ -35,7 +55,7 @@ const Asked = Schema.Struct({
   variables: Schema.Struct({
     account: Schema.String,
     filter: Schema.Struct({
-      namespaceId: Schema.String,
+      namespaceId: Schema.optionalKey(Schema.String),
       datetimeHour_geq: Schema.String,
       datetimeHour_lt: Schema.String,
       OR: Schema.optionalKey(Schema.Array(Condition)),
@@ -46,6 +66,8 @@ const Asked = Schema.Struct({
 const api = {
   active: [] as Array<Row>,
   requests: [] as Array<Row>,
+  containers: [] as Array<Container>,
+  containersFail: false,
   asked: [] as Array<typeof Asked.Type>,
   failing: false,
   failsBefore: "",
@@ -56,6 +78,8 @@ const api = {
 const reset = Effect.sync(() => {
   api.active = []
   api.requests = []
+  api.containers = []
+  api.containersFail = false
   api.asked = []
   api.failing = false
   api.failsBefore = ""
@@ -69,24 +93,26 @@ const sampled = (row: Row): ReadonlyArray<Row> => {
   return requests > 0 ? [{ ...row, sum: { requests }, avg: { sampleInterval: 10 } }] : []
 }
 
-const meets = (row: Row, condition: typeof Condition.Type) =>
+const idOf = (row: Row | Container) =>
+  "objectId" in row.dimensions ? row.dimensions.objectId : row.dimensions.instanceId
+
+const meets = (row: Row | Container, condition: typeof Condition.Type) =>
   Object.entries(condition).every(([name, wanted]) => {
-    const { datetimeHour, name: called, objectId } = row.dimensions
+    const { datetimeHour } = row.dimensions
     if (name === "datetimeHour") return datetimeHour === wanted
-    if (name === "objectId") return objectId === wanted
-    if (name === "name_gt") return called > wanted
     if (name === "datetimeHour_gt") return datetimeHour > wanted
-    if (name === "objectId_gt") return objectId > wanted
+    if (name === ("objectId" in row.dimensions ? "objectId_geq" : "instanceId_geq")) return idOf(row) >= wanted
     throw new Error(`The stand-in does not know the filter ${name}`)
   })
 
 const inOrder = Order.combineAll([
-  Order.mapInput(Order.String, (row: Row) => row.dimensions.datetimeHour),
-  Order.mapInput(Order.String, (row: Row) => row.dimensions.objectId),
-  Order.mapInput(Order.String, (row: Row) => row.dimensions.name),
+  Order.mapInput(Order.String, (row: Row | Container) => row.dimensions.datetimeHour),
+  Order.mapInput(Order.String, idOf),
 ])
 
-// oxlint-disable-next-line ren/no-comments -- Answers as Cloudflare's analytics do: the rows of one namespace in the asked hours, in order, one page at a time.
+const refused = (message: string) => Response.json({ data: null, errors: [{ message }] })
+
+// oxlint-disable-next-line ren/no-comments -- Answers as Cloudflare's analytics do: the rows of one namespace, or of all containers, in the asked hours, in order, one page at a time.
 const analytics = Layer.succeed(
   HttpClient.HttpClient,
   HttpClient.make((request) =>
@@ -94,17 +120,23 @@ const analytics = Layer.succeed(
       if (request.body._tag !== "Uint8Array") return yield* Effect.die(new Error("The request has no body"))
       const asked = Schema.decodeUnknownSync(Schema.fromJsonString(Asked))(new TextDecoder().decode(request.body.body))
       api.asked.push(asked)
-      if (api.failing || asked.variables.filter.datetimeHour_geq < api.failsBefore)
-        return HttpClientResponse.fromWeb(request, Response.json({ data: null, errors: [{ message: "try later" }] }))
+      const ofContainers = asked.query.includes("containersUsageAdaptiveGroups")
+      if (
+        api.failing ||
+        (ofContainers && api.containersFail) ||
+        asked.variables.filter.datetimeHour_geq < api.failsBefore
+      )
+        return HttpClientResponse.fromWeb(request, refused("try later"))
       const filter = asked.variables.filter
       const length = Date.parse(filter.datetimeHour_lt) - Date.parse(filter.datetimeHour_geq)
-      if (length > Duration.toMillis(api.longest))
-        return HttpClientResponse.fromWeb(request, Response.json({ data: null, errors: [{ message: "too long" }] }))
+      if (length > Duration.toMillis(api.longest)) return HttpClientResponse.fromWeb(request, refused("too long"))
       const counted = length > Duration.toMillis(api.exact) ? api.requests.flatMap(sampled) : api.requests
-      const rows = (asked.query.includes("durableObjectsPeriodicGroups") ? api.active : counted)
+      const ofObjects = (asked.query.includes("durableObjectsPeriodicGroups") ? api.active : counted).filter(
+        (row) => filter.namespaceId === (row.namespace ?? "namespace-1"),
+      )
+      const rows = (ofContainers ? api.containers : ofObjects)
         .filter(
           (row) =>
-            filter.namespaceId === "namespace-1" &&
             row.dimensions.datetimeHour >= filter.datetimeHour_geq &&
             row.dimensions.datetimeHour < filter.datetimeHour_lt &&
             (filter.OR?.some((condition) => meets(row, condition)) ?? true),
@@ -130,7 +162,14 @@ const broken = Effect.succeed(
     life: { _tag: "Connected" },
     egress: [],
     canMount: false,
-    usage: () => Effect.fail(new MachineProvider.Failed({ message: "no answer" })),
+    usage: [
+      {
+        _tag: "Metered",
+        source: "broken",
+        read: () => Effect.fail(new MachineProvider.Failed({ message: "no answer" })),
+      },
+      { _tag: "Metered", source: "defective", read: () => Effect.die(new Error("a bug")) },
+    ],
   }),
 )
 
@@ -144,6 +183,11 @@ const settings = {
   CLOUDFLARE_REQUEST_MICRO_USD: "0.5",
   CLOUDFLARE_ROW_READ_MICRO_USD: "0.01",
   CLOUDFLARE_ROW_WRITTEN_MICRO_USD: "2",
+  CLOUDFLARE_CONTAINER_VCPU_SECOND_MICRO_USD: "20",
+  CLOUDFLARE_CONTAINER_GIB_SECOND_MICRO_USD: "2.5",
+  CLOUDFLARE_CONTAINER_DISK_GB_SECOND_MICRO_USD: "0.07",
+  DEVICE_RELAY: "cloudflare",
+  RELAY_OBJECT_NAMESPACE_ID: "namespace-relay",
 }
 
 const layerWith = (providers: ReadonlyArray<typeof Cloudflare.provider | typeof broken>) =>
@@ -163,11 +207,16 @@ const it = testEffect(layerWith([Cloudflare.provider]))
 
 const active = (name: string, hour: string, seconds: number, objectId = `object-of-${name}`): Row => ({
   dimensions: { datetimeHour: hour, name, objectId },
-  sum: { activeTime: seconds * 1_000_000, duration: seconds * 0.128, rowsRead: 1000, rowsWritten: 20 },
+  sum: {
+    activeTime: seconds * 1_000_000,
+    duration: seconds * 0.128,
+    rowsRead: 1000,
+    rowsWritten: 20,
+  },
 })
 
 const requested = (name: string, hour: string, requests: number, objectId = `object-of-${name}`): Row => ({
-  dimensions: { datetimeHour: hour, name, objectId },
+  dimensions: { datetimeHour: hour, name, objectId, type: "http" },
   sum: { requests },
   avg: { sampleInterval: 1 },
 })
@@ -208,6 +257,11 @@ const events = Database.Schema.usage_event
 const stored = Effect.flatMap(Database.Service, (database) =>
   database.db.select().from(events).where(eq(events.source, "cloudflare")).orderBy(asc(events.time)).pipe(Effect.orDie),
 )
+
+const storedOf = (source: string) =>
+  Effect.flatMap(Database.Service, (database) =>
+    database.db.select().from(events).where(eq(events.source, source)).orderBy(asc(events.time)).pipe(Effect.orDie),
+  )
 
 const storedByBrain = Effect.map(stored, (rows) => Object.fromEntries(rows.map((row) => [row.brain, row.data])))
 
@@ -338,6 +392,23 @@ it.live("a part that could not be read is read again until its hours are recorde
   }),
 )
 
+it.live("a part that could not be read is not forgotten when the next sweep fails as a whole", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    api.active.push(active(brain.brainId, hoursAgo(24 * 6), 7), active(brain.brainId, hoursAgo(5), 100))
+    api.requests.push(requested(brain.brainId, hoursAgo(24 * 6), 1), requested(brain.brainId, hoursAgo(5), 30))
+    api.failsBefore = hoursAgo(24 * 4)
+    yield* twoSweeps
+    api.failing = true
+    yield* sweepAfter(35)
+    api.failing = false
+    api.failsBefore = ""
+    yield* Effect.andThen(sweepAfter(40), sweepAfter(70))
+    expect((yield* stored).map((row) => row.time)).toEqual([new Date(hoursAgo(24 * 6 - 1)), new Date(hoursAgo(4))])
+  }),
+)
+
 it.live("an hour is recorded only when its highest numbers come again half an hour later", () =>
   Effect.gen(function* () {
     yield* reset
@@ -425,7 +496,7 @@ it.live("one query asks for a day at most, also when Ren has no usage yet", () =
       ({ variables }) => Date.parse(variables.filter.datetimeHour_lt) - Date.parse(variables.filter.datetimeHour_geq),
     )
     expect(Math.max(...lengths)).toBeLessThanOrEqual(Duration.toMillis("1 day"))
-    expect(lengths.reduce((sum, length) => sum + length, 0)).toBe(2 * Duration.toMillis("166 hours"))
+    expect(lengths.reduce((sum, length) => sum + length, 0)).toBe(5 * Duration.toMillis("166 hours"))
   }),
 )
 
@@ -441,18 +512,138 @@ it.live("when Cloudflare refuses a time, Ren reads it in shorter parts", () =>
   }),
 )
 
-it.live("without all its settings the provider starts and reports no usage", () =>
+it.live("without all the settings of a part the provider starts, and says which part has no usage and why", () =>
   Effect.gen(function* () {
-    const reports = (changed: Partial<Record<keyof typeof settings, string>>) =>
+    const parts = (changed: Partial<Record<keyof typeof settings, string>>) =>
       Cloudflare.provider.pipe(
-        Effect.map((provider) => provider.usage !== undefined),
+        Effect.map((provider) =>
+          provider.usage.map((meter) => (meter._tag === "Metered" ? meter.source : meter.reason)),
+        ),
         Effect.provide(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
         Effect.provide(analytics),
         Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ ...settings, ...changed })),
       )
-    expect(yield* reports({})).toBe(true)
-    expect(yield* reports({ CLOUDFLARE_ANALYTICS_TOKEN: "" })).toBe(false)
-    expect(yield* reports({ BRAIN_OBJECT_NAMESPACE_ID: "", CLOUDFLARE_REQUEST_MICRO_USD: "" })).toBe(false)
+    const noKey = "CLOUDFLARE_ANALYTICS_TOKEN is not set"
+    expect(yield* parts({})).toEqual(["cloudflare", "cloudflare-claude"])
+    expect(yield* parts({ CLOUDFLARE_ANALYTICS_TOKEN: "" })).toEqual([noKey, noKey])
+    expect(yield* parts({ BRAIN_OBJECT_NAMESPACE_ID: "", CLOUDFLARE_REQUEST_MICRO_USD: "" })).toEqual([
+      "BRAIN_OBJECT_NAMESPACE_ID, CLOUDFLARE_REQUEST_MICRO_USD is not set",
+      "cloudflare-claude",
+    ])
+    expect(yield* parts({ CLOUDFLARE_CONTAINER_VCPU_SECOND_MICRO_USD: "" })).toEqual([
+      "cloudflare",
+      "CLOUDFLARE_CONTAINER_VCPU_SECOND_MICRO_USD is not set",
+    ])
+  }),
+)
+
+const container = (
+  brain: string,
+  hour: string,
+  used: { readonly seconds: number; readonly cpu: number },
+  options: { readonly instanceId?: string; readonly memoryMib?: string; readonly isEstimate?: boolean } = {},
+): Container => {
+  const allocatedMemory = used.seconds * 1024 ** 3
+  return {
+    dimensions: {
+      datetimeHour: hour,
+      instanceId: options.instanceId ?? `container-of-${brain}`,
+      brain,
+      memoryMib: options.memoryMib ?? "1024",
+    },
+    sum: { cpuTimeSec: used.cpu, allocatedMemory, allocatedDisk: used.seconds * 4e9 },
+    confidence: {
+      sum: { allocatedMemory: { lower: options.isEstimate ? 0 : allocatedMemory, upper: allocatedMemory } },
+    },
+  }
+}
+
+it.live("the container of a brain gets its own usage row for each hour, one time, at the rates in the config", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    api.active.push(active(brain.brainId, hoursAgo(5), 100))
+    api.requests.push(requested(brain.brainId, hoursAgo(5), 30))
+    api.containers.push(
+      container(brain.brainId, hoursAgo(5), { seconds: 100, cpu: 2.5 }),
+      container(Brain.ID.create(), hoursAgo(5), { seconds: 100, cpu: 2.5 }),
+      container("", hoursAgo(5), { seconds: 100, cpu: 2.5 }, { instanceId: "of-something-else", memoryMib: "" }),
+    )
+    yield* twoSweeps
+    yield* twoSweeps
+    expect(yield* storedOf("cloudflare-claude")).toMatchObject([
+      {
+        type: "machine.compute",
+        time: new Date(hoursAgo(4)),
+        workload: `brain:${brain.brainId}`,
+        organization: brain.organizationId,
+        space: brain.spaceId,
+        brain: brain.brainId,
+        payer: "ren",
+        provider: "cloudflare",
+        cost_micro_usd: 328,
+        data: {
+          machine_id: Machine.ofBrain(brain.brainId),
+          instance_id: `container-of-${brain.brainId}`,
+          part: "claude",
+          duration_ms: 100_000,
+          vcpu_ms: 2500,
+          memory_mib_ms: 102_400_000,
+          disk_mib_ms: 381_469_727,
+        },
+      },
+    ])
+    expect(yield* stored).toHaveLength(1)
+  }),
+)
+
+it.live("a container that ran in two sizes in one hour gets one row with the use of both", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    const small = container(brain.brainId, hoursAgo(5), { seconds: 100, cpu: 1 })
+    const large = container(brain.brainId, hoursAgo(5), { seconds: 800, cpu: 2 }, { memoryMib: "4096" })
+    api.containers.push(small, large)
+    yield* twoSweeps
+    expect(yield* storedOf("cloudflare-claude")).toMatchObject([
+      { cost_micro_usd: 2562, data: { duration_ms: 300_000, vcpu_ms: 3000, memory_mib_ms: 921_600_000 } },
+    ])
+  }),
+)
+
+it.live("containers of which Cloudflare counts only a sample are read in shorter parts, and an estimate is named", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    const messages: Array<string> = []
+    api.containers.push(container(brain.brainId, hoursAgo(5), { seconds: 100, cpu: 1 }, { isEstimate: true }))
+    yield* twoSweeps.pipe(collecting(messages))
+    expect(yield* storedOf("cloudflare-claude")).toHaveLength(1)
+    const oneHour = api.asked.filter(
+      ({ query, variables }) =>
+        query.includes("containersUsageAdaptiveGroups") &&
+        variables.filter.datetimeHour_geq === hoursAgo(5) &&
+        variables.filter.datetimeHour_lt === hoursAgo(4),
+    )
+    expect(oneHour).toHaveLength(2)
+    expect(messages.join()).toContain(`an estimate for container-of-${brain.brainId}:${hoursAgo(5)}`)
+  }),
+)
+
+it.live("containers that cannot be read do not keep the usage of the brains, and are recorded later", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    api.active.push(active(brain.brainId, hoursAgo(5), 100))
+    api.requests.push(requested(brain.brainId, hoursAgo(5), 30))
+    api.containers.push(container(brain.brainId, hoursAgo(5), { seconds: 100, cpu: 2.5 }))
+    api.containersFail = true
+    yield* twoSweeps
+    expect(yield* stored).toHaveLength(1)
+    expect(yield* storedOf("cloudflare-claude")).toEqual([])
+    api.containersFail = false
+    yield* Effect.andThen(sweepAfter(60), sweepAfter(90))
+    expect(yield* storedOf("cloudflare-claude")).toHaveLength(1)
   }),
 )
 
@@ -500,13 +691,16 @@ it.live("more objects than one page holds are all read, also when a page ends in
       hour: hoursAgo(index < pageSize - 2 ? 6 : 5),
       objectId: `a-${String(index).padStart(6, "0")}`,
     }))
+    // oxlint-disable-next-line ren/no-comments -- This object has two rows, and the first page ends between them.
+    const split = `a-${String(pageSize - 2).padStart(6, "0")}-x`
     api.active.push(
       ...others.map((each) => active(each.name, each.hour, 1, each.objectId)),
-      active(brain.brainId, hoursAgo(5), 100, "z-last"),
+      active(brain.brainId, hoursAgo(5), 60, split),
+      active("", hoursAgo(5), 40, split),
     )
     api.requests.push(
       ...others.map((each) => requested(each.name, each.hour, 1, each.objectId)),
-      requested(brain.brainId, hoursAgo(5), 30, "z-last"),
+      requested(brain.brainId, hoursAgo(5), 30, split),
     )
     yield* twoSweeps
     expect(yield* stored).toMatchObject([{ brain: brain.brainId, data: { duration_ms: 100_000, requests: 30 } }])
@@ -514,12 +708,13 @@ it.live("more objects than one page holds are all read, also when a page ends in
   }),
 )
 
-it.live("a failure of the analytics fails the sweep and records nothing", () =>
+it.live("a failure of the analytics is in the log with its part, and records nothing", () =>
   Effect.gen(function* () {
     yield* reset
     api.failing = true
-    const usage = yield* MachineUsage.Service
-    expect(yield* Effect.flip(usage.sweep)).toMatchObject({ _tag: "MachineProvider.Failed" })
+    const messages: Array<string> = []
+    yield* sweepAfter(0).pipe(collecting(messages))
+    expect(messages.join()).toContain("The usage of cloudflare-claude was not read")
     expect(yield* stored).toEqual([])
   }),
 )
@@ -532,9 +727,47 @@ mixed.live("a provider whose usage cannot be read does not stop the usage of the
     const brain = yield* brainOf
     api.active.push(active(brain.brainId, hoursAgo(5), 100))
     api.requests.push(requested(brain.brainId, hoursAgo(5), 30))
-    const usage = yield* MachineUsage.Service
-    expect(yield* Effect.flip(usage.sweep)).toMatchObject({ message: "no answer" })
-    yield* Effect.ignore(sweepAfter(30))
+    yield* twoSweeps
     expect(yield* stored).toHaveLength(1)
   }),
+)
+
+// oxlint-disable-next-line ren/no-comments -- A Ren whose brains do not run on Cloudflare can have its relay there.
+const relayOnly = testEffect(layerWith([broken]))
+
+relayOnly.live(
+  "the relay of a computer is recorded for its organization, and 20 messages cost as much as one request",
+  () =>
+    Effect.gen(function* () {
+      yield* reset
+      const owner = yield* Seed.owner()
+      const device = yield* Seed.laptop(owner, { url: "http://device.test", root: "/", spaceIds: [] })
+      const logged: Array<string> = []
+      const namespace = "namespace-relay"
+      const calls = requested(device.id, hoursAgo(5), 30)
+      api.active.push(
+        { ...active(device.id, hoursAgo(5), 100), namespace },
+        { ...active(Device.ID.create(), hoursAgo(5), 100), namespace },
+      )
+      // oxlint-disable-next-line ren/no-comments -- Measured on Cloudflare: messages have a type of their own, and look like a sample but are all counted.
+      const messages = { ...calls.dimensions, type: "hibernation" }
+      api.requests.push(
+        { ...calls, namespace },
+        { dimensions: messages, sum: { requests: 200 }, avg: { sampleInterval: 9.2 }, namespace },
+      )
+      yield* Effect.andThen(twoSweeps, twoSweeps).pipe(collecting(logged))
+      expect(yield* storedOf("cloudflare-relay")).toMatchObject([
+        {
+          workload: `hand:${device.machineId}`,
+          organization: owner.organizationId,
+          space: null,
+          brain: null,
+          provider: "cloudflare",
+          cost_micro_usd: 198,
+          data: { machine_id: device.machineId, part: "relay", duration_ms: 100_000, requests: 30, messages: 200 },
+        },
+      ])
+      expect(yield* stored).toEqual([])
+      expect(logged.join()).not.toContain("an estimate")
+    }),
 )

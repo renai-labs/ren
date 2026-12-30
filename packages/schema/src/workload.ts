@@ -19,10 +19,10 @@ export const Info = Schema.Union([
 })
 export type Info = typeof Info.Type
 
-// oxlint-disable-next-line ren/no-comments -- A brain whose platform does not say which generation ran.
-export type AnyGeneration = Omit<Extract<Info, { readonly kind: "brain" }>, "generation"> & {
-  readonly generation?: never
-}
+// oxlint-disable-next-line ren/no-comments -- A brain or a hand whose platform does not say which generation ran.
+export type AnyGeneration =
+  | (Omit<Extract<Info, { readonly kind: "brain" }>, "generation"> & { readonly generation?: never })
+  | (Omit<Extract<Info, { readonly kind: "hand" }>, "generation"> & { readonly generation?: never })
 
 export const key = (workload: Info | AnyGeneration) =>
   [workload.kind, workload.id, ...(workload.generation ? [workload.generation] : [])].join(":")

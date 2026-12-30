@@ -1,10 +1,9 @@
 export * as CloudflareUsage from "./cloudflare-usage.js"
 
 import { Database } from "@ren/db/database"
-import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
+import { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
-import type { Space } from "@ren/schema/space"
 import { inArray } from "drizzle-orm"
 import { Array, Config, DateTime, Duration, Effect, Equal, Option, Schema } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -34,35 +33,49 @@ const lookBack = Duration.days(7)
 
 const Count = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))
 
-const Dimensions = Schema.Struct({
+const ObjectHour = Schema.Struct({
   datetimeHour: Schema.DateTimeUtcFromString,
   name: Schema.String,
   objectId: Schema.String,
 })
 
 interface Row {
-  readonly dimensions: typeof Dimensions.Type
+  readonly dimensions: { readonly datetimeHour: DateTime.Utc }
 }
 
 // oxlint-disable-next-line ren/no-comments -- `activeTime` is in microseconds. `duration` is what Cloudflare bills for it, in GB-seconds.
 const Active = Schema.Struct({
-  dimensions: Dimensions,
+  dimensions: ObjectHour,
   sum: Schema.Struct({ activeTime: Count, duration: Count, rowsRead: Count, rowsWritten: Count }),
 })
 
 // oxlint-disable-next-line ren/no-comments -- `sampleInterval` is 1 when every request was counted.
 const Requested = Schema.Struct({
-  dimensions: Dimensions,
+  dimensions: Schema.Struct({ ...ObjectHour.fields, type: Schema.String }),
   sum: Schema.Struct({ requests: Count }),
   avg: Schema.Struct({ sampleInterval: Count }),
 })
 
-interface Answer {
+// oxlint-disable-next-line ren/no-comments -- Memory and disk are in byte-seconds, and what Cloudflare bills for them. The brain sets both labels when it starts the container. `lower` and `upper` are the same when every measurement was counted.
+const Contained = Schema.Struct({
+  dimensions: Schema.Struct({
+    datetimeHour: Schema.DateTimeUtcFromString,
+    instanceId: Schema.String,
+    brain: Schema.String,
+    memoryMib: Schema.String,
+  }),
+  sum: Schema.Struct({ cpuTimeSec: Count, allocatedMemory: Count, allocatedDisk: Count }),
+  confidence: Schema.Struct({
+    sum: Schema.Struct({ allocatedMemory: Schema.Struct({ lower: Schema.Number, upper: Schema.Number }) }),
+  }),
+})
+
+const MemorySize = Schema.NumberFromString.check(Schema.isGreaterThan(0))
+
+interface Objects {
   readonly active: ReadonlyArray<typeof Active.Type>
   readonly requested: ReadonlyArray<typeof Requested.Type>
 }
-
-const nothing: Answer = { active: [], requested: [] }
 
 const answerOf = <A extends Row>(row: Schema.Codec<A, unknown>) =>
   Schema.Struct({
@@ -72,43 +85,68 @@ const answerOf = <A extends Row>(row: Schema.Codec<A, unknown>) =>
     errors: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Struct({ message: Schema.String })))),
   })
 
-const keyOf = (row: Row) => `${row.dimensions.objectId}:${DateTime.formatIso(row.dimensions.datetimeHour)}`
+const hourKey = (id: string, hour: DateTime.Utc) => `${id}:${DateTime.formatIso(hour)}`
+
+const keyOf = (row: { readonly dimensions: typeof ObjectHour.Type }) =>
+  hourKey(row.dimensions.objectId, row.dimensions.datetimeHour)
 
 const total = <A>(rows: ReadonlyArray<A>, of: (row: A) => number) => rows.reduce((sum, row) => sum + of(row), 0)
 
 // oxlint-disable-next-line ren/no-comments -- What tells whether two answers are the same. All are whole numbers. `duration` is not here: it is a sum of decimals, and its last digits differ between two answers with the same rows.
-interface Numbers {
-  readonly activeTime: number
-  readonly requests: number
-  readonly rowsRead: number
-  readonly rowsWritten: number
+type Numbers = Readonly<Record<string, number>>
+
+const highest = (one: Numbers, other: Numbers): Numbers =>
+  Object.fromEntries(Object.entries(one).map(([name, value]) => [name, Math.max(value, other[name] ?? value)]))
+
+interface Hour {
+  readonly id: string
+  readonly hour: DateTime.Utc
+  readonly numbers: Numbers
+  readonly isWhole: boolean
+  readonly isEstimate: boolean
+  readonly span: MachineProvider.MachineUsage
 }
 
-const highest = (one: Numbers, other: Numbers): Numbers => ({
-  activeTime: Math.max(one.activeTime, other.activeTime),
-  requests: Math.max(one.requests, other.requests),
-  rowsRead: Math.max(one.rowsRead, other.rowsRead),
-  rowsWritten: Math.max(one.rowsWritten, other.rowsWritten),
-})
-
-interface Owner {
-  readonly id: Brain.ID
-  readonly organizationId: Auth.OrganizationID
-  readonly spaceId: Space.ID
+type Owner = Pick<MachineProvider.MachineUsage, "workload" | "organizationId" | "spaceId"> & {
+  readonly machineId: Machine.ID
 }
+
+type OwnersOf = (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, Owner>>
 
 class Refused extends Schema.TaggedError<Refused>()("CloudflareUsage.Refused", { message: Schema.String }) {}
 
-const isEstimate = (row: typeof Requested.Type) => row.avg.sampleInterval > 1
+// oxlint-disable-next-line ren/no-comments -- One kind of thing that Cloudflare bills. `read` gives the numbers of some hours, `ofOneHour` completes an answer that cannot be read in shorter parts.
+interface Dataset<A> {
+  readonly source: string
+  readonly read: (from: DateTime.Utc, until: DateTime.Utc) => Effect.Effect<A, MachineProvider.Failed | Refused>
+  readonly isSample: (answer: A) => boolean
+  readonly ofOneHour: (answer: A) => A
+  readonly hoursOf: (answers: ReadonlyArray<A>) => Effect.Effect<ReadonlyArray<Hour>>
+}
+
+interface Table<A extends Row> {
+  readonly name: string
+  readonly id: "objectId" | "instanceId"
+  readonly idOf: (row: A) => string
+  readonly fields: string
+  readonly row: Schema.Codec<A, unknown>
+  readonly filter: Readonly<Record<string, Schema.Json>>
+}
+
+// oxlint-disable-next-line ren/no-comments -- A message on a WebSocket whose object can sleep. Automatic answers to pings are not among them.
+const isMessage = (row: typeof Requested.Type) => row.dimensions.type === "hibernation"
+
+// oxlint-disable-next-line ren/no-comments -- Cloudflare keeps messages in groups of ten, which looks like a sample, but counts them all.
+const isEstimate = (row: typeof Requested.Type) => !isMessage(row) && row.avg.sampleInterval > 1
 
 // oxlint-disable-next-line ren/no-comments -- A sample leaves out an object with few requests, so an object that was awake without a request is a sign of one too.
-const isSample = (answer: Answer) => {
+const isSample = (answer: Objects) => {
   const asked = new Set(answer.requested.map(keyOf))
   return answer.requested.some(isEstimate) || answer.active.some((row) => !asked.has(keyOf(row)))
 }
 
 // oxlint-disable-next-line ren/no-comments -- An object can stay in memory for a whole hour without a request. In the answer for one hour, where every request was counted, an object without one had none.
-const withoutRequests = (answer: Answer): Answer => {
+const withoutRequests = (answer: Objects): Objects => {
   if (answer.requested.some(isEstimate)) return answer
   const asked = new Set(answer.requested.map(keyOf))
   const quiet = new Map(
@@ -118,57 +156,136 @@ const withoutRequests = (answer: Answer): Answer => {
     active: answer.active,
     requested: [
       ...answer.requested,
-      ...[...quiet.values()].map((dimensions) => ({ dimensions, sum: { requests: 0 }, avg: { sampleInterval: 1 } })),
+      ...[...quiet.values()].map((dimensions) => ({
+        dimensions: { ...dimensions, type: "http" },
+        sum: { requests: 0 },
+        avg: { sampleInterval: 1 },
+      })),
     ],
   }
 }
 
 const mebibytesOf = (gigabytes: number) => (gigabytes * 1e9) / 1024 ** 2
 
-const names = [
-  "CLOUDFLARE_ANALYTICS_TOKEN",
-  "CLOUDFLARE_ACCOUNT_ID",
-  "BRAIN_OBJECT_NAMESPACE_ID",
+// oxlint-disable-next-line ren/no-comments -- Cloudflare bills 20 messages that come in on a WebSocket as one request, and counts each one in its analytics.
+const messagesForOneRequest = 20
+
+const token = "CLOUDFLARE_ANALYTICS_TOKEN"
+
+const account = { token: Config.Redacted(token), account: Config.String("CLOUDFLARE_ACCOUNT_ID") }
+
+const objectRates = {
+  gbSecond: Config.Number("CLOUDFLARE_GB_SECOND_MICRO_USD"),
+  request: Config.Number("CLOUDFLARE_REQUEST_MICRO_USD"),
+  rowRead: Config.Number("CLOUDFLARE_ROW_READ_MICRO_USD"),
+  rowWritten: Config.Number("CLOUDFLARE_ROW_WRITTEN_MICRO_USD"),
+}
+
+const objectRateNames = [
   "CLOUDFLARE_GB_SECOND_MICRO_USD",
   "CLOUDFLARE_REQUEST_MICRO_USD",
   "CLOUDFLARE_ROW_READ_MICRO_USD",
   "CLOUDFLARE_ROW_WRITTEN_MICRO_USD",
-] as const
+]
 
-// oxlint-disable-next-line ren/no-comments -- None without a key. The settings belong together: with a key and without one of the others Ren starts, says what is missing and records no usage of these brains.
-const settings = Effect.gen(function* () {
-  const missing = yield* Effect.filter(names, (name) =>
+const containerRates = {
+  vcpuSecond: Config.Number("CLOUDFLARE_CONTAINER_VCPU_SECOND_MICRO_USD"),
+  gibSecond: Config.Number("CLOUDFLARE_CONTAINER_GIB_SECOND_MICRO_USD"),
+  diskGbSecond: Config.Number("CLOUDFLARE_CONTAINER_DISK_GB_SECOND_MICRO_USD"),
+}
+
+const containerRateNames = [
+  "CLOUDFLARE_CONTAINER_VCPU_SECOND_MICRO_USD",
+  "CLOUDFLARE_CONTAINER_GIB_SECOND_MICRO_USD",
+  "CLOUDFLARE_CONTAINER_DISK_GB_SECOND_MICRO_USD",
+]
+
+// oxlint-disable-next-line ren/no-comments -- The settings of a part belong together: with the key and without one of the others Ren starts, says what is missing and records nothing for that part.
+const meterOf = Effect.fnUntraced(function* <E, R>(input: {
+  readonly part: string
+  readonly names: ReadonlyArray<string>
+  readonly metered: Effect.Effect<MachineProvider.Metered, E, R>
+}) {
+  const missing = yield* Effect.filter([token, "CLOUDFLARE_ACCOUNT_ID", ...input.names], (name) =>
     Config.String(name).pipe(
       Config.withDefault(""),
       Effect.map((value) => value.trim() === ""),
     ),
   )
-  if (missing.includes("CLOUDFLARE_ANALYTICS_TOKEN")) return Option.none()
-  if (missing.length > 0) {
-    yield* Effect.logWarning(`Ren records no usage of its brains on Cloudflare: ${missing.join(", ")} is not set`)
-    return Option.none()
-  }
-  return Option.some(
-    yield* Config.all({
-      token: Config.Redacted("CLOUDFLARE_ANALYTICS_TOKEN"),
-      account: Config.String("CLOUDFLARE_ACCOUNT_ID"),
-      namespace: Config.String("BRAIN_OBJECT_NAMESPACE_ID"),
-      gbSecond: Config.Number("CLOUDFLARE_GB_SECOND_MICRO_USD"),
-      request: Config.Number("CLOUDFLARE_REQUEST_MICRO_USD"),
-      rowRead: Config.Number("CLOUDFLARE_ROW_READ_MICRO_USD"),
-      rowWritten: Config.Number("CLOUDFLARE_ROW_WRITTEN_MICRO_USD"),
-    }),
-  )
+  if (missing.length === 0) return yield* input.metered
+  const reason = `${missing.join(", ")} is not set`
+  if (!missing.includes(token)) yield* Effect.logWarning(`Usage of ${input.part} is lost: ${reason}`)
+  return { _tag: "Unmetered" as const, part: input.part, reason }
 })
 
-// oxlint-disable-next-line ren/no-comments -- What Ren's brains on Cloudflare used, from Cloudflare's analytics: one span for each object and hour. An object has the name of its brain, so Ren's own table gives the organization and the space, also after the brain was stopped and erased. The analytics know no generation.
-export const make = Effect.gen(function* () {
-  const found = yield* settings
-  if (Option.isNone(found)) return Option.none()
-  const config = found.value
+const connect = Effect.gen(function* () {
+  const config = yield* Config.all(account)
   const http = yield* HttpClient.HttpClient
-  const database = yield* Database.Service
-  // oxlint-disable-next-line ren/no-comments -- The highest numbers that a sweep saw for an object's hour, and since when. Cloudflare answers from several copies, and one that is behind gives numbers that were already higher. So an hour is recorded only when a later sweep gives the highest ones again.
+
+  const read = Effect.fnUntraced(function* <A extends Row>(
+    table: Table<A>,
+    filter: Readonly<Record<string, Schema.Json>>,
+  ) {
+    const kind = `Account${table.name.charAt(0).toUpperCase()}${table.name.slice(1)}Filter_InputObject`
+    const answer = yield* HttpClientRequest.post(endpoint).pipe(
+      HttpClientRequest.bearerToken(config.token),
+      HttpClientRequest.bodyJsonUnsafe({
+        query: `query Usage($account: String!, $filter: ${kind}!) {
+          viewer {
+            accounts(filter: { accountTag: $account }) {
+              rows: ${table.name}(limit: ${pageSize}, orderBy: [datetimeHour_ASC, ${table.id}_ASC], filter: $filter) {
+                ${table.fields}
+              }
+            }
+          }
+        }`,
+        variables: { account: config.account, filter },
+      }),
+      http.execute,
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(answerOf(table.row))),
+      Effect.timeout("30 seconds"),
+      Effect.mapError(
+        (error) => new MachineProvider.Failed({ message: `Cloudflare’s analytics did not answer: ${error.message}` }),
+      ),
+    )
+    const found = answer.data?.viewer.accounts.at(0)
+    if (found && !answer.errors?.length) return found.rows
+    return yield* new Refused({ message: answer.errors?.at(0)?.message ?? "the account is unknown" })
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- One thing can have several rows in an hour, and a page can end between them. So the next page starts with the last thing of this one again.
+  const readAll = <A extends Row>(
+    table: Table<A>,
+    hours: Readonly<Record<string, Schema.Json>>,
+    after: Readonly<Record<string, Schema.Json>> = {},
+  ): Effect.Effect<ReadonlyArray<A>, MachineProvider.Failed | Refused> =>
+    Effect.flatMap(read(table, { ...hours, ...after }), (rows) => {
+      const last = rows.at(-1)
+      if (!last || rows.length < pageSize) return Effect.succeed(rows)
+      const [id, hour] = [table.idOf(last), last.dimensions.datetimeHour]
+      const whole = rows.filter(
+        (row) => table.idOf(row) !== id || !DateTime.Equivalence(row.dimensions.datetimeHour, hour),
+      )
+      if (whole.length === 0)
+        return Effect.fail(
+          new MachineProvider.Failed({ message: `Cloudflare’s analytics have too many rows of ${id}` }),
+        )
+      const datetimeHour = DateTime.formatIso(hour)
+      const next = { OR: [{ datetimeHour_gt: datetimeHour }, { datetimeHour, [`${table.id}_geq`]: id }] }
+      return Effect.map(readAll(table, hours, next), (rest) => [...whole, ...rest])
+    })
+
+  return <A extends Row>(table: Table<A>, from: DateTime.Utc, until: DateTime.Utc) =>
+    readAll(table, {
+      ...table.filter,
+      datetimeHour_geq: DateTime.formatIso(from),
+      datetimeHour_lt: DateTime.formatIso(until),
+    })
+})
+
+const hourly = <A>(dataset: Dataset<A>): MachineProvider.Metered => {
+  // oxlint-disable-next-line ren/no-comments -- The highest numbers that a sweep saw for each hour of a thing, and since when. Cloudflare answers from several copies, and one that is behind gives lower numbers for a while.
   const seen = new Map<
     string,
     {
@@ -183,79 +300,23 @@ export const make = Effect.gen(function* () {
   const unread: { from?: DateTime.Utc } = {}
 
   // oxlint-disable-next-line ren/no-comments -- Remembers the numbers of an answer, and tells whether they can be recorded.
-  const settles = (answer: {
-    readonly id: string
-    readonly hour: DateTime.Utc
-    readonly numbers: Numbers
-    readonly isWhole: boolean
-    readonly now: DateTime.Utc
-  }) => {
+  const settles = (answer: Hour, now: DateTime.Utc) => {
     const before = seen.get(answer.id)
     const numbers = before ? highest(before.numbers, answer.numbers) : answer.numbers
-    const since = before && Equal.equals(before.numbers, numbers) ? before.since : answer.now
+    const since = before && Equal.equals(before.numbers, numbers) ? before.since : now
     const isSettled =
       answer.isWhole &&
       Equal.equals(answer.numbers, numbers) &&
-      Duration.isGreaterThanOrEqualTo(DateTime.distance(since, answer.now), unchangedFor)
+      Duration.isGreaterThanOrEqualTo(DateTime.distance(since, now), unchangedFor)
     seen.set(answer.id, { hour: answer.hour, numbers, since, isRecorded: isSettled || Boolean(before?.isRecorded) })
     return isSettled
   }
 
-  const read = Effect.fnUntraced(function* <A extends Row>(
-    source: { readonly dataset: string; readonly fields: string; readonly row: Schema.Codec<A, unknown> },
-    filter: Readonly<Record<string, Schema.Json>>,
-  ) {
-    const kind = `Account${source.dataset.charAt(0).toUpperCase()}${source.dataset.slice(1)}Filter_InputObject`
-    const answer = yield* HttpClientRequest.post(endpoint).pipe(
-      HttpClientRequest.bearerToken(config.token),
-      HttpClientRequest.bodyJsonUnsafe({
-        query: `query Usage($account: String!, $filter: ${kind}!) {
-          viewer {
-            accounts(filter: { accountTag: $account }) {
-              rows: ${source.dataset}(limit: ${pageSize}, orderBy: [datetimeHour_ASC, objectId_ASC, name_ASC], filter: $filter) {
-                dimensions { datetimeHour name objectId }
-                ${source.fields}
-              }
-            }
-          }
-        }`,
-        variables: { account: config.account, filter },
-      }),
-      http.execute,
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(answerOf(source.row))),
-      Effect.timeout("30 seconds"),
-      Effect.mapError(
-        (error) => new MachineProvider.Failed({ message: `Cloudflare’s analytics did not answer: ${error.message}` }),
-      ),
-    )
-    const account = answer.data?.viewer.accounts.at(0)
-    if (account && !answer.errors?.length) return account.rows
-    return yield* new Refused({ message: answer.errors?.at(0)?.message ?? "the account is unknown" })
-  })
-
-  const readAll = <A extends Row>(
-    source: Parameters<typeof read<A>>[0],
-    hours: Readonly<Record<string, Schema.Json>>,
-    after: Readonly<Record<string, Schema.Json>> = {},
-  ): Effect.Effect<ReadonlyArray<A>, MachineProvider.Failed | Refused> =>
-    Effect.flatMap(read(source, { ...hours, ...after }), (rows) => {
-      const last = rows.at(-1)
-      if (!last || rows.length < pageSize) return Effect.succeed(rows)
-      const { name, objectId } = last.dimensions
-      const datetimeHour = DateTime.formatIso(last.dimensions.datetimeHour)
-      const next = {
-        OR: [
-          { datetimeHour_gt: datetimeHour },
-          { datetimeHour, objectId_gt: objectId },
-          { datetimeHour, objectId, name_gt: name },
-        ],
-      }
-      return Effect.map(readAll(source, hours, next), (rest) => [...rows, ...rest])
-    })
-
-  // oxlint-disable-next-line ren/no-comments -- Reads the newer half of a time that is too long and after it the older one. Cloudflare can also refuse a shorter time, by the plan of the account, or count only a sample of it. Of one hour a sample is the best there is.
-  const readHours = (from: DateTime.Utc, until: DateTime.Utc): Effect.Effect<Answer, MachineProvider.Failed> => {
+  // oxlint-disable-next-line ren/no-comments -- Reads the newer half of a time that is too long and after it the older one. Cloudflare can also refuse a shorter time, by the plan of the account, or answer with a sample. A failure of the older half keeps the newer one.
+  const readHours = (
+    from: DateTime.Utc,
+    until: DateTime.Utc,
+  ): Effect.Effect<ReadonlyArray<A>, MachineProvider.Failed> => {
     const length = DateTime.distance(from, until)
     const inParts = Effect.gen(function* () {
       const middle = DateTime.startOf(DateTime.addDuration(from, Duration.times(length, 0.5)), "hour")
@@ -267,42 +328,17 @@ export const make = Effect.gen(function* () {
             return Effect.logWarning(
               `Usage from ${DateTime.formatIso(from)} to ${DateTime.formatIso(middle)} could not be read; the next sweep reads it again: ${error.message}`,
             )
-          }).pipe(Effect.as(nothing)),
+          }).pipe(Effect.as([])),
         ),
       )
-      return {
-        active: [...older.active, ...newer.active],
-        requested: [...older.requested, ...newer.requested],
-      }
+      return [...older, ...newer]
     })
     if (Duration.isGreaterThan(length, longest)) return inParts
     const canSplit = Duration.isGreaterThan(length, shortest)
-    const hours = {
-      namespaceId: config.namespace,
-      datetimeHour_geq: DateTime.formatIso(from),
-      datetimeHour_lt: DateTime.formatIso(until),
-    }
-    return Effect.all({
-      active: readAll(
-        {
-          dataset: "durableObjectsPeriodicGroups",
-          fields: "sum { activeTime duration rowsRead rowsWritten }",
-          row: Active,
-        },
-        hours,
-      ),
-      requested: readAll(
-        {
-          dataset: "durableObjectsInvocationsAdaptiveGroups",
-          fields: "sum { requests } avg { sampleInterval }",
-          row: Requested,
-        },
-        hours,
-      ),
-    }).pipe(
+    return dataset.read(from, until).pipe(
       Effect.flatMap((answer) => {
-        if (!canSplit) return Effect.succeed(withoutRequests(answer))
-        return isSample(answer) ? inParts : Effect.succeed(answer)
+        if (!canSplit) return Effect.succeed([dataset.ofOneHour(answer)])
+        return dataset.isSample(answer) ? inParts : Effect.succeed([answer])
       }),
       Effect.catchTag("CloudflareUsage.Refused", (refused) =>
         canSplit
@@ -314,56 +350,10 @@ export const make = Effect.gen(function* () {
     )
   }
 
-  const ownersOf = Effect.fnUntraced(function* (names: ReadonlyArray<string>) {
-    const brain = Database.Schema.brain
-    const found = yield* Effect.forEach(Array.chunksOf(names.filter(Schema.is(Brain.ID)), 1000), (ids) =>
-      database.db
-        .select({ id: brain.id, organizationId: brain.organization_id, spaceId: brain.space_id })
-        .from(brain)
-        .where(inArray(brain.id, ids))
-        .pipe(Effect.orDie),
-    )
-    return new Map(found.flat().map((owner) => [String(owner.id), owner]))
-  })
-
-  const spanOf = ({
-    id,
-    at,
-    owner,
-    numbers,
-    duration,
-  }: {
-    readonly id: string
-    readonly at: typeof Dimensions.Type
-    readonly owner: Owner
-    readonly numbers: Numbers
-    readonly duration: number
-  }): MachineProvider.MachineUsage => ({
-    id,
-    workload: { kind: "brain", id: owner.id },
-    organizationId: owner.organizationId,
-    spaceId: owner.spaceId,
-    endedAt: DateTime.addDuration(at.datetimeHour, Duration.hours(1)),
-    compute: {
-      machine_id: Machine.ofBrain(owner.id),
-      instance_id: at.objectId,
-      part: "machine",
-      duration_ms: Math.round(numbers.activeTime / 1000),
-      memory_mib_ms: Math.round(mebibytesOf(duration) * 1000),
-      requests: numbers.requests,
-      rows_read: numbers.rowsRead,
-      rows_written: numbers.rowsWritten,
-    },
-    costMicroUsd: Math.round(
-      duration * config.gbSecond +
-        numbers.requests * config.request +
-        numbers.rowsRead * config.rowRead +
-        numbers.rowsWritten * config.rowWritten,
-    ),
-  })
-
-  return Option.some(
-    Effect.fn("CloudflareUsage.read")(function* (since: Option.Option<DateTime.Utc>) {
+  return {
+    _tag: "Metered",
+    source: dataset.source,
+    read: Effect.fn("CloudflareUsage.read")(function* (since) {
       const now = yield* DateTime.now
       const until = DateTime.startOf(DateTime.subtractDuration(now, settled), "hour")
       const oldest = DateTime.startOf(DateTime.subtractDuration(now, lookBack), "hour")
@@ -377,7 +367,6 @@ export const make = Effect.gen(function* () {
         oldest,
         [...open, ...(unread.from ? [unread.from] : [])].reduce((first, hour) => DateTime.min(first, hour), recent),
       )
-      delete unread.from
       if (DateTime.isGreaterThanOrEqualTo(from, until)) return []
       yield* Effect.forEach(
         [...seen].filter(([, entry]) => DateTime.isLessThan(entry.hour, from)),
@@ -392,45 +381,301 @@ export const make = Effect.gen(function* () {
           }),
         { discard: true },
       )
-      const { active, requested } = yield* readHours(from, until)
+      const before = unread.from
+      delete unread.from
+      const answers = yield* readHours(from, until).pipe(
+        Effect.tapError(() => Effect.sync(() => before && (unread.from = before))),
+      )
+      const hours = yield* dataset.hoursOf(answers)
+      const ready = hours.flatMap((hour) => {
+        const isNew = !seen.get(hour.id)?.isRecorded
+        return settles(hour, now) ? [{ hour, isNew }] : []
+      })
+      const estimates = ready.filter(({ hour, isNew }) => isNew && hour.isEstimate).map(({ hour }) => hour.id)
+      if (estimates.length > 0)
+        yield* Effect.logInfo(
+          `Cloudflare counted only a sample; the numbers are an estimate for ${estimates.join(", ")}`,
+        )
+      return ready.map(({ hour }) => hour.span)
+    }),
+  }
+}
+
+const logUnknown = (count: number) =>
+  count > 0
+    ? Effect.logInfo(`Cloudflare’s analytics have ${count} rows of things that are not of this Ren`)
+    : Effect.void
+
+// oxlint-disable-next-line ren/no-comments -- What the objects of one worker used: one span for each object and hour. An object has the name of its owner.
+const objects = Effect.fnUntraced(function* (input: {
+  readonly source: string
+  readonly part: "machine" | "relay"
+  readonly namespace: string
+  readonly ownersOf: OwnersOf
+}) {
+  const rates = yield* Config.all(objectRates)
+  const read = yield* connect
+  const filter = { namespaceId: input.namespace }
+  const idOf = (row: { readonly dimensions: typeof ObjectHour.Type }) => row.dimensions.objectId
+  return hourly<Objects>({
+    source: input.source,
+    read: (from, until) =>
+      Effect.all({
+        active: read(
+          {
+            name: "durableObjectsPeriodicGroups",
+            id: "objectId",
+            idOf,
+            fields: `dimensions { datetimeHour name objectId }
+              sum { activeTime duration rowsRead rowsWritten }`,
+            row: Active,
+            filter,
+          },
+          from,
+          until,
+        ),
+        requested: read(
+          {
+            name: "durableObjectsInvocationsAdaptiveGroups",
+            id: "objectId",
+            idOf,
+            fields: "dimensions { datetimeHour name objectId type } sum { requests } avg { sampleInterval }",
+            row: Requested,
+            filter,
+          },
+          from,
+          until,
+        ),
+      }),
+    isSample,
+    ofOneHour: withoutRequests,
+    hoursOf: Effect.fnUntraced(function* (answers) {
+      const active = answers.flatMap((answer) => answer.active)
+      const requested = answers.flatMap((answer) => answer.requested)
       // oxlint-disable-next-line ren/no-comments -- Some rows of an object come without its name.
       const named = new Map(
         [...active, ...requested].flatMap((row) =>
           row.dimensions.name === "" ? [] : [[row.dimensions.objectId, row.dimensions.name] as const],
         ),
       )
-      const owners = yield* ownersOf([...new Set(named.values())])
+      const owners = yield* input.ownersOf([...new Set(named.values())])
       const awake = Map.groupBy(active, keyOf)
       const asked = Map.groupBy(requested, keyOf)
-      const objects = [...new Map([...active, ...requested].map((row) => [keyOf(row), row.dimensions]))].map(
+      const found = [...new Map([...active, ...requested].map((row) => [keyOf(row), row.dimensions]))].map(
         ([id, at]) => ({ id, at, owner: owners.get(named.get(at.objectId) ?? "") }),
       )
-      const unknown = objects.filter((object) => !object.owner).length
-      if (unknown > 0)
-        yield* Effect.logInfo(`Cloudflare’s analytics have ${unknown} rows of objects that are no brain of this Ren`)
-      const estimates: Array<string> = []
-      const spans = objects.flatMap(({ id, at, owner }): ReadonlyArray<MachineProvider.MachineUsage> => {
+      yield* logUnknown(found.filter((object) => !object.owner).length)
+      return found.flatMap(({ id, at, owner }): ReadonlyArray<Hour> => {
         if (!owner) return []
         const rows = awake.get(id) ?? []
         const calls = asked.get(id) ?? []
         const numbers = {
           activeTime: total(rows, (row) => row.sum.activeTime),
-          requests: total(calls, (row) => row.sum.requests),
+          requests: total(calls, (row) => (isMessage(row) ? 0 : row.sum.requests)),
+          messages: total(calls, (row) => (isMessage(row) ? row.sum.requests : 0)),
           rowsRead: total(rows, (row) => row.sum.rowsRead),
           rowsWritten: total(rows, (row) => row.sum.rowsWritten),
         }
-        // oxlint-disable-next-line ren/no-comments -- Without its time or its requests, half of the answer is missing, and a later sweep reads both halves again.
-        const isWhole = rows.length > 0 && calls.length > 0
-        const isNew = !seen.get(id)?.isRecorded
-        if (!settles({ id, hour: at.datetimeHour, numbers, isWhole, now })) return []
-        if (isNew && calls.some(isEstimate)) estimates.push(id)
-        return [spanOf({ id, at, owner, numbers, duration: total(rows, (row) => row.sum.duration) })]
+        const duration = total(rows, (row) => row.sum.duration)
+        return [
+          {
+            id,
+            hour: at.datetimeHour,
+            numbers,
+            // oxlint-disable-next-line ren/no-comments -- Without its time or its requests, half of the answer is missing, and a later sweep reads both halves again.
+            isWhole: rows.length > 0 && calls.length > 0,
+            isEstimate: calls.some(isEstimate),
+            span: {
+              id,
+              workload: owner.workload,
+              organizationId: owner.organizationId,
+              ...(owner.spaceId && { spaceId: owner.spaceId }),
+              endedAt: DateTime.addDuration(at.datetimeHour, Duration.hours(1)),
+              compute: {
+                machine_id: owner.machineId,
+                instance_id: at.objectId,
+                part: input.part,
+                duration_ms: Math.round(numbers.activeTime / 1000),
+                memory_mib_ms: Math.round(mebibytesOf(duration) * 1000),
+                requests: numbers.requests,
+                messages: numbers.messages,
+                rows_read: numbers.rowsRead,
+                rows_written: numbers.rowsWritten,
+              },
+              costMicroUsd: Math.round(
+                duration * rates.gbSecond +
+                  (numbers.requests + numbers.messages / messagesForOneRequest) * rates.request +
+                  numbers.rowsRead * rates.rowRead +
+                  numbers.rowsWritten * rates.rowWritten,
+              ),
+            },
+          },
+        ]
       })
-      if (estimates.length > 0)
-        yield* Effect.logInfo(
-          `Cloudflare counted only a sample; the requests are an estimate for ${estimates.join(", ")}`,
-        )
-      return spans
     }),
-  )
+  })
+})
+
+const isSampled = (row: typeof Contained.Type) =>
+  row.confidence.sum.allocatedMemory.lower !== row.confidence.sum.allocatedMemory.upper
+
+// oxlint-disable-next-line ren/no-comments -- What the containers used in which brains run `claude`: one span for each container and hour. Cloudflare bills the processor for the time in use, and memory and disk for the size of the container.
+const containers = Effect.fnUntraced(function* (ownersOf: OwnersOf) {
+  const rates = yield* Config.all(containerRates)
+  const read = yield* connect
+  return hourly<ReadonlyArray<typeof Contained.Type>>({
+    source: "cloudflare-claude",
+    read: (from, until) =>
+      read(
+        {
+          name: "containersUsageAdaptiveGroups",
+          id: "instanceId",
+          idOf: (row) => row.dimensions.instanceId,
+          fields: `dimensions { datetimeHour instanceId brain: label(name: "brain") memoryMib: label(name: "memory_mib") }
+            sum { cpuTimeSec allocatedMemory allocatedDisk }
+            confidence(level: 0.95) { sum { allocatedMemory { lower upper } } }`,
+          row: Contained,
+          filter: {},
+        },
+        from,
+        until,
+      ),
+    isSample: (rows) => rows.some(isSampled),
+    ofOneHour: (rows) => rows,
+    hoursOf: Effect.fnUntraced(function* (answers) {
+      const rows = answers.flat()
+      const owners = yield* ownersOf([...new Set(rows.map((row) => row.dimensions.brain))])
+      yield* logUnknown(rows.filter((row) => !owners.has(row.dimensions.brain)).length)
+      const known = rows.flatMap((row) => {
+        const owner = owners.get(row.dimensions.brain)
+        const size = Schema.decodeUnknownOption(MemorySize)(row.dimensions.memoryMib)
+        return owner && Option.isSome(size) ? [{ ...row, owner, size: size.value }] : []
+      })
+      // oxlint-disable-next-line ren/no-comments -- A container that started again with another size in the same hour has a row for each size.
+      const byHour = Map.groupBy(known, (row) => hourKey(row.dimensions.instanceId, row.dimensions.datetimeHour))
+      return [...byHour].flatMap(([id, parts]): ReadonlyArray<Hour> => {
+        const first = parts.at(0)
+        if (!first) return []
+        const { owner, dimensions: at } = first
+        const memoryMibMs = (row: (typeof parts)[number]) => (row.sum.allocatedMemory / 1024 ** 2) * 1000
+        const numbers = {
+          cpuMs: Math.round(total(parts, (row) => row.sum.cpuTimeSec) * 1000),
+          memoryMibMs: Math.round(total(parts, memoryMibMs)),
+          diskMibMs: Math.round((total(parts, (row) => row.sum.allocatedDisk) / 1024 ** 2) * 1000),
+        }
+        return [
+          {
+            id,
+            hour: at.datetimeHour,
+            numbers,
+            isWhole: true,
+            isEstimate: parts.some(isSampled),
+            span: {
+              id,
+              workload: owner.workload,
+              organizationId: owner.organizationId,
+              ...(owner.spaceId && { spaceId: owner.spaceId }),
+              endedAt: DateTime.addDuration(at.datetimeHour, Duration.hours(1)),
+              compute: {
+                machine_id: owner.machineId,
+                instance_id: at.instanceId,
+                part: "claude",
+                duration_ms: Math.round(total(parts, (row) => memoryMibMs(row) / row.size)),
+                vcpu_ms: numbers.cpuMs,
+                memory_mib_ms: numbers.memoryMibMs,
+                disk_mib_ms: numbers.diskMibMs,
+              },
+              costMicroUsd: Math.round(
+                total(parts, (row) => row.sum.cpuTimeSec) * rates.vcpuSecond +
+                  (total(parts, (row) => row.sum.allocatedMemory) / 1024 ** 3) * rates.gibSecond +
+                  (total(parts, (row) => row.sum.allocatedDisk) / 1e9) * rates.diskGbSecond,
+              ),
+            },
+          },
+        ]
+      })
+    }),
+  })
+})
+
+// oxlint-disable-next-line ren/no-comments -- The owner of each brain, also of one that was stopped and erased. The analytics do not know the generation of an object.
+const brainOwners = Effect.map(Database.Service, (database): OwnersOf => {
+  const brain = Database.Schema.brain
+  return Effect.fnUntraced(function* (names) {
+    const found = yield* Effect.forEach(Array.chunksOf(names.filter(Schema.is(Brain.ID)), 1000), (ids) =>
+      database.db
+        .select({ id: brain.id, organizationId: brain.organization_id, spaceId: brain.space_id })
+        .from(brain)
+        .where(inArray(brain.id, ids))
+        .pipe(Effect.orDie),
+    )
+    return new Map(
+      found.flat().map((row) => [
+        String(row.id),
+        {
+          workload: { kind: "brain", id: row.id },
+          organizationId: row.organizationId,
+          spaceId: row.spaceId,
+          machineId: Machine.ofBrain(row.id),
+        },
+      ]),
+    )
+  })
+})
+
+// oxlint-disable-next-line ren/no-comments -- The owner of each computer, also of a removed one. A computer serves many spaces, so its relay belongs to none.
+const deviceOwners = Effect.map(Database.Service, (database): OwnersOf => {
+  const device = Database.Schema.device
+  return Effect.fnUntraced(function* (names) {
+    const found = yield* Effect.forEach(Array.chunksOf(names.filter(Schema.is(Device.ID)), 1000), (ids) =>
+      database.db
+        .select({ id: device.id, organizationId: device.organization_id, machineId: device.machine_id })
+        .from(device)
+        .where(inArray(device.id, ids))
+        .pipe(Effect.orDie),
+    )
+    return new Map(
+      found.flat().map((row) => [
+        String(row.id),
+        {
+          workload: { kind: "hand", id: row.machineId },
+          organizationId: row.organizationId,
+          machineId: row.machineId,
+        },
+      ]),
+    )
+  })
+})
+
+// oxlint-disable-next-line ren/no-comments -- What Ren's brains on Cloudflare used, from Cloudflare's analytics: their objects, and the containers for `claude`.
+export const brains = Effect.gen(function* () {
+  const ownersOf = yield* brainOwners
+  const object = yield* meterOf({
+    part: "the brains on Cloudflare",
+    names: ["BRAIN_OBJECT_NAMESPACE_ID", ...objectRateNames],
+    metered: Effect.flatMap(Config.String("BRAIN_OBJECT_NAMESPACE_ID"), (namespace) =>
+      objects({ source: "cloudflare", part: "machine", namespace, ownersOf }),
+    ),
+  })
+  const claude = yield* meterOf({
+    part: "the containers for Claude on Cloudflare",
+    names: containerRateNames,
+    metered: containers(ownersOf),
+  })
+  return [object, claude] as const
+})
+
+// oxlint-disable-next-line ren/no-comments -- What the relay of people's computers used: one object for each computer.
+export const relay = meterOf({
+  part: "the relay of computers on Cloudflare",
+  names: ["RELAY_OBJECT_NAMESPACE_ID", ...objectRateNames],
+  metered: Effect.gen(function* () {
+    const namespace = yield* Config.String("RELAY_OBJECT_NAMESPACE_ID")
+    return yield* objects({
+      source: "cloudflare-relay",
+      part: "relay",
+      namespace,
+      ownersOf: yield* deviceOwners,
+    })
+  }),
 })

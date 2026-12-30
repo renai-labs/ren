@@ -2,7 +2,7 @@ export * as Cloudflare from "./cloudflare.js"
 
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
-import { Config, Effect, Option, Schema } from "effect"
+import { Config, Effect, Schema } from "effect"
 import { BrainClient } from "../brain-client.js"
 import { MachineProvider } from "../machine-provider.js"
 import { Setting } from "../setting.js"
@@ -14,7 +14,7 @@ const Binding = Schema.Struct({ brainId: Brain.ID, organizationId: Auth.Organiza
 export const provider = Effect.gen(function* () {
   const url = (yield* Setting.renamed({ name: "BRAIN_OBJECT_URL", old: "CELL_URL" }, Config.URL)).origin
   const client = yield* BrainClient.Service
-  const usage = yield* CloudflareUsage.make
+  const usage = yield* CloudflareUsage.brains
   return MachineProvider.make({
     id: MachineProvider.ID.make("cloudflare"),
     title: "Cloudflare",
@@ -42,6 +42,6 @@ export const provider = Effect.gen(function* () {
     brain: { _tag: "NeedsHand" },
     egress: ["CredentialRequests"],
     canMount: false,
-    ...(Option.isSome(usage) && { usage: usage.value }),
+    usage,
   })
 })

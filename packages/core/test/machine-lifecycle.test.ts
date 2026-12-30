@@ -103,6 +103,7 @@ const kindWith = (options: {
     const provider = MachineProvider.make({
       id: MachineProvider.ID.make("memory"),
       title: "Memory",
+      usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs in the test" }],
       description: "Machines in the test’s memory.",
       egress: options.egress ? ["All", "CredentialRequests"] : [],
       canMount: false,

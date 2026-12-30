@@ -57,6 +57,8 @@ const brainWith = (key: { current: string }) => {
   return (request: Request) => Effect.runPromise(ClaudeRequests.forward(request).pipe(Effect.provide(services)))
 }
 
+const brain = "brn_01M5VZPQGNDCJ83K6SSKJMWH90"
+
 const none = { fetch: () => Promise.resolve(new Response(null, { status: 500 })) }
 
 const step = (chat: string | undefined, root: string): ClaudeSessions.Request => ({
@@ -90,6 +92,7 @@ it.live("a Claude chat runs in the container, which never gets the key, and a re
     const key = { current: "sk-first" }
     const claude = (yield* ClaudeContainer.make({
       container: container.machine,
+      brain,
       generation: 1,
       models: { fetch: brainWith(key) },
     })).host
@@ -119,6 +122,7 @@ it.live("a Claude chat runs in the container, which never gets the key, and a re
     expect(started[0]?.env.CLAUDE_CODE_OAUTH_TOKEN).toMatch(/^ren:/u)
     const inside = JSON.stringify(container.state.seen)
     for (const secret of ["sk-first", "sk-second", "BRAIN_PUBLIC_KEYS"]) expect(inside).not.toContain(secret)
+    expect(container.state.labels).toEqual({ generation: "1", brain, memory_mib: "1024" })
     expect(container.state.starts).toBe(1)
   }),
 )
@@ -128,6 +132,7 @@ it.live("a container that dies in the middle of an answer starts again, and the 
     const container = yield* TestContainer.make({ program: true })
     const claude = (yield* ClaudeContainer.make({
       container: container.machine,
+      brain,
       generation: 1,
       models: { fetch: brainWith({ current: "sk-first" }) },
     })).host
@@ -181,7 +186,7 @@ for (const change of process.platform === "linux" ? (["generation", "image"] as 
       Effect.gen(function* () {
         const container = yield* TestContainer.make({ program: true })
         const life = (generation: number) =>
-          ClaudeContainer.make({ container: container.machine, generation, models: none })
+          ClaudeContainer.make({ container: container.machine, brain, generation, models: none })
         const first = (yield* life(1)).host
         yield* first.run(step("chat", "chat"), (request) =>
           Effect.sync(() => {
@@ -213,6 +218,7 @@ it.live("a container that does not start is tried again, and the step waits for 
     container.state.failStarts = 2
     const host = (yield* ClaudeContainer.make({
       container: container.machine,
+      brain,
       generation: 1,
       models: none,
       limits: { startAgainAfter: Duration.millis(1) },
@@ -232,6 +238,7 @@ it.live("the container stops soon after its last process, not between two", () =
     const container = yield* TestContainer.make()
     const host = (yield* ClaudeContainer.make({
       container: container.machine,
+      brain,
       generation: 1,
       models: none,
       limits: { stopAfterEmpty: Duration.millis(20) },
@@ -253,6 +260,7 @@ it.live(
       const container = yield* TestContainer.make()
       const host = (yield* ClaudeContainer.make({
         container: container.machine,
+        brain,
         generation: 1,
         models: none,
         limits: { processes: 3 },
@@ -282,6 +290,7 @@ for (const kind of ["reports no exit", "is gone"] as const)
       const container = yield* TestContainer.make()
       const host = (yield* ClaudeContainer.make({
         container: container.machine,
+        brain,
         generation: 1,
         models: none,
         limits: { processes: 2, exitWithin: Duration.millis(50), stopAfterEmpty: Duration.millis(20) },
@@ -304,6 +313,7 @@ it.live("a container of an older generation that cannot be destroyed is never us
     const life = (generation: number) =>
       ClaudeContainer.make({
         container: container.machine,
+        brain,
         generation,
         models: none,
         limits: { startAgainAfter: Duration.millis(1), destroyWithin: Duration.millis(50) },
@@ -332,7 +342,7 @@ it.live("an erase is confirmed only when no container of an older generation is 
         ),
       )
     const life = (generation: number) =>
-      ClaudeContainer.make({ container: container.machine, generation, models: none })
+      ClaudeContainer.make({ container: container.machine, brain, generation, models: none })
     expect(yield* erased(2)).toBe(true)
     yield* (yield* life(1)).host.run(step("chat", "chat"), () => Effect.void)
     container.state.refusesDestroy = true
@@ -359,6 +369,7 @@ it.live("a process that a frozen container does not start ends, so a stop never 
     const container = yield* TestContainer.make()
     const host = (yield* ClaudeContainer.make({
       container: container.machine,
+      brain,
       generation: 1,
       models: none,
       limits: { execWithin: Duration.millis(50) },
@@ -384,7 +395,7 @@ it.live("the chat can say that Claude does not start and when Ren tries again, a
   Effect.gen(function* () {
     const container = yield* TestContainer.make()
     container.state.failStarts = 1
-    const claude = yield* ClaudeContainer.make({ container: container.machine, generation: 1, models: none })
+    const claude = yield* ClaudeContainer.make({ container: container.machine, brain, generation: 1, models: none })
     expect(yield* claude.failure).toEqual(Option.none())
     const turn = yield* Effect.forkScoped(claude.host.run(step("chat", "chat"), () => Effect.void))
     const failure = yield* claude.failure.pipe(
@@ -403,7 +414,7 @@ it.live("a turn that waits for Claude to start goes on with another model as soo
   Effect.gen(function* () {
     const container = yield* TestContainer.make()
     container.state.failStarts = Number.POSITIVE_INFINITY
-    const claude = yield* ClaudeContainer.make({ container: container.machine, generation: 1, models: none })
+    const claude = yield* ClaudeContainer.make({ container: container.machine, brain, generation: 1, models: none })
     const chat = yield* ClaudeChat.open({
       endpoints: [endpoint("sk-first"), ...Shared.access(undefined, stub.url).endpoints],
       endpointId: "anthropic",
@@ -434,7 +445,7 @@ it.live("a start that succeeds after the chat got another model sends nothing to
       Effect.runPromise(Deferred.succeed(starting, undefined).pipe(Effect.andThen(Deferred.await(release)))).then(() =>
         prepare(ms),
       )
-    const claude = yield* ClaudeContainer.make({ container: container.machine, generation: 1, models: none })
+    const claude = yield* ClaudeContainer.make({ container: container.machine, brain, generation: 1, models: none })
     const steps = { count: 0 }
     const run = claude.host.run(step("chat", "chat"), () => Effect.sync(() => void steps.count++))
     const turn = yield* Effect.forkScoped(Effect.result(run))
@@ -452,7 +463,7 @@ it.live("a deployment without an image for Claude fails the turn at once", () =>
   Effect.gen(function* () {
     const container = yield* TestContainer.make()
     container.state.images = { claude: "" }
-    const claude = yield* ClaudeContainer.make({ container: container.machine, generation: 1, models: none })
+    const claude = yield* ClaudeContainer.make({ container: container.machine, brain, generation: 1, models: none })
     const failed = yield* Effect.flip(claude.host.run(step("chat", "chat"), () => Effect.void)).pipe(
       Effect.timeout("2 seconds"),
     )

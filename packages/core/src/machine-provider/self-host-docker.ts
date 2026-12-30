@@ -87,6 +87,7 @@ export const provider = Effect.gen(function* () {
       "A container on the machine that runs Ren, with a brain and its tools, made from Ren’s machine image. For self-hosting.",
     egress: ["All"],
     canMount: false,
+    usage: [{ _tag: "Unmetered", part: "Self-hosted Docker", reason: "It runs on the machine that runs Ren" }],
     systemImage: config.image,
     rest: (binding) => Docker.stop(runDocker, binding.containerId),
     // oxlint-disable-next-line ren/no-comments -- Ren reaches the executor by the container's name, so only on SELF_HOST_DOCKER_NETWORK; the brain reaches it inside the container.

@@ -142,6 +142,7 @@ const repeated = (message: string, cause?: Error) =>
 
 export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
   readonly container: Machine
+  readonly brain: string
   readonly generation: number
   readonly models: Models
   readonly limits?: Partial<Limits>
@@ -220,7 +221,12 @@ export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
         instance,
         enableInternet: false,
         entrypoint: ["sleep", "infinity"],
-        labels: { generation: String(input.generation) },
+        // oxlint-disable-next-line ren/no-comments -- Ren finds the brain and the size of a container in Cloudflare's analytics by the last two.
+        labels: {
+          generation: String(input.generation),
+          brain: input.brain,
+          memory_mib: String(instance.memoryMib),
+        },
       })
       // oxlint-disable-next-line ren/no-comments -- A container that failed to start says why only here.
       await run(container, ["true"]).catch(async (error: unknown) => {
