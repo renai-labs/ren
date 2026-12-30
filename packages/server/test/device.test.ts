@@ -4,7 +4,8 @@ import { accessToken, makeMcpApp, organizationOf } from "./lib/mcp.js"
 
 const logs: Array<string> = []
 
-const app = makeMcpApp({ config: { DEVICE_RELAY: "server" }, logs })
+// oxlint-disable-next-line ren/no-comments -- The address of the app ends with a slash, as people write it in a setting. A browser sends its origin without one.
+const app = makeMcpApp({ config: { DEVICE_RELAY: "server", TRUSTED_ORIGINS: `${origin}/` }, logs })
 
 const withoutRelay = makeApp()
 
