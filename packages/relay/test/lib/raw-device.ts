@@ -20,13 +20,17 @@ export const open = Effect.fnUntraced(function* (
   })
   const reader = yield* socket.reader
   const writer = yield* socket.writer
+  const pongs = yield* Queue.unbounded<string>()
   const frames = yield* Queue.unbounded<RelayFrames.FromRelay | Uint8Array, Socket.SocketError>()
   yield* reader.pull.pipe(
     Effect.flatMap((batch) =>
       Queue.offerAll(
         frames,
         batch.flatMap((frame) => {
-          if (frame === RelayFrames.pong) return []
+          if (frame === RelayFrames.pong) {
+            Queue.offerUnsafe(pongs, RelayFrames.pong)
+            return []
+          }
           return [typeof frame === "string" ? decode(frame) : frame]
         }),
       ),
@@ -55,6 +59,7 @@ export const open = Effect.fnUntraced(function* (
         Effect.repeat({ until: (frame) => callOf(frame) === call }),
       ),
     send,
+    ping: Effect.andThen(send(RelayFrames.ping), Queue.take(pongs)),
     frames,
     hello: send({
       type: "hello",

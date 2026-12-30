@@ -22,6 +22,7 @@ const relayThatSends = Effect.fnUntraced(function* (...frames: ReadonlyArray<str
   const closed = yield* Deferred.make<number>()
   const hellos = yield* Queue.unbounded<string>()
   const received: Array<string> = []
+  const answered = yield* Queue.unbounded<void>()
   const server = yield* Effect.acquireRelease(
     Effect.sync(() =>
       Bun.serve({
@@ -32,8 +33,14 @@ const relayThatSends = Effect.fnUntraced(function* (...frames: ReadonlyArray<str
           message: (socket, message) => {
             received.push(String(message))
             Queue.offerUnsafe(hellos, String(message))
+            // oxlint-disable-next-line ren/no-comments -- As the host of a relay does whose code is gone. The WebSocket answers the second ping by itself, after the program got the pong.
+            if (message === RelayFrames.ping) {
+              socket.send(RelayFrames.pong)
+              socket.ping()
+            }
             if (Deferred.doneUnsafe(opened, Effect.succeed(socket))) for (const frame of frames) socket.send(frame)
           },
+          pong: () => void Queue.offerUnsafe(answered, undefined),
           close: (_, code) => {
             Deferred.doneUnsafe(closed, Effect.succeed(code))
           },
@@ -47,6 +54,7 @@ const relayThatSends = Effect.fnUntraced(function* (...frames: ReadonlyArray<str
     closed: Deferred.await(closed),
     hellos,
     received,
+    answered: Queue.take(answered),
     send: (...later: ReadonlyArray<string | Uint8Array<ArrayBuffer>>) =>
       Effect.map(Deferred.await(opened), (socket) => {
         for (const frame of later) socket.send(frame)
@@ -170,5 +178,29 @@ it.live("closes a line that gives back credit that nobody used, or a number that
     yield* twice.start
     yield* twice.relay.send(request(1, twice.token), request(1, twice.token))
     expect(yield* twice.relay.closed).toBe(RelayFrames.closeCodes.badFrame)
+  }),
+)
+
+it.live("a line is lost after 5 minutes when only pings are answered, unless the relay is too old to say more", () =>
+  Effect.gen(function* () {
+    const renUrl = yield* TestRen.serve
+    const lineTo = Effect.fnUntraced(function* (features: ReadonlyArray<string>) {
+      const relay = yield* relayThatSends(JSON.stringify({ type: "welcome", connection: "one", features }))
+      const laptop = yield* Laptop.start(yield* TestRen.computer(renUrl, relay.url))
+      yield* laptop.online
+      yield* Effect.forEach(
+        Array.from({ length: 9 }),
+        () => Effect.andThen(laptop.advance(RelayFrames.limits.pingEveryMs), relay.answered),
+        { discard: true },
+      )
+      expect(laptop.reasons).toEqual([])
+      yield* laptop.advance(RelayFrames.limits.pingEveryMs)
+      return { relay, laptop }
+    })
+    const newer = yield* lineTo(["alive"])
+    expect(yield* Queue.take(newer.laptop.statuses)).toEqual({ type: "offline", reason: "The relay did not answer" })
+    const older = yield* lineTo([])
+    yield* older.relay.answered
+    expect(older.laptop.reasons).toEqual([])
   }),
 )

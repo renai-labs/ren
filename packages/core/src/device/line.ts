@@ -37,7 +37,7 @@ export interface Interface {
     token: string,
     report: { readonly isOnline: boolean; readonly at: DateTime.Utc },
   ) => Effect.Effect<void, ReportRefused>
-  // oxlint-disable-next-line ren/no-comments -- For the start of this server. A line in the memory of a server is gone then, and so is a line of a relay that this Ren does not use any more: nobody would ever report that it closed.
+  // oxlint-disable-next-line ren/no-comments -- For the start of this server: a line in the memory of a server is gone then. A relay outside of Ren keeps its lines, also one that Ren does not use any more: the device moves when no command runs there.
   readonly forgetLines: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Tells the relay what a removal changed. A relay that does not answer is told again later.
   readonly catchUp: (id: Device.ID) => Effect.Effect<void>
@@ -96,15 +96,23 @@ export const layer = Layer.effect(
     const catchUp = Effect.fn("DeviceLine.catchUp")(function* (id: Device.ID) {
       if (Option.isNone(relay)) return
       const row = (yield* database.db
-        .select({ removedAt: device.removed_at, behindSince: device.relay_behind_since })
+        .select({ removedAt: device.removed_at, behindSince: device.relay_behind_since, url: machine.url })
         .from(device)
+        .innerJoin(machine, eq(machine.id, device.machine_id))
         .where(eq(device.id, id))
         .pipe(Effect.orDie)).at(0)
       if (!row?.behindSince) return
+      const current = relay.value.address(id).callUrl
+      const used = row.url ?? current
       const told = row.removedAt
-        ? relay.value.disconnect(id)
-        : Effect.flatMap(refusals(database.db, id).pipe(Effect.orDie), (refused) => relay.value.refuse(id, refused))
-      yield* told.pipe(
+        ? relay.value.disconnect(id, used)
+        : Effect.flatMap(refusals(database.db, id).pipe(Effect.orDie), (refused) =>
+            relay.value.refuse(id, used, refused),
+          )
+      const behindForMs = (yield* Clock.currentTimeMillis) - row.behindSince.getTime()
+      // oxlint-disable-next-line ren/no-comments -- A relay from before a change of the setting can be gone. After this time no token from before the removal works.
+      const isOver = used !== current && behindForMs > DeviceRemoval.refusedForSeconds * 1000
+      yield* (isOver ? Effect.ignore(told) : told).pipe(
         Effect.andThen(
           database.db
             .update(device)
@@ -224,7 +232,10 @@ export const layer = Layer.effect(
               // oxlint-disable-next-line ren/no-comments -- Another copy of this server can connect a device now.
               .for("update", { of: device })
             const gone = online.filter(
-              (row) => !Option.exists(relay, (each) => each.keepsLines && each.address(row.id).callUrl === row.url),
+              (row) =>
+                !row.url ||
+                (DeviceRelay.isInServer(row.id, row.url) &&
+                  !Option.exists(relay, (each) => each.keepsLines && each.address(row.id).callUrl === row.url)),
             )
             if (gone.length === 0) return
             yield* transaction

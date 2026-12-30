@@ -22,12 +22,22 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Whether the lines of this relay stay open while this server restarts.
   readonly keepsLines: boolean
   readonly address: (device: Device.ID) => Address
-  readonly disconnect: (device: Device.ID) => Effect.Effect<void, Unavailable>
-  readonly refuse: (device: Device.ID, refusals: ReadonlyArray<HandApi.RefuseInput>) => Effect.Effect<void, Unavailable>
+  // oxlint-disable-next-line ren/no-comments -- Both go to the relay that the device uses, which can be one from before a change of the setting.
+  readonly disconnect: (device: Device.ID, callUrl: string) => Effect.Effect<void, Unavailable>
+  readonly refuse: (
+    device: Device.ID,
+    callUrl: string,
+    refusals: ReadonlyArray<HandApi.RefuseInput>,
+  ) => Effect.Effect<void, Unavailable>
 }
 
 // oxlint-disable-next-line ren/no-comments -- None on a Ren that has no relay, where nobody can connect a device.
 export class Service extends Context.Service<Service, Option.Option<Interface>>()("@ren/core/DeviceRelay") {}
+
+const baseOf = (device: Device.ID, callUrl: string) => callUrl.replace(`/devices/${device}`, "")
+
+// oxlint-disable-next-line ren/no-comments -- The relay in a Ren server keeps its lines in memory. Such an address names one, also when Ren uses another relay now.
+export const isInServer = (device: Device.ID, callUrl: string) => callUrl.endsWith(`/relay/devices/${device}`)
 
 const answerWithin = Duration.seconds(5)
 
@@ -64,14 +74,17 @@ export const layer = Layer.effect(
         connectUrl: `${publicBase}${RelayApi.paths.connect(device)}`,
         callUrl: `${base}/devices/${device}`,
       }),
-      disconnect: Effect.fn("DeviceRelay.disconnect")((device: Device.ID) =>
-        send(device, HttpClientRequest.post(`${base}${RelayApi.paths.disconnect(device)}`)),
+      disconnect: Effect.fn("DeviceRelay.disconnect")((device: Device.ID, callUrl: string) =>
+        send(device, HttpClientRequest.post(`${baseOf(device, callUrl)}${RelayApi.paths.disconnect(device)}`)),
       ),
-      refuse: Effect.fn("DeviceRelay.refuse")((device: Device.ID, refusals: ReadonlyArray<HandApi.RefuseInput>) =>
-        encodeRefusal(HttpClientRequest.post(`${base}${RelayApi.paths.refuse(device)}`), { refusals }).pipe(
-          Effect.orDie,
-          Effect.flatMap((request) => send(device, request)),
-        ),
+      refuse: Effect.fn("DeviceRelay.refuse")(
+        (device: Device.ID, callUrl: string, refusals: ReadonlyArray<HandApi.RefuseInput>) =>
+          encodeRefusal(HttpClientRequest.post(`${baseOf(device, callUrl)}${RelayApi.paths.refuse(device)}`), {
+            refusals,
+          }).pipe(
+            Effect.orDie,
+            Effect.flatMap((request) => send(device, request)),
+          ),
       ),
     })
   }),

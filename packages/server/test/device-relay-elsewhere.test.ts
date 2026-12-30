@@ -146,6 +146,12 @@ test("a computer connects to a relay outside of Ren, which tells Ren that it is 
       ),
     })
     expect(yield* client["executor.hello"]()).toMatchObject({ machineId: connection.machineId })
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      Effect.promise(async () => (await app.handler(new Request(`${ren.url.origin}${path}`, { headers }))).json())
+    expect(yield* get("/device/relay", { authorization })).toEqual({ connectUrl: connection.connectUrl })
+    expect(yield* get("/device/public-keys")).toEqual([
+      { id: key.publicKey.id, key: Buffer.from(key.publicKey.key).toString("base64url") },
+    ])
     expect((yield* post(`/relay/devices/${paired.deviceId}/v1/rpc`, {})).status).toBe(404)
 
     expect((yield* post("/device/leave", {}, { authorization })).status).toBe(204)

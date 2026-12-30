@@ -394,7 +394,7 @@ export const layer = Layer.effect(
           JSON.stringify({
             type: "welcome",
             connection: line.connection,
-            features: [],
+            features: [RelayFrames.features.alive],
           } satisfies RelayFrames.FromRelay),
         )
     })
@@ -448,7 +448,9 @@ export const layer = Layer.effect(
       if (now >= info.line.heardAtMs + RelayFrames.limits.offlineAfterMs)
         return yield* drop(device, line.value, 1000, "The device sent no ping")
       if (info.line.stage === "opened" && now >= info.line.openedAtMs + Duration.toMillis(helloWithin))
-        yield* drop(device, line.value, RelayFrames.closeCodes.badFrame, "The device sent no hello")
+        return yield* drop(device, line.value, RelayFrames.closeCodes.badFrame, "The device sent no hello")
+      if (info.line.stage === "online")
+        yield* line.value.socket.send(JSON.stringify({ type: "alive" } satisfies RelayFrames.FromRelay))
     })
 
     const report = Effect.fnUntraced(function* (device: Device.ID) {
