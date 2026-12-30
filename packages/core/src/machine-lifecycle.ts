@@ -217,6 +217,8 @@ export interface Lifecycle<Id extends string, R, Target> extends Machines.Interf
   readonly refreshNetwork: (id: Id) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The provider says that the machine of this generation is gone.
   readonly gone: (machine: { readonly id: Id; readonly generation: number }) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Starts the lost run of a machine again.
+  readonly recover: (id: Id) => Effect.Effect<void>
   readonly destroyIdle: (row: R) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Gives what the stop could not confirm.
   readonly stop: (id: Id, reason: "shutdown" | "move") => Effect.Effect<ReadonlyArray<string>>
@@ -389,7 +391,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const report = (row: Pick<R, "id" | "generation">, error: Failed | Replaced | MachineProvider.Capacity) =>
     ErrorReporter.report(Cause.fail(error)).pipe(annotate(row))
 
-  // oxlint-disable-next-line ren/no-comments -- A create that failed can have made a machine that Ren has no binding of. Its labels name it.
+  // oxlint-disable-next-line ren/no-comments -- A create that failed can have made a machine that Ren has no binding of, and one that is gone can leave files at its provider. Its labels name it.
   const destroy = Effect.fnUntraced(function* (row: R, generation: number) {
     const life = (yield* providerOf(row)).life
     const workload = definition.workload(row)
@@ -410,8 +412,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         return egress.retire({ ...definition.workload(row), generation: action.generation }).pipe(Effect.as([]))
       if (action._tag === "Report")
         return report(row, new Failed({ message: `${noun} ${row.id} failed: ${action.reason}` })).pipe(Effect.as([]))
-      // oxlint-disable-next-line ren/no-comments -- A machine that is gone has no binding, and only a create can leave one that Ren does not know.
-      if (action._tag !== "Destroy" || (!row.binding && row.phase !== "creating")) return Effect.succeed([])
+      if (action._tag !== "Destroy") return Effect.succeed([])
       return destroy(row, action.generation).pipe(
         Effect.as([]),
         Effect.catchCause((cause) =>
@@ -856,6 +857,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return [...stopped.problems, ...Option.match(changed, { onNone: () => [], onSome: (found) => found.problems })]
   })
 
+  // oxlint-disable-next-line ren/no-comments -- For a machine that is on its way for too long. One that Ren lost and that no work waits for gets no next machine.
+  const recover = Effect.fn(`${name}.recover`)(function* (id: Id) {
+    const row = yield* read(id)
+    if (row.phase === "replacing") yield* leaveReplacing(row)
+    if (row.phase !== "replacing" || (yield* definition.isNeeded(id))) yield* definition.start(yield* read(id))
+  })
+
   // oxlint-disable-next-line ren/no-comments -- An error of the provider is an event. The login of a generation that Ren retired meanwhile makes the step stale, so the next look at the row decides.
   const step = (row: R) => {
     const steps: Partial<Record<Machine.Phase, (row: R) => Effect.Effect<unknown, StepError<E | SetupError>>>> = {
@@ -1114,6 +1122,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
           onSome: (row) => loseGone({ ...row, generation: machine.generation }),
         }),
       ),
+    recover,
     // oxlint-disable-next-line ren/no-comments -- Reads the row only. It never calls ensure or touch, so it never resumes a paused machine or extends a keep-alive. A machine past its keep-alive may be paused, so it has no target.
     awake: Effect.fn(`${name}.awake`)(function* (id: Id) {
       const row = yield* read(id)

@@ -656,7 +656,7 @@ export const layer = Layer.effect(
           .innerJoin(table, ownMachine)
           .where(MachineRows.isOverdue(at))
           .pipe(Effect.orDie),
-        (row) => machines.ensure(row.id),
+        (row) => machines.recover(row.id),
         { concurrency: 8, discard: true },
       )
       // oxlint-disable-next-line ren/no-comments -- A brain that failed and whose retry time passed, or that Ren lost, starts again with no access when a chat waits to continue on it; access does the start.
