@@ -1,13 +1,16 @@
 export * as RenClient from "./ren-client.js"
 
+import { RenApi } from "@ren/brain-api/ren-api"
 import { HandAccess } from "./hand/access.js"
+import { HandError } from "./hand/error.js"
 import { HandConnections } from "./hand/connections.js"
-import type { Session } from "@ren/schema/session"
-import { Duration, Effect, Layer, Option, Schedule } from "effect"
-import { FetchHttpClient, HttpClientError } from "effect/http"
+import { DateTime, Duration, Effect, Layer, Option, Predicate, Schedule } from "effect"
+import { FetchHttpClient, HttpClientError, type HttpClientResponse } from "effect/http"
+import { HttpApiClient } from "effect/http-api"
 import { Brain } from "./brain.js"
 import { CredentialEnv } from "./credential-env.js"
 import { CurrentToken } from "./current-token.js"
+import { Fence } from "./fence.js"
 import { ModelStore } from "./model-store.js"
 import { RenAddress } from "./ren-address.js"
 
@@ -17,67 +20,131 @@ export const handStartsWithin = Duration.minutes(3)
 // oxlint-disable-next-line ren/no-comments -- A connection lost on the way, such as a kept-alive one that the other side closed. The access asks again once at once, so one lost connection is not a Ren that does not answer.
 const isLost = (error: unknown) => HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError"
 
+const decodeAccess = HttpApiClient.decodeResponse(RenApi, { group: "hands", endpoint: "hands.access" })
+const decodeRenew = HttpApiClient.decodeResponse(RenApi, { group: "hands", endpoint: "hands.renew" })
+
+const missingRoute = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+  if (response.status !== 404) return false
+  const body = yield* response.json
+  return body === null || (Predicate.isObject(body) && !Array.isArray(body) && !Predicate.hasProperty(body, "_tag"))
+})
+
+const noToken = HandError.retryLater("noToken", "Ren needs to renew this chat's access.")
+const unreachable = HandError.retryLater("renUnreachable", "Ren can't be reached.")
+const stillStarting = HandError.retryLater("stillStarting", "The device is still starting.")
+
 export const layer = Layer.effect(
   HandAccess.Service,
   Effect.gen(function* () {
     const info = yield* Brain.Info
     const brainToken = yield* CurrentToken.Service
     const store = yield* ModelStore.Service
+    const fence = yield* Fence.Service
     if (!info.vars.REN_URL) return yield* Effect.die(new Error("RenClient needs REN_URL"))
     const ren = yield* CurrentToken.client(info.vars.REN_URL).pipe(Effect.provide(RenAddress.http))
-    const withBrainToken = Effect.fnUntraced(function* (sessionId: Session.ID) {
-      const unavailable = (message: string) => new HandAccess.Unavailable({ sessionId, message })
+    const withBrainToken = Effect.gen(function* () {
+      if (yield* fence.isRetired) return yield* noToken
       const token = yield* brainToken.current
-      if (Option.isNone(token)) return yield* unavailable("the brain has no valid token")
-      return { token: token.value, unavailable }
+      if (Option.isNone(token) || (yield* fence.isRetired)) return yield* noToken
+      const refused = () => store.removeBrainTokenIfUnchanged(token.value).pipe(Effect.andThen(noToken))
+      return {
+        token: token.value,
+        errors: {
+          UnauthorizedError: refused,
+          ForbiddenError: refused,
+          GenerationRetiredError: (error: { readonly message: string }) =>
+            fence.retire(error.message).pipe(Effect.andThen(noToken)),
+          TimeoutError: () => unreachable,
+          HttpClientError: (error: HttpClientError.HttpClientError) =>
+            isLost(error)
+              ? unreachable
+              : HandError.retryLater("startFailed", "Ren couldn't complete the device request."),
+          SchemaError: () => HandError.retryLater("startFailed", "Ren returned an unexpected device response."),
+        },
+      }
     })
     return HandAccess.Service.of({
       open: Effect.fn("RenClient.open")(function* (sessionId, options) {
-        const presented = yield* withBrainToken(sessionId)
+        const presented = yield* withBrainToken
         const wait = { starting: false }
-        return yield* ren.hands["hands.access"]({
+        const request = {
           params: { id: sessionId },
           query: { ...(options.unreachable && { unreachable: "true" as const }) },
+        }
+        return yield* Effect.gen(function* () {
+          const response = yield* ren.hands["hands.access"]({ ...request, responseMode: "response-only" })
+          if (yield* missingRoute(response)) return yield* ren.hands["environments.access"](request)
+          return yield* decodeAccess(response)
         }).pipe(
           CurrentToken.withToken(presented.token),
           Effect.timeout(CurrentToken.renAnswersWithin),
           Effect.retry({ times: 1, while: isLost }),
           Effect.tapError((error) =>
             Effect.sync(() => {
-              if (error._tag === "EnvironmentStartingError") wait.starting = true
+              wait.starting =
+                error._tag === "HandStartingError" ||
+                error._tag === "EnvironmentStartingError" ||
+                (wait.starting && isLost(error))
             }),
           ),
           Effect.retry({
-            while: (error) => error._tag === "EnvironmentStartingError" || (wait.starting && isLost(error)),
+            while: () => !options.refresh && wait.starting,
             schedule: Schedule.spaced("2 seconds"),
           }),
           Effect.timeoutOrElse({
             duration: handStartsWithin,
-            orElse: () => Effect.fail(presented.unavailable("The hand did not start within 3 minutes")),
+            orElse: () => (wait.starting ? stillStarting : unreachable),
           }),
-          Effect.catchTag("EnvironmentNotFoundError", (error) =>
-            Effect.fail(new HandAccess.NotFound({ sessionId, message: error.message })),
-          ),
-          Effect.catchTag("ForbiddenError", (error) =>
-            store
-              .removeBrainTokenIfUnchanged(presented.token)
-              .pipe(
-                Effect.andThen(Effect.fail(presented.unavailable(`Ren refused the brain token: ${error.message}`))),
+          Effect.catchTags({
+            ...presented.errors,
+            HandStartingError: () => stillStarting,
+            EnvironmentStartingError: () => stillStarting,
+            EnvironmentNotFoundError: () => Effect.fail(HandError.failed("noHand", "This chat has no device.")),
+            EnvironmentUnavailableError: () =>
+              Effect.fail(HandError.failed("startFailed", "Ren couldn't get access to the device.")),
+            HandNotFoundError: (error) => {
+              switch (error.reason) {
+                case "noHand":
+                  return Effect.fail(HandError.failed("noHand", "This chat has no device."))
+                case "typeRemoved":
+                  return Effect.fail(HandError.failed("deviceTypeRemoved", "This chat's device type was removed."))
+                case "deviceRemoved":
+                  return Effect.fail(
+                    HandError.failed("deviceRemoved", `${error.name ?? "This device"} was removed from Ren.`),
+                  )
+                case "spaceRemoved":
+                  return Effect.fail(
+                    HandError.failed("spaceRemoved", `This space can no longer use ${error.name ?? "this device"}.`),
+                  )
+              }
+            },
+            HandFailedError: (error) =>
+              Effect.fail(
+                HandError.failed(
+                  error.reason === "capacity" ? "noCapacity" : "startFailed",
+                  error.message,
+                  error.retryAt,
+                ),
               ),
-          ),
-          Effect.catchTag("EnvironmentUnavailableError", (error) => Effect.fail(presented.unavailable(error.message))),
-          Effect.catchIf(
-            (error) => error._tag !== "HandAccess.NotFound" && error._tag !== "HandAccess.Unavailable",
-            (error) => Effect.fail(presented.unavailable(error.message)),
-          ),
+            HandOfflineError: (error) =>
+              Effect.fail(
+                HandError.failed("offline", `${error.name} offline since ${DateTime.formatIso(error.since)}.`),
+              ),
+            SessionMovingError: () => Effect.fail(HandError.failed("moving", "This chat is moving to another device.")),
+          }),
         )
       }),
       renew: Effect.fn("RenClient.renew")(function* (sessionId) {
-        const presented = yield* withBrainToken(sessionId)
-        return yield* ren.hands["hands.renew"]({ params: { id: sessionId } }).pipe(
+        const presented = yield* withBrainToken
+        const params = { id: sessionId }
+        return yield* Effect.gen(function* () {
+          const response = yield* ren.hands["hands.renew"]({ params, responseMode: "response-only" })
+          if (yield* missingRoute(response)) return yield* ren.hands["environments.release"]({ params })
+          return yield* decodeRenew(response)
+        }).pipe(
           CurrentToken.withToken(presented.token),
           Effect.timeout(CurrentToken.renAnswersWithin),
-          Effect.mapError((error) => presented.unavailable(error.message)),
+          Effect.catchTags(presented.errors),
         )
       }),
     })

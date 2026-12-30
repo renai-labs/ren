@@ -908,38 +908,36 @@ describe("Hands", () => {
     }),
   )
 
-  it.live(
-    "a chat holds its place on its machine for 3 days: a turn renews a held place, and an expired place gives the room to another chat",
-    () =>
-      Effect.gen(function* () {
-        const database = yield* Database.Service
-        const subject = yield* handsWith()
-        const organizationId = yield* Seed.organization()
-        const template = yield* Seed.machineTemplate(organizationId, { sessionsPerEnvironment: 1 })
-        const [first, second] = yield* Effect.all([subjectIn(organizationId), subjectIn(organizationId)])
-        yield* Effect.forEach([first, second], (session) => subject.hands.bind(session, Seed.version(template)))
-        yield* subject.hands.access(first, { _tag: "Remote" })
-        const holdUntil = (session: typeof first, until: Date) =>
-          database.db
-            .update(Database.Schema.session_hand)
-            .set({ reserved_until: until })
-            .where(eq(Database.Schema.session_hand.session_id, session.sessionId))
-        yield* holdUntil(first, new Date(Date.now() + Duration.toMillis("1 hour")))
-        yield* subject.hands.renew([first.sessionId])
-        const renewed = (yield* bindingOf(first)).reservedUntil
-        yield* holdUntil(first, new Date(Date.now() - 1000))
-        yield* subject.hands.renew([first.sessionId])
-        const expired = (yield* bindingOf(first)).reservedUntil
-        yield* subject.hands.access(second, { _tag: "Remote" })
-        yield* subject.hands.access(first, { _tag: "Remote" })
-        const machines = yield* Ref.get(subject.probe.provisions)
-        expect({
-          isRenewed: (renewed?.getTime() ?? 0) > Date.now() + Duration.toMillis("2 days"),
-          isExpiredKept: (expired?.getTime() ?? Date.now()) < Date.now(),
-          second: (yield* bindingOf(second)).machineId,
-          first: (yield* bindingOf(first)).machineId,
-        }).toEqual({ isRenewed: true, isExpiredKept: true, second: machines[0] ?? null, first: machines[1] ?? null })
-      }),
+  it.live("a turn renews a held place for 14 days and an expired place gives the room to another chat", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId, { sessionsPerEnvironment: 1 })
+      const [first, second] = yield* Effect.all([subjectIn(organizationId), subjectIn(organizationId)])
+      yield* Effect.forEach([first, second], (session) => subject.hands.bind(session, Seed.version(template)))
+      yield* subject.hands.access(first, { _tag: "Remote" })
+      const holdUntil = (session: typeof first, until: Date) =>
+        database.db
+          .update(Database.Schema.session_hand)
+          .set({ reserved_until: until })
+          .where(eq(Database.Schema.session_hand.session_id, session.sessionId))
+      yield* holdUntil(first, new Date(Date.now() + Duration.toMillis("1 hour")))
+      yield* subject.hands.renew([first.sessionId])
+      const renewed = (yield* bindingOf(first)).reservedUntil
+      yield* holdUntil(first, new Date(Date.now() - 1000))
+      yield* subject.hands.renew([first.sessionId])
+      const expired = (yield* bindingOf(first)).reservedUntil
+      yield* subject.hands.access(second, { _tag: "Remote" })
+      yield* subject.hands.access(first, { _tag: "Remote" })
+      const machines = yield* Ref.get(subject.probe.provisions)
+      expect({
+        isRenewed: (renewed?.getTime() ?? 0) > Date.now() + Duration.toMillis("13 days"),
+        isExpiredKept: (expired?.getTime() ?? Date.now()) < Date.now(),
+        second: (yield* bindingOf(second)).machineId,
+        first: (yield* bindingOf(first)).machineId,
+      }).toEqual({ isRenewed: true, isExpiredKept: true, second: machines[0] ?? null, first: machines[1] ?? null })
+    }),
   )
 
   it.live(
@@ -1222,7 +1220,16 @@ describe("Hands", () => {
         const first = yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip, Effect.forkScoped)
         yield* Deferred.await(entered)
         yield* TestClock.adjust(Hands.startingAfter)
-        expect((yield* Fiber.join(first))._tag).toBe("Hands.Starting")
+        const database = yield* Database.Service
+        const starting = (yield* database.db
+          .select()
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.kind, "hand"))).at(0)
+        expect(starting).toBeDefined()
+        expect(yield* Fiber.join(first)).toMatchObject({
+          _tag: "Hands.Starting",
+          since: DateTime.makeUnsafe(starting?.phase_since ?? 0),
+        })
         yield* Deferred.succeed(made, undefined)
         expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
       }),
@@ -1252,6 +1259,38 @@ describe("Hands", () => {
       }),
   )
 
+  it.effect("a device waiting for capacity reports that reason and recovers after the provider's wait", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const full = yield* Ref.make(true)
+      const subject = yield* handsWith(
+        {},
+        {
+          creating: Effect.gen(function* () {
+            if (!(yield* Ref.getAndSet(full, false))) return
+            yield* Deferred.succeed(entered, undefined)
+            return yield* new MachineProvider.Capacity({ message: "busy", retryAfter: Duration.seconds(30) })
+          }),
+        },
+      )
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const pending = yield* Effect.forkScoped(Effect.flip(subject.hands.access(session, { _tag: "Remote" })))
+      yield* Deferred.await(entered)
+      const database = yield* Database.Service
+      yield* database.db
+        .select()
+        .from(Database.Schema.machine)
+        .where(eq(Database.Schema.machine.phase, "capacity"))
+        .pipe(Effect.repeat({ until: (rows) => rows.length > 0 }))
+      yield* TestClock.adjust(Hands.startingAfter)
+      expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "Hands.Unavailable", reason: "capacity", retryAt: null })
+      yield* TestClock.adjust(Duration.seconds(30))
+      expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
+    }),
+  )
+
   it.live(
     "a provider that fails 3 times gives Unavailable to a caller that asks again while it is Starting, and the timed retry starts it again",
     () =>
@@ -1267,8 +1306,14 @@ describe("Hands", () => {
           .pipe(Effect.flip, Effect.repeat({ while: (error) => error._tag === "Hands.Starting" }))
         expect([failed._tag, failed.message]).toEqual([
           "Hands.Unavailable",
-          `The environment of session ${session.sessionId} is unavailable: the test provider fails`,
+          "The device failed to start after 3 attempts.",
         ])
+        const row = (yield* database.db
+          .select()
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.phase, "failed"))).at(0)
+        expect(row?.retry_at).toBeInstanceOf(Date)
+        expect(failed).toMatchObject({ reason: "failed", retryAt: DateTime.makeUnsafe(row?.retry_at ?? 0) })
         yield* Ref.set(subject.probe.failing, false)
         yield* database.db
           .update(Database.Schema.machine)
@@ -1290,7 +1335,10 @@ describe("Hands", () => {
         .update(Database.Schema.machine_template)
         .set({ archived_at: new Date() })
         .where(eq(Database.Schema.machine_template.id, environmentTemplateId))
-      expect((yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
+      expect(yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip)).toMatchObject({
+        _tag: "Hands.NotFound",
+        reason: "typeRemoved",
+      })
       const elsewhere = yield* Seed.machineTemplate(organizationId, { provider: "e2b" })
       expect(
         (yield* subject.hands.bind(yield* subjectIn(organizationId), Seed.version(elsewhere)).pipe(Effect.flip))._tag,

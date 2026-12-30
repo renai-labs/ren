@@ -7,7 +7,10 @@ import {
   ArtifactNotFoundError,
   HandNotFoundError,
   HandStartingError,
-  HandUnavailableError,
+  HandFailedError,
+  HandOfflineError,
+  SessionMovingError,
+  legacyHandError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsUnavailableError,
@@ -37,8 +40,15 @@ export type Refresh = { readonly type: "grant"; readonly access: Models.Access }
 
 export type Answer =
   | { readonly type: "access"; readonly access: Hand.Access }
-  | { readonly type: "not_found" }
-  | { readonly type: "unavailable"; readonly message: string }
+  | { readonly type: "not_found"; readonly reason?: HandNotFoundError["reason"]; readonly name?: string }
+  | {
+      readonly type: "unavailable"
+      readonly message: string
+      readonly reason?: HandFailedError["reason"]
+      readonly retryAt?: DateTime.Utc
+    }
+  | { readonly type: "offline"; readonly name: string; readonly since: DateTime.Utc }
+  | { readonly type: "moving" }
   | { readonly type: "starting" }
   | { readonly type: "hold" }
 
@@ -121,7 +131,10 @@ const checkBase = (found: Published | undefined, base: Artifact.DeploymentID | u
     : Effect.void
 }
 
-export const start = (options: { readonly hostname?: string; readonly port?: number } = {}) => {
+export const start = (
+  options: { readonly hostname?: string; readonly port?: number; readonly legacyHands?: boolean } = {},
+) => {
+  const handRequests: Array<string> = []
   const artifacts = new Map<Artifact.ID, Published>()
   const uploads = new Map<string, Uint8Array>()
   const answers = new Map<Session.ID, () => Answer | Promise<Answer>>()
@@ -157,6 +170,46 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
     calls.push({ endpoint, brainId, sessionId, brainToken: presented.token, status })
     for (const listener of listeners) listener()
   }
+  const access = Effect.fnUntraced(function* (sessionId: Session.ID) {
+    const caller = yield* CallingBrain
+    const answer = yield* Effect.promise(async (): Promise<Answer> =>
+      (answers.get(sessionId) ?? (() => ({ type: "not_found" }) as const))(),
+    )
+    switch (answer.type) {
+      case "hold":
+        record("hands.access", caller.brainId, sessionId, 0)
+        return yield* Effect.callback<never>((resume) => {
+          held.push(() => resume(Effect.never))
+        })
+      case "not_found":
+        record("hands.access", caller.brainId, sessionId, 404)
+        return yield* new HandNotFoundError({
+          message: "No device.",
+          reason: answer.reason ?? "noHand",
+          name: answer.name ?? null,
+        })
+      case "unavailable":
+        record("hands.access", caller.brainId, sessionId, 503)
+        return yield* new HandFailedError({
+          message: answer.message,
+          reason: answer.reason ?? "failed",
+          retryAt: answer.retryAt ?? null,
+        })
+      case "starting":
+        record("hands.access", caller.brainId, sessionId, 503)
+        return yield* new HandStartingError({ message: "Starting.", since: yield* DateTime.now })
+      case "offline":
+        record("hands.access", caller.brainId, sessionId, 503)
+        return yield* new HandOfflineError({ message: "Offline.", name: answer.name, since: answer.since })
+      case "moving":
+        record("hands.access", caller.brainId, sessionId, 409)
+        return yield* new SessionMovingError({ message: "Moving." })
+      case "access":
+        record("hands.access", caller.brainId, sessionId, 200)
+        return answer.access
+    }
+  })
+  const renew = (id: Session.ID) => Effect.map(CallingBrain, (caller) => record("hands.renew", caller.brainId, id, 204))
   const handlers = Layer.mergeAll(
     HttpApiBuilder.group(RenApi, "artifacts", (group) =>
       Effect.succeed(
@@ -253,38 +306,10 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
     HttpApiBuilder.group(RenApi, "hands", (group) =>
       Effect.succeed(
         group
-          .handle("hands.access", (request) =>
-            Effect.gen(function* () {
-              const caller = yield* CallingBrain
-              const sessionId = request.params.id
-              const answer = yield* Effect.promise(async (): Promise<Answer> =>
-                (answers.get(sessionId) ?? (() => ({ type: "not_found" }) as const))(),
-              )
-              if (answer.type === "hold") {
-                record("hands.access", caller.brainId, sessionId, 0)
-                return yield* Effect.callback<never>((resume) => {
-                  held.push(() => resume(Effect.never))
-                })
-              }
-              if (answer.type === "not_found") {
-                record("hands.access", caller.brainId, sessionId, 404)
-                return yield* new HandNotFoundError({ message: `Session ${sessionId} has no environment` })
-              }
-              if (answer.type === "unavailable") {
-                record("hands.access", caller.brainId, sessionId, 503)
-                return yield* new HandUnavailableError({ message: answer.message })
-              }
-              if (answer.type === "starting") {
-                record("hands.access", caller.brainId, sessionId, 503)
-                return yield* new HandStartingError({ message: `The environment of ${sessionId} is creating` })
-              }
-              record("hands.access", caller.brainId, sessionId, 200)
-              return answer.access
-            }),
-          )
-          .handle("hands.renew", (request) =>
-            Effect.map(CallingBrain, (caller) => record("hands.renew", caller.brainId, request.params.id, 204)),
-          ),
+          .handle("hands.access", (request) => access(request.params.id))
+          .handle("hands.renew", (request) => renew(request.params.id))
+          .handle("environments.access", (request) => access(request.params.id).pipe(Effect.mapError(legacyHandError)))
+          .handle("environments.release", (request) => renew(request.params.id)),
       ),
     ),
     HttpApiBuilder.group(RenApi, "token", (group) =>
@@ -461,6 +486,10 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
       const url = new URL(request.url)
       state.origin = url.origin
       const name = url.pathname.split("/").at(-1) ?? ""
+      if (url.pathname.startsWith("/host/sessions/")) {
+        handRequests.push(url.pathname + url.search)
+        if (options.legacyHands && url.pathname.includes("/hand/")) return new Response(null, { status: 404 })
+      }
       if (url.pathname.startsWith("/fake-uploads/") && request.method === "PUT") {
         uploads.set(name, new Uint8Array(await request.arrayBuffer()))
         return new Response(null)
@@ -484,6 +513,7 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
       state.loseDeployAnswer = true
     },
     calls,
+    handRequests,
     pulls,
     synced: (sessionId: Session.ID) => synced.sessions.get(sessionId),
     answer: (sessionId: Session.ID, answer: () => Answer | Promise<Answer>) => {

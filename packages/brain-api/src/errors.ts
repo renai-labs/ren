@@ -46,7 +46,7 @@ export class ModelsUnavailableError extends Schema.TaggedError<ModelsUnavailable
   { httpApiStatus: 503 },
 ) {}
 
-export class HandNotFoundError extends Schema.TaggedError<HandNotFoundError>()(
+export class EnvironmentNotFoundError extends Schema.TaggedError<EnvironmentNotFoundError>()(
   "EnvironmentNotFoundError",
   { message: Schema.String },
   { httpApiStatus: 404 },
@@ -54,18 +54,90 @@ export class HandNotFoundError extends Schema.TaggedError<HandNotFoundError>()(
   override readonly [ErrorReporter.ignore] = true
 }
 
-export class HandUnavailableError extends Schema.TaggedError<HandUnavailableError>()(
+export class EnvironmentUnavailableError extends Schema.TaggedError<EnvironmentUnavailableError>()(
   "EnvironmentUnavailableError",
   { message: Schema.String },
   { httpApiStatus: 503 },
 ) {}
 
-export class HandStartingError extends Schema.TaggedError<HandStartingError>()(
+export class EnvironmentStartingError extends Schema.TaggedError<EnvironmentStartingError>()(
   "EnvironmentStartingError",
   { message: Schema.String },
   { httpApiStatus: 503 },
 ) {
   override readonly [ErrorReporter.ignore] = true
+}
+
+export class HandNotFoundError extends Schema.TaggedError<HandNotFoundError>()(
+  "HandNotFoundError",
+  {
+    message: Schema.String,
+    reason: Schema.Literals(["noHand", "typeRemoved", "deviceRemoved", "spaceRemoved"]),
+    name: Schema.NullOr(Schema.String),
+  },
+  { httpApiStatus: 404 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
+export class HandStartingError extends Schema.TaggedError<HandStartingError>()(
+  "HandStartingError",
+  { message: Schema.String, since: Schema.DateTimeUtc },
+  { httpApiStatus: 503 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
+export class HandFailedError extends Schema.TaggedError<HandFailedError>()(
+  "HandFailedError",
+  {
+    message: Schema.String,
+    reason: Schema.Literals(["failed", "capacity"]),
+    retryAt: Schema.NullOr(Schema.DateTimeUtc),
+  },
+  { httpApiStatus: 503 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
+export class HandOfflineError extends Schema.TaggedError<HandOfflineError>()(
+  "HandOfflineError",
+  { message: Schema.String, name: Schema.String, since: Schema.DateTimeUtc },
+  { httpApiStatus: 503 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
+export class SessionMovingError extends Schema.TaggedError<SessionMovingError>()(
+  "SessionMovingError",
+  { message: Schema.String },
+  { httpApiStatus: 409 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
+export const legacyHandError = (
+  error:
+    | HandNotFoundError
+    | HandStartingError
+    | HandFailedError
+    | HandOfflineError
+    | SessionMovingError
+    | ForbiddenError
+    | GenerationRetiredError,
+) => {
+  switch (error._tag) {
+    case "HandNotFoundError":
+      return new EnvironmentNotFoundError({ message: error.message })
+    case "HandStartingError":
+      return new EnvironmentStartingError({ message: error.message })
+    case "HandFailedError":
+    case "HandOfflineError":
+    case "SessionMovingError":
+      return new EnvironmentUnavailableError({ message: error.message })
+    default:
+      return error
+  }
 }
 
 export class SyncUnavailableError extends Schema.TaggedError<SyncUnavailableError>()(

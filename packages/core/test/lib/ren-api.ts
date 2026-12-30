@@ -5,6 +5,7 @@ import {
   ArtifactFailedError,
   ArtifactInvalidError,
   ArtifactNotFoundError,
+  legacyHandError,
 } from "@ren/brain-api/errors"
 import { CallingBrain, RenApi } from "@ren/brain-api/ren-api"
 import { SyncApi } from "@ren/brain-api/sync-api"
@@ -32,12 +33,32 @@ const handlers = (around: Around) =>
           .handle("hands.access", (request) =>
             around(
               "hands.access",
-              Effect.flatMap(CallingBrain, (caller) => brain.accessHand(caller, request.params.id)),
+              Effect.flatMap(CallingBrain, (caller) =>
+                brain.accessHand(caller, request.params.id, { unreachable: request.query.unreachable === "true" }),
+              ),
             ),
           )
           .handle("hands.renew", (request) =>
             around(
               "hands.renew",
+              Effect.flatMap(CallingBrain, (caller) => brain.renewHand(caller, request.params.id)).pipe(
+                Effect.catchTag("MachineRows.Contended", () =>
+                  Effect.succeed(HttpServerResponse.empty({ status: 503 })),
+                ),
+              ),
+            ),
+          )
+          .handle("environments.access", (request) =>
+            around(
+              "environments.access",
+              Effect.flatMap(CallingBrain, (caller) =>
+                brain.accessHand(caller, request.params.id, { unreachable: request.query.unreachable === "true" }),
+              ).pipe(Effect.mapError(legacyHandError)),
+            ),
+          )
+          .handle("environments.release", (request) =>
+            around(
+              "environments.release",
               Effect.flatMap(CallingBrain, (caller) => brain.renewHand(caller, request.params.id)).pipe(
                 Effect.catchTag("MachineRows.Contended", () =>
                   Effect.succeed(HttpServerResponse.empty({ status: 503 })),

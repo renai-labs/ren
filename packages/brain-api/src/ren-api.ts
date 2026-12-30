@@ -20,9 +20,14 @@ import {
   ArtifactFailedError,
   ArtifactInvalidError,
   ArtifactNotFoundError,
+  EnvironmentNotFoundError,
+  EnvironmentStartingError,
+  EnvironmentUnavailableError,
+  HandFailedError,
   HandNotFoundError,
+  HandOfflineError,
   HandStartingError,
-  HandUnavailableError,
+  SessionMovingError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsUnavailableError,
@@ -203,20 +208,29 @@ const ModelsGroup = HttpApiGroup.make("models")
   .middleware(BrainAuthentication)
   .annotateMerge(OpenApi.annotations({ title: "models" }))
 
+const HandQuery = Schema.Struct({
+  unreachable: Schema.optional(
+    Schema.Literals(["true", "false"]).annotate({
+      description:
+        "`true` when the brain could not reach the session’s hand at its last URL; Ren checks its machine first.",
+    }),
+  ),
+})
+
 const HandsGroup = HttpApiGroup.make("hands")
   .add(
-    HttpApiEndpoint.post("hands.access", "/host/sessions/:id/environment/access", {
+    HttpApiEndpoint.post("environments.access", "/host/sessions/:id/environment/access", {
       params: SessionParams,
-      query: Schema.Struct({
-        unreachable: Schema.optional(
-          Schema.Literals(["true", "false"]).annotate({
-            description:
-              "`true` when the brain could not reach the session’s hand at its last URL; Ren checks its machine first.",
-          }),
-        ),
-      }),
+      query: HandQuery,
       success: Hand.Access,
-      error: [HandNotFoundError, HandUnavailableError, HandStartingError],
+      error: [EnvironmentNotFoundError, EnvironmentUnavailableError, EnvironmentStartingError],
+    }),
+    HttpApiEndpoint.post("environments.release", "/host/sessions/:id/environment/release", { params: SessionParams }),
+    HttpApiEndpoint.post("hands.access", "/host/sessions/:id/hand/access", {
+      params: SessionParams,
+      query: HandQuery,
+      success: Hand.Access,
+      error: [HandNotFoundError, HandStartingError, HandFailedError, HandOfflineError, SessionMovingError],
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "hands.access",
@@ -227,7 +241,7 @@ const HandsGroup = HttpApiGroup.make("hands")
     ),
   )
   .add(
-    HttpApiEndpoint.post("hands.renew", "/host/sessions/:id/environment/release", {
+    HttpApiEndpoint.post("hands.renew", "/host/sessions/:id/hand/renew", {
       params: SessionParams,
     }).annotateMerge(
       OpenApi.annotations({

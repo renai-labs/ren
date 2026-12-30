@@ -4,13 +4,11 @@ import type { Hand } from "@ren/schema/hand"
 import type { Session } from "@ren/schema/session"
 import { Context, Effect, Layer, Ref } from "effect"
 import { HandAccess } from "../../src/hand/access.js"
-
-const notFound = (sessionId: Session.ID) =>
-  new HandAccess.NotFound({ sessionId, message: `Session ${sessionId} has no access to an environment` })
+import { HandError } from "../../src/hand/error.js"
 
 const found = (accesses: ReadonlyMap<Session.ID, Hand.Access>, sessionId: Session.ID) => {
   const access = accesses.get(sessionId)
-  return access ? Effect.succeed(access) : Effect.fail(notFound(sessionId))
+  return access ? Effect.succeed(access) : Effect.fail(HandError.failed("noHand", "This chat has no device."))
 }
 
 export const fixed = (accesses: ReadonlyMap<Session.ID, Hand.Access>) =>

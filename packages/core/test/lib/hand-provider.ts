@@ -44,7 +44,7 @@ export const make = (
       variables: Readonly<Record<string, string>>,
       generation: number,
     ) => Effect.Effect<{ readonly url: string }>
-    readonly creating?: Effect.Effect<void>
+    readonly creating?: Effect.Effect<void, MachineProvider.Capacity>
   } = {},
 ) =>
   Effect.gen(function* () {

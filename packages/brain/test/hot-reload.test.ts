@@ -3,6 +3,7 @@ import { testEffect } from "@ren/executor/testing"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { SessionID } from "@opencode/schema/session-id"
 import { HandAccess } from "../src/hand/access.js"
+import { HandError } from "../src/hand/error.js"
 import { OpenCodeFixtures } from "@ren/opencode-transcript/testing"
 import { HandConnections } from "../src/hand/connections.js"
 import { GenerationRetiredError } from "@ren/brain-api/errors"
@@ -222,7 +223,7 @@ const open = Effect.fnUntraced(function* (
       Layer.succeed(
         HandAccess.Service,
         HandAccess.Service.of({
-          open: (sessionId) => Effect.fail(new HandAccess.NotFound({ sessionId, message: "no hand here" })),
+          open: () => Effect.fail(HandError.failed("noHand", "This chat has no device.")),
           renew: () => Effect.void,
         }),
       ),

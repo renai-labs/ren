@@ -374,7 +374,7 @@ describe("hands of chats on a local sandbox brain", () => {
     script.set({ tools, dripMs: 21_000 })
     expect(lastToolResult(await script.called(3))).toBe(JSON.stringify("still\n"))
     script.set({ tools, dripMs: 31_000 })
-    expect(lastToolResult(await script.called(4))).toMatch(/Ren does not answer|access to the environment expired/)
+    expect(lastToolResult(await script.called(4))).toContain("Ren can't be reached.")
     await startApi()
     expect(lastToolResult(await script.called(5))).toBe(JSON.stringify("back\n"))
   })
