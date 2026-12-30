@@ -1637,6 +1637,64 @@ export const MachineTemplateAffectedSpaces = (
     (client, request) => client["machine-template"]["affectedSpaces"]({ ...request.params, ...request.payload }),
   )
 
+export const DeviceList = (input: Command.Command.Config.Infer<typeof Commands.DeviceList>) =>
+  Operation.run(
+    ClientApi.groups["device"].endpoints["device.list"],
+    {
+      query: { owned: input["owned"], page: input["page"], pageSize: input["pageSize"] },
+      labels: { owned: "--owned", page: "--page", pageSize: "--page-size" },
+    },
+    (client, request) => client["device"]["list"]({ ...request.query }),
+  )
+
+export const DeviceGet = (input: Command.Command.Config.Infer<typeof Commands.DeviceGet>) =>
+  Operation.run(
+    ClientApi.groups["device"].endpoints["device.get"],
+    { params: { idOrSlug: input["idOrSlug"] }, labels: { idOrSlug: "<device>" } },
+    (client, request) => client["device"]["get"]({ ...request.params }),
+  )
+
+export const DeviceUpdate = (input: Command.Command.Config.Infer<typeof Commands.DeviceUpdate>) =>
+  Operation.run(
+    ClientApi.groups["device"].endpoints["device.update"],
+    {
+      params: { id: input["id"] },
+      payload: {
+        name: input["name"],
+        spaceIds: input["spaceIds"],
+        keepsCheckpoints: input["keepsCheckpoints"],
+        letsAgentsMove: input["letsAgentsMove"],
+      },
+      input: input["input"],
+      labels: {
+        id: "<device>",
+        name: "--name",
+        spaceIds: "--space-ids",
+        keepsCheckpoints: "--keeps-checkpoints",
+        letsAgentsMove: "--lets-agents-move",
+      },
+      lookups: {
+        id: (client, value) => client["device"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+        spaceIds: (client, value) =>
+          client["space"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["device"]["update"]({ ...request.params, ...request.payload }),
+  )
+
+export const DeviceArchive = (input: Command.Command.Config.Infer<typeof Commands.DeviceArchive>) =>
+  Operation.run(
+    ClientApi.groups["device"].endpoints["device.archive"],
+    {
+      params: { id: input["id"] },
+      labels: { id: "<device>" },
+      lookups: {
+        id: (client, value) => client["device"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["device"]["archive"]({ ...request.params }),
+  )
+
 export const OauthAppList = (input: Command.Command.Config.Infer<typeof Commands.OauthAppList>) =>
   Operation.run(
     ClientApi.groups["oauth-app"].endpoints["oauth-app.list"],

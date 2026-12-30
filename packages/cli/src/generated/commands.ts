@@ -2,6 +2,7 @@
 import { Effect } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { subcommands } from "../inference/commands.js"
+import { deviceSubcommands } from "../device/commands.js"
 
 const operations = () => import("./operations.js")
 
@@ -784,6 +785,29 @@ export const MachineTemplateAffectedSpaces = {
   id: Argument.String("template").pipe(Argument.withDescription("Template ID")),
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
+
+export const DeviceList = {
+  owned: Flag.Boolean("owned").pipe(Flag.optional, Flag.withDescription("Only the caller’s own devices.")),
+  page: Flag.Finite("page").pipe(Flag.optional),
+  pageSize: Flag.Finite("page-size").pipe(Flag.optional),
+}
+
+export const DeviceGet = { idOrSlug: Argument.String("device").pipe(Argument.withDescription("Device ID")) }
+
+export const DeviceUpdate = {
+  id: Argument.String("device").pipe(Argument.withDescription("Device ID")),
+  name: Flag.String("name").pipe(Flag.optional),
+  spaceIds: Flag.String("space-ids").pipe(
+    Flag.atLeast(0),
+    Flag.withMetavar("list"),
+    Flag.withDescription("All spaces that can use it. Separate values with commas."),
+  ),
+  keepsCheckpoints: Flag.Boolean("keeps-checkpoints").pipe(Flag.optional),
+  letsAgentsMove: Flag.Boolean("lets-agents-move").pipe(Flag.optional),
+  input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
+}
+
+export const DeviceArchive = { id: Argument.String("device").pipe(Argument.withDescription("Device ID")) }
 
 export const OauthAppList = {
   page: Flag.Finite("page").pipe(Flag.optional),
@@ -1968,6 +1992,35 @@ export const commands = [
           ),
         ]),
       ),
+    ]),
+  ),
+  Command.make("device").pipe(
+    Command.withDescription("Manage the computers that people connected"),
+    Command.withAlias("devices"),
+    Command.withSubcommands([
+      Command.make("list", DeviceList).pipe(
+        Command.withDescription("List devices"),
+        Command.withHandler((input) =>
+          Effect.flatMap(Effect.promise(operations), (module) => module.DeviceList(input)),
+        ),
+      ),
+      Command.make("get", DeviceGet).pipe(
+        Command.withDescription("Show a device"),
+        Command.withHandler((input) => Effect.flatMap(Effect.promise(operations), (module) => module.DeviceGet(input))),
+      ),
+      Command.make("update", DeviceUpdate).pipe(
+        Command.withDescription("Rename a device, or choose the spaces that can use it"),
+        Command.withHandler((input) =>
+          Effect.flatMap(Effect.promise(operations), (module) => module.DeviceUpdate(input)),
+        ),
+      ),
+      Command.make("remove", DeviceArchive).pipe(
+        Command.withDescription("Remove a device from Ren"),
+        Command.withHandler((input) =>
+          Effect.flatMap(Effect.promise(operations), (module) => module.DeviceArchive(input)),
+        ),
+      ),
+      ...deviceSubcommands,
     ]),
   ),
   Command.make("oauth").pipe(
