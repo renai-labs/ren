@@ -498,7 +498,7 @@ describe("start.js update", () => {
     const home = await mkdtemp(join(work, "home-"))
     await prepare(home, [dependencies, executor])
     const next = await bundle("executor", "e7", { "packages/executor/src/main.ts": "export {}" })
-    const update = async (commands: ReadonlyArray<string>) => {
+    const update = async (commands: ReadonlyArray<string>, image = "image-1") => {
       const child = Bun.spawn(
         [
           process.execPath,
@@ -507,6 +507,7 @@ describe("start.js update", () => {
           Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
             parts: [dependencies, next],
             steps: commands.map((command) => ({ command, user: "user" })),
+            image,
           }),
         ],
         {
@@ -526,10 +527,12 @@ describe("start.js update", () => {
     expect((await update([first, "echo second >>ran"])).code).toBe(0)
     expect(await Bun.file(join(home, "ran")).text()).toBe(`first ${executor.tree} hidden\nsecond\n`)
     expect(await versionIn(home, "executor")).toBe(next.tree)
-    expect((await update(["echo again >>ran", "echo third >>ran"])).code).toBe(0)
-    expect((await update(["echo again >>ran", "echo third >>ran"])).code).toBe(0)
-    expect((await update(["echo again >>ran", "echo fourth >>ran", "echo again >>ran"])).code).toBe(0)
+    expect((await update(["echo again >>ran"], "image-2")).code).toBe(0)
+    expect((await update(["echo again >>ran"], "image-2")).code).toBe(0)
+    expect((await update(["echo again >>ran", "echo third >>ran"], "image-3")).code).toBe(0)
+    expect((await update(["echo again >>ran", "echo fourth >>ran", "echo again >>ran"], "image-4")).code).toBe(0)
     expect((await Bun.file(join(home, "ran")).text()).split("\n").slice(2, -1)).toEqual([
+      "again",
       "again",
       "third",
       "again",

@@ -140,7 +140,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
       .handle("brain.update", (request) =>
         handle(
           Effect.flatMap(CodeUpdate.Service, (code) =>
-            code.update(request.payload.bundles, request.payload.steps ?? []),
+            code.update(request.payload.bundles, request.payload.steps ?? [], request.payload.image),
           ),
         ),
       )

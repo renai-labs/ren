@@ -4,7 +4,6 @@ import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Forwarder } from "@ren/hand-api/forwarder"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Bundle } from "@ren/schema/bundle"
-import type { Packages } from "@ren/schema/packages"
 import { Option, Schema } from "effect"
 import { Database, SQLiteError } from "bun:sqlite"
 import { closeSync, openSync, watchFile } from "node:fs"
@@ -238,23 +237,27 @@ const goBack = (home: string, failed: string) =>
     return true
   })
 
-const Steps = Schema.fromJsonString(Schema.Array(Schema.String))
+const Steps = Schema.fromJsonString(
+  Schema.Struct({ image: Schema.optionalKey(Schema.String), ran: Schema.Array(Schema.String) }),
+)
 
 const runSteps = async (
   home: string,
-  steps: ReadonlyArray<Packages.Step>,
+  update: HandApi.UpdateInput,
   env: Readonly<Record<string, string | undefined>>,
 ) => {
   const record = join(home, ".ren", "steps.json")
-  const hashes = steps.map((step) =>
+  const hashes = update.steps.map((step) =>
     new Bun.CryptoHasher("sha256").update(`${step.user}\n${step.command}`).digest("hex"),
   )
-  const recorded = Schema.decodeUnknownSync(Steps)((await readText(record)) || "[]")
-  const isSame = recorded.every((hash, index) => index >= hashes.length || hashes[index] === hash)
-  const ran = isSame ? Math.min(recorded.length, hashes.length) : 0
+  const recorded = Schema.decodeUnknownSync(Steps)((await readText(record)) || '{"ran":[]}')
+  const isSame =
+    recorded.image === update.image &&
+    recorded.ran.every((hash, index) => index >= hashes.length || hashes[index] === hash)
+  const ran = isSame ? Math.min(recorded.ran.length, hashes.length) : 0
   const hidden = new Set([ExecutorVariables.hidden, ...ExecutorVariables.hiddenIn(env)])
   const visible = Object.fromEntries(Object.entries(env).filter((entry) => !hidden.has(entry[0])))
-  for (const [index, step] of steps.entries()) {
+  for (const [index, step] of update.steps.entries()) {
     if (index < ran) continue
     const child = Bun.spawn([...(step.user === "root" ? ["sudo", "-n"] : []), "sh", "-c", step.command], {
       env: visible,
@@ -268,7 +271,10 @@ const runSteps = async (
       // oxlint-disable-next-line no-await-in-loop -- the first failed step ends the update
       throw new Error(`The step ${step.command} failed: ${await Promise.race([error, Bun.sleep(1000).then(() => "")])}`)
     // oxlint-disable-next-line no-await-in-loop -- each step counts as soon as it ran
-    await writeAtomic(record, Schema.encodeSync(Steps)(hashes.slice(0, index + 1)))
+    await writeAtomic(
+      record,
+      Schema.encodeSync(Steps)({ ...(update.image && { image: update.image }), ran: hashes.slice(0, index + 1) }),
+    )
   }
 }
 
@@ -788,7 +794,7 @@ if (import.meta.main) {
     const run = async () => {
       if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]))
       const update = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(process.argv[3])
-      await runSteps(home, update.steps, process.env)
+      await runSteps(home, update, process.env)
       const failed = join(home, ".ren", "executor.failed")
       const wanted = Bundle.executorVersion(
         Bundle.treeOf(update.parts, "executor"),

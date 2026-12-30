@@ -1416,14 +1416,14 @@ describe("Hands", () => {
       Effect.gen(function* () {
         const bucket = yield* TestBundles.bucket
         yield* bucket.publish(parts("1"))
-        const updates: Array<readonly [string, number]> = []
+        const updates: Array<readonly [string, number, string | undefined]> = []
         const subject = yield* handsWith(
           bucket.config,
           { systemImage: "base:new", stepsBetween: () => Option.some(added) },
           {
             onUpdate: (input) =>
               Effect.sync(() => {
-                updates.push([versionOf(input), input.steps.length])
+                updates.push([versionOf(input), input.steps.length, input.image])
                 return versionOf(input)
               }),
           },
@@ -1442,11 +1442,14 @@ describe("Hands", () => {
         yield* wake
         yield* builds(template, { image: "image-2", label: "two", system: "base:new" })
         yield* wake
+        yield* builds(template, { image: "image-3", label: "three", system: "base:new" })
+        yield* wake
         expect(yield* wake).toBe(1)
         const second = Bundle.executorVersion(Bundle.treeOf(parts("2"), "executor"), "2".repeat(16))
         expect(updates).toEqual([
-          [second, 0],
-          [second, 1],
+          [second, 0, "image-1"],
+          [second, 1, "image-1"],
+          [second, 1, "image-2"],
         ])
         expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
       }),

@@ -326,6 +326,10 @@ export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 export const UpdateInput = Schema.Struct({
   parts: Schema.Array(Bundle.Download),
   steps: Schema.Array(Packages.Step),
+  image: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "The image that the machine counts as before these steps. A step that ran for it does not run again; for another image, all steps run.",
+  }),
 }).annotate({ identifier: "Executor.UpdateInput" })
 
 const Path = Schema.Struct({ path: Schema.String })
