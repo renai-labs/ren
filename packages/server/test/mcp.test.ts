@@ -101,7 +101,7 @@ describe("POST /mcp", () => {
     expect(await status(caller.token)).toBe(401)
   })
 
-  test("serves initialize and server/discover to a caller with an access token", async () => {
+  test("serves initialize and server/discover to a caller with an access token, and offers no subscription", async () => {
     const caller = await accessToken(app, "discover@example.com")
     const authorization = `Bearer ${caller.token}`
     const legacy = await mcp(app, initialize, { authorization })
@@ -109,7 +109,10 @@ describe("POST /mcp", () => {
     expect(await result(legacy)).toMatchObject({ serverInfo: { name: "ren" } })
     const current = await mcp(app, discover, { authorization, ...discoverHeaders })
     expect(current.status).toBe(200)
-    expect((await result(current)).supportedVersions).toContain("2026-07-28")
+    expect(await result(current)).toMatchObject({
+      supportedVersions: expect.arrayContaining(["2026-07-28"]),
+      capabilities: { tools: { listChanged: false } },
+    })
   })
 })
 

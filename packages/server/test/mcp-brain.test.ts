@@ -233,6 +233,10 @@ describe("Slack MCP", () => {
           [HostMcp.sessionHeader]: sessionId,
         }
         expect((yield* slack({ authorization: headers.authorization }, "tools/list")).status).toBe(401)
+        const discovered = yield* slack(headers, "server/discover")
+        expect(yield* Effect.promise(() => result(new Response(discovered.text)))).toMatchObject({
+          capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+        })
         const listed = yield* slack(headers, "tools/list")
         expect(listed.status).toBe(200)
         expect(listed.text).toContain('"name":"send_message"')
