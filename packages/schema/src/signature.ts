@@ -74,6 +74,13 @@ export const sign = Effect.fn("Signature.sign")(function* (
   )
 })
 
+// oxlint-disable-next-line ren/no-comments -- What the token says, without a check.
+export const keyIdOf = (token: string) =>
+  Effect.try(() => decodeProtectedHeader(token).kid).pipe(
+    Effect.option,
+    Effect.map(Option.flatMap(Option.fromUndefinedOr)),
+  )
+
 export const verify = Effect.fnUntraced(function* <C extends { readonly kid: string; readonly exp: number }, E = never>(
   keys: ReadonlyArray<PublicKey>,
   claims: Schema.Decoder<C>,
@@ -83,9 +90,8 @@ export const verify = Effect.fnUntraced(function* <C extends { readonly kid: str
     readonly onExpired?: (claims: C, now: DateTime.Utc) => E | undefined
   } = {},
 ): Effect.fn.Return<Option.Option<C>, E> {
-  const header = yield* Effect.option(Effect.try(() => decodeProtectedHeader(token)))
-  if (Option.isNone(header)) return Option.none()
-  const key = keys.find((candidate) => candidate.id === header.value.kid)
+  const id = yield* keyIdOf(token)
+  const key = keys.find((candidate) => Option.contains(id, candidate.id))
   if (!key) return Option.none()
   const subtle = yield* Effect.promise(() =>
     crypto.subtle.importKey("raw", new Uint8Array(key.key), keyAlgorithm, false, ["verify"]),

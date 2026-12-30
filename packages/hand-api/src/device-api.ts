@@ -87,6 +87,14 @@ const LinkGroup = HttpApiGroup.make("device")
       error: [NoRelayError, ExecutorTooOldError],
     }),
   )
+  .add(
+    HttpApiEndpoint.get("device.relay", "/device/relay", {
+      success: Schema.Struct({
+        connectUrl: Schema.String.annotate({ description: "Where a line of this device belongs now." }),
+      }),
+      error: NoRelayError,
+    }),
+  )
   .add(HttpApiEndpoint.post("device.leave", "/device/leave", { success: HttpApiSchema.NoContent }))
   .middleware(DeviceAuthentication)
 
@@ -107,4 +115,10 @@ const PresenceGroup = HttpApiGroup.make("presence").add(
   }),
 )
 
-export const Api = HttpApi.make("device").add(LinkGroup).add(PresenceGroup)
+export const PublicKeys = Schema.NonEmptyArray(Signature.PublicKey)
+
+const KeysGroup = HttpApiGroup.make("keys").add(
+  HttpApiEndpoint.get("keys.list", "/device/public-keys", { success: PublicKeys }),
+)
+
+export const Api = HttpApi.make("device").add(LinkGroup).add(PresenceGroup).add(KeysGroup)

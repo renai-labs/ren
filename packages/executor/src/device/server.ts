@@ -5,7 +5,7 @@ import { HandClient } from "@ren/hand-api/hand-client"
 import { HandToken } from "@ren/hand-api/hand-token"
 import type { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
-import { DateTime, Effect, Layer, Option, Struct } from "effect"
+import { Clock, DateTime, Duration, Effect, Layer, Option, Struct } from "effect"
 import { Headers, HttpServerRequest } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { Executor } from "../executor.js"
@@ -25,6 +25,8 @@ const cloudOnly = [
 
 const Rpcs = HandApi.Rpcs.omit(...cloudOnly)
 
+const newKeysEvery = Duration.minutes(1)
+
 export interface Identity {
   readonly machineId: Machine.ID
   readonly generation: number
@@ -38,10 +40,15 @@ const unauthorized = (message: string) => new HandApi.UnauthorizedError({ messag
 export const make = Effect.gen(function* () {
   const executor = yield* Executor.Service
   const operations = yield* Server.operations
-  const state: { identity: Option.Option<Identity> } = { identity: Option.none() }
+  const state: { identity: Option.Option<Identity>; askedForKeysAtMs: number } = {
+    identity: Option.none(),
+    askedForKeysAtMs: 0,
+  }
+
+  const tokenIn = (authorization: string | undefined) => authorization?.replace(/^bearer /iu, "").trim() ?? ""
 
   const verified = Effect.fnUntraced(function* (authorization: string | undefined) {
-    const token = authorization?.replace(/^bearer /iu, "").trim() ?? ""
+    const token = tokenIn(authorization)
     if (Option.isNone(state.identity)) return yield* unauthorized("Authentication required")
     const identity = state.identity.value
     const isForThis = (claims: HandToken.Claims) =>
@@ -101,6 +108,17 @@ export const make = Effect.gen(function* () {
         state.identity = Option.some(identity)
       }).pipe(Effect.andThen(Effect.forEach(refusals, refuse, { discard: true }))),
     refuse,
+    // oxlint-disable-next-line ren/no-comments -- Ren gives its public keys with each connection. The relay lets only tokens of Ren through, so an unknown key is a new one. Not more often, in case Ren does not have it either.
+    needsNewKeys: Effect.fnUntraced(function* (authorization: string | undefined) {
+      const id = yield* Signature.keyIdOf(tokenIn(authorization))
+      const isKnown = Option.exists(state.identity, (identity) =>
+        identity.publicKeys.some((key) => Option.contains(id, key.id)),
+      )
+      const now = yield* Clock.currentTimeMillis
+      if (Option.isNone(id) || isKnown || now - state.askedForKeysAtMs < Duration.toMillis(newKeysEvery)) return false
+      state.askedForKeysAtMs = now
+      return true
+    }),
     authenticate: Effect.fnUntraced(function* (authorization: string | undefined) {
       const claims = yield* verified(authorization)
       if (!(yield* executor.accepts(claims))) return yield* unauthorized("Authentication required")

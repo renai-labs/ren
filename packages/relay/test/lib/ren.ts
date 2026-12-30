@@ -37,10 +37,13 @@ export interface Computer {
   connects: number
   browsers: ReadonlyArray<string>
   refusals: ReadonlyArray<HandApi.RefuseInput>
+  publicKeys: ReadonlyArray<Signature.PublicKey>
   answers: "yes" | "no" | "removed" | "tooOld"
 }
 
 export const keys = await Effect.runPromise(Signature.generate("test"))
+
+export const newKeys = await Effect.runPromise(Signature.generate("new"))
 
 const computers = new Map<string, Computer>()
 
@@ -62,6 +65,7 @@ export const computer = Effect.fnUntraced(function* (renUrl: string, relayUrl: s
     connects: 0,
     browsers: [],
     refusals: [],
+    publicKeys: [keys.publicKey],
     answers: "yes",
   }
   computers.set(made.deviceToken, made)
@@ -104,8 +108,9 @@ export const handToken = (
   computer: Computer,
   brain: Brain.ID,
   claims: Partial<Omit<HandToken.Claims, "typ" | "kid">> = {},
+  key = keys.privateKey,
 ) =>
-  Signature.sign(keys.privateKey, {
+  Signature.sign(key, {
     typ: "hand",
     machine: computer.machine,
     generation: computer.generation,
@@ -147,10 +152,16 @@ const link = HttpApiBuilder.group(DeviceApi.Api, "device", (handlers) =>
           connectUrl: `${found.relayUrl}${RelayApi.paths.connect(found.device)}`,
           connectToken: Redacted.make(tokens.connectToken),
           reportToken: Redacted.make(tokens.reportToken),
-          publicKeys: [keys.publicKey],
+          publicKeys: found.publicKeys,
           refusals: found.refusals,
           spaceIds: [],
         }
+      }),
+    )
+    .handle("device.relay", () =>
+      Effect.gen(function* () {
+        const found = yield* computerOf((yield* DeviceApi.CallingDevice).deviceId)
+        return { connectUrl: `${found.relayUrl}${RelayApi.paths.connect(found.device)}` }
       }),
     )
     .handle("device.leave", () => Effect.void),
@@ -182,9 +193,13 @@ const presence = HttpApiBuilder.group(DeviceApi.Api, "presence", (handlers) =>
   ),
 )
 
+const listed = HttpApiBuilder.group(DeviceApi.Api, "keys", (handlers) =>
+  handlers.handle("keys.list", () => Effect.succeed([keys.publicKey, newKeys.publicKey] as const)),
+)
+
 export const serve = Effect.gen(function* () {
   const server = yield* Layer.build(
-    HttpRouter.serve(HttpApiBuilder.layer(DeviceApi.Api).pipe(Layer.provide([link, presence])), {
+    HttpRouter.serve(HttpApiBuilder.layer(DeviceApi.Api).pipe(Layer.provide([link, presence, listed])), {
       disableListenLog: true,
       disableLogger: true,
     }).pipe(
@@ -198,4 +213,4 @@ export const serve = Effect.gen(function* () {
   )
 })
 
-export const publicKeys = Schema.encodeSync(Signature.PublicKeys)([keys.publicKey])
+export const publicKeys = Schema.encodeSync(Signature.PublicKeys)([keys.publicKey, newKeys.publicKey])

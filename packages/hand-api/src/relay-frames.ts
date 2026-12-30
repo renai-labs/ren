@@ -14,11 +14,17 @@ export const pong = "pong"
 export const limits = {
   pingEveryMs: 30_000,
   offlineAfterMs: 90_000,
+  aliveWithinMs: 5 * 60_000,
   resumeWithinMs: 30_000,
   chunkBytes: 64 * 1024,
   windowBytes: 256 * 1024,
   requestBytes: 16 * 1024 * 1024,
   headersWithinMs: 30_000,
+} as const
+
+export const features = {
+  // oxlint-disable-next-line ren/no-comments -- The relay sends `alive` more often than each `aliveWithinMs`.
+  alive: "alive",
 } as const
 
 const Call = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 0xffff_ffff }))
@@ -37,6 +43,10 @@ export const FromRelay = Schema.Union([
   Schema.Struct({ type: Schema.Literal("credit"), call: Call, bytes: Schema.Int }),
   Schema.Struct({ type: Schema.Literal("stopBrain"), brain: Brain.ID, before: Schema.Int }),
   Schema.Struct({ type: Schema.Literal("reconnect") }),
+  Schema.Struct({ type: Schema.Literal("alive") }).annotate({
+    description:
+      "The code of the relay runs. A pong does not say so: the host of the relay can answer a ping by itself, also after the relay was deleted.",
+  }),
 ]).annotate({ identifier: "RelayFrames.FromRelay" })
 export type FromRelay = typeof FromRelay.Type
 

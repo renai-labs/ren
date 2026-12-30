@@ -8,6 +8,7 @@ import { HttpApiClient } from "effect/http-api"
 import { Executor } from "../executor.js"
 import { ConnectedBrowsers } from "./browsers.js"
 import { DeviceLine } from "./line.js"
+import { DeviceQuiet } from "./quiet.js"
 import { DeviceServer } from "./server.js"
 
 export type Final =
@@ -27,6 +28,8 @@ export interface Options {
 const abilities: Machine.Abilities = [Machine.Ability.shell, Machine.Ability.files]
 
 const connectWithin = Duration.seconds(30)
+
+const askEvery = Duration.hours(1)
 
 const firstWaitMs = 1000
 
@@ -49,6 +52,29 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
   })
   const drops = { inARow: 0 }
 
+  // oxlint-disable-next-line ren/no-comments -- A line can stay open for weeks, also after Ren changed its relay. An answer that this program cannot read is no reason to move.
+  const isElsewhere = (connectUrl: string) =>
+    ren["device.relay"]().pipe(
+      Effect.timeout(connectWithin),
+      Effect.map((relay) => relay.connectUrl !== connectUrl),
+      Effect.catchIf(
+        (error) => error._tag !== "DeviceRemovedError",
+        (error) => Effect.succeed(error._tag === "NoRelayError"),
+      ),
+    )
+
+  const moved = (connectUrl: string) =>
+    Effect.gen(function* () {
+      if (!(yield* isElsewhere(connectUrl))) return false
+      yield* DeviceQuiet.wait
+      // oxlint-disable-next-line ren/no-comments -- The wait can take a day, and Ren can be back at this relay.
+      return yield* isElsewhere(connectUrl)
+    }).pipe(
+      Effect.delay(askEvery),
+      Effect.repeat({ until: (isMoved) => isMoved }),
+      Effect.andThen(Effect.fail(DeviceLine.dropped("Ren uses another relay now"))),
+    )
+
   const attempt = Effect.gen(function* () {
     const connection = yield* ren["device.connect"]({
       payload: {
@@ -69,7 +95,7 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
       onOnline: Effect.sync(() => {
         drops.inARow = 0
       }).pipe(Effect.andThen(options.onStatus({ type: "online" }))),
-    })
+    }).pipe(Effect.raceFirst(moved(connection.connectUrl)))
   }).pipe(
     Effect.scoped,
     Effect.catchTags({
