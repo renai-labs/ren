@@ -1,7 +1,7 @@
 import { BunHttpServer, BunServices, BunSocket } from "@effect/platform-bun"
-import { PublishDevicePrograms, TestBundles } from "@ren/core/testing"
+import { TestBundles } from "@ren/core/testing"
 import { Testing } from "@ren/db/testing"
-import { DeviceProgramBuild, Relay } from "@ren/executor/testing"
+import { Relay } from "@ren/executor/testing"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { RelayServer } from "@ren/relay/server"
@@ -10,16 +10,15 @@ import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
 import { afterAll, afterEach, expect, test } from "bun:test"
-import { ConfigProvider, Effect, Exit, Layer, Schema, Scope, Stream } from "effect"
+import { Effect, Exit, Layer, Schema, Scope, Stream } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { DeviceRelayRoutes } from "../src/device-relay-routes.js"
 import { Routes } from "../src/routes.js"
 import { authRequest, environment, origin, services, sessionCookie } from "./lib/app.js"
-
-const root = join(import.meta.dir, "../../..")
+import { TestLaptop } from "./lib/test-laptop.js"
 
 const key = await Effect.runPromise(Signature.generate("hands"))
 
@@ -60,61 +59,19 @@ const served = DeviceRelayRoutes.reconnectBeforeStop.pipe(
 
 const running = await Effect.runPromise(Layer.build(served).pipe(Scope.provide(scope), Effect.as(true)))
 
-const computer = {
-  os: process.platform === "darwin" ? "macos" : "linux",
-  arch: process.arch === "arm64" ? "arm64" : "x64",
-} as const
-
-const program = join(root, "packages/executor/src/device/main.ts")
-
-// oxlint-disable-next-line ren/no-comments -- What the deploy does, with a real program for this computer and a text in place of the three others.
+// oxlint-disable-next-line ren/no-comments -- Publishes a program and waits until Ren names it.
 const release = async (run: number, source: string, content?: string) => {
-  const out = await mkdtemp(join(tmpdir(), "ren-device-programs-"))
-  const entry = join(out, "entry.ts")
-  await Bun.write(entry, source)
-  const real = await DeviceProgramBuild.build(out, computer, { source: entry })
-  if (content) {
-    await Bun.write(join(out, Bundle.deviceKeyOf(real)), content)
-    Object.assign(real, {
-      sha256: new Bun.CryptoHasher("sha256").update(content).digest("hex"),
-      sizeBytes: content.length,
-    })
-  }
-  const others = (["macos", "linux"] as const)
-    .flatMap((os) => (["arm64", "x64"] as const).map((arch) => ({ os, arch })))
-    .filter((each) => each.os !== computer.os || each.arch !== computer.arch)
-  const programs = await Promise.all(
-    others.map(async (each) => {
-      const other = Object.assign(each, {
-        version: real.version,
-        sha256: new Bun.CryptoHasher("sha256").update("other").digest("hex"),
-        sizeBytes: 5,
-      })
-      const file = join(out, Bundle.deviceKeyOf(other))
-      await mkdir(dirname(file), { recursive: true })
-      await Bun.write(file, "other")
-      return other
-    }),
-  )
-  for (const each of [real, ...programs])
-    await Bun.write(join(out, `device-${each.os}-${each.arch}.json`), JSON.stringify(each))
-  await Effect.runPromise(
-    PublishDevicePrograms.publish(out).pipe(
-      Effect.scoped,
-      Effect.provide(
-        ConfigProvider.layer(ConfigProvider.fromUnknown({ ...bucket.config, GITHUB_RUN_NUMBER: String(run) })),
-      ),
-    ),
-  )
-  await until(async () => {
-    const named = await (await fetch(`${url}/device-program?os=${computer.os}&arch=${computer.arch}`)).json()
+  const real = await TestLaptop.publish(bucket, { run, source, ...(content && { content }) })
+  const query = new URLSearchParams(TestLaptop.computer)
+  await TestLaptop.until(async () => {
+    const named = await (await fetch(`${url}/device-program?${query}`)).json()
     return named.version === real.version || undefined
   }, `Ren to name version ${real.version}`)
   return real
 }
 
 const version = (name: string) =>
-  `globalThis.release = ${JSON.stringify(name)}\nawait import(${JSON.stringify(program)})`
+  `globalThis.release = ${JSON.stringify(name)}\nawait import(${JSON.stringify(TestLaptop.programSource)})`
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(`${url}${path}`, {
@@ -122,17 +79,6 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   })
-
-const until = async <A>(read: () => Promise<A | undefined> | A | undefined, what: string): Promise<A> => {
-  const deadline = Date.now() + 120_000
-  while (Date.now() < deadline) {
-    const found = await read()
-    if (found) return found
-    // ast-grep-ignore: no-test-sleep -- polls a real program in another process
-    await Bun.sleep(100)
-  }
-  throw new Error(`Waited two minutes for: ${what}`)
-}
 
 const signUp = async (email: string) => {
   const cookie = sessionCookie(
@@ -144,37 +90,10 @@ const signUp = async (email: string) => {
   return { cookie, organizationId: String(me.organization.id) }
 }
 
-const connect = (home: string) => {
-  const terminal = { screen: "" }
-  const child = Bun.spawn(
-    [process.execPath, join(root, "packages/cli/src/index.ts"), "device", "connect", "--no-browser"],
-    {
-      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config"), REN_URL: url, OF_THE_TERMINAL: "yes" },
-      terminal: {
-        cols: 200,
-        rows: 50,
-        data: (_terminal, data) => {
-          terminal.screen += Buffer.from(data).toString()
-        },
-      },
-    },
-  )
-  return {
-    child,
-    sees: (text: string, after = 0) =>
-      until(() => terminal.screen.indexOf(text, after) + 1 || undefined, `${text}\n---\n${terminal.screen}`),
-    screen: () => terminal.screen,
-    type: (keys: string) => child.terminal?.write(keys),
-  }
-}
+const connect = (home: string) => TestLaptop.openTerminal({ url, home, env: { OF_THE_TERMINAL: "yes" } })
 
 const programs = async (home: string) =>
   (await readdir(join(home, ".ren", "bin"))).filter((name) => name.startsWith("ren-device-"))
-
-const processOf = async (home: string) => {
-  const found = Bun.spawnSync(["pgrep", "-f", join(home, ".ren", "bin", "ren-device-")])
-  return new TextDecoder().decode(found.stdout).trim().split("\n").filter(Boolean).map(Number)
-}
 
 const stops: Array<() => void> = []
 
@@ -187,23 +106,19 @@ const pair = async (email: string) => {
   const person = await signUp(email)
   const laptop = connect(home)
   stops.push(() => laptop.child.kill("SIGKILL"))
-  await laptop.sees("The code works for 10 minutes")
-  const code = /[A-HJ-NP-Z]{4}-[2-9]{4}/u.exec(laptop.screen())?.[0]
-  const waiting = await (await post("/device-pairings/find", { code }, { cookie: person.cookie, origin })).json()
-  const approved = await post(
-    `/device-pairings/${waiting.id}/approve`,
-    { isOwnComputer: true, organizationId: person.organizationId, keepsCheckpoints: true, letsAgentsMove: true },
-    { cookie: person.cookie, origin },
-  )
+  const approved = await TestLaptop.approve({
+    url,
+    code: await TestLaptop.codeOf(laptop),
+    headers: { cookie: person.cookie, origin },
+    organizationId: person.organizationId,
+  })
   expect(approved.status).toBe(200)
-  await laptop.sees("Is this right?")
-  laptop.type("y\r")
-  const connected = await laptop.sees("● Connected")
+  const connected = await TestLaptop.confirm(laptop)
   const device = async () =>
     (await (await fetch(`${url}/devices`, { headers: { cookie: person.cookie } })).json()).items.at(0)
-  const crash = async () => process.kill((await processOf(home)).at(0) ?? 0, "SIGKILL")
+  const crash = async () => process.kill(TestLaptop.programsOf(home).at(0) ?? 0, "SIGKILL")
   const proven = (version: string) =>
-    until(async () => {
+    TestLaptop.until(async () => {
       const file = Bun.file(join(home, ".ren", "device-program.json"))
       return ((await file.exists()) && (await file.json()).current.version === version) || undefined
     }, `version ${version} to prove itself`)
@@ -223,7 +138,7 @@ test("a person connects a computer, a chat runs a command on it, and the program
   // oxlint-disable-next-line ren/no-comments -- Only the program gets the id of its machine from Ren, so this asks in its name.
   const answer = await post(
     "/device/connect",
-    { executorVersion: first.version, ...computer, root: "/", abilities: [], browsers: [] },
+    { executorVersion: first.version, ...TestLaptop.computer, root: "/", abilities: [], browsers: [] },
     { authorization: `Bearer ${deviceToken}` },
   )
   const machineId = Machine.ID.make(String((await answer.json()).machineId))
@@ -291,7 +206,7 @@ test("a person connects a computer, a chat runs a command on it, and the program
   await Effect.runPromise(network.cut)
   const lost = await laptop.sees("○ Connection lost", connected)
   const again = await laptop.sees("● Connected", lost)
-  await until(async () => (await programs(home)).length === 2, "the download of the update")
+  await TestLaptop.until(async () => (await programs(home)).length === 2, "the download of the update")
   expect(await readdir(chats)).not.toContain("report.txt")
   const updated = await laptop.sees("Ren updates the program", again)
   expect(await readFile(report, "utf8")).toBe("finished\n")
@@ -313,21 +228,25 @@ test("a person connects a computer, a chat runs a command on it, and the program
 
   const forever = join(chats, "forever")
   const alive = () => Bun.spawnSync(["pgrep", "-f", forever]).exitCode === 0
-  await start(`touch ${forever}; exec tail -f ${forever}`)
-  await until(alive, "the command")
+  await Bun.write(forever, "")
+  await start(`exec tail -f ${forever}`)
+  await TestLaptop.until(alive, "the command")
   laptop.type("\u0003")
   await laptop.child.exited
   expect(alive()).toBe(false)
-  expect(await processOf(home)).toEqual([])
+  expect(TestLaptop.programsOf(home)).toEqual([])
   expect(laptop.screen()).not.toContain(deviceToken)
 
   const later = connect(home)
   await later.sees("● Connected")
   expect(later.screen()).not.toContain("check this code")
   await start(`exec tail -f ${forever}`)
-  await until(alive, "the command")
+  await TestLaptop.until(alive, "the command")
   later.child.kill("SIGKILL")
-  await until(async () => !alive() && (await processOf(home)).length === 0, "the end of the program and its command")
+  await TestLaptop.until(
+    async () => !alive() && TestLaptop.programsOf(home).length === 0,
+    "the end of the program and its command",
+  )
 }, 400_000)
 
 test("a version that connects and then crashes, and a file that is no program, give way to the version before", async () => {
@@ -351,5 +270,8 @@ test("a version that connects and then crashes, and a file that is no program, g
 
   const repaired = await release(6, version("six"))
   await crash()
-  await until(async () => (await device()).executorVersion === repaired.version || undefined, "the repaired version")
+  await TestLaptop.until(
+    async () => (await device()).executorVersion === repaired.version || undefined,
+    "the repaired version",
+  )
 }, 400_000)
