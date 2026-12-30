@@ -1,6 +1,6 @@
 export * as StubModel from "./stub-model.js"
 
-import { Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema, Struct } from "effect"
 import type { Models } from "@ren/schema/models"
 
 interface Behaviour {
@@ -111,7 +111,21 @@ interface ChatRequest extends Schema.Schema.Type<typeof ChatRequest> {}
 const MessagesRequest = Schema.Struct({
   model: Schema.String,
   system: Content.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
-  messages: Schema.Array(Message),
+  messages: Schema.Array(
+    Schema.Struct({
+      role: Schema.String,
+      content: Schema.Union([
+        Schema.String,
+        Schema.Array(
+          Schema.Struct({
+            type: Schema.String,
+            text: Schema.optional(Schema.String),
+            content: Schema.optional(Content),
+          }),
+        ),
+      ]),
+    }),
+  ),
   tools: Schema.Array(Schema.Struct({ name: Schema.String })).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 
@@ -160,31 +174,6 @@ const usage = frame({
 
 const event = (data: { readonly type: string } & Record<string, unknown>) =>
   encoder.encode(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`)
-
-async function* messages(text: string) {
-  yield event({
-    type: "message_start",
-    message: {
-      id: "msg_stub",
-      type: "message",
-      role: "assistant",
-      model: "stub",
-      content: [],
-      usage: { input_tokens: 10, output_tokens: 0 },
-    },
-  })
-  yield event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })
-  yield* text
-    .split(/(?<= )/)
-    .map((word) => event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: word } }))
-  yield event({ type: "content_block_stop", index: 0 })
-  yield event({
-    type: "message_delta",
-    delta: { stop_reason: "end_turn", stop_sequence: null },
-    usage: { output_tokens: 5 },
-  })
-  yield event({ type: "message_stop" })
-}
 
 const toCall = (body: ChatRequest, request: Request): Call => {
   const system = body.messages
@@ -264,6 +253,64 @@ async function* reply(body: ChatRequest, behaviour: Behaviour, gate: Promise<voi
   yield encoder.encode("data: [DONE]\n\n")
 }
 
+// oxlint-disable-next-line ren/no-comments -- Claude gives a tool's result in a message of the user. Here it is a message of the tool, as in the other protocol, so a script reads both in one way.
+const flat = (message: (typeof MessagesRequest.Type)["messages"][number]): ReadonlyArray<typeof Message.Type> => {
+  if (typeof message.content === "string") return [{ role: message.role, content: message.content }]
+  const results = message.content.filter((part) => part.type === "tool_result")
+  return results.length > 0
+    ? results.map((part) => ({ role: "tool", content: text(part.content) }))
+    : [{ role: message.role, content: message.content.map((part) => Struct.pick(part, ["type", "text"])) }]
+}
+
+async function* messages(body: ChatRequest, behaviour: Behaviour, gate: Promise<void>) {
+  const last = body.messages.findLastIndex((message) => message.role === "user")
+  const results = body.messages.slice(last + 1).filter((message) => message.role === "tool").length
+  const tool = (behaviour.tools ?? Option.toArray(Option.fromUndefinedOr(behaviour.tool))).at(results)
+  yield event({
+    type: "message_start",
+    message: {
+      id: `msg_${crypto.randomUUID()}`,
+      type: "message",
+      role: "assistant",
+      model: "stub",
+      content: [],
+      usage: { input_tokens: 10, output_tokens: 0 },
+    },
+  })
+  if (tool) {
+    const name = body.tools?.find((offered) => offered.function.name.endsWith(`__${tool.name}`))?.function.name
+    yield event({
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "tool_use", id: `toolu_${crypto.randomUUID()}`, name: name ?? tool.name, input: {} },
+    })
+    yield event({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "input_json_delta", partial_json: JSON.stringify(tool.input) },
+    })
+  } else {
+    yield event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })
+    const words = (behaviour.reply ?? "stub reply").split(/(?<= )/)
+    const word = (part: string) =>
+      event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: part } })
+    yield* words.slice(0, 1).map(word)
+    if (behaviour.hold) await gate
+    for (const part of words.slice(1)) {
+      // oxlint-disable-next-line no-await-in-loop -- words are sent one after another, with a pause between them
+      if (behaviour.dripMs) await Bun.sleep(behaviour.dripMs)
+      yield word(part)
+    }
+  }
+  yield event({ type: "content_block_stop", index: 0 })
+  yield event({
+    type: "message_delta",
+    delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
+    usage: { output_tokens: 5 },
+  })
+  yield event({ type: "message_stop" })
+}
+
 interface Endpoint {
   readonly decode: (json: unknown) => Option.Option<ChatRequest>
   readonly stream: (body: ChatRequest, behaviour: Behaviour, gate: Promise<void>) => AsyncGenerator<Uint8Array>
@@ -275,10 +322,10 @@ const endpoints: Readonly<Record<string, Endpoint>> = {
     decode: (json) =>
       Option.map(Schema.decodeUnknownOption(MessagesRequest)(json), (body) => ({
         model: body.model,
-        messages: [{ role: "system", content: body.system }, ...body.messages],
+        messages: [{ role: "system", content: body.system }, ...body.messages.flatMap(flat)],
         tools: body.tools.map((tool) => ({ function: { name: tool.name } })),
       })),
-    stream: (_body, behaviour) => messages(behaviour.reply ?? "stub reply"),
+    stream: messages,
   },
 }
 
