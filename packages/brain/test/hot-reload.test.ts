@@ -223,6 +223,7 @@ const open = Effect.fnUntraced(function* (
       HandConnections.Service.of({
         ...real,
         reset: Effect.sync(() => void (resets.count += 1)).pipe(Effect.andThen(real.reset)),
+        answers: () => Effect.succeed(true),
         release: (sessionId) =>
           Effect.sync(() => void released.push(sessionId)).pipe(Effect.andThen(real.release(sessionId))),
       }),

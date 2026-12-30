@@ -9,7 +9,7 @@ import type { Workspace } from "@opencode/schema/workspace"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Identifier } from "@ren/schema/identifier"
-import { Effect, Layer, type Scope, Semaphore } from "effect"
+import { Deferred, Duration, Effect, Fiber, Layer, type Scope, Semaphore } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { posix } from "node:path"
 import { RenVcs } from "./vcs.js"
@@ -86,11 +86,20 @@ restore)
 esac
 `
 
+const checkEvery = Duration.seconds(2)
+
 export interface Hand {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
+  readonly answers: Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Runs `effect` before each next use of the hand by a tool, until the scope closes.
   readonly beforeUse: (effect: Effect.Effect<void>) => Effect.Effect<void, never, Scope.Scope>
 }
+
+const silent = (operation: Snapshot.Error["operation"]) => new Snapshot.Error({ operation, message: silentMessage })
+
+const silentMessage = "The device does not answer"
+
+const isSilent = (error: Snapshot.Error) => error.message === silentMessage
 
 // oxlint-disable-next-line ren/no-comments -- OpenCode asks for a snapshot before each answer of the model, also for one with no tool. While no tool used the hand since the last snapshot, the answer is only a name, so a turn of text never wakes the hand. The next use of the hand captures the files under that name first.
 const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
@@ -118,6 +127,27 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
         })
       const hand = handOf(location.workspaceID)
       const lock = yield* Semaphore.make(1)
+      const scope = yield* Effect.scope
+      // oxlint-disable-next-line ren/no-comments -- The end of a stopped turn takes a snapshot, and nothing can interrupt it there. So this waits only while the device answers, and not for the end of the work on one that does not.
+      const whileItAnswers = Effect.fnUntraced(function* <A>(
+        operation: Snapshot.Error["operation"],
+        work: Effect.Effect<A, Snapshot.Error>,
+      ) {
+        if (!(yield* hand.answers)) return yield* silent(operation)
+        const done = yield* Deferred.make<A, Snapshot.Error>()
+        const fiber = yield* work.pipe(
+          Effect.onExit((exit) => Deferred.done(done, exit)),
+          Effect.forkIn(scope),
+        )
+        const silence = hand.answers.pipe(
+          Effect.delay(checkEvery),
+          Effect.repeat({ until: (answers) => !answers }),
+          Effect.andThen(Effect.fail(silent(operation))),
+        )
+        return yield* Effect.raceFirst(Deferred.await(done), silence).pipe(
+          Effect.ensuring(Fiber.interrupt(fiber).pipe(Effect.withErrorReporting, Effect.forkIn(scope))),
+        )
+      })
       const last: { name?: Snapshot.ID; isUsed: boolean } = { isUsed: false }
       const nameNext = () => (last.name ??= Snapshot.ID.make(`refs/ren/${Identifier.ascending()}`))
       const run = (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) =>
@@ -130,7 +160,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
             ),
           )
       const captureAs = Effect.fnUntraced(function* (name: string) {
-        const fields = yield* run("capture", ["capture", name])
+        const fields = yield* whileItAnswers("capture", run("capture", ["capture", name]))
         if (fields.at(0) === "error") yield* Effect.logWarning("failed to capture snapshot on the hand")
         const tree = fields.at(1)
         return fields.at(0) === "git" && tree ? Snapshot.ID.make(tree) : undefined
@@ -150,7 +180,8 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
       yield* hand.beforeUse(captureNamed.pipe(Effect.andThen(use), Effect.catch(withoutSnapshot)))
       const answer = Effect.fnUntraced(function* (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) {
         yield* captureNamed.pipe(Effect.catch(withoutSnapshot))
-        const fields = yield* run(operation, [operation, ...args])
+        const work = run(operation, [operation, ...args])
+        const fields = yield* operation === "files" ? whileItAnswers(operation, work) : work
         if (fields.at(0) !== "git") return yield* new Snapshot.Error({ operation, message: "git failed on the hand" })
         return fields.slice(1)
       })
@@ -163,7 +194,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           last.isUsed = false
           return yield* lock
             .withPermit(captureAs(""))
-            .pipe(Effect.catch((error) => Effect.as(withoutSnapshot(error), undefined)))
+            .pipe(Effect.catch((error) => Effect.as(withoutSnapshot(error), isSilent(error) ? nameNext() : undefined)))
         }),
         files: Effect.fn("RenSnapshot.files")(function* (input) {
           return (yield* answer("files", [input.from, input.to]))

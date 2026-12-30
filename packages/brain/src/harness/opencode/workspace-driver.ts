@@ -139,6 +139,7 @@ export const replacements = (connections: HandConnections.Interface): LayerNode.
         const sessionId = sessionIdOf(workspaceId)
         return {
           spawner: handOf(workspaceId).spawner,
+          answers: connections.answers(sessionId),
           beforeUse: (effect) =>
             Effect.acquireRelease(
               Effect.sync(() => beforeUse.set(sessionId, effect)),
