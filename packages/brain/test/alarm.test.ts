@@ -18,9 +18,11 @@ import {
   Scope,
   Stream,
 } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Brain } from "../src/brain.js"
 import { ChatSettings } from "../src/chat-settings.js"
+import { CurrentToken } from "../src/current-token.js"
 import { DurableObjectScheduler } from "../src/durable-object/scheduler.js"
 import { Fence } from "../src/fence.js"
 import { Harness } from "../src/harness/harness.js"
@@ -28,7 +30,9 @@ import { OpenCodeChat } from "../src/harness/opencode/chat.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { HotReload } from "../src/hot-reload.js"
 import { Jobs } from "../src/jobs.js"
+import { ModelCatalog } from "../src/model-catalog.js"
 import { Reconcile } from "../src/reconcile.js"
+import { Restore } from "../src/restore.js"
 import { Scheduler } from "../src/scheduler.js"
 import { Sync } from "../src/sync.js"
 import { BrainTest } from "./lib/brain.js"
@@ -81,6 +85,7 @@ const restart = Effect.fnUntraced(function* (
       has: () => refused("read transcripts"),
       start: () => refused("start sessions"),
       restore: () => refused("restore"),
+      addNote: () => refused("add notes"),
       drop: () => refused("drop chats"),
       removeFolder: () => refused("remove folders"),
     },
@@ -96,11 +101,13 @@ const restart = Effect.fnUntraced(function* (
   }
   const services = yield* Layer.build(
     Layer.effectDiscard(Jobs.start).pipe(
+      Layer.provideMerge(Restore.layer),
       Layer.provideMerge(Reconcile.layer),
       Layer.provideMerge(
         Layer.mergeAll(
           ChatSettings.layer,
-          Fence.layer,
+          ModelCatalog.layer,
+          CurrentToken.layer(undefined).pipe(Layer.provideMerge(Fence.layer), Layer.provide(FetchHttpClient.layer)),
           Brain.activityLayer,
           DurableObjectScheduler.layer({
             getAlarm: () => Promise.resolve(current.alarm),

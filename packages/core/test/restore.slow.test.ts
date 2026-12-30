@@ -774,18 +774,17 @@ it.live(
         .select({ data: Database.Schema.opencode_message.data })
         .from(Database.Schema.opencode_message)
         .where(eq(Database.Schema.opencode_message.session_id, chat.sessionId))
-        .pipe(Effect.map((rows) => rows.filter((each) => each.data.includes("Ren replaced your sandbox")).length))
+        .pipe(Effect.map((rows) => rows.filter((each) => each.data.includes("Ren replaced your device")).length))
       yield* continued.pipe(
         Effect.repeat({ until: (count) => count > 0, schedule: Schedule.spaced("200 millis") }),
         Effect.timeout("90 seconds"),
       )
       yield* database.db
-        .select({ next: Database.Schema.agent_session.continue_message_id })
-        .from(Database.Schema.agent_session)
-        .where(eq(Database.Schema.agent_session.id, chat.sessionId))
+        .select({ id: Database.Schema.session_note.id })
+        .from(Database.Schema.session_note)
+        .where(eq(Database.Schema.session_note.session_id, chat.sessionId))
         .pipe(
-          Effect.map((rows) => rows.at(0)?.next ?? null),
-          Effect.repeat({ until: (next) => next === null, schedule: Schedule.spaced("200 millis") }),
+          Effect.repeat({ until: (waiting) => waiting.length === 0, schedule: Schedule.spaced("200 millis") }),
           Effect.timeout("30 seconds"),
         )
       expect(yield* continued).toBe(1)

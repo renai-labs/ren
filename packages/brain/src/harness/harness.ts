@@ -2,6 +2,7 @@ export * as Harness from "./harness.js"
 
 import type { StartBody } from "@ren/brain-api/brain-api"
 import type { BrainRejectedError, SessionNotStartedError, SyncUnavailableError } from "@ren/brain-api/errors"
+import type { PullNote } from "@ren/brain-api/ren-api"
 import type { FileSystem } from "@ren/schema/file-system"
 import type { Form } from "@ren/schema/form"
 import type { Models } from "@ren/schema/models"
@@ -42,6 +43,7 @@ export class Conflict extends Schema.TaggedError<Conflict>()("Harness.Conflict",
 export interface Admission {
   readonly restoring: boolean
   readonly keepQueued?: boolean
+  readonly parksArchived?: boolean
 }
 
 export type Admit = <A, E>(
@@ -181,6 +183,10 @@ interface Transcript {
     readonly session: Sync.OpenCodeSessionRow
     readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
   }) => Effect.Effect<void>
+  readonly addNote: (
+    note: PullNote,
+    options: { readonly keepQueued: boolean },
+  ) => Effect.Effect<void, SyncUnavailableError>
   readonly drop: (chat: Session.ID) => Effect.Effect<void>
   readonly removeFolder: (chat: Session.ID) => Effect.Effect<void>
 }

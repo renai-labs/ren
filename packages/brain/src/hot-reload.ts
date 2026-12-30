@@ -1,6 +1,7 @@
 export * as HotReload from "./hot-reload.js"
 
 import { HandConnections } from "./hand/connections.js"
+import { Feature, type PullReply } from "@ren/brain-api/ren-api"
 import { Session } from "@ren/schema/session"
 import { Clock, Context, DateTime, Duration, Effect, Equal, Layer, Option, Ref, Schema, Semaphore } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -67,6 +68,8 @@ export const layer = Layer.effect(
       ),
     )
 
+    const keepNotes = (reply: PullReply) => Ref.set(activity.notes, reply.notes ?? [])
+
     const pull = Effect.gen(function* () {
       if (yield* fence.isRetired) return false
       const token = yield* brainToken.current
@@ -107,6 +110,7 @@ export const layer = Layer.effect(
             })),
             roots,
             chatsNeeded: [...new Set([...inFlight, ...loaded])],
+            features: [Feature.notes],
             ...(Option.isSome(received) && { appsFingerprint: received.value }),
           },
         })
@@ -151,6 +155,7 @@ export const layer = Layer.effect(
       yield* credentialEnv.apply({ ...reply.env, ...(reply.decryptList && { decryptList: reply.decryptList }) })
       if (reply.providers) yield* catalog.register(reply.providers, reply.closed)
       yield* fence.dispatch(settings.save(reply.layers, reply.chats))
+      yield* keepNotes(reply)
       yield* Effect.scoped(
         Effect.gen(function* () {
           const current = yield* harness.getIfOpen

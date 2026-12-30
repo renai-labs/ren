@@ -1,8 +1,8 @@
 export * as BrainRoutes from "./brain-routes.js"
 
 import { BrainApi, brainTokenHeader } from "@ren/brain-api/brain-api"
-import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } from "@ren/brain-api/errors"
-import { DateTime, Duration, Effect, Layer, Option, type Scope } from "effect"
+import { BrainRejectedError, SyncUnavailableError } from "@ren/brain-api/errors"
+import { Duration, Effect, Layer, Option, type Scope } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Brain } from "./brain.js"
@@ -11,6 +11,7 @@ import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { CurrentToken } from "./current-token.js"
 import { HotReload } from "./hot-reload.js"
+import { ModelAccess } from "./model-access.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { ModelRefresh } from "./model-refresh.js"
 import { ModelStore } from "./model-store.js"
@@ -37,42 +38,6 @@ type Services =
 const prefix = "/ren"
 
 export const owns = (pathname: string) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-
-// oxlint-disable-next-line ren/no-comments -- A brain without a valid brain token or without a model list pulls and reads the models at once, then answers.
-const check = Effect.gen(function* () {
-  const models = yield* ModelCatalog.Service
-  const info = yield* Brain.Info
-  const brainToken = yield* CurrentToken.Service
-  if (info.vars.REN_URL && !(yield* brainToken.isValid))
-    return Option.some(new ModelsNotConfiguredError({ message: "The brain’s token is missing or expired" }))
-  const catalog = yield* models.current
-  if (Option.isNone(catalog) || catalog.value.endpoints.length === 0)
-    return Option.some(new ModelsNotConfiguredError({ message: "The brain has no model list: Ren sent none" }))
-  const store = yield* ModelStore.Service
-  const now = yield* DateTime.now
-  const expired = Option.getOrUndefined(yield* store.read)?.endpoints.find((endpoint) =>
-    Option.fromNullishOr(endpoint.apiKey.expiresAt).pipe(
-      Option.exists((expiresAt) => DateTime.isLessThanOrEqualTo(expiresAt, now)),
-    ),
-  )
-  if (expired?.apiKey.expiresAt)
-    return Option.some(
-      new ModelsNotConfiguredError({
-        message: `The key for endpoint ${expired.id} expired at ${DateTime.formatIso(expired.apiKey.expiresAt)}`,
-      }),
-    )
-  return Option.none()
-})
-
-const configured = Effect.gen(function* () {
-  if (Option.isNone(yield* check)) return
-  const hotReload = yield* HotReload.Service
-  yield* hotReload.pull
-  const harness = yield* Brain.acquire
-  yield* harness.refreshModels
-  const again = yield* check
-  if (Option.isSome(again)) return yield* again.value
-})
 
 // oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown starts no new turn; Ren tells the person why.
 const admitted = Effect.gen(function* () {
@@ -105,7 +70,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             yield* Brain.holdInFlight(request.payload.sessionId)
             const hotReload = yield* HotReload.Service
             yield* hotReload.pull
-            yield* configured
+            yield* ModelAccess.ensure
             const restore = yield* Restore.Service
             yield* restore
               .ensure(request.payload.sessionId, { isStarting: true })
@@ -128,7 +93,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             yield* Brain.holdInFlight(request.params.id)
             const hotReload = yield* HotReload.Service
             yield* hotReload.pull
-            yield* configured
+            yield* ModelAccess.ensure
             const restore = yield* Restore.Service
             yield* restore
               .ensure(request.params.id)
@@ -148,7 +113,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
         handle(
           Effect.gen(function* () {
             yield* Brain.holdInFlight(request.params.id)
-            yield* configured
+            yield* ModelAccess.ensure
             const restore = yield* Restore.Service
             yield* restore
               .ensure(request.params.id)
@@ -177,10 +142,12 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             const hotReload = yield* HotReload.Service
             const harness = yield* Harness.Service
             const sync = yield* Sync.Service
+            const scheduler = yield* Scheduler.Service
             yield* hotReload.pull
             const opened = yield* harness.getIfOpen
             if (Option.isSome(opened)) yield* opened.value.refreshModels
             yield* Brain.checkUpNow
+            yield* scheduler.trigger("notes")
             yield* sync.flush
           }),
         ),
