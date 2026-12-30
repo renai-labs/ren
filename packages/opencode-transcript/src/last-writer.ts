@@ -2,10 +2,23 @@ export * as LastWriter from "./last-writer.js"
 
 import type { Session } from "@ren/schema/session"
 import type { Sync } from "@ren/schema/sync"
-import { Predicate } from "effect"
+import { Predicate, Schema } from "effect"
 import type { OpenCodeSync } from "./opencode-sync.js"
 
-export const table = "create table if not exists ren_saved (session_id text primary key, upload integer, seq integer)"
+export const tables = [
+  "create table if not exists ren_saved (session_id text primary key, upload integer, seq integer)",
+  "create table if not exists ren_disk (generation integer not null)",
+]
+
+const Generations = Schema.Array(Schema.Struct({ generation: Schema.Int }))
+
+export const isOf = (query: OpenCodeSync.Query, generation: number) =>
+  Schema.decodeUnknownSync(Generations)([...query("select generation from ren_disk")]).at(0)?.generation === generation
+
+export const stamp = (query: OpenCodeSync.Query, generation: number) => {
+  query("delete from ren_disk")
+  query("insert into ren_disk (generation) values (?)", generation)
+}
 
 export const isOld = (
   saved: Sync.Checkpoint | undefined,
@@ -17,6 +30,11 @@ export const isOld = (
   if (!Predicate.isNumber(receipt) && saved.savedUpload && !Predicate.isNumber(saved.syncSeq)) return true
   return (saved.syncSeq ?? 0) > local.seq
 }
+
+export const isBehind = (
+  saved: Sync.Checkpoint | undefined,
+  local: { readonly seq: number; readonly upload: number | null },
+) => Predicate.isNumber(local.upload) && (saved?.savedUpload ?? 0) > local.upload && (saved?.syncSeq ?? 0) > local.seq
 
 export const announce = (query: OpenCodeSync.Query, id: Session.ID, upload: number) =>
   query(
@@ -35,12 +53,12 @@ export const forget = (query: OpenCodeSync.Query, ids: ReadonlyArray<Session.ID>
     query(`delete from ${name} where session_id in (select value from json_each(?))`, JSON.stringify(ids))
 }
 
-const tables = ["session_v2", "session_message", "session_part", "session_inbox"]
+const chatTables = ["session_v2", "session_message", "session_part", "session_inbox"]
 
 const keyOf = (name: string) => (name === "session_v2" ? "id" : "session_id")
 
 export const setAside = (query: OpenCodeSync.Query, ids: ReadonlyArray<Session.ID>, at: number) => {
-  for (const name of tables) {
+  for (const name of chatTables) {
     query(`create table ren_aside_${at}_${name} as select * from ${name} where 0`)
     query(
       `insert into ren_aside_${at}_${name} select * from ${name} where ${keyOf(name)} in (select value from json_each(?))`,

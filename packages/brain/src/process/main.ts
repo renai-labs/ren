@@ -164,7 +164,9 @@ const runtime = ManagedRuntime.make(
       }).pipe(Layer.provide(harnessStorage)),
     ),
     Layer.provideMerge(RenClient.connections),
-    Layer.provideMerge(Sync.layer(SqliteStore.make(harnessDatabase), vars.REN_URL)),
+    Layer.provideMerge(
+      Sync.layer(SqliteStore.make(harnessDatabase), { url: vars.REN_URL, generation: vars.REN_BRAIN_GENERATION }),
+    ),
     Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
     Layer.provideMerge(PostHog.layer),
     Layer.provideMerge(BrainTelemetry.layer),
