@@ -3,7 +3,7 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Auth } from "@ren/schema/auth"
 import { eq } from "drizzle-orm"
-import { ConfigProvider, Effect, Layer } from "effect"
+import { ConfigProvider, Effect, Exit, Layer, Ref } from "effect"
 import { AccountDeletion } from "../src/account-deletion.js"
 import { Mailer } from "../src/mailer.js"
 import { testEffect } from "./lib/effect.js"
@@ -72,9 +72,12 @@ describe("AccountDeletion", () => {
       yield* signIn(grace.id)
       expect(yield* deletion.isArchived(ada.id)).toBe(false)
 
-      yield* deletion.request(ada)
-      yield* deletion.request(ada)
+      const enqueued = yield* Ref.make(0)
+      const enqueue = Ref.update(enqueued, (count) => count + 1)
+      yield* deletion.request(ada, { enqueue })
+      yield* deletion.request(ada, { enqueue })
 
+      expect(yield* Ref.get(enqueued)).toBe(1)
       expect(yield* deletion.isArchived(ada.id)).toBe(true)
       expect(yield* deletion.isArchived(grace.id)).toBe(false)
       expect(yield* credentials(ada.id)).toHaveLength(0)
@@ -85,8 +88,20 @@ describe("AccountDeletion", () => {
         Subject: "We’ve received your request to delete your Ren account",
       })
       expect(sent.TextBody).toContain("within 7 days, and we’ll email you again when it’s done")
-      yield* deletion.request(grace)
+      yield* deletion.request(grace, { enqueue })
       expect((yield* outbox.next).message.To).toBe("grace@example.com")
+    }),
+  )
+
+  it.live("keeps the account when the work that must follow its deletion cannot be enqueued", () =>
+    Effect.gen(function* () {
+      const deletion = yield* AccountDeletion.Service
+      const ada = yield* Seed.user()
+      yield* signIn(ada.id)
+      const enqueue = Effect.die(new Error("the queue is down"))
+      expect(Exit.isFailure(yield* Effect.exit(deletion.request(ada, { enqueue })))).toBe(true)
+      expect(yield* deletion.isArchived(ada.id)).toBe(false)
+      expect(yield* credentials(ada.id)).toHaveLength(4)
     }),
   )
 
@@ -100,7 +115,9 @@ describe("AccountDeletion", () => {
       yield* Seed.member(team, grace.id, "admin")
       yield* Seed.member(yield* Seed.organization(), ada.id, "owner")
 
-      expect(yield* Effect.flip(deletion.request(ada))).toMatchObject({
+      expect(
+        yield* Effect.flip(deletion.request(ada, { enqueue: Effect.die(new Error("not deleted")) })),
+      ).toMatchObject({
         _tag: "AccountDeletion.SoleOwner",
         message:
           "You’re the only owner of Northstar. Make another member an owner before you delete your account, or contact support@renai.build.",
@@ -112,7 +129,7 @@ describe("AccountDeletion", () => {
         .update(Database.Schema.member)
         .set({ role: "admin,owner" })
         .where(eq(Database.Schema.member.userId, grace.id))
-      yield* deletion.request(ada)
+      yield* deletion.request(ada, { enqueue: Effect.void })
       expect(yield* deletion.isArchived(ada.id)).toBe(true)
     }),
   )

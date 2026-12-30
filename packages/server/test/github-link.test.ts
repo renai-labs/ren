@@ -53,6 +53,27 @@ it.live("a person starts linking GitHub through Better Auth, and one who already
   }),
 )
 
+it.live("a person confirms it is them only with a sign-in method that this server offers", () =>
+  Effect.gen(function* () {
+    const database = yield* Database.Service
+    const owner = yield* ApiFixture.owner()
+    yield* database.db.insert(Database.Schema.account).values(
+      ["apple", "github"].map((providerId) => ({
+        id: Auth.AccountID.create(),
+        providerId,
+        accountId: crypto.randomUUID(),
+        userId: owner.createdBy,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })),
+    )
+    const status = yield* owner.request("GET", "/me/github")
+    const methods = (yield* Effect.promise(() => status.json())).signInMethods
+    expect(methods).toContain("github")
+    expect(methods).not.toContain("apple")
+  }),
+)
+
 test("only an admin reads the roster of member links", async () => {
   const owner = await person()
   const member = await joinOrganization(app, owner, `bob-${crypto.randomUUID()}@acme.test`)

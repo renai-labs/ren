@@ -52,11 +52,7 @@ export function ConfirmIdentityDialog(props: {
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string>()
-  const confirmed = async (result: { readonly error: { readonly message?: string | undefined } | null }) => {
-    if (result.error) {
-      setFailed(result.error.message ?? "That didn’t work. Try again.")
-      return
-    }
+  const confirmed = async () => {
     await auth.organization.setActive({ organizationId: me.organization.id })
     // ast-grep-ignore: no-manual-invalidation -- signing in again goes through Better Auth
     await queryClient.invalidateQueries({ queryKey: api["github-account"].get.queryKey() })
@@ -64,11 +60,16 @@ export function ConfirmIdentityDialog(props: {
     setSent(false)
     props.onConfirmed()
   }
-  const attempt = (work: () => Promise<{ readonly error: { readonly message?: string | undefined } | null }>) => {
+  const attempt = (
+    work: () => Promise<{ readonly error: { readonly message?: string | undefined } | null }>,
+    onSuccess: () => unknown,
+  ) => {
     setBusy(true)
     setFailed(undefined)
     void work()
-      .then(confirmed)
+      .then((result) =>
+        result.error ? setFailed(result.error.message ?? "That didn’t work. Try again.") : onSuccess(),
+      )
       .catch((error: unknown) => setFailed(errorMessage(error)))
       .finally(() => setBusy(false))
   }
@@ -88,11 +89,15 @@ export function ConfirmIdentityDialog(props: {
             variant="secondary"
             disabled={busy}
             onClick={() =>
-              void auth.signIn.social({
-                provider: method,
-                callbackURL: props.returnTo,
-                errorCallbackURL: props.returnTo,
-              })
+              attempt(
+                () =>
+                  auth.signIn.social({
+                    provider: method,
+                    callbackURL: props.returnTo,
+                    errorCallbackURL: props.returnTo,
+                  }),
+                () => undefined,
+              )
             }
           >
             {method === "apple" ? <IconBrandAppleFilled data-icon="inline-start" aria-hidden /> : null}
@@ -107,7 +112,7 @@ export function ConfirmIdentityDialog(props: {
             className="flex flex-col gap-3"
             onSubmit={(event) => {
               event.preventDefault()
-              attempt(() => auth.signIn.email({ email: me.user.email, password }))
+              attempt(() => auth.signIn.email({ email: me.user.email, password }), confirmed)
             }}
           >
             <Field>
@@ -133,7 +138,7 @@ export function ConfirmIdentityDialog(props: {
             sent={sent}
             busy={busy}
             onSubmit={(code) => {
-              if (sent) return attempt(() => auth.signIn.emailOtp({ email: me.user.email, otp: code }))
+              if (sent) return attempt(() => auth.signIn.emailOtp({ email: me.user.email, otp: code }), confirmed)
               setBusy(true)
               setFailed(undefined)
               void auth.emailOtp

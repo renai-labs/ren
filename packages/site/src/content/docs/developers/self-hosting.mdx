@@ -88,12 +88,13 @@ Ren's default model is `claude-sonnet-5-5`. With only an OpenAI key, set `model.
 
 Edit `.env`, then run `./install.sh` in `~/ren` to apply it.
 
-| To add           | Set in `.env`                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ |
-| A domain         | `REN_ADDRESS=ren.example.com`, `REN_PUBLIC_URL=https://ren.example.com`, `REN_PORT=80`, `REN_HTTPS_PORT=443` |
-| Email            | `POSTMARK_SERVER_TOKEN` from [Postmark](https://postmarkapp.com), and `EMAIL_FROM`                           |
-| Google sign-in   | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, with the redirect URI `https://<domain>/auth/callback/google` |
-| A model provider | Its key, as in [Models](#models)                                                                             |
+| To add           | Set in `.env`                                                                                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A domain         | `REN_ADDRESS=ren.example.com`, `REN_PUBLIC_URL=https://ren.example.com`, `REN_PORT=80`, `REN_HTTPS_PORT=443`                                                          |
+| Email            | `POSTMARK_SERVER_TOKEN` from [Postmark](https://postmarkapp.com), and `EMAIL_FROM`                                                                                    |
+| Google sign-in   | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, with the redirect URI `https://<domain>/auth/callback/google`                                                          |
+| Apple sign-in    | `APPLE_CLIENT_ID`, `APPLE_APP_BUNDLE_IDENTIFIER`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY`, with the return URL `https://<domain>/auth/callback/apple` |
+| A model provider | Its key, as in [Models](#models)                                                                                                                                      |
 
 Sign-up rejects email domains that have no mail server. On a private network, set `SIGNUP_MX_CHECK=false`.
 

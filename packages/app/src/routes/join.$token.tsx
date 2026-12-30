@@ -21,6 +21,7 @@ export const Route = createFileRoute("/join/$token")({
           ...api["organization-join-link"].preview.queryOptions({ token }),
           retry: false,
         }),
+        options.context.queryClient.query(api["sign-in"]["sign-in-provider"].list.queryOptions()),
       )
     else
       Loader.start(

@@ -17,7 +17,7 @@ import { Auth } from "@ren/schema/auth"
 import { ResourceIcon } from "@ren/schema/resource-icon"
 import { BASE_ERROR_CODES, betterAuth } from "better-auth"
 import type { BetterAuthPlugin, GenericEndpointContext } from "better-auth"
-import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api"
+import { APIError, createAuthEndpoint, createAuthMiddleware, getOAuthState, getSessionFromCtx } from "better-auth/api"
 import { bearer, emailOTP, jwt, organization } from "better-auth/plugins"
 import { genericOAuth } from "better-auth/plugins/generic-oauth"
 import { and, eq, sql } from "drizzle-orm"
@@ -220,15 +220,22 @@ const joinLink = {
   },
 } satisfies BetterAuthPlugin
 
+// oxlint-disable-next-line ren/no-comments -- The cookie is for sign-up by email. A provider sign-in carries its own destination, so a link the person opened and left does not apply to it.
+const takeJoinToken = async (ctx: GenericEndpointContext) => {
+  const cookie = ctx.context.createAuthCookie(joinLinkCookie)
+  const remembered = ctx.getCookie(cookie.name) ?? ""
+  if (remembered) ctx.setCookie(cookie.name, "", { ...cookie.attributes, maxAge: 0 })
+  const oauth = await getOAuthState()
+  return oauth ? (/\/join\/([^/?#]+)/u.exec(oauth.callbackURL)?.at(1) ?? "") : remembered
+}
+
 const provisionOrganization =
   (input: Input) =>
   async <Session extends { userId: string; activeOrganizationId?: string | null | undefined }>(
     session: Session,
     ctx: GenericEndpointContext | null,
   ) => {
-    const cookie = ctx?.context.createAuthCookie(joinLinkCookie)
-    const joinToken = (cookie && ctx?.getCookie(cookie.name)) || ""
-    if (cookie && joinToken) ctx?.setCookie(cookie.name, "", { ...cookie.attributes, maxAge: 0 })
+    const joinToken = ctx ? await takeJoinToken(ctx) : ""
     if (session.activeOrganizationId) return { data: session }
     const organization = await DefaultOrganization.provision(input.database, session.userId, joinToken).catch(
       (error: unknown) => input.logFailure("Default organization provisioning failed", error, session.userId),
@@ -255,7 +262,10 @@ const refuseArchived =
     ctx: GenericEndpointContext | null,
   ) => {
     if (await input.accountDeletion.isArchived(session.userId)) {
-      throw new APIError("FORBIDDEN", { message: `This account is being deleted. Contact ${AccountDeletion.support}.` })
+      throw new APIError("FORBIDDEN", {
+        code: "ACCOUNT_BEING_DELETED",
+        message: `This account is being deleted. Contact ${AccountDeletion.support}.`,
+      })
     }
     return provisionOrganization(input)(session, ctx)
   }
