@@ -519,6 +519,58 @@ jobs:
           export BUNDLE_BUCKET
           bun packages/core/script/publish-device-programs.ts "$RUNNER_TEMP/device-programs"
 
+  # The relay as a Cloudflare worker, only when the server that runs uses one (DEVICE_RELAY=cloudflare). It reads the
+  # server's own settings, so the two cannot differ. The script does nothing when the same worker is live already: a
+  # deploy closes the line of each computer that is in use. So this job needs no entry in `changes`.
+  relay:
+    name: relay
+    needs: server
+    runs-on: ubuntu-latest
+    environment: v2-prod
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Deploy the worker
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          aws ecs wait services-stable --cluster "$DEPLOY" --services server
+          running=$(aws ecs describe-services --cluster "$DEPLOY" --services server --query 'services[0].taskDefinition' --output text)
+          server=$(aws ecs describe-task-definition --task-definition "$running" --query 'taskDefinition.containerDefinitions[0]' --output json)
+          setting() { jq -r --arg name "$1" '[.environment[] | select(.name == $name) | .value][0] // ""' <<<"$server"; }
+          if jq -e '[.secrets[]? | select(.name | startswith("DEVICE_RELAY"))] | length > 0' <<<"$server" >/dev/null; then
+            echo "::error title=Relay not deployed::DEVICE_RELAY and DEVICE_RELAY_URL belong in server_environment, where this job reads them, not in the server's secret"
+            exit 1
+          fi
+          if [ "$(setting DEVICE_RELAY)" != cloudflare ]; then
+            echo "::notice title=No relay deployed::The server does not use a relay on Cloudflare (DEVICE_RELAY)"
+            exit 0
+          fi
+          DEVICE_RELAY_URL=$(setting DEVICE_RELAY_URL)
+          REN_URL=$(setting REN_URL)
+          secret=$(aws secretsmanager get-secret-value --secret-id "$DEPLOY/deploy" --query SecretString --output text)
+          CLOUDFLARE_API_TOKEN=$(jq -r '.CLOUDFLARE_API_TOKEN // error("The deploy secret has no CLOUDFLARE_API_TOKEN")' <<<"$secret")
+          HAND_PUBLIC_KEYS=$(jq -r '.HAND_PUBLIC_KEYS // error("The deploy secret has no HAND_PUBLIC_KEYS")' <<<"$secret")
+          for value in "$CLOUDFLARE_API_TOKEN" "$HAND_PUBLIC_KEYS" "$CLOUDFLARE_ACCOUNT_ID" "$DEVICE_RELAY_URL"; do
+            echo "::add-mask::$value"
+          done
+          export CLOUDFLARE_API_TOKEN HAND_PUBLIC_KEYS DEVICE_RELAY_URL REN_URL
+          bun run --cwd packages/relay deploy:cloudflare
+
   app:
     name: app
     needs: changes
