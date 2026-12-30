@@ -13,6 +13,7 @@ import { AppCatalog } from "@ren/schema/app-catalog"
 import { App } from "@ren/schema/app"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
+import { SessionMessage } from "@ren/schema/session/message"
 import { Space } from "@ren/schema/space"
 import { Context, Effect, Fiber, Layer, Option, Ref, Schedule, Schema, Struct, Tracer } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
@@ -320,8 +321,11 @@ const open = Effect.fnUntraced(function* (
     directory,
     requests,
     scheduler,
-    runPullJob: Jobs.pull.pipe(Effect.provide(services)),
-    startPullJob: scheduler.job("pull", Jobs.pull.pipe(Effect.provide(services))),
+    runPullJob: Jobs.pull.pipe(Effect.provideService(Scheduler.Service, scheduler), Effect.provide(services)),
+    startPullJob: scheduler.job(
+      "pull",
+      Jobs.pull.pipe(Effect.provideService(Scheduler.Service, scheduler), Effect.provide(services)),
+    ),
     writes,
     resets,
     activity,
@@ -387,7 +391,14 @@ it.live("a pull names the catalog the brain got, and a reply without one keeps i
     yield* opened.reload.pull
     opened.answer()
     yield* opened.reload.pull
-    const request = { version: "test", keyIds: expect.any(Array), sessions: [], roots: [], chatsNeeded: [] }
+    const request = {
+      version: "test",
+      keyIds: expect.any(Array),
+      sessions: [],
+      roots: [],
+      chatsNeeded: [],
+      features: ["notes"],
+    }
     expect(opened.requests).toEqual([request, { ...request, appsFingerprint: catalog.fingerprint }])
     expect(yield* opened.saved).toEqual(catalog)
   }),
@@ -697,6 +708,27 @@ it.live(
         { kept: 0, asked: 0 },
       ])
     }),
+)
+
+it.live("a pull asks for notes and keeps the ones that wait now, also for a chat that the brain does not hold", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const note = {
+      sessionId: Session.ID.create(),
+      id: SessionMessage.ID.create(),
+      text: "Check first.",
+      description: "Ren replaced the device",
+      note: { type: "aNewerNote" },
+      continues: true,
+    }
+    opened.answer(undefined, { notes: [note] })
+    yield* opened.reload.pull
+    expect(opened.requests.at(-1)?.features).toEqual(["notes"])
+    expect(yield* Ref.get(opened.activity.notes)).toEqual([note])
+    opened.answer(undefined, {})
+    yield* opened.reload.pull
+    expect(yield* Ref.get(opened.activity.notes)).toEqual([])
+  }),
 )
 
 it.live("a chat that could not get its settings gets them at the next pull, also when that pull changes nothing", () =>

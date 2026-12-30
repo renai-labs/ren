@@ -63,6 +63,7 @@ import { LostJob } from "./lost-job.js"
 import { OpenCodeServer } from "./server.js"
 import { InstructionEntries } from "./instruction-entries.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
+import { SessionNote } from "@ren/schema/session-note"
 import { SessionSettings } from "./session-settings.js"
 import type { HarnessConfig } from "../config.js"
 
@@ -436,6 +437,19 @@ const sendInitial = (
     Effect.asVoid,
   )
 
+// oxlint-disable-next-line ren/no-comments -- Promotion moves input from the inbox to the history, so look in that order.
+const hasInput = Effect.fnUntraced(function* (
+  server: OpenCodeServer.Instance,
+  sessionID: Session.ID,
+  messageID: SessionMessage.ID,
+) {
+  const inbox = yield* server.sessions.inboxWithRefs(sessionID).pipe(Effect.orDie)
+  return (
+    inbox.some((item) => item.id === messageID) ||
+    Boolean(yield* server.sessions.messageWithRefs({ sessionID, messageID }))
+  )
+})
+
 const attach = (
   server: Pick<OpenCodeServer.Instance, "activate" | "chats">,
   input: Pick<SendInput, "sessionId" | "prompt">,
@@ -668,7 +682,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         const current = (yield* chats).find((each) => each.id === chat)
         if (!current && Option.isSome(settings))
           return yield* new SyncUnavailableError({ message: "This chat is no longer available." })
-        if (current?.archived && !options.restoring)
+        if (current?.archived && !options.restoring && !options.parksArchived)
           return yield* new SyncUnavailableError({ message: "This chat is archived. Unarchive it to send a message." })
         return yield* accept({ resume: !options.keepQueued && !current?.archived })
       }),
@@ -817,6 +831,30 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         ),
       ),
     transcript: {
+      addNote: (note, options) =>
+        mutations.withPermit(
+          Effect.gen(function* () {
+            const sessionID = Session.ID.make(note.sessionId)
+            const id = SessionMessage.ID.make(note.id)
+            if (yield* hasInput(server, sessionID, id)) return
+            yield* admit(
+              note.sessionId,
+              (mode) =>
+                client.session
+                  .synthetic({
+                    sessionID,
+                    id,
+                    text: note.text,
+                    description: note.description,
+                    metadata: { source: SessionNote.source, note: note.note },
+                    delivery: "steer",
+                    resume: note.continues && mode.resume,
+                  })
+                  .pipe(Effect.orDie),
+              { restoring: false, parksArchived: true, keepQueued: options.keepQueued },
+            )
+          }),
+        ),
       drop: (chat) =>
         mutations.withPermit(
           client.session.remove({ sessionID: Session.ID.make(chat) }).pipe(
@@ -836,14 +874,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             const sessionID = Session.ID.make(input.sessionId)
             if (Option.isSome(yield* findSession(client, sessionID))) {
               if (!input.initialMessage) return
-              const messageID = SessionMessage.ID.make(input.initialMessage.messageId)
-              // oxlint-disable-next-line ren/no-comments -- Promotion moves input from inbox to history. Check in that order before preparing attachments again.
-              const inbox = yield* server.sessions.inboxWithRefs(sessionID).pipe(Effect.orDie)
-              if (
-                inbox.some((item) => item.id === messageID) ||
-                (yield* server.sessions.messageWithRefs({ sessionID, messageID }))
-              )
-                return
+              if (yield* hasInput(server, sessionID, SessionMessage.ID.make(input.initialMessage.messageId))) return
               lastApplied.chats.delete(input.sessionId)
               yield* configure({})
               // oxlint-disable-next-line ren/no-comments -- A stop may have started the incomplete restore. Repair the inbox without starting a turn or resetting local session settings.

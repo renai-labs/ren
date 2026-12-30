@@ -5,6 +5,7 @@ import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Plugin } from "@opencode/plugin/effect"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { BrainApi } from "@ren/brain-api/brain-api"
+import type { PullNote } from "@ren/brain-api/ren-api"
 import { ChatApi } from "@ren/protocol/chat"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import { Models } from "@ren/schema/models"
@@ -37,6 +38,7 @@ import { DurableObjectScheduler } from "../../src/durable-object/scheduler.js"
 import { Jobs } from "../../src/jobs.js"
 import { Reconcile } from "../../src/reconcile.js"
 import { Restore } from "../../src/restore.js"
+import { Scheduler } from "../../src/scheduler.js"
 import { Sync } from "../../src/sync.js"
 import { ModelsTest } from "./models.js"
 import { OpenCodeDriver } from "./opencode-driver.js"
@@ -298,6 +300,13 @@ export const make = Effect.fnUntraced(function* (
     pulls: SubscriptionRef.get(pulls),
     onPull: (work: Effect.Effect<void>) => Ref.set(onPull, work),
     settings,
+    keepNotes: (notes: ReadonlyArray<PullNote>) => Ref.set(Context.get(brain, Brain.Activity).notes, notes),
+    // oxlint-disable-next-line ren/no-comments -- What a pull that brings notes does.
+    offer: (notes: ReadonlyArray<PullNote>) =>
+      Ref.set(Context.get(brain, Brain.Activity).notes, notes).pipe(
+        Effect.andThen(Context.get(brain, Scheduler.Service).trigger("notes")),
+      ),
+    waitingNotes: Ref.get(Context.get(brain, Brain.Activity).notes),
     fence: Context.get(brain, Fence.Service),
     opened: Context.get(brain, Harness.Service),
     pulledAgain: (before: number) =>

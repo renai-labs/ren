@@ -2,7 +2,7 @@ export * as Scheduler from "./scheduler.js"
 
 import { Context, Duration, Effect, Schema } from "effect"
 
-export const Job = Schema.Literals(["save", "reconcile", "pull", "health"])
+export const Job = Schema.Literals(["save", "reconcile", "pull", "notes", "health"])
 export type Job = typeof Job.Type
 
 export const whenTriggered = "whenTriggered" as const
@@ -22,14 +22,14 @@ export const failedJobAgainMs = 30_000
 
 const jobLimit = Duration.minutes(5)
 
-const again = Duration.millis(failedJobAgainMs)
+export const failedAgain = Duration.millis(failedJobAgainMs)
 
 export const once = (name: Job, run: Effect.Effect<Next>): Effect.Effect<Next> =>
   run.pipe(
     Effect.timeoutOrElse({
       duration: jobLimit,
       orElse: () =>
-        Effect.logError(`The job ${name} did not end in ${Duration.format(jobLimit)}`).pipe(Effect.as(again)),
+        Effect.logError(`The job ${name} did not end in ${Duration.format(jobLimit)}`).pipe(Effect.as(failedAgain)),
     }),
-    Effect.catchDefect((defect) => Effect.logError(`The job ${name} failed`, defect).pipe(Effect.as(again))),
+    Effect.catchDefect((defect) => Effect.logError(`The job ${name} failed`, defect).pipe(Effect.as(failedAgain))),
   )
