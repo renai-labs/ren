@@ -35,6 +35,6 @@ export const warnOfOld = Effect.gen(function* () {
   const found = yield* old
   if (Option.isSome(found) && Option.isNone(yield* Config.option(Config.String("MACHINE_PROVIDERS"))))
     yield* Effect.logWarning(
-      `SANDBOX_PROVIDER is the old name of a setting. Set MACHINE_PROVIDERS=${ofOld[found.value].join(",")} instead.`,
+      `Set MACHINE_PROVIDERS=${ofOld[found.value].join(",")}: SANDBOX_PROVIDER is its old name. Keep SANDBOX_PROVIDER and ENVIRONMENT_KEYS too while you may go back to an older Ren, which reads only those.`,
     )
 })
