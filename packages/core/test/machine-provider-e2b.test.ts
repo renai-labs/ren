@@ -223,9 +223,14 @@ describe("E2BSandbox with an egress", () => {
       if (!provider.bootError) return yield* Effect.die(new Error("No boot error reader"))
       expect(yield* provider.bootError(binding)).toEqual(Option.none())
       bootError.text = "starter\n"
-      expect(Option.getOrThrow(yield* provider.bootError(binding))).toContain("starter")
+      expect(Option.getOrThrow(yield* provider.bootError(binding))).toEqual({
+        reason: expect.stringContaining("starter"),
+        isRelease: true,
+      })
+      bootError.text = "variables\n"
+      expect(Option.getOrThrow(yield* provider.bootError(binding))).toMatchObject({ isRelease: false })
       bootError.text = "https://store.test/archive?signature=private"
-      expect(Option.getOrThrow(yield* provider.bootError(binding))).not.toContain("private")
+      expect(Option.getOrThrow(yield* provider.bootError(binding)).reason).not.toContain("private")
       bootError.text = ""
     }),
   )
