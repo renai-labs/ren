@@ -86,5 +86,19 @@ export const DevicePairingStartGroup = HttpApiGroup.make("devicePairingStart")
       }),
     ),
   )
+  .add(
+    HttpApiEndpoint.get("devicePairingStart.program", "/device-program", {
+      query: Schema.Struct({ os: Device.Os, arch: Device.Arch }),
+      success: Device.Program,
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "devicePairingStart.program",
+        summary: "Find the program for a computer",
+        description:
+          "Return the version that Ren wants now, a download link that works for an hour, and the SHA-256 that the computer checks before it starts the file. The computer asks at each connection and once an hour.",
+      }),
+    ),
+  )
   .annotate(Exposure, "internal")
   .annotateMerge(OpenApi.annotations({ title: "devicePairingStart" }))

@@ -64,6 +64,8 @@ export type DevicePairingID = string
 
 export type DeviceCode = string
 
+export type DeviceProgram = { version: string; url: string; sha256: string; sizeBytes: number; isRequired: boolean }
+
 export type SessionModel = { endpointId: string; modelId: string; variant?: string }
 
 export type ModelTypesModelRef = { providerId: string; modelId: string }
@@ -3397,6 +3399,13 @@ export type DevicePairingStartClaimInput = {
 }
 
 export type DevicePairingStartClaimOutput = DeviceClaimed
+
+export type DevicePairingStartProgramInput = {
+  readonly os: { readonly os: "macos" | "linux"; readonly arch: "arm64" | "x64" }["os"]
+  readonly arch: { readonly os: "macos" | "linux"; readonly arch: "arm64" | "x64" }["arch"]
+}
+
+export type DevicePairingStartProgramOutput = DeviceProgram
 
 export type SpaceSettingsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
 

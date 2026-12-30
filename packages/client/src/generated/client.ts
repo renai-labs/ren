@@ -85,6 +85,8 @@ import type {
   DevicePairingStartStartOutput,
   DevicePairingStartClaimInput,
   DevicePairingStartClaimOutput,
+  DevicePairingStartProgramInput,
+  DevicePairingStartProgramOutput,
   SpaceSettingsGetInput,
   SpaceSettingsGetOutput,
   SpaceSettingsUpdateInput,
@@ -1093,6 +1095,18 @@ export function make(options: ClientOptions) {
             body: { secret: input["secret"] },
             successStatus: 200,
             declaredStatuses: [404, 429],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      program: (input: DevicePairingStartProgramInput, requestOptions?: RequestOptions) =>
+        request<DevicePairingStartProgramOutput>(
+          {
+            method: "GET",
+            path: `/device-program`,
+            query: { os: input["os"], arch: input["arch"] },
+            successStatus: 200,
+            declaredStatuses: [404],
             empty: false,
           },
           requestOptions,

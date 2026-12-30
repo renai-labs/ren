@@ -99,6 +99,13 @@ export const storage = Effect.gen(function* () {
   return Option.some({ bucket: config.bucket.value, s3 })
 })
 
+export const linkOf = (storage: { readonly bucket: string; readonly s3: S3Client }, key: string) =>
+  Effect.promise(() =>
+    getSignedUrl(storage.s3, new GetObjectCommand({ Bucket: storage.bucket, Key: `${folder}${key}` }), {
+      expiresIn: Duration.toSeconds(linkLifetime),
+    }),
+  )
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -112,12 +119,7 @@ export const layer = Layer.effect(
       })
     const bucket = found.value.bucket
     const s3 = found.value.s3
-    const linkOf = (key: string) =>
-      Effect.promise(() =>
-        getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: `${folder}${key}` }), {
-          expiresIn: Duration.toSeconds(linkLifetime),
-        }),
-      )
+    const link = (key: string) => linkOf(found.value, key)
     const read = (format: "current" | "legacy") =>
       Effect.tryPromise({
         try: (abortSignal) =>
@@ -153,7 +155,7 @@ export const layer = Layer.effect(
       legacy: read("legacy"),
       downloads: Effect.fn("Bundles.downloads")(function* (bundles: ReadonlyArray<Bundle.Info>) {
         return yield* Effect.forEach(bundles, (bundle) =>
-          Effect.map(linkOf(Bundle.keyOf(bundle)), (url) => ({
+          Effect.map(link(Bundle.keyOf(bundle)), (url) => ({
             kind: bundle.kind,
             version: bundle.version,
             sha256: bundle.sha256,
@@ -162,7 +164,7 @@ export const layer = Layer.effect(
           })),
         )
       }),
-      host: Option.some(new URL(yield* linkOf(Bundle.manifestKey)).hostname),
+      host: Option.some(new URL(yield* link(Bundle.manifestKey)).hostname),
     })
   }),
 )
