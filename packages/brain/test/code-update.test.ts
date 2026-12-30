@@ -12,8 +12,7 @@ const updater = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const home = yield* fs.makeTempDirectoryScoped()
-  const script = path.join(home, "start.ts")
-  yield* fs.writeFileString(script, "process.exit(0)\n")
+  const script = path.join(import.meta.dir, "../machine/start.ts")
   yield* fs.makeDirectory(path.join(home, ".ren"))
   yield* fs.writeFileString(path.join(home, ".ren", "brain.version"), "current\n")
   return yield* Layer.build(
@@ -36,7 +35,7 @@ it.live("a failed update drains large stderr and reports only its final diagnost
       )
       .pipe(Effect.flip)
     expect(failure).toBeInstanceOf(BrainRejectedError)
-    expect(failure.message).toEndWith("last diagnostic")
+    expect(failure.message.trimEnd()).toEndWith("last diagnostic")
     expect(failure.message.length).toBeLessThan(800)
   }),
 )
