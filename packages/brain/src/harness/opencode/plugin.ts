@@ -57,6 +57,7 @@ import { OpenCodeMcp } from "./mcp.js"
 import type { GitSources } from "../../git-sources.js"
 import { OpenCodeCopies } from "./copies.js"
 import { OpenCodeDevice } from "./device.js"
+import { OpenCodeDeviceDrives } from "./device-drives.js"
 import { OpenCodeHandTools } from "./hand-tools.js"
 import { OpenCodeReferences } from "./references.js"
 import { OpenCodeSkills } from "./skills.js"
@@ -635,6 +636,14 @@ export const make = (
             drives: () => Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.drives,
           })
           copySources.push(references.items)
+          const deviceDrives = yield* OpenCodeDeviceDrives.make({
+            context,
+            hand: hasWorkspace
+              ? Option.map(connections, (found) => ({ connections: found, sessionId: Session.ID.make(sessionId) }))
+              : Option.none(),
+            folder,
+            drives: () => Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.deviceDrives,
+          })
           const spaceDrive = `${Hand.sharedDirectoryOf({ directory: folder })}/${Drives.root}/space`
           const onSpaceDrive = <A>(use: (client: HandClient.Client) => Effect.Effect<A, DriveFiles.Refused>) =>
             Effect.gen(function* () {
@@ -656,9 +665,11 @@ export const make = (
                 Effect.scoped,
               )
             })
+          const attachedAt = (file: { readonly path: string; readonly name: string }) =>
+            deviceDrives.isHere() ? deviceDrives.attachedAt(file) : `${spaceDrive}/${file.path}`
           yield* tool.transform((editor) => {
-            if (!hasWorkspace || Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.drives?.type !== "mounts")
-              return
+            const isMounted = Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.drives?.type === "mounts"
+            if (!hasWorkspace || (!isMounted && !deviceDrives.isHere())) return
             editor.add({
               name: SessionMessage.showFileTool,
               description:
@@ -669,8 +680,9 @@ export const make = (
               output: SessionMessage.DriveFile,
               options: { codemode: false },
               execute: (args) =>
-                onSpaceDrive((client) =>
-                  DriveFiles.show(client, spaceDrive, sessionId, resolve(folder, args.path)),
+                (deviceDrives.isHere()
+                  ? deviceDrives.show(resolve(folder, args.path))
+                  : onSpaceDrive((client) => DriveFiles.show(client, spaceDrive, sessionId, resolve(folder, args.path)))
                 ).pipe(
                   Effect.map((file) => ({ output: file, metadata: { file } })),
                   Effect.mapError((error) => new Tool.Error({ message: error.message })),
@@ -686,7 +698,7 @@ export const make = (
                 if (!attached?.files.length) return message
                 return Message.make({
                   ...Struct.omit(message, ["content"]),
-                  content: [...message.content, TextPart.make(`\n\n${DriveFiles.note(spaceDrive, attached.files)}`)],
+                  content: [...message.content, TextPart.make(`\n\n${DriveFiles.note(attachedAt, attached.files)}`)],
                 })
               })
             }),
@@ -785,14 +797,16 @@ export const make = (
             }),
           )
           turns.ended.push((sessionID) => Effect.flatMap(Ref.get(shared.turnEnded), (ended) => ended(sessionID)))
+          turns.ended.push(() => deviceDrives.turnEnded)
           const instance: Instance = {
             reload: Effect.all([context.agent.reload(), references.refresh, tool.reload()], { discard: true }),
             session: context.session,
             installed,
             attach: (files) =>
-              onSpaceDrive((client) => DriveFiles.attach(client, spaceDrive, files)).pipe(
-                Effect.mapError((error) => new Harness.Rejected({ message: error.message })),
-              ),
+              (deviceDrives.isHere()
+                ? deviceDrives.attach(files)
+                : onSpaceDrive((client) => DriveFiles.attach(client, spaceDrive, files))
+              ).pipe(Effect.mapError((error) => new Harness.Rejected({ message: error.message }))),
           }
           yield* Ref.update(shared.instances, (all) => new Map([...all, [sessionId, instance]]))
           yield* Effect.addFinalizer(() =>
