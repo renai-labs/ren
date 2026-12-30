@@ -110,7 +110,8 @@ resource "aws_wafv2_web_acl" "load_balancer" {
         # Every brain reaches Ren from the egress's one address, so a per-address limit would cap all
         # brains together. Its requests carry the brain's own token; the limit skips them: model
         # requests, the Ren API (/host/), the MCP servers for brains (/mcp), and requests that the
-        # rate-limit-exempt rule labels.
+        # rate-limit-exempt rule labels. The relay on Cloudflare also reports every computer from a few
+        # addresses (/device/presence), all of them at once after it restarts. Each report carries its own token.
         scope_down_statement {
           not_statement {
             statement {
@@ -152,6 +153,22 @@ resource "aws_wafv2_web_acl" "load_balancer" {
                 statement {
                   byte_match_statement {
                     search_string         = "/mcp"
+                    positional_constraint = "EXACTLY"
+
+                    field_to_match {
+                      uri_path {}
+                    }
+
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+
+                statement {
+                  byte_match_statement {
+                    search_string         = "/device/presence"
                     positional_constraint = "EXACTLY"
 
                     field_to_match {
