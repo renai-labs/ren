@@ -856,9 +856,11 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
   }
 
-  const workArrived = (owned: Owned<Id>) =>
-    transition(owned, (state, at) =>
-      MachineState.next(state, { _tag: "WorkArrived", generation: state.generation, at }),
+  const workArrived = (row: R) =>
+    transition(row, (state, at) =>
+      state.phase === row.phase && state.stopping === row.stopping
+        ? MachineState.next(state, { _tag: "WorkArrived", generation: state.generation, at })
+        : { state, actions: [] },
     )
 
   const advance = Effect.fn(`${name}.step`)(function* (id: Id, epoch: number) {
