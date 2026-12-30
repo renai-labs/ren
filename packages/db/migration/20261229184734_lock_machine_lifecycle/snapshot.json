@@ -1,7 +1,7 @@
 {
-  "id": "aa72e4b0-d5b7-44ae-9b05-13f5b2713895",
+  "id": "76cfd50c-7320-4aa7-8060-7c805c2404f7",
   "prevIds": [
-    "705fed6e-abd4-4e45-9976-b44c41407575"
+    "17a524ff-7fe9-454e-bd01-8e8d0615d60c"
   ],
   "version": "8",
   "dialect": "postgres",
@@ -6130,71 +6130,6 @@
       "generated": null,
       "identity": null,
       "name": "network_hosts",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "machine"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "stopping",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "machine"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "stopping_since",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "machine"
-    },
-    {
-      "type": "boolean",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "false",
-      "generated": null,
-      "identity": null,
-      "name": "keeps_work",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "machine"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "retired_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "machine"
-    },
-    {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'[]'",
-      "generated": null,
-      "identity": null,
-      "name": "refusals",
       "entityType": "columns",
       "schema": "public",
       "table": "machine"

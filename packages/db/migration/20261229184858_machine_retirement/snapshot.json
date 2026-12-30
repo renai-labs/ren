@@ -1,10 +1,10 @@
 {
+  "id": "45faa21b-70db-4481-810c-8572d2f28670",
+  "prevIds": [
+    "97ed6106-d2ec-4229-bde3-dbff82e33525"
+  ],
   "version": "8",
   "dialect": "postgres",
-  "id": "705fed6e-abd4-4e45-9976-b44c41407575",
-  "prevIds": [
-    "17a524ff-7fe9-454e-bd01-8e8d0615d60c"
-  ],
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -6000,6 +6000,19 @@
       "generated": null,
       "identity": null,
       "name": "phase_since",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "machine"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "name": "attempt",
       "entityType": "columns",
       "schema": "public",
       "table": "machine"

@@ -13,6 +13,66 @@ const tables = Object.values(Database.Schema).flatMap((value) => (is(value, PgTa
 
 const seed = [ServerRequests.seed, ServerRequests.reset].flatMap((text) => text.split(";"))
 
+test("a save can finish while a login writer holds up the machine migration", async () => {
+  await Migration.before(["lock_machine_lifecycle", "machine_retirement"], (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const held = yield* Latch.make()
+      const release = yield* Latch.make()
+      const writer = sql.withTransaction(
+        sql`lock table credential_caller in row exclusive mode`.pipe(
+          Effect.andThen(held.open),
+          Effect.andThen(release.await),
+        ),
+      )
+      const save = held.await.pipe(
+        Effect.andThen(
+          sql<{ waiting: string }>`select wait_event as waiting from pg_stat_activity
+      where datname=current_database() and pid <> pg_backend_pid() and state='active' and (wait_event_type='Lock' or wait_event='PgSleep')`.pipe(
+            Effect.repeat({ until: (rows) => rows.length > 0 }),
+          ),
+        ),
+        Effect.tap(() =>
+          sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`lock table machine in row share mode nowait`
+              yield* sql`select b.id from brain b join machine m on m.id = b.machine_id for share`
+              yield* sql`select id from agent_session for update`
+            }),
+          ),
+        ),
+        Effect.ensuring(release.open),
+      )
+      const result = yield* Effect.all([writer, held.await.pipe(Effect.andThen(run)), save], { concurrency: 3 })
+      expect(result[2]).toEqual([{ waiting: "PgSleep" }])
+    }),
+  )
+}, 20_000)
+
+test("an older login writer cannot upsert after the machine changed generation or was deleted", async () => {
+  await Migration.before(["lock_machine_lifecycle", "machine_retirement"], (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`insert into organization (id,name,slug,created_at) values ('org_1','A','a',now())`
+      yield* sql`insert into machine(id,kind,organization_id,old_id) values ('mch_h','hand','org_1','env_h')`
+      const issue = (
+        generation: number,
+      ) => sql`insert into credential_caller(workload_kind,workload_id,organization_id,generation,proof_kind)
+      values ('hand','env_h','org_1',${generation},'ProxyLogin') on conflict (workload_kind,workload_id,generation)
+      do update set revoked_at = null returning generation`
+      yield* issue(1)
+      yield* run
+      expect(yield* issue(2)).toEqual([])
+      yield* sql`update machine set generation=2 where id='mch_h'`
+      expect(yield* issue(1)).toEqual([])
+      expect(yield* issue(2)).toEqual([{ generation: 2 }])
+      yield* sql`delete from machine where id='mch_h'`
+      expect(yield* issue(2)).toEqual([])
+      expect(yield* sql`select generation from credential_caller where revoked_at is null`).toEqual([])
+    }),
+  )
+}, 20_000)
+
 // oxlint-disable-next-line ren/no-comments -- A migration that is written by hand can leave a table or a column that the code does not know, or drop one that it still uses.
 test("the migrated database has the tables and columns of the schema, and no others", async () => {
   const found = await Effect.flatMap(
