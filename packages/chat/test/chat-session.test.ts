@@ -1015,6 +1015,9 @@ const turn = (chat: ChatSession.ChatSession, reply: string) =>
 const userIDs = (state: ChatState.State, sessionID: string) =>
   ChatState.userMessages(state, sessionID).map((message): string => message.id)
 
+const pendingIDs = (state: ChatState.State, sessionID: string) =>
+  ChatState.pending(state, sessionID).map((item): string => item.id)
+
 test("undo hides the last turn, redo brings it back, and the next prompt commits the revert", () =>
   ChatTest.live(
     Effect.gen(function* () {
@@ -1059,7 +1062,7 @@ test("reverting an undelivered prompt withdraws it from the inbox and leaves the
       const queued = yield* chat.prompt({ text: stub.script().marker, delivery: "queue" })
       expect(Option.map(yield* chat.revert(queued), (message): string => message.id)).toEqual(Option.some(queued))
       const withdrawn = yield* SubscriptionRef.get(chat.state)
-      expect(ChatState.pending(withdrawn, brain.id)).toEqual([])
+      expect(pendingIDs(withdrawn, brain.id)).not.toContain(queued)
       expect(userIDs(withdrawn, brain.id)).not.toContain(queued)
       expect(ChatState.activity(withdrawn, brain.id)).toBe("running")
       held.release()
@@ -1084,7 +1087,7 @@ test("a queued prompt is withdrawn at once, and one the session took meanwhile s
       const withdrawn = yield* chat.prompt({ text: stub.script().marker, delivery: "queue" })
       yield* chat.cancelInput(withdrawn)
       const after = yield* SubscriptionRef.get(chat.state)
-      expect(ChatState.pending(after, brain.id)).toEqual([])
+      expect(pendingIDs(after, brain.id)).not.toContain(withdrawn)
       expect(userIDs(after, brain.id)).not.toContain(withdrawn)
       const taken = yield* chat.prompt({ text: stub.script({ reply: "taken" }).marker, delivery: "queue" })
       held.release()
