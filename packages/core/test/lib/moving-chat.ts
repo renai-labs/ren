@@ -108,6 +108,13 @@ interface Options {
   readonly firstExecutor?: typeof Executor.layer
   // oxlint-disable-next-line ren/no-comments -- The chat begins on the person's own computer.
   readonly isOnLaptop?: boolean
+  // oxlint-disable-next-line ren/no-comments -- No brain asked for the first machine yet, so the chat has no folder there.
+  readonly isUnused?: boolean
+}
+
+const startsOn = (options: Options) => {
+  if (options.isColocated) return "own"
+  return options.isOnLaptop ? "laptop" : "first"
 }
 
 export const makeWith = Effect.fnUntraced(function* (options: Options) {
@@ -130,7 +137,8 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
           const known = served.get(machineId)
           if (known) return { url: known }
           const context = yield* Layer.build(
-            TestHand.layer({ machineId, workspace, generation: 1, ...(executor && { executor }) }),
+            // oxlint-disable-next-line ren/no-comments -- It takes the calls for each generation, because a machine that Ren replaces is the same executor here.
+            TestHand.layer({ machineId, workspace, ...(executor && { executor }) }),
           ).pipe(Scope.provide(scope), Effect.orDie)
           const url = yield* TestHand.url.pipe(Effect.provide(context))
           const address = yield* open(() => Promise.resolve(url)).pipe(Scope.provide(scope))
@@ -261,7 +269,14 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
           of: () =>
             Effect.succeed({
               env: {
-                variables: { PLAIN: "a-plain-value" },
+                variables: {
+                  PLAIN: "a-plain-value",
+                  GIT_CONFIG_COUNT: "2",
+                  GIT_CONFIG_KEY_0: `url.file://${root}/remotes/.insteadOf`,
+                  GIT_CONFIG_VALUE_0: "https://git.test/",
+                  GIT_CONFIG_KEY_1: "protocol.file.allow",
+                  GIT_CONFIG_VALUE_1: "always",
+                },
                 delivered: { DELIVERED: "a-delivered-value" },
                 placeholders: { STRIPE_KEY: Credential.placeholder("STRIPE_KEY") },
               },
@@ -314,8 +329,28 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
   else if (options.isOnLaptop) yield* Seed.onDevice(session.sessionId, laptopMachine)
   else yield* Seed.bind(session, templates.first)
   const access = withRen(Hands.Service.use((hands) => hands.access(session, own, { features: [Feature.delivered] })))
-  const start = yield* access
+  if (!options.isUnused) yield* access
   yield* (yield* brain).start()
+
+  // oxlint-disable-next-line ren/no-comments -- git.test stands for GitHub. Ren's access opens it by https, and only the login of the laptop's owner by SSH.
+  const remotes = join(root, "remotes")
+  yield* Effect.promise(() =>
+    Bun.write(join(root, "laptop.home/.gitconfig"), `[url "file://${remotes}/"]\n\tinsteadOf = git@git.test:\n`),
+  )
+  const git = async (directory: string, ...args: ReadonlyArray<string>) => {
+    const child = Bun.spawn(["git", "-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
+      cwd: directory,
+      env: { PATH: process.env.PATH, HOME: join(root, "laptop.home"), GIT_CONFIG_NOSYSTEM: "1" },
+      stderr: "pipe",
+    })
+    const [text, problem, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    if (exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${problem}`)
+    return text
+  }
 
   const row = Effect.map(
     database.db
@@ -344,7 +379,23 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     seen,
     door,
     access,
-    folder: start.directory,
+    folder: join(root, startsOn(options), session.sessionId),
+    git,
+    // oxlint-disable-next-line ren/no-comments -- A worktree of the owner's own clone in the chat's folder, with a file that is on no remote.
+    makeWorktree: async (address: string) => {
+      const own = join(root, "projects/app")
+      const chatFolder = join(root, "laptop", session.sessionId)
+      await mkdir(join(remotes, "app.git"), { recursive: true })
+      await mkdir(join(root, "projects"), { recursive: true })
+      await mkdir(chatFolder, { recursive: true })
+      await git(join(remotes, "app.git"), "init", "--quiet", "--bare", "--initial-branch=main")
+      await git(join(root, "projects"), "clone", "--quiet", address, own)
+      await git(own, "commit", "--quiet", "--allow-empty", "--message", "first")
+      await git(own, "push", "--quiet", "origin", "HEAD:main")
+      await git(own, "fetch", "--quiet")
+      await git(own, "worktree", "add", "--quiet", "-b", "work", join(chatFolder, "app"))
+      await Bun.write(join(chatFolder, "app/new.txt"), "unpushed\n")
+    },
     laptop: {
       ...laptop,
       // oxlint-disable-next-line ren/no-comments -- It sleeps from this call on: this one is lost on the way, and Ren hears that the line closed. `backAfter`: the line was only away for a moment.
@@ -372,6 +423,14 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         .where(eq(Database.Schema.device_space.device_id, laptop.id)),
     },
     sent: door.sent,
+    // oxlint-disable-next-line ren/no-comments -- Ren replaces the second machine: it is empty, and its generation is one more.
+    replaceSecond: Effect.gen(function* () {
+      yield* Effect.promise(() => rm(join(root, "second", session.sessionId), { recursive: true, force: true }))
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ generation: sql`${Database.Schema.machine.generation} + 1` })
+        .where(eq(Database.Schema.machine.template_id, templates.second))
+    }),
     left: Effect.map(
       database.db
         .select({
@@ -463,6 +522,16 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         pass: Effect.sync(() => released.resolve((pass) => pass())),
         fail: (status = 422) => Effect.sync(() => released.resolve(() => Promise.resolve(refused(status)))),
         // oxlint-disable-next-line ren/no-comments -- The other side does it, and its answer is lost.
+        // oxlint-disable-next-line ren/no-comments -- The other side did it, and `next` happens before Ren reads the answer.
+        passThen: (next: Effect.Effect<void>) =>
+          Effect.sync(() =>
+            released.resolve(async (pass) => {
+              const answer = await pass()
+              const body = await answer.text()
+              await Effect.runPromise(next)
+              return new Response(body, { status: answer.status, headers: { "content-type": "application/x-ndjson" } })
+            }),
+          ),
         loseAnswer: Effect.sync(() => released.resolve((pass) => pass().then(() => refused(422)))),
       }
     },

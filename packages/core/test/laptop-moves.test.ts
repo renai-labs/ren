@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { testEffect } from "@ren/executor/testing"
 import { Effect } from "effect"
-import { appendFile, mkdir, readdir, readFile } from "node:fs/promises"
+import { appendFile, mkdir, readdir, readFile, rename } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { MovingChat } from "./lib/moving-chat.js"
 
@@ -178,6 +178,92 @@ describe("a chat that moves from or to a person's own computer", () => {
         }),
       limit,
     )
+
+  it.live(
+    "a person's folder that a failed move renamed is still named by the next one, and not Ren's own copy",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({ isOnLaptop: true })
+        const folder = chat.folderOn("laptop")
+        yield* turn.goOn
+        yield* chat.move("second")
+        expect(yield* chat.settled).toBeUndefined()
+        yield* turn.next
+        yield* chat.ended
+        yield* write(join(folder, "only-here.txt"), "kept\n")
+        // oxlint-disable-next-line ren/no-comments -- The first move unpacked twice: in its own step and right before its switch.
+        const unpacking = chat.stopAt("unpack", 3)
+        yield* chat.move("laptop")
+        yield* unpacking.entered
+        yield* unpacking.loseAnswer
+        expect(yield* chat.settled).toMatchObject({ step: "unpack" })
+        yield* chat.move("laptop")
+        expect(yield* chat.settled).toBeUndefined()
+        const left = (yield* chat.left).filter((each) => each.device).map((each) => each.folder ?? "")
+        expect(left).toHaveLength(1)
+        expect(yield* read(join(left[0] ?? "", "only-here.txt"))).toBe("kept\n")
+        const messages = yield* Effect.flatMap(chat.brain, (brain) =>
+          brain.chat.session["session.inbox.list"]({ params: { sessionID: brain.id } }),
+        )
+        expect(JSON.stringify(messages)).toContain(left[0] ?? "no folder")
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat whose folder on the laptop is gone does not move as if it had no work",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* MovingChat.makeWith({ isOnLaptop: true })
+        yield* write(join(chat.folder, "work.txt"), "unpushed\n")
+        yield* Effect.promise(() => rename(chat.folder, `${chat.folder}-mine`))
+        const seen = yield* chat.preview.pipe(Effect.flip)
+        expect(seen).toMatchObject({ message: expect.stringContaining(chat.folder) })
+        yield* chat.move("second")
+        expect(yield* chat.settled).toMatchObject({ step: "check", failure: expect.stringContaining(chat.folder) })
+        expect(yield* chat.current).toMatchObject({ placement: "device" })
+        yield* chat.move("second", "leave")
+        expect(yield* chat.settled).toBeUndefined()
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that never used the laptop leaves it, though it has no folder there",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* MovingChat.makeWith({ isOnLaptop: true, isUnused: true })
+        yield* chat.move("second")
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.second })
+      }),
+    limit,
+  )
+
+  it.live(
+    "a worktree of a repository with an SSH address goes to a cloud device by https, and the laptop is asked for its own address again",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({ isOnLaptop: true })
+        const address = "git@git.test:app.git"
+        yield* Effect.promise(() => chat.makeWorktree(address))
+        yield* turn.goOn
+        yield* chat.move("second")
+        expect(yield* chat.settled).toBeUndefined()
+        const there = join(chat.folderOn("second"), "app")
+        expect(yield* read(join(there, "new.txt"))).toBe("unpushed\n")
+        expect(yield* Effect.promise(() => chat.git(there, "config", "remote.origin.url"))).toBe(
+          "https://git.test/app.git\n",
+        )
+        chat.sent.length = 0
+        yield* chat.move("laptop")
+        // oxlint-disable-next-line ren/no-comments -- Nobody here has the owner's key, so this download fails. What Ren asks for is what counts.
+        expect(yield* chat.settled).toMatchObject({ step: "prepare" })
+        const asked = chat.sent.filter((each) => each.call === "prepare").map((each) => each.body)
+        expect(asked.join()).toContain(`"url":"${address}"`)
+      }),
+    limit,
+  )
 
   it.live(
     "case 16: the laptop falls asleep right after the switch to it: the move is done",

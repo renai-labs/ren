@@ -120,6 +120,11 @@ export interface Reached {
   readonly egress: boolean
   // oxlint-disable-next-line ren/no-comments -- False on a person's own computer: no key of Ren goes there.
   readonly canGetKeys: boolean
+  // oxlint-disable-next-line ren/no-comments -- The chat ran something there, so its folder must be there. Only known for a person's own computer.
+  readonly mustExist: boolean
+  // oxlint-disable-next-line ren/no-comments -- Which build of which machine answers. The files of a chat are gone with a generation.
+  readonly machineId: Machine.ID
+  readonly generation: number
 }
 
 // oxlint-disable-next-line ren/no-comments -- A machine of a template, the brain's own machine, or a person's own computer.
@@ -1296,15 +1301,30 @@ export const layer = Layer.effect(
           )
           .for("share")
           .pipe(Effect.flatMap((rows) => (rows.length > 0 ? Effect.void : Effect.fail(refused))))
+      const signed = yield* signToken(
+        subject,
+        device.machineId,
+        { hasOldId: false, generation: device.generation },
+        stillAllowed,
+      )
+      // oxlint-disable-next-line ren/no-comments -- From here on the chat has a folder there. Until then the row names none, so a chat that ran nothing on the computer has nothing to move.
+      if (!device.folder)
+        yield* database.db
+          .update(sessions)
+          .set({ folder })
+          .where(
+            and(
+              eq(sessions.session_id, subject.sessionId),
+              current,
+              eq(sessions.device_id, device.deviceId),
+              isNull(sessions.folder),
+            ),
+          )
+          .pipe(Effect.orDie)
       return {
         directory: folder,
         url: new URL(device.url),
-        ...(yield* signToken(
-          subject,
-          device.machineId,
-          { hasOldId: false, generation: device.generation },
-          stillAllowed,
-        )),
+        ...signed,
         generation: device.generation,
         egress: false,
         sharedDirectory: Hand.sharedDirectoryOf({ directory: folder }),
@@ -1465,6 +1485,7 @@ export const layer = Layer.effect(
         target: { hasOldId: false, generation: row.generation, url: row.url, egress: false },
         folder,
         canGetKeys: false,
+        mustExist: Boolean(row.folder),
       }
     })
 
@@ -1475,7 +1496,7 @@ export const layer = Layer.effect(
         return yield* new NotFound({ reason: "typeRemoved", message: `The machine ${machineId} is gone.` })
       const target = yield* ready(machineId)
       yield* refuseRetired(target)
-      return { machineId, target, folder: directoryOf(provider.value, sessionId), canGetKeys: true }
+      return { machineId, target, folder: directoryOf(provider.value, sessionId), canGetKeys: true, mustExist: false }
     })
 
     const locate = (sessionId: Session.ID, place: Place) => {
@@ -1486,6 +1507,7 @@ export const layer = Layer.effect(
         target: { ...place.own, url: place.own.renUrl },
         folder: handDirectory(place.own, sessionId),
         canGetKeys: true,
+        mustExist: false,
       })
     }
 
@@ -1498,7 +1520,15 @@ export const layer = Layer.effect(
         url: new URL(found.target.url),
         token: callToken(chat.brainId, found.machineId, found.target),
       }).pipe(Effect.provideService(HttpClient.HttpClient, http))
-      return { client, folder: found.folder, egress: found.target.egress, canGetKeys: found.canGetKeys }
+      return {
+        client,
+        folder: found.folder,
+        egress: found.target.egress,
+        canGetKeys: found.canGetKeys,
+        mustExist: found.mustExist,
+        machineId: found.machineId,
+        generation: found.target.generation,
+      }
     })
 
     const remoteHandOf = (
