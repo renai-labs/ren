@@ -126,7 +126,7 @@ describe("seeded machine lifecycle runs on the local provider", () => {
           const row = await runs.row(brainId)
           if (!row.binding) return
           state.kills += 1
-          Bun.spawnSync(["kill", "-KILL", `-${BrainRuns.pidOf(row.binding)}`])
+          Bun.spawnSync(["pkill", "-KILL", "-g", String(BrainRuns.pidOf(row.binding))])
         },
         freeze: async () => {
           const row = await runs.row(brainId)
