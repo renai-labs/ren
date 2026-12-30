@@ -100,7 +100,7 @@ export const open = Effect.fnUntraced(function* (
   )
   const harness = yield* OpenCodeHarness.make(host, endpoints, Option.some(settings))
   const directory = place.directoryOf(sessionId)
-  const accessOf = (generation: number) =>
+  const accessOf = (generation: number, directory = place.directoryOf(sessionId)) =>
     TestHand.access({
       url: String(place.url),
       machineId: place.machineId,
@@ -150,6 +150,7 @@ export const open = Effect.fnUntraced(function* (
     transcript: harness.chat.messages(sessionId, {}).pipe(Effect.orDie),
     tool: (name: string, input: unknown) => turn(stub.script({ tool: { name, input } })),
     replace: (generation: number) => Effect.flatMap(accessOf(generation), (access) => memory.set(sessionId, access)),
+    moveTo: (folder: string) => Effect.flatMap(accessOf(2, folder), (access) => memory.set(sessionId, access)),
     forget: memory.remove(sessionId),
     restore: harness.transcript.restore,
     subagents: host.client.session.list({ parentID: SessionID.make(sessionId) }).pipe(
