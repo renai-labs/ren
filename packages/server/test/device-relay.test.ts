@@ -105,6 +105,7 @@ const deviceOf = async (cookie: string) =>
 
 const laptop = (deviceToken: string, home: string, statuses: Queue.Queue<DeviceExecutor.Status>) =>
   DeviceExecutor.run({
+    onCanSleep: Effect.void,
     url,
     deviceToken: Redacted.make(deviceToken),
     root: home,

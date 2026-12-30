@@ -12,6 +12,7 @@ import { RpcSerialization, RpcServer } from "effect/rpc"
 import { DriveOperations } from "../drive/operations.js"
 import { Executor } from "../executor.js"
 import { Server } from "../server.js"
+import { Awake } from "./awake.js"
 
 const toleranceSeconds = 60
 
@@ -25,7 +26,7 @@ const cloudOnly = [
   "setup.run",
 ] as const
 
-const HandRpcs = HandApi.Rpcs.omit(...cloudOnly)
+const HandRpcs = HandApi.AllRpcs.omit(...cloudOnly)
 
 const Rpcs = HandRpcs.merge(DriveApi.Rpcs)
 
@@ -41,9 +42,10 @@ export const contentType = RpcSerialization.ndjson.contentType
 
 const unauthorized = (message: string) => new HandApi.UnauthorizedError({ message })
 
-export const make = Effect.gen(function* () {
+export const make = Effect.fn("DeviceServer.make")(function* (options: { readonly onCanSleep: Effect.Effect<void> }) {
   const executor = yield* Executor.Service
   const operations = yield* Server.operations
+  const awake = yield* Awake.make(options.onCanSleep)
   const state: { identity: Option.Option<Identity>; askedForKeysAtMs: number } = {
     identity: Option.none(),
     askedForKeysAtMs: 0,
@@ -80,6 +82,7 @@ export const make = Effect.gen(function* () {
   const handlers = HandRpcs.toLayer(
     HandRpcs.of({
       ...Struct.omit(operations, cloudOnly),
+      "awake.hold": (input) => awake.hold(input.forMs),
       "executor.hello": () =>
         Effect.succeed(
           Option.match(state.identity, {
@@ -137,4 +140,4 @@ export const make = Effect.gen(function* () {
   }
 })
 
-export type Interface = Effect.Success<typeof make>
+export type Interface = Effect.Success<ReturnType<typeof make>>

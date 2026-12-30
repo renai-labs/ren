@@ -25,9 +25,15 @@ export interface Options {
   readonly deviceToken: Redacted.Redacted
   readonly root: string
   readonly onStatus: (status: Status) => Effect.Effect<void>
+  readonly onCanSleep: Effect.Effect<void>
 }
 
-const abilities: Machine.Abilities = [Machine.Ability.shell, Machine.Ability.files, Machine.Ability.driveCopy]
+const abilities: Machine.Abilities = [
+  Machine.Ability.shell,
+  Machine.Ability.files,
+  Machine.Ability.driveCopy,
+  Machine.Ability.awake,
+]
 
 // oxlint-disable-next-line ren/no-comments -- A program such as an editor writes a file in several steps. A shorter time saves half of it.
 const settleFor = Duration.seconds(2)
@@ -53,7 +59,9 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
     yield* Layer.build(DeviceDrives.layer({ root: DriveApi.rootOf(`${options.root}/chat`), settleFor })),
     DeviceDrives.Service,
   )
-  const server = yield* DeviceServer.make.pipe(Effect.provideService(DeviceDrives.Service, drives))
+  const server = yield* DeviceServer.make({ onCanSleep: options.onCanSleep }).pipe(
+    Effect.provideService(DeviceDrives.Service, drives),
+  )
   const ren = yield* HttpApiClient.group(DeviceApi.Api, {
     group: "device",
     httpClient: HttpClient.mapRequest(yield* HttpClient.HttpClient, HttpClientRequest.bearerToken(options.deviceToken)),
