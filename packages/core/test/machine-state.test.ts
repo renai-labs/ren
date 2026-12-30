@@ -286,6 +286,20 @@ test("a line that closed before its opening arrived is offline, and stays so", (
   expect(silent.actions).toEqual([])
 })
 
+// oxlint-disable-next-line ren/no-comments -- An outage of the provider says nothing about the sleeping machine, whose files are still there. Only a machine that is gone is replaced.
+test("a provider that fails while a machine wakes keeps the machine, and a later try wakes it", () => {
+  const asleep = { ...initial, phase: "resuming", isBound: true } as const
+  const failed = [1, 2, 3].reduce((state: MachineState.State, at) => {
+    return MachineState.next(state, { _tag: "Failed", generation: 1, attempt: state.attempt, at, reason: "500" }).state
+  }, asleep)
+  expect(failed).toMatchObject({ phase: "failed", generation: 1, isBound: true, failure: "500", retryAt: 600_003 })
+  const again = MachineState.next(failed, { _tag: "WorkArrived", generation: 1, at: 600_003 })
+  expect(again.state).toMatchObject({ phase: "resuming", failures: 0 })
+  expect(again.actions).toEqual([{ _tag: "Resume" }])
+  const gone = MachineState.next(asleep, { _tag: "Gone", generation: 1, attempt: asleep.attempt, at: 1 })
+  expect(gone.state).toMatchObject({ phase: "replacing" })
+})
+
 test("a second loss within thirty minutes fails the turn instead of continuing it again", () => {
   const state = { ...initial, phase: "replacing", lostAt: 0 } as const
   expect(MachineState.enterReplacing(state, limits.relapse - 1, { movesWork: false }).actions).toContainEqual({
