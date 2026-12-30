@@ -5,6 +5,7 @@ import { HandClient } from "@ren/hand-api/hand-client"
 import { Signature } from "@ren/schema/signature"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
+import { SessionFiles } from "@ren/schema/session-files"
 import { Deferred, Duration, Effect, Fiber, Option, Redacted, Stream } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
@@ -491,5 +492,36 @@ it.live("only a refuse token of this machine and generation refuses a brain, and
     expect(refusals.map((error) => error._tag)).toEqual(Array(4).fill("UnauthorizedError"))
     const ren = yield* TestServer.connect(yield* refuseToken())
     expect((yield* ren["files.stat"]({ path: "." }).pipe(Effect.flip))._tag).toBe("UnauthorizedError")
+  }),
+)
+
+it.live("a chat's file that is on no remote goes over the Hand API to another folder", () =>
+  Effect.gen(function* () {
+    const storage = yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const kept: { pack: Uint8Array<ArrayBuffer> } = { pack: new Uint8Array() }
+        return Bun.serve({
+          port: 0,
+          hostname: "127.0.0.1",
+          fetch: async (request) => {
+            if (request.method === "PUT") kept.pack = await request.bytes()
+            return new Response(request.method === "PUT" ? null : kept.pack)
+          },
+        })
+      }),
+      (server) => Effect.promise(() => server.stop(true)),
+    )
+    const link = { url: `${storage.url.origin}/pack` }
+    const client = yield* TestServer.client()
+    expect((yield* client["executor.hello"]()).abilities).toContain("sessionFiles")
+    const [from, to] = [join(TestServer.workspace, "from"), join(TestServer.workspace, "to")]
+    yield* client["files.mkdir"]({ path: from })
+    yield* client["files.write"]({ path: join(from, "notes.txt"), bytes: encoder.encode("unpushed\n") })
+    const moveId = SessionFiles.MoveID.create()
+    expect((yield* client["sessionFiles.inspect"]({ folder: from })).otherFiles).toBe(1)
+    const packed = yield* client["sessionFiles.pack"]({ folder: from, link, maxBytes: 1_000_000, withinMs: 20_000 })
+    yield* client["sessionFiles.prepare"]({ folder: to, moveId, repositories: packed.repositories })
+    yield* client["sessionFiles.unpack"]({ folder: to, moveId, link, withinMs: 20_000 })
+    expect(decoder.decode((yield* client["files.read"]({ path: join(to, "notes.txt") })).bytes)).toBe("unpushed\n")
   }),
 )

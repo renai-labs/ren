@@ -19,6 +19,7 @@ import { Brains } from "./brains.js"
 import { Drives } from "./drives.js"
 import { Files } from "./files.js"
 import { Processes } from "./processes.js"
+import { SessionFilesHand } from "./session-files/session-files-hand.js"
 import { Setup } from "./setup.js"
 import { Update } from "./update.js"
 
@@ -90,6 +91,7 @@ export interface Interface {
   readonly uploaded: (input: HandApi.UploadedInput) => Effect.Effect<void, HandApi.MountError>
   readonly setup: (entries: ReadonlyArray<HandApi.SetupEntry>) => Effect.Effect<void, HandApi.SetupFailedError>
   readonly update: (input: HandApi.UpdateInput) => Effect.Effect<void, HandApi.UpdateFailedError>
+  readonly sessionFiles: ReturnType<typeof SessionFilesHand.make>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/executor/Executor") {}
@@ -174,6 +176,7 @@ export const layer = Layer.effect(
           ability.shell,
           ability.files,
           ability.setup,
+          ability.sessionFiles,
           ...(canMount ? [ability.drivesMount] : []),
           ...(Option.isSome(config.startScript) ? [ability.update] : []),
         ],
@@ -189,6 +192,7 @@ export const layer = Layer.effect(
       unpack: Archive.unpack(workspace),
       pack: Archive.pack(workspace),
       ...Drives.make(workspace),
+      sessionFiles: SessionFilesHand.make({ spawner, variables: visible }),
       setup: Setup.make({ spawner, workspace, directory: config.setupDirectory, variables: visible }),
       update: Update.make({
         spawner,
