@@ -298,7 +298,17 @@ export const layer = Layer.effect(
                   database
                     .transaction((transaction) =>
                       MachineRows.lock(transaction, machine.id).pipe(
-                        Effect.andThen(transaction.delete(machines).where(eq(machines.id, machine.id))),
+                        Effect.andThen(
+                          transaction
+                            .delete(machines)
+                            .where(
+                              and(
+                                eq(machines.id, machine.id),
+                                eq(machines.kind, "hand"),
+                                eq(machines.template_id, machineTemplateId),
+                              ),
+                            ),
+                        ),
                       ),
                     )
                     .pipe(Effect.orDie),

@@ -144,20 +144,24 @@ export const layer = Layer.effect(
       )
 
     const update = (
-      brainId: Brain.ID,
+      row: Pick<Row, "id" | "organization_id" | "space_id">,
       values: Partial<MachineLifecycle.Row<Brain.ID>>,
-      only?: Pick<MachineLifecycle.Row<Brain.ID>, "phase" | "generation">,
+      only?: Partial<Pick<Row, "phase" | "generation">>,
     ) =>
       database
         .transaction((transaction) =>
           MachineRows.update(
             transaction,
-            Machine.ofBrain(brainId),
-            Struct.omit(values, ["id"]),
-            only && and(eq(table.phase, only.phase), eq(table.generation, only.generation)),
+            Machine.ofBrain(row.id),
+            Struct.omit(values, ["id", "organization_id", "space_id"]),
+            and(
+              MachineRows.isOf("brain", row),
+              only?.phase ? eq(table.phase, only.phase) : undefined,
+              only?.generation ? eq(table.generation, only.generation) : undefined,
+            ),
           ),
         )
-        .pipe(Effect.orDie, Effect.asVoid)
+        .pipe(Effect.orDie)
 
     const pulled = Effect.fnUntraced(function* (brainId: Brain.ID) {
       yield* database.db
@@ -232,6 +236,7 @@ export const layer = Layer.effect(
               .where(
                 and(
                   eq(table.id, machineId),
+                  eq(table.kind, "brain"),
                   eq(table.generation, generation),
                   notInArray(table.phase, ["creating", "replacing"]),
                 ),
@@ -362,15 +367,22 @@ export const layer = Layer.effect(
           .transaction((transaction) =>
             Effect.gen(function* () {
               // oxlint-disable-next-line ren/no-comments -- The next machine is made by the space's brain provider now; the old one was destroyed through its own.
-              yield* MachineRows.update(transaction, Machine.ofBrain(row.id), {
-                generation: sql`${table.generation} + 1`,
-                provider: null,
-                binding: null,
-                url: null,
-                keep_alive_until: null,
-                phase: "creating",
-              })
+              const isReplaced = yield* MachineRows.update(
+                transaction,
+                Machine.ofBrain(row.id),
+                {
+                  generation: sql`${table.generation} + 1`,
+                  provider: null,
+                  binding: null,
+                  url: null,
+                  keep_alive_until: null,
+                  phase: "creating",
+                },
+                MachineRows.isOf("brain", row),
+              )
+              if (!isReplaced) return false
               yield* interruptBusy(transaction, row.id, at, "interrupted")
+              return true
             }),
           )
           .pipe(Effect.orDie),
@@ -425,9 +437,12 @@ export const layer = Layer.effect(
           created: database
             .transaction((transaction) =>
               Effect.gen(function* () {
-                yield* MachineRows.update(transaction, Machine.ofBrain(row.id), {
-                  bundles: Option.match(bundles, { onNone: () => null, onSome: Bundle.versionsOf }),
-                })
+                yield* MachineRows.update(
+                  transaction,
+                  Machine.ofBrain(row.id),
+                  { bundles: Option.match(bundles, { onNone: () => null, onSome: Bundle.versionsOf }) },
+                  MachineRows.isOf("brain", row),
+                )
                 yield* transaction
                   .update(brains)
                   .set({ key_ids: client.publicKeys.map((key) => key.id) })
@@ -517,7 +532,12 @@ export const layer = Layer.effect(
           return Option.some(`the brain did not answer with version ${tree} within ${Duration.format(bootWithin)}`)
         yield* database
           .transaction((transaction) =>
-            MachineRows.update(transaction, Machine.ofBrain(row.id), { bundles: Bundle.versionsOf(bundles) }),
+            MachineRows.update(
+              transaction,
+              Machine.ofBrain(row.id),
+              { bundles: Bundle.versionsOf(bundles) },
+              MachineRows.isOf("brain", row),
+            ),
           )
           .pipe(Effect.orDie)
         return Option.none()
@@ -734,7 +754,7 @@ export const layer = Layer.effect(
                 transaction,
                 Machine.ofBrain(payload.brainId),
                 { run_epoch: payload.epoch + 1 },
-                eq(table.run_epoch, payload.epoch),
+                and(eq(table.kind, "brain"), eq(table.run_epoch, payload.epoch)),
               ),
             )
             .pipe(Effect.orDie, Effect.asVoid),
@@ -766,7 +786,13 @@ export const layer = Layer.effect(
                 last_pulled_at: at,
               })
               .where(eq(brains.id, brainId))
-            if (progressed) yield* MachineRows.update(transaction, Machine.ofBrain(brainId), { last_progress_at: at })
+            if (progressed)
+              yield* MachineRows.update(
+                transaction,
+                Machine.ofBrain(brainId),
+                { last_progress_at: at },
+                MachineRows.isOf("brain", row),
+              )
           }),
         )
         const background = sessions.filter((session) => session.background === true).map((session) => session.id)
