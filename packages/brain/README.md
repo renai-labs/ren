@@ -8,6 +8,8 @@ The brain: it runs a chat's agent. It serves the Brain API to Ren and the Chat A
 | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `src/process/`          | Starts a brain as a normal program: `main.ts`, with its SQLite storage, jobs, machine health and telemetry |
 | `src/durable-object/`   | Starts a brain on Cloudflare: the worker, the class `BrainObject`, and what OpenCode needs there           |
+| `cloudflare/`           | Builds and deploys the worker                                                                              |
+| `cloudflare/`           | Builds and deploys the worker                                                                              |
 | `src/harness/opencode/` | The code for OpenCode, behind the `Harness` interface of `src/harness/harness.ts`                          |
 | `src/hand/`             | How a brain reaches its hand through the Hand API                                                          |
 | `src/`                  | Shared code. It knows neither Cloudflare nor E2B                                                           |
@@ -44,6 +46,15 @@ Rules:
 - When Ren does not answer, or refuses an access that can be tried again, the old token is used while it is valid, and Ren is asked at most once in 30 seconds.
 - When the hand does not answer, the connection closes, so the next call asks Ren again. The failed call is not sent again.
 - The spawner follows a process's output from a cursor. It connects again every second when the stream drops or is silent for 15 seconds, and gives up when the executor no longer knows the process or was not heard from for 30 seconds.
+
+## On Cloudflare
+
+Each chat has its own Durable Object, named by the brain's id. Ren makes nothing there: Cloudflare starts the object at its first call.
+
+- **Memory.** An object has 128 MB for its code and its data. `cloudflare/build.ts` makes a smaller worker than `wrangler dev`: minified, only ASCII (one character outside Latin-1 doubles the memory of the whole source), and without the packages that `alias` in `wrangler.jsonc` replaces with `absent.ts`. `test/worker-build.slow.test.ts` keeps the size and the start low.
+- **Start.** Cloudflare refuses a worker whose modules need more than 1 second to load. So `worker.ts` and `brain-object.ts` import nothing big, and load `front-door.ts` and `object-brain.ts` with the first request. Keep it so.
+- **Generation.** The object keeps the newest generation that Ren signed, in `ren:generation`. A Ren token of a newer one deletes all that the object stored and resets it, and the worker sends the request again. Tokens of an older one get 403. `POST /ren/erase` does the same without a request for the new brain. `generations.ts` gives the brain a storage handle that stops working at that moment, because OpenCode still writes for a short time after its end.
+- **Deploy.** `bun run deploy:cloudflare --settings <file>`, where the file has the worker's variables as JSON. A turn that runs keeps its old code for up to 24 hours. `--immediate` stops running turns at once, for an urgent fix. Do not change a variable with `wrangler secret put`: it makes a deployment without the 24 hours, and turns stop after 5 minutes.
 
 ## Jobs and the alarm
 
