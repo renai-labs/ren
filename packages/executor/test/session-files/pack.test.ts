@@ -44,6 +44,29 @@ it.live("the same fingerprint sends nothing, and an edit gives another one", () 
   }),
 )
 
+it.live("a pack of files that did not change reads no commit and copies no file again", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    const log = join(chat.root, "calls")
+    yield* Effect.promise(async () => {
+      await chat.clone("app", { "a.txt": "one\n" })
+      await Chat.put(join(chat.chat, "app/b.txt"), "two\n")
+      await Chat.put(log, "")
+      await Chat.put(
+        join(chat.root, "bin/git"),
+        `#!/bin/sh\necho "$@" >> '${log}'\nexec '${Bun.which("git") ?? "git"}' "$@"\n`,
+      )
+      await chmod(join(chat.root, "bin/git"), 0o755)
+    })
+    const hand = chat.handWith({ PATH: `${chat.root}/bin:${process.env.PATH ?? ""}` })
+    const bundles = Effect.promise(async () => (await Bun.file(log).text()).match(/bundle create/gu)?.length ?? 0)
+    const first = yield* hand.pack(chat.pack)
+    expect(yield* bundles).toBe(1)
+    yield* hand.pack({ ...chat.pack, unless: first.fingerprint })
+    expect(yield* bundles).toBe(1)
+  }),
+)
+
 it.live("a link that expired and a storage that is gone are typed errors without the signature", () =>
   Effect.gen(function* () {
     const chat = yield* Chat.make
