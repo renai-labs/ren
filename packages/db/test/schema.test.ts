@@ -13,17 +13,14 @@ const tables = Object.values(Database.Schema).flatMap((value) => (is(value, PgTa
 
 const seed = [ServerRequests.seed, ServerRequests.reset].flatMap((text) => text.split(";"))
 
-test("a save can finish while a login writer holds up the machine migration", async () => {
+test("a save can finish while another writer holds up the machine migration", async () => {
   await Migration.before(["lock_machine_lifecycle", "machine_retirement"], (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const held = yield* Latch.make()
       const release = yield* Latch.make()
       const writer = sql.withTransaction(
-        sql`lock table credential_caller in row exclusive mode`.pipe(
-          Effect.andThen(held.open),
-          Effect.andThen(release.await),
-        ),
+        sql`lock table machine in row exclusive mode`.pipe(Effect.andThen(held.open), Effect.andThen(release.await)),
       )
       const save = held.await.pipe(
         Effect.andThen(
@@ -49,26 +46,34 @@ test("a save can finish while a login writer holds up the machine migration", as
   )
 }, 20_000)
 
-test("an older login writer cannot upsert after the machine changed generation or was deleted", async () => {
+test("a space or an organization with a brain and its hands can still be deleted", async () => {
   await Migration.before(["lock_machine_lifecycle", "machine_retirement"], (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* sql`insert into organization (id,name,slug,created_at) values ('org_1','A','a',now())`
-      yield* sql`insert into machine(id,kind,organization_id,old_id) values ('mch_h','hand','org_1','env_h')`
-      const issue = (
-        generation: number,
-      ) => sql`insert into credential_caller(workload_kind,workload_id,organization_id,generation,proof_kind)
-      values ('hand','env_h','org_1',${generation},'ProxyLogin') on conflict (workload_kind,workload_id,generation)
-      do update set revoked_at = null returning generation`
-      yield* issue(1)
       yield* run
-      expect(yield* issue(2)).toEqual([])
-      yield* sql`update machine set generation=2 where id='mch_h'`
-      expect(yield* issue(1)).toEqual([])
-      expect(yield* issue(2)).toEqual([{ generation: 2 }])
-      yield* sql`delete from machine where id='mch_h'`
-      expect(yield* issue(2)).toEqual([])
-      expect(yield* sql`select generation from credential_caller where revoked_at is null`).toEqual([])
+      const rows = [
+        `insert into organization (id, name, slug, created_at) values ('org_1', 'A', 'a', now())`,
+        `insert into "user" (id, name, email, created_at, updated_at) values ('usr_1', 'Ada', 'ada@example.com', now(), now()) on conflict do nothing`,
+        `insert into machine_template (id, organization_id, name, provider, config, sessions_per_machine) values ('tpl_1', 'org_1', 'Node', 'e2b', '{}', 8)`,
+        `insert into space (id, organization_id, slug, name, hand_placement) values ('spc_1', 'org_1', 'one', 'One', 'colocated')`,
+        `insert into machine (id, kind, organization_id, space_id, template_id) values
+          ('mch_b', 'brain', 'org_1', 'spc_1', null), ('mch_h', 'hand', 'org_1', 'spc_1', 'tpl_1')`,
+        `insert into brain (id, organization_id, space_id, scope, machine_id) values ('brn_b', 'org_1', 'spc_1', 'space', 'mch_b')`,
+        `insert into agent_session (id, organization_id, space_id, created_by, root_id, brain_id, harness)
+          values ('ses_a', 'org_1', 'spc_1', 'usr_1', 'ses_a', 'brn_b', 'opencode')`,
+        `insert into session_hand (id, session_id, template_id, machine_id) values ('shd_a', 'ses_a', 'tpl_1', 'mch_h')`,
+      ]
+      for (const remove of ["delete from space", "delete from organization"]) {
+        yield* sql`delete from organization`
+        yield* Effect.forEach(rows, (row) => sql.unsafe(row), { discard: true })
+        yield* sql.unsafe(remove)
+        expect(yield* sql`select id from machine`).toEqual([])
+      }
+      yield* sql`delete from organization`
+      yield* Effect.forEach(rows, (row) => sql.unsafe(row), { discard: true })
+      yield* sql`update brain set machine_id = null`
+      yield* sql`delete from machine`
+      expect(yield* sql`select id from machine`).toEqual([])
     }),
   )
 }, 20_000)

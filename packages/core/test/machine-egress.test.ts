@@ -2,7 +2,6 @@ import { afterAll, describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
-import { Hand } from "@ren/schema/hand"
 import { SqlClient } from "effect/sql"
 import { Signature } from "@ren/schema/signature"
 import { ConfigProvider, Context, Effect, Exit, Layer, Option, Schema } from "effect"
@@ -87,7 +86,7 @@ describe("MachineEgress", () => {
     }),
   )
 
-  it.live("a generation change retires exactly its login and queues both hands in the same transaction", () =>
+  it.live("a new generation of a brain is refused by the hand it uses and by the one it leaves, all or nothing", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const owner = yield* Seed.owner()
@@ -95,35 +94,69 @@ describe("MachineEgress", () => {
       const id = Machine.ofBrain(brainId)
       const chat = yield* Seed.session({ ...owner, brainId })
       const template = yield* Seed.machineTemplate(owner.organizationId)
-      const old = Hand.ID.create()
-      const current = yield* Seed.hand(owner.spaceId, template, { old_id: old })
+      const current = yield* Seed.hand(owner.spaceId, template)
       const leaving = yield* Seed.hand(owner.spaceId, template)
       yield* sql`insert into session_hand(id, session_id, machine_id, template_id, state) values
         ('shd_current', ${chat}, ${current}, ${template}, 'current'), ('shd_prior', ${chat}, ${leaving}, ${template}, 'leaving')`
-      yield* sql`insert into credential_caller(workload_kind, workload_id, organization_id, generation, proof_kind) values
-        ('brain', ${brainId}, ${owner.organizationId}, 1, 'ProxyLogin'), ('hand', ${old}, ${owner.organizationId}, 1, 'ProxyLogin')`
-      const change = sql`update machine set generation=generation+1 where id=${id} and generation=1`
-      const revoked = sql`select workload_kind from credential_caller where revoked_at is not null order by workload_kind`
-      yield* sql
-        .withTransaction(
-          change.pipe(
-            Effect.andThen(revoked),
-            Effect.tap((rows) => Effect.sync(() => expect(rows).toEqual([{ workload_kind: "brain" }]))),
-            Effect.andThen(Effect.fail("rollback")),
-          ),
-        )
-        .pipe(Effect.flip)
-      expect(yield* revoked).toEqual([])
+      const change = sql`update machine set generation = generation + 1 where id = ${id}`
+      const waiting = sql`select count(*)::int as waiting from machine h, machine b where b.id = ${id} and h.kind = 'hand'
+        and h.refusals = jsonb_build_array(jsonb_build_object('brain', ${brainId}::text, 'before', ceil(extract(epoch from b.retired_at)), 'confirmedAt', null))`
+      yield* sql.withTransaction(change.pipe(Effect.andThen(Effect.fail("rollback")))).pipe(Effect.flip)
+      expect(yield* waiting).toEqual([{ waiting: 0 }])
       yield* change
       yield* change
-      expect(yield* revoked).toEqual([{ workload_kind: "brain" }])
-      expect(
-        yield* sql`select count(*)::int as waiting from machine h, machine b where b.id = ${id} and h.kind='hand'
-        and h.refusals = jsonb_build_array(jsonb_build_object('brain',${brainId}::text,'before',ceil(extract(epoch from b.retired_at)), 'confirmedAt',null))`,
-      ).toEqual([{ waiting: 2 }])
-      yield* sql`update machine set generation=generation+1, old_id=null where id=${current}`
-      expect(yield* revoked).toEqual([{ workload_kind: "brain" }, { workload_kind: "hand" }])
-      expect(yield* sql`select refusals from machine where id=${current}`).toEqual([{ refusals: [] }])
+      expect(yield* waiting).toEqual([{ waiting: 2 }])
+      yield* sql`update machine set generation = generation + 1 where id = ${current}`
+      expect(yield* sql`select refusals from machine where id = ${current}`).toEqual([{ refusals: [] }])
+    }),
+  )
+
+  // oxlint-disable-next-line ren/no-comments -- The statements of a server from before the generation of a login was checked. It runs beside this one during a deploy, and after a revert.
+  it.live("an older server still finds the login it must revoke, and cannot bring a retired one back", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const callers = yield* CredentialCallers.Service
+      const owner = yield* Seed.owner()
+      const id = yield* Seed.hand(owner.spaceId, yield* Seed.machineTemplate(owner.organizationId))
+      const issued = yield* callers.issue(
+        { workload: { kind: "hand", id, generation: 1 }, organizationId: owner.organizationId },
+        { egressMode: "proxy" },
+      )
+      const verified = callers.verify({ kind: "Login", username: issued.username })
+      const refused = { ok: false, reason: "generation_retired" } as const
+      const cleanUp = sql`update credential_caller set revoked_at = now(), address = null
+        where workload_kind = 'hand' and workload_id = ${id} and revoked_at is null returning username`
+      const upsert = sql`insert into credential_caller (workload_kind, workload_id, generation, organization_id, proof_kind, username)
+        values ('hand', ${id}, 1, ${owner.organizationId}, 'ProxyLogin', ${issued.username})
+        on conflict (workload_kind, workload_id, generation) do update set revoked_at = null`
+      expect((yield* verified).ok).toBe(true)
+      yield* sql`update machine set generation = 2 where id = ${id}`
+      expect(yield* verified).toEqual(refused)
+      expect(yield* cleanUp).toEqual([{ username: issued.username }])
+      yield* upsert
+      expect(yield* verified).toEqual(refused)
+      yield* sql`delete from machine where id = ${id}`
+      expect(yield* verified).toEqual(refused)
+    }),
+  )
+
+  it.live("the login of a new generation tells the egress of an older one that nobody retired", () =>
+    Effect.gen(function* () {
+      const service = yield* MachineEgress.Service
+      const callers = yield* CredentialCallers.Service
+      const owner = yield* Seed.owner()
+      const id = yield* Seed.hand(owner.spaceId, yield* Seed.machineTemplate(owner.organizationId))
+      const caller = (generation: number) => ({
+        workload: { kind: "hand" as const, id, generation },
+        organizationId: owner.organizationId,
+      })
+      const old = yield* callers.issue(caller(1), { egressMode: "proxy" })
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`update machine set generation = 2 where id = ${id}`
+      invalidations.length = 0
+      yield* service.trafficFor(caller(2), { egress: true, forward: false })
+      yield* service.trafficFor(caller(2), { egress: true, forward: false })
+      expect(invalidations).toEqual([{ login: old.username }])
     }),
   )
 
