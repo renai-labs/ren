@@ -21,7 +21,7 @@ import { ObjectStorage } from "../object-storage.js"
 
 export class Refused extends Schema.TaggedError<Refused>()("DeviceDrive.Refused", {
   message: Schema.String,
-  reason: Schema.Literals(["tooLarge", "driveFull", "notFound", "notAllowed"]),
+  reason: Schema.Literals(["tooLarge", "driveFull", "notFound", "notAllowed", "changed"]),
 }) {}
 
 export interface Upload {
@@ -78,7 +78,7 @@ export interface Interface {
   readonly remove: (
     caller: Caller,
     sessionId: Session.ID,
-    input: { readonly kind: Drive.Kind; readonly path: string },
+    input: { readonly kind: Drive.Kind; readonly path: string; readonly basedOn: string | null },
   ) => Effect.Effect<void, Refused | Drives.Unavailable>
 }
 
@@ -86,28 +86,14 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/De
 
 export const pageSize = 1000
 
-const longestNameBytes = 255
-
 const isPath = Schema.is(Drive.Path)
 
 const unquoted = (tag: string | undefined) => (tag ?? "").replaceAll('"', "")
 
-const shortened = (text: string, bytes: number) => {
-  const encoded = Buffer.from(text).subarray(0, Math.max(0, bytes))
-  // oxlint-disable-next-line ren/no-comments -- A cut inside a character leaves a replacement character at the end.
-  return encoded.length === Buffer.byteLength(text) ? text : encoded.toString().replace(/\uFFFD+$/u, "")
-}
-
 // oxlint-disable-next-line ren/no-comments -- The name of the version from the device, when somebody else changed the same file. The name of the device cannot make a folder of it.
 export const conflictName = (path: string, device: string, count: number) => {
-  const slash = path.lastIndexOf("/") + 1
-  const name = path.slice(slash)
-  const dot = name.lastIndexOf(".")
-  const end = dot > 0 ? name.slice(dot) : ""
-  const from = shortened(device.replaceAll(/[/\p{C}]|\$\{filename\}/gu, " ").trim() || "a device", 100)
-  const mark = ` (from ${from}${count > 1 ? ` ${count}` : ""})`
-  const rest = shortened(end ? name.slice(0, dot) : name, longestNameBytes - Buffer.byteLength(mark + end))
-  return `${path.slice(0, slash)}${rest}${mark}${end}`
+  const name = device.replaceAll(/[/\p{C}]|\$\{filename\}/gu, " ").trim() || "a device"
+  return Drive.markedPath(path, ` (from ${Drive.shortened(name, 100)}${count > 1 ? ` ${count}` : ""})`)
 }
 
 export const layer = Layer.effect(
@@ -304,9 +290,23 @@ export const layer = Layer.effect(
       remove: Effect.fn("DeviceDrive.remove")(function* (caller, sessionId, input) {
         const allowed = yield* allow(caller, sessionId, input.kind, "write")
         const key = `${allowed.root}${input.path}`
-        if (Option.isNone(yield* head(key))) return yield* missing(input.path)
+        const found = yield* head(key)
+        if (Option.isNone(found)) return yield* missing(input.path)
+        const changed = new Refused({
+          reason: "changed",
+          message: `Somebody else changed ${input.path} in the drive, so it was not deleted.`,
+        })
+        if (input.basedOn && found.value.tag !== input.basedOn) return yield* changed
+        // oxlint-disable-next-line ren/no-comments -- The version that Ren just saw. A storage that does not know this condition deletes without it.
         yield* send((signal) =>
-          storage.s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: signal }),
+          storage.s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, IfMatch: `"${found.value.tag}"` }), {
+            abortSignal: signal,
+          }),
+        ).pipe(
+          Effect.catchIf(
+            (error) => error.cause instanceof S3ServiceException && error.cause.$metadata.httpStatusCode === 412,
+            () => Effect.fail(changed),
+          ),
         )
       }),
     })
