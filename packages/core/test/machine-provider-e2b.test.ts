@@ -56,6 +56,7 @@ const runs = Array.from({ length: 250 }, (_, index) => ({
 
 // oxlint-disable-next-line ren/no-comments -- Fixed answers by path: a resume, a network update, and the template build API (tags, a build request, its steps and its status).
 const answers: Readonly<Record<string, () => Response>> = {
+  "/sandboxes/sbx_asleep": () => Response.json({ sandboxID: "sbx_asleep", state: "paused" }),
   "/sandboxes/sbx_1/connect": () => Response.json({ sandboxID: "sbx_1" }),
   "/sandboxes/sbx_1/network": () => new Response(null, { status: 204 }),
   "/v3/templates": () => {
@@ -182,6 +183,28 @@ const network = {
   denyOut: ["0.0.0.0/0"],
   egressProxy: { address: "egress.ren.dev:1080", username: "ren-login", password: "secret" },
 }
+
+describe("E2BSandbox that does not run", () => {
+  it.live("a paused sandbox is not gone, although E2B answers 404 to its timeout and to its network", () =>
+    Effect.gen(function* () {
+      const provider = yield* BrainProvider.first
+      const updateNetwork = yield* Effect.fromOption(provider.updateNetwork)
+      const failures = (sandboxId: string) => {
+        const binding = { sandboxId, domain: "e2b.test", port: 4800 }
+        const hosts = Option.some(["example.com"])
+        return Effect.forEach(
+          [
+            provider.keepAlive(binding, Duration.minutes(5)),
+            updateNetwork(binding, { egressTraffic: MachineProvider.noEgressTraffic, hosts }),
+          ],
+          (call) => Effect.map(Effect.flip(call), (error) => error._tag),
+        )
+      }
+      expect(yield* failures("sbx_asleep")).toEqual(["MachineProvider.Failed", "MachineProvider.Failed"])
+      expect(yield* failures("sbx_killed")).toEqual(["MachineProvider.Gone", "MachineProvider.Gone"])
+    }),
+  )
+})
 
 describe("E2BSandbox with an egress", () => {
   it.live("create, resume and every network update carry the proxy login (C38), and the CA reaches the sandbox", () =>
