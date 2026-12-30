@@ -101,6 +101,8 @@ const result = (call: StubModel.Call) =>
 const where = (chat: Effect.Success<ReturnType<typeof open>>, server: string) =>
   Effect.map(chat.tool("execute", { code: `return await tools.${server}.where()` }), result)
 
+const pidOf = (output: string) => /pid\W+(\d+)/u.exec(output)?.[1]
+
 const credentials = [...Object.keys(env.delivered), ...Object.keys(env.placeholders), "GIT_AUTHOR_NAME", "KEYED_TOKEN"]
 
 const forbidden = [...credentials, "secret_", "ren:", "stub-key", btoa("x-access-token:ren:GITHUB")]
@@ -189,9 +191,13 @@ it.live("a chat that moves from a cloud machine to a person's own device keeps n
     const chat = yield* open(github, { access: { egress: true } })
     expect(result(yield* chat.tool("shell", { command: "env" }))).toContain("secret_delivered")
     expect(yield* where(chat, "keyed")).toContain(chat.directory)
+    const cloudServer = pidOf(yield* where(chat, "free"))
     received.length = 0
     yield* chat.move(device)
     yield* chat.pull([], { hasHand: true, hand })
+    const deviceServer = pidOf(yield* where(chat, "free"))
+    expect([cloudServer, deviceServer]).toEqual([expect.stringMatching(/^\d+$/u), expect.stringMatching(/^\d+$/u)])
+    expect(deviceServer).not.toBe(cloudServer)
     const seen = `${result(yield* chat.tool("shell", { command: attack }))}${JSON.stringify(received)}`
     expect(seen).toContain("PATH=")
     expect(forbidden.filter((part) => seen.includes(part))).toEqual([])

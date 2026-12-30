@@ -1254,6 +1254,24 @@ it.effect("a refresh that ends after a failed call closed the connection leaves 
   }),
 )
 
+it.effect("a renewed access that no longer allows keys replaces the connection, also at the same address", () =>
+  Effect.gen(function* () {
+    const access = yield* accessAt(yield* TestHand.url, {
+      issuedAt: yield* Clock.currentTimeMillis,
+      lifetimeMs: 900_000,
+    })
+    const subject = yield* controlled(access)
+    const before = yield* connect(subject.hands)
+    yield* Ref.set(subject.current, { ...access, canGetKeys: false })
+    yield* TestClock.adjust(Duration.minutes(11))
+    expect((yield* before.client["executor.hello"]().pipe(Effect.flip)).message).toContain(
+      "The device connection changed.",
+    )
+    const after = yield* connect(subject.hands)
+    expect([before.canGetKeys, after.canGetKeys]).toEqual([true, false])
+  }),
+)
+
 it.effect("a call at the second a token expires works with a new token, with no refused request", () =>
   Effect.gen(function* () {
     const url = yield* TestHand.url
