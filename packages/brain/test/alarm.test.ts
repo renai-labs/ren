@@ -3,7 +3,21 @@ import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import { Session } from "@ren/schema/session"
-import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Stream } from "effect"
+import {
+  Clock,
+  Context,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Ref,
+  Scope,
+  Stream,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { Brain } from "../src/brain.js"
 import { ChatSettings } from "../src/chat-settings.js"
@@ -25,14 +39,19 @@ import { TestToken } from "./lib/token.js"
 
 const it = testEffect(Layer.empty)
 
-const setup = Effect.gen(function* () {
+const restart = Effect.fnUntraced(function* (
+  times: Readonly<Record<string, number>>,
+  options: { readonly keepsHarnessOpen?: boolean } = {},
+) {
   const events: Array<string> = []
   const current: {
     snapshots: Effect.Success<Harness.Instance["sessions"]>
     alarm: number | null
     reading: Effect.Effect<void>
+    pulls: number
+    unavailable: boolean
     steps: Array<Effect.Effect<OpenCodeSync.Step, OpenCodeSync.SyncError>>
-  } = { snapshots: [], alarm: null, reading: Effect.void, steps: [] }
+  } = { snapshots: [], alarm: null, reading: Effect.void, steps: [], pulls: 0, unavailable: false }
   const fetch = () => Promise.resolve(new Response(null))
   const refused = (what: string) => Effect.die(new Error(`the check-up must not ${what}`))
   const instance: Harness.Instance = {
@@ -41,6 +60,7 @@ const setup = Effect.gen(function* () {
       {
         fetch,
         client: yield* OpenCodeServer.client(fetch),
+        interrupt: () => refused("interrupt through the chat"),
         models: refused("read models"),
         shells: () => refused("read shells"),
         agents: () => refused("read agents"),
@@ -68,6 +88,8 @@ const setup = Effect.gen(function* () {
     setModel: () => refused("set models"),
     sessions: Effect.suspend(() => current.reading.pipe(Effect.andThen(Effect.sync(() => current.snapshots)))),
     continueTurns: Effect.sync(() => void events.push("continue")),
+    needsRecovery: false,
+    changes: Stream.empty,
     configuration: refused("read the configuration"),
     refreshModels: Effect.void,
     onTurn: () => refused("watch turns"),
@@ -106,7 +128,13 @@ const setup = Effect.gen(function* () {
           ),
           Layer.succeed(
             HotReload.Service,
-            HotReload.Service.of({ pull: Effect.void, ensureChat: () => Effect.succeed(true) }),
+            HotReload.Service.of({
+              pull: Effect.sync(() => {
+                current.pulls++
+                return !current.unavailable
+              }),
+              ensureChat: () => Effect.succeed(true),
+            }),
           ),
           Layer.succeed(
             Brain.Info,
@@ -114,11 +142,12 @@ const setup = Effect.gen(function* () {
               brainId: TestToken.brain,
               generation: 1,
               version: "test",
+              keepsHarnessOpen: options.keepsHarnessOpen ?? false,
               nextAlarm: Effect.sync(() => Option.fromNullishOr(current.alarm)),
               vars: {
                 BRAIN_PUBLIC_KEYS: TestToken.publicKeys,
                 REN_BRAIN_GENERATION: 1,
-                PULL_INTERVAL_MS: 3_600_000,
+                PULL_INTERVAL_MS: 30_000,
                 OPENCODE_CONFIG: "{}",
                 ALARM_INTERVAL_MS: 30_000,
                 PARK_AFTER_MS: 600_000,
@@ -127,11 +156,12 @@ const setup = Effect.gen(function* () {
               },
             }),
           ),
-        ).pipe(Layer.provideMerge(ModelsTest.storage())),
+        ).pipe(Layer.provideMerge(ModelsTest.storage(new Map([[Scheduler.storedTimesKey, JSON.stringify(times)]])))),
       ),
     ),
   )
   const harness = Context.get(services, Harness.Service)
+  yield* Ref.set(Context.get(services, Brain.Activity).pulledAt, Option.some(yield* DateTime.now))
   yield* Effect.addFinalizer(() => harness.close)
   const settled = Effect.repeat(TestClock.adjust(0), { times: 50 })
   const scheduler = Context.get(services, Scheduler.Service)
@@ -143,6 +173,7 @@ const setup = Effect.gen(function* () {
     current,
     harness,
     scheduler,
+    services,
     settled,
     fire,
     fence: Context.get(services, Fence.Service),
@@ -169,6 +200,21 @@ const setup = Effect.gen(function* () {
   }
 })
 
+const setup = restart({}).pipe(Effect.tap((brain) => Ref.set(Context.get(brain.services, Brain.Activity).dirty, true)))
+
+it.effect("the first check-up after a crash covers changes before the debounce and respects a stored retry", () =>
+  Effect.gen(function* () {
+    const first = yield* restart({ reconcile: 30_000 })
+    first.current.steps = [Effect.succeed({ drained: true })]
+    yield* first.alarm
+    expect(first.current.steps).toHaveLength(0)
+    const retry = yield* restart({ reconcile: 60_000, save: 150_000 })
+    retry.current.steps = [Effect.succeed({ drained: true })]
+    yield* retry.alarm
+    expect(retry.current.steps).toHaveLength(1)
+  }),
+)
+
 it.effect("a check-up of an idle brain closes the harness and leaves no alarm", () =>
   Effect.gen(function* () {
     const brain = yield* setup
@@ -177,6 +223,33 @@ it.effect("a check-up of an idle brain closes the harness and leaves no alarm", 
     expect(brain.events).toEqual(["open, alarm 30000", "close"])
     expect(yield* brain.harness.state).toEqual({ isOpen: false, holders: 0 })
     expect(brain.current.alarm).toBeNull()
+  }),
+)
+
+it.effect("a pull holding the idle harness delays closing by one check-up", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* brain.harness.get
+        yield* brain.checkUp
+        expect((yield* brain.harness.state).isOpen).toBe(true)
+      }),
+    )
+    yield* brain.alarm
+    expect(yield* brain.harness.state).toEqual({ isOpen: false, holders: 0 })
+    expect(brain.current.alarm).toBeNull()
+  }),
+)
+
+it.effect("a process boot holder keeps the harness open without polling for an idle close", () =>
+  Effect.gen(function* () {
+    const brain = yield* restart({}, { keepsHarnessOpen: true })
+    const activity = Context.get(brain.services, Brain.Activity)
+    yield* brain.harness.get.pipe(Scope.provide(activity.boot))
+    yield* brain.checkUp
+    expect(yield* Context.get(brain.services, Brain.CheckUp).checkUp).toBe(Scheduler.whenTriggered)
+    expect((yield* brain.harness.state).isOpen).toBe(true)
   }),
 )
 
@@ -226,6 +299,20 @@ it.effect("a turn that was cut off is continued at each check-up until it runs o
   }),
 )
 
+it.effect("recovery waits for Ren to confirm the generation and never runs after retirement", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ unfinished: true })]
+    brain.current.unavailable = true
+    yield* brain.checkUp
+    expect(brain.events).not.toContain("continue")
+    yield* brain.fence.retire("old generation")
+    brain.current.unavailable = false
+    yield* brain.checkUp
+    expect(brain.events).not.toContain("continue")
+  }),
+)
+
 it.effect("an archived chat runs nothing: its turn stops, and its queued message and cut-off turn stay", () =>
   Effect.gen(function* () {
     const brain = yield* setup
@@ -264,6 +351,19 @@ it.effect("a brain that Ren retired stops its turns, starts none, and does not o
   }),
 )
 
+it.effect("retirement releases the boot holder after interrupting its turns and closes the harness", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    const scope = Context.get(brain.services, Brain.Activity).boot
+    yield* brain.harness.get.pipe(Scope.provide(scope))
+    brain.current.snapshots = [brain.session({ active: true })]
+    yield* brain.fence.retire("replaced")
+    yield* brain.settled
+    expect(brain.events.slice(1)).toEqual(["interrupt", "close"])
+    expect(yield* brain.harness.state).toEqual({ isOpen: false, holders: 0 })
+  }),
+)
+
 it.effect("a request sets the alarm before it opens the harness, and only the alarm starts a queued message", () =>
   Effect.gen(function* () {
     const brain = yield* setup
@@ -289,6 +389,20 @@ it.effect("a request that still uses the harness prevents an idle close", () =>
   }),
 )
 
+it.effect("a read that reopens a closed harness starts periodic pulls again", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    yield* brain.checkUp
+    const before = brain.current.pulls
+    yield* brain.acquire
+    yield* brain.settled
+    expect(brain.current.pulls).toBeGreaterThan(before)
+    const after = brain.current.pulls
+    yield* brain.alarm
+    expect(brain.current.pulls).toBeGreaterThan(after)
+  }),
+)
+
 it.effect("a request that comes and goes during a check-up keeps the alarm", () =>
   Effect.gen(function* () {
     const brain = yield* setup
@@ -304,6 +418,21 @@ it.effect("a request that comes and goes during a check-up keeps the alarm", () 
     yield* brain.settled
     expect(brain.events).not.toContain("close")
     expect(brain.current.alarm).toBe(30_000)
+  }),
+)
+
+it.effect("a close or archive while reading the session prevents dispatch", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    const id = Session.ID.create()
+    brain.current.snapshots = [brain.session({ id, inbox: [{ id: "queued", type: "user" }] })]
+    brain.current.reading = brain.settings.save(TestSettings.layers(), [{ id, agent: null, archived: true }])
+    yield* brain.checkUp
+    yield* brain.settings.save(TestSettings.layers(), [])
+    yield* brain.acquire
+    brain.current.reading = brain.fence.close("Shutting down")
+    yield* brain.checkUp
+    expect(brain.events.filter((event) => event.startsWith("resend:"))).toEqual([])
   }),
 )
 
@@ -342,9 +471,49 @@ it.effect("a save that hangs does not stop the check-ups", () =>
 
 const unavailable = new OpenCodeSync.SyncError({ reason: "unavailable", message: "Ren is down" })
 
+it.effect("periodic check-ups respect a pending save's backoff but a new change can save at once", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ active: true })]
+    const saved = yield* Deferred.make<void>()
+    brain.current.steps = [
+      Effect.succeed({ drained: false, throttledUntil: 120_000 }),
+      Deferred.succeed(saved, undefined).pipe(Effect.as({ drained: true })),
+    ]
+    yield* brain.checkUp
+    yield* brain.alarm
+    yield* brain.alarm
+    yield* brain.alarm
+    expect(yield* Deferred.isDone(saved)).toBe(false)
+    yield* brain.scheduler.trigger("save")
+    yield* brain.settled
+    expect(yield* Deferred.isDone(saved)).toBe(true)
+  }),
+)
+
+it.effect("a failed save keeps its exponential backoff through periodic check-ups", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ active: true })]
+    const attempts: Array<number> = []
+    brain.current.steps = Array.from({ length: 9 }, () =>
+      Clock.currentTimeMillis.pipe(
+        Effect.map((now) => {
+          attempts.push(now)
+          return { drained: false, failed: true }
+        }),
+      ),
+    )
+    yield* brain.checkUp
+    yield* brain.alarm.pipe(Effect.repeat({ until: () => attempts.length === 9, times: 30 }))
+    expect(attempts).toHaveLength(9)
+    expect((attempts.at(-1) ?? 0) - (attempts.at(-2) ?? 0)).toBeGreaterThanOrEqual(102_400)
+  }),
+)
+
 test.each<[string, boolean, OpenCodeSync.Step, number | null]>([
   ["an idle brain after a step that is not drained", false, { drained: false }, 250],
-  ["an idle brain after the limit held a busy session", false, { drained: false, throttledUntil: 120_000 }, 120_000],
+  ["a closed harness with unsaved work", false, { drained: false, throttledUntil: 120_000 }, 30_000],
   ["an idle brain after a drained step", false, { drained: true }, null],
   ["unfinished work after a step that is not drained", true, { drained: false }, 250],
   ["unfinished work after the limit held a busy session", true, { drained: false, throttledUntil: 120_000 }, 30_000],

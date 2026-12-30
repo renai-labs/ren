@@ -31,7 +31,7 @@ test.each<[string, Partial<Reconcile.Snapshot>, Reconcile.Work]>([
   [
     "items that wait for the next prompt do not hide an unfinished last turn",
     { inbox: [synthetic("msg_1")], unfinished: true },
-    { _tag: "CutOff" },
+    { _tag: "Unfinished" },
   ],
   [
     "a prompt in the inbox wins over an unfinished last turn",

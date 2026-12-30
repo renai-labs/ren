@@ -214,7 +214,7 @@ const toCall = (body: ChatRequest, request: Request): Call => {
 }
 
 async function* reply(body: ChatRequest, behaviour: Behaviour, gate: Promise<void>) {
-  const last = body.messages.findLastIndex((message) => message.role === "user")
+  const last = body.messages.findLastIndex((message) => message.role === "user" && text(message.content) !== restarted)
   const results = body.messages.slice(last + 1).filter((message) => message.role === "tool").length
   const tools = Option.match(Option.fromUndefinedOr(behaviour.parallelTools), {
     onNone: () =>

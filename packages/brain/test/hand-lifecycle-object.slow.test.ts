@@ -309,6 +309,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("hands across a brain'
     const original = await sandbox()
     const session = await begin(true, original)
     expect(await pwdOf(session)).toContain(original.directory)
+    await session.opened.opencode.experimental.session.wait({ sessionID: session.sessionId })
     await original.dispose()
     await place(session.sessionId, replacement, { generation: 2 })
     expect(await reachedBy(session)).toContain(`reached-${session.sessionId}`)

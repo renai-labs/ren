@@ -1,4 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test"
+import { Database } from "bun:sqlite"
+import { join } from "node:path"
+import { TestBrain } from "./lib/test-brain.js"
 import { brainTokenHeader } from "@ren/brain-api/brain-api"
 import { Brain } from "@ren/schema/brain"
 import { Schema } from "effect"
@@ -12,6 +15,24 @@ setDefaultTimeout(120_000)
 const cleanup: Array<() => Promise<void>> = []
 afterEach(async () => {
   await Promise.all(cleanup.splice(0).map((each) => each()))
+})
+
+test("a process with an open stream cannot mark its harness as flushed at shutdown", async () => {
+  const ren = FakeRen.start()
+  cleanup.push(ren.stop)
+  const brain = Brain.ID.create()
+  ren.models(Shared.access())
+  const instance = await BunBrain.make({ ...Shared.vars(), REN_URL: ren.url }, { brain })
+  cleanup.push(instance.dispose)
+  const opened = await TestBrain.make({ kind: "bun", url: instance.url, brain: () => brain, ren })
+  await opened.start()
+  const stream = await opened.stream()
+  await instance.kill("SIGTERM")
+  stream.close()
+  const database = new Database(join(instance.home, ".ren", "brain.db"), { readonly: true })
+  const marker = database.query("select value from kv where key = 'ren:flushed-version'").get()
+  database.close()
+  expect(marker).toBeNull()
 })
 
 const Traces = Schema.fromJsonString(

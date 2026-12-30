@@ -184,7 +184,9 @@ export interface Instance {
     model: Option.Option<Session.Model>,
   ) => Effect.Effect<void, BrainRejectedError | SessionNotStartedError | SyncUnavailableError>
   readonly sessions: Effect.Effect<ReadonlyArray<SessionState>>
+  readonly needsRecovery: boolean
   readonly continueTurns: Effect.Effect<void>
+  readonly changes: Stream.Stream<unknown>
   readonly onTurn: (hooks: {
     readonly started: (sessionId: string) => Effect.Effect<void>
     readonly ended: (sessionId: string) => Effect.Effect<void>

@@ -2,7 +2,7 @@ export * as Brain from "./brain.js"
 
 import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
-import { Context, DateTime, Deferred, Effect, Exit, Layer, Option, Ref, Semaphore } from "effect"
+import { Context, DateTime, Deferred, Effect, Exit, Layer, Option, Ref, Scope, Semaphore } from "effect"
 import { FetchHttpClient } from "effect/http"
 import type { State as BrainApiState } from "@ren/brain-api/brain-api"
 import { AppStore } from "./app-store.js"
@@ -26,6 +26,7 @@ export class Info extends Context.Service<
   Info,
   {
     readonly nextAlarm: Effect.Effect<Option.Option<number>>
+    readonly keepsHarnessOpen?: boolean
     readonly brainId: Brain.ID
     readonly generation: number
     readonly version: string
@@ -44,6 +45,8 @@ export class Activity extends Context.Service<
   Activity,
   {
     readonly usage: Ref.Ref<Usage>
+    readonly boot: Scope.Closeable
+    readonly dirty: Ref.Ref<boolean>
     readonly configuring: Semaphore.Semaphore
     readonly pulledAt: Ref.Ref<Option.Option<DateTime.Utc>>
     // oxlint-disable-next-line ren/no-comments -- The chats whose files or diff a person asked for since the last pull: Ren keeps their reservations on their hands.
@@ -62,10 +65,19 @@ export class Chat extends Context.Service<
   { readonly owns: (pathname: string) => boolean; readonly fetch: (request: Request) => Promise<Response> }
 >()("@ren/brain/Brain/Chat") {}
 
+export class CheckUp extends Context.Service<
+  CheckUp,
+  {
+    readonly open: Effect.Effect<Harness.Instance, never, Scope.Scope>
+    readonly checkUp: Effect.Effect<Scheduler.Next>
+  }
+>()("@ren/brain/Brain/CheckUp") {}
+
 export const acquire = Effect.gen(function* () {
   const activity = yield* Activity
   const harness = yield* Harness.Service
   const scheduler = yield* Scheduler.Service
+  const reconcile = yield* CheckUp
   yield* Effect.acquireRelease(
     Ref.update(activity.usage, (usage) => ({ ...usage, requests: usage.requests + 1, open: usage.open + 1 })),
     () => Ref.update(activity.usage, (usage) => ({ ...usage, open: usage.open - 1 })),
@@ -74,7 +86,10 @@ export const acquire = Effect.gen(function* () {
     usage.checkUp === "timed" ? [false, usage] : [true, { ...usage, checkUp: "asked" as const }],
   )
   if (isAsked) yield* scheduler.trigger("reconcile")
-  return yield* harness.get
+  const wasOpen = (yield* harness.state).isOpen
+  const opened = yield* reconcile.open
+  if (!wasOpen) yield* scheduler.trigger("pull")
+  return opened
 })
 
 export const checkUpNow = Effect.gen(function* () {
@@ -144,6 +159,8 @@ export const activityLayer = Layer.effect(
   Activity,
   Effect.all({
     usage: Ref.make<Usage>({ requests: 0, open: 0, checkUp: "none" }),
+    boot: Effect.flatMap(Effect.scope, Scope.fork),
+    dirty: Ref.make(false),
     configuring: Semaphore.make(1),
     pulledAt: Ref.make(Option.none<DateTime.Utc>()),
     touched: Ref.make<ReadonlySet<string>>(new Set()),
