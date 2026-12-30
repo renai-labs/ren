@@ -103,6 +103,54 @@ describe("brain runs", () => {
     await current.dispose()
   })
 
+  test("a machine made for a deleted brain is destroyed, and the brain of another space with its ID gets its own", async () => {
+    const entered = Promise.withResolvers<void>()
+    const made = Promise.withResolvers<void>()
+    const bindings: Array<{ readonly spaceId: Space.ID; readonly binding: Schema.Json }> = []
+    const sandbox = Machines.layer([
+      Effect.gen(function* () {
+        const provider = yield* Host.local({ root: runs.root }).pipe(Effect.flatMap(MachineProvider.managed))
+        const life = provider.life
+        return {
+          ...provider,
+          life: {
+            ...life,
+            create: (input) =>
+              Effect.gen(function* () {
+                const created = yield* life.create(input)
+                bindings.push({ spaceId: input.labels.spaceId, binding: created.binding })
+                if (bindings.length > 1) return created
+                entered.resolve()
+                yield* Effect.promise(() => made.promise)
+                return created
+              }),
+          },
+        } satisfies MachineProvider.Provider
+      }),
+    ])
+    const first = await runs.seeded()
+    const current = await runs.ren({ sandbox })
+    await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(first.brainId)))
+    await entered.promise
+    const second = await runs.database.runPromise(
+      Effect.gen(function* () {
+        const db = yield* Database.Service
+        yield* db.db
+          .delete(Database.Schema.organization)
+          .where(eq(Database.Schema.organization.id, first.organizationId))
+        const owner = yield* Seed.owner()
+        yield* Seed.brain({ ...owner, brainId: first.brainId, scope: "session" })
+        return owner
+      }),
+    )
+    made.resolve()
+    const row = await runs.reaches(first.brainId, "ready")
+    expect(bindings.map((each) => each.spaceId)).toEqual([first.spaceId, second.spaceId])
+    expect(bindings.at(1)).toEqual({ spaceId: second.spaceId, binding: row.binding })
+    expect(BrainRuns.isAlive(BrainRuns.pidOf(bindings[0]?.binding))).toBe(false)
+    await current.dispose()
+  })
+
   test("a start gives up when its creator can no longer see the space, and the brain does not start", async () => {
     const found = await runs.seeded()
     const current = await runs.ren()
