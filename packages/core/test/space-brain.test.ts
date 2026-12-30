@@ -510,6 +510,28 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("the daily run erases a brain that Cloudflare still holds, also after its empty space named a machine", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const brain = Brain.ID.create()
+      yield* Seed.brain(
+        { organizationId: owner.organizationId, spaceId: owner.spaceId, brainId: brain, scope: "session" },
+        { provider: cloudflare },
+      )
+      yield* database.db
+        .update(tables.brain)
+        .set({ created_at: new Date(0) })
+        .where(eq(tables.brain.id, brain))
+      yield* database.db.update(tables.space).set({ brain_provider: alpha }).where(eq(tables.space.id, owner.spaceId))
+      yield* ren.host.cleanup
+      expect(yield* database.db.$count(tables.brain, eq(tables.brain.id, brain))).toBe(0)
+      expect(world.calls).toMatchObject([{ host: cloudflare, brain, call: "erase" }])
+    }),
+  )
+
   for (const step of ["files", "stop", "switch"] as const)
     it.live(`Ren stops in the step ${step}: the next Ren ends the change, and the working chat continues once`, () =>
       Effect.gen(function* () {
