@@ -1,6 +1,7 @@
 export * as Device from "./device.js"
 
 import { Auth } from "./auth.js"
+import { DeviceBrowsers } from "./device-browsers.js"
 import { DeviceIdentity } from "./device/identity.js"
 import { Identifier } from "./identifier.js"
 import { Pagination } from "./pagination.js"
@@ -54,9 +55,7 @@ export const Info = Schema.Struct({
   arch: Arch,
   abilities: Machine.Abilities,
   executorVersion: Schema.NullOr(Schema.String),
-  browsers: Schema.Array(Schema.String).annotate({
-    description: "The browsers that are connected to browse, such as Chrome.",
-  }),
+  browsers: DeviceBrowsers.Names,
   isOnline: Schema.Boolean,
   offlineSince: Schema.NullOr(Schema.DateTimeUtc),
   chats: Schema.Int.annotate({ description: "How many chats use it now." }),

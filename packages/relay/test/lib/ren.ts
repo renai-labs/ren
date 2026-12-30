@@ -35,6 +35,7 @@ export interface Computer {
   readonly answering: Latch.Latch
   connection: string
   connects: number
+  browsers: ReadonlyArray<string>
   refusals: ReadonlyArray<HandApi.RefuseInput>
   answers: "yes" | "no" | "removed" | "tooOld"
 }
@@ -59,6 +60,7 @@ export const computer = Effect.fnUntraced(function* (renUrl: string, relayUrl: s
     answering: yield* Latch.make(true),
     connection: "",
     connects: 0,
+    browsers: [],
     refusals: [],
     answers: "yes",
   }
@@ -130,10 +132,11 @@ const link = HttpApiBuilder.group(DeviceApi.Api, "device", (handlers) =>
   handlers
     .handle(
       "device.connect",
-      Effect.fnUntraced(function* () {
+      Effect.fnUntraced(function* (request) {
         const calling = yield* DeviceApi.CallingDevice
         const found = yield* computerOf(calling.deviceId)
         found.connects += 1
+        found.browsers = request.payload.browsers
         yield* found.answering.await
         if (found.answers === "tooOld")
           return yield* new DeviceApi.ExecutorTooOldError({ message: "Update the program", minimum: "9.0.0" })

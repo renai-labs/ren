@@ -27,6 +27,7 @@ import { useMe } from "../../lib/use-me.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { deviceStatus } from "./device-status.js"
 import { useRemoveDevice } from "./remove-device.js"
+import { SignedInSites } from "./signed-in-sites.js"
 import { switches, systemName } from "./system.js"
 
 const route = getRouteApi("/_authed/_shell/settings/machines/$deviceId/")
@@ -61,7 +62,7 @@ function AllowDialog(props: {
         </DialogHeader>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm">
           <li>They can use your files, and your GitHub and Claude logins.</li>
-          <li>They can use sites you’re signed in to in {props.device.browsers.join(" and ") || "your browser"}.</li>
+          <SignedInSites space={props.space.name} browsers={props.device.browsers} />
           <li>
             Commands can read your passwords and keys, and everyone in {props.space.name} can see what they print.
           </li>

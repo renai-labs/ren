@@ -85,8 +85,8 @@ const pair = async (email: string) => {
   }
 }
 
-const isOnline = async (cookie: string) =>
-  (await (await fetch(`${url}/devices`, { headers: { cookie } })).json()).items.at(0)?.isOnline
+const deviceOf = async (cookie: string) =>
+  (await (await fetch(`${url}/devices`, { headers: { cookie } })).json()).items.at(0)
 
 test("a paired computer runs a command through this server, and stops when its owner removes it", async () => {
   expect(running).toBe(true)
@@ -99,7 +99,6 @@ test("a paired computer runs a command through this server, and stops when its o
       url,
       deviceToken: Redacted.make(paired.deviceToken),
       root: home,
-      browsers: [],
       onStatus: (status) => Queue.offer(statuses, status),
     }).pipe(
       Effect.provide(
@@ -119,7 +118,7 @@ test("a paired computer runs a command through this server, and stops when its o
       Effect.forkScoped,
     )
     expect(yield* Queue.take(statuses)).toEqual({ type: "online" })
-    expect(yield* Effect.promise(() => isOnline(paired.cookie))).toBe(true)
+    expect(yield* Effect.promise(() => deviceOf(paired.cookie))).toMatchObject({ isOnline: true })
 
     const brain = Brain.ID.create()
     const hello = (client: HandClient.Client) => client["executor.hello"]()
@@ -147,11 +146,19 @@ test("a paired computer runs a command through this server, and stops when its o
       (
         await post(
           "/device/connect",
-          { executorVersion: "1.0.0", os: "linux", arch: "x64", root: home, abilities: [], browsers: [] },
+          {
+            executorVersion: "1.0.0",
+            os: "linux",
+            arch: "x64",
+            root: home,
+            abilities: [],
+            browsers: ["Chrome on Ada’s MacBook\u001b[2J", "Edge"],
+          },
           { authorization: `Bearer ${paired.deviceToken}` },
         )
       ).json(),
     )
+    expect((yield* Effect.promise(() => deviceOf(paired.cookie))).browsers).toEqual(["Chrome", "Edge"])
     const client = yield* clientFor(Machine.ID.make(connection.machineId))
     expect(yield* hello(client)).toMatchObject({ machineId: connection.machineId })
     const large = new Uint8Array(3 * 1024 * 1024).fill(97)
