@@ -221,15 +221,16 @@ it.live("a chat that goes to another device with the same name and folder starts
 it.live("a chat that moves from a cloud machine to a person's own device keeps no key there", () =>
   Effect.gen(function* () {
     const { github } = yield* repository
+    // oxlint-disable-next-line ren/no-comments -- Before the chat, so that it closes after it: a server that closes waits 20 seconds for the output that a chat still reads.
+    const onLaptop: Array<unknown> = []
+    const laptop = yield* Layer.build(
+      Layer.fresh(TestHand.layer({ machineId, workspace: chats, executor: TestHand.recording(onLaptop) })),
+    )
     const chat = yield* open(github, { access: { egress: true } })
     expect(result(yield* chat.tool("shell", { command: "env" }))).toContain("secret_delivered")
     expect(yield* where(chat, "keyed")).toContain(chat.directory)
     const cloudServer = pidOf(yield* where(chat, "free"))
     expect((yield* chat.turn(stub.script(), 1)).system).not.toContain("browse navigate")
-    const onLaptop: Array<unknown> = []
-    const laptop = yield* Layer.build(
-      Layer.fresh(TestHand.layer({ machineId, workspace: chats, executor: TestHand.recording(onLaptop) })),
-    )
     yield* chat.move({ ...device, url: new URL(yield* TestHand.url.pipe(Effect.provide(laptop))) })
     yield* chat.pull([], { hasHand: true, hand })
     const deviceServer = pidOf(yield* where(chat, "free"))
