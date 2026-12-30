@@ -80,7 +80,7 @@ isolated.effect("a stop has one deadline even while another request is opening t
     })
     const request = yield* Effect.forkChild(Effect.scoped(brain.opened.get))
     yield* Deferred.await(opening)
-    const stop = yield* Effect.forkChild(brain.client.brain["brain.stop"]())
+    const stop = yield* Effect.forkChild(brain.client.brain["brain.stop"]({ query: {} }))
     yield* TestClock.adjust("55 seconds")
     const retired = yield* brain.fence.isRetired
     yield* Deferred.succeed(release, undefined)
