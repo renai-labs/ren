@@ -83,6 +83,11 @@ export const timing = {
 
 const maxRestarts = 2
 
+// oxlint-disable-next-line ren/no-comments -- How long a move waits for a person's computer whose line dropped, as a command there does.
+export const OfflineWait = Context.Reference<Duration.Input>("@ren/core/SessionMoves/OfflineWait", {
+  defaultValue: () => Duration.seconds(30),
+})
+
 export class Refused extends Schema.TaggedError<Refused>()("SessionMoves.Refused", {
   message: Schema.String,
   // oxlint-disable-next-line ren/no-comments -- `running`: another move of the chat goes on. `ended`: the move that the caller names does not. `noDevice`: the chat has none that it can leave.
@@ -96,7 +101,11 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("SessionMoves
 }) {}
 
 // oxlint-disable-next-line ren/no-comments -- The move ends here, and the chat stays where it was. `reason` is a sentence for a person.
-class Failed extends Schema.TaggedError<Failed>()("SessionMoves.Failed", { reason: Schema.String }) {}
+class Failed extends Schema.TaggedError<Failed>()("SessionMoves.Failed", {
+  reason: Schema.String,
+  // oxlint-disable-next-line ren/no-comments -- The line of a person's computer dropped. It is often back within seconds.
+  isOffline: Schema.optionalKey(Schema.Boolean),
+}) {}
 
 type Row = typeof moves.$inferSelect
 
@@ -132,7 +141,33 @@ const logged = (what: string) => (cause: Cause.Cause<unknown>) =>
 export const rounds = <E, R>(name: string, round: Effect.Effect<void, E, R>, every: Duration.Input) =>
   round.pipe(Effect.catchCause(logged(`${name} failed; it runs again later`)), Effect.repeat(Schedule.spaced(every)))
 
-const wentOffline = (name: string) => `${name} went offline.`
+const wentOffline = (name: string) => new Failed({ reason: `${name} went offline.`, isOffline: true })
+
+// oxlint-disable-next-line ren/no-comments -- A step can run again, so it does while the computer comes back. The time counts from the drop: a step that ran for longer than the wait itself had a line, so its drop is a new one.
+const whileAway = <A, E, R>(step: Effect.Effect<A, E | Failed, R>, wait: Duration.Input) =>
+  Effect.gen(function* () {
+    const longest = Duration.toMillis(wait)
+    const drop = { since: Number.NEGATIVE_INFINITY }
+    const attempt = Effect.gen(function* () {
+      const startedAt = yield* Clock.currentTimeMillis
+      return yield* step.pipe(
+        Effect.tapError(() =>
+          Effect.map(Clock.currentTimeMillis, (at) => {
+            if (at - startedAt > longest || drop.since === Number.NEGATIVE_INFINITY) drop.since = at
+          }),
+        ),
+      )
+    })
+    return yield* attempt.pipe(
+      Effect.retry({
+        while: (error) =>
+          error instanceof Failed && error.isOffline
+            ? Effect.map(Clock.currentTimeMillis, (at) => at - drop.since < longest)
+            : false,
+        schedule: Schedule.spaced("1 second"),
+      }),
+    )
+  })
 
 const encodeChoice = Schema.encodeSync(SessionHand.Choice)
 const encodeAsker = Schema.encodeSync(SessionHand.Asker)
@@ -188,6 +223,7 @@ export const layer = Layer.effect(
       (s3) => Effect.sync(() => s3.destroy()),
     )
     const engine = yield* WorkflowEngine.WorkflowEngine
+    const offlineWait = yield* OfflineWait
 
     const now = Effect.map(Clock.currentTimeMillis, (at) => new Date(at))
 
@@ -291,7 +327,7 @@ export const layer = Layer.effect(
                     : `${name} is gone.`,
               }),
             ),
-          "Hands.Offline": () => Effect.fail(new Failed({ reason: wentOffline(name) })),
+          "Hands.Offline": () => Effect.fail(wentOffline(name)),
           "Hands.Unavailable": (error) => Effect.fail(new Failed({ reason: error.message })),
           "Hands.Starting": () => Effect.fail(new Failed({ reason: `${name} did not start in 3 minutes.` })),
           BrainUnavailable: () => Effect.fail(new Failed({ reason: `${name} did not start in 3 minutes.` })),
@@ -303,10 +339,9 @@ export const layer = Layer.effect(
     const noAnswer = (name: string) => (error: unknown) => {
       const because = HandClient.refusalOf(error)?.reason
       return Effect.fail(
-        new Failed({
-          reason:
-            because === "deviceOffline" || because === "lineDropped" ? wentOffline(name) : `${name} does not answer.`,
-        }),
+        because === "deviceOffline" || because === "lineDropped"
+          ? wentOffline(name)
+          : new Failed({ reason: `${name} does not answer.` }),
       )
     }
 
@@ -807,8 +842,7 @@ export const layer = Layer.effect(
         const row = found.value
         if (row.failed_at) return yield* giveBack(row, chat.value)
         if (row.step === "continue") return yield* finish(row, chat.value)
-        yield* steps[row.step](row, chat.value).pipe(
-          Effect.scoped,
+        yield* whileAway(steps[row.step](row, chat.value).pipe(Effect.scoped), offlineWait).pipe(
           Effect.timeoutOrElse({
             duration: yield* leftOf(row),
             orElse: () => Effect.fail(new Failed({ reason: "The move took longer than an hour." })),

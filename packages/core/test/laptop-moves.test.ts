@@ -156,6 +156,29 @@ describe("a chat that moves from or to a person's own computer", () => {
       limit,
     )
 
+  for (const each of [
+    { to: "second", call: "inspect" },
+    { to: "second", call: "pack" },
+    { to: "laptop", call: "prepare" },
+    { to: "laptop", call: "unpack" },
+  ] as const)
+    it.live(
+      `the laptop loses its network for a moment at ${each.call}: the move goes on when it is back`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* started({ isOnLaptop: each.to === "second" })
+          chat.laptop.sleepsAt(each.call, 1, "1200 millis")
+          yield* chat.move(each.to)
+          yield* turn.goOn
+          expect(yield* chat.settled).toBeUndefined()
+          expect(yield* read(join(chat.folderOn(each.to), "work.txt"))).toBe("unpushed\n")
+          expect(yield* turn.next).toContain("This chat now runs on")
+          yield* chat.ended
+          expect(yield* turn.count).toBe(2)
+        }),
+      limit,
+    )
+
   it.live(
     "case 16: the laptop falls asleep right after the switch to it: the move is done",
     () =>
