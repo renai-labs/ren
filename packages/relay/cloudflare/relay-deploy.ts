@@ -1,5 +1,6 @@
 export * as RelayDeploy from "./relay-deploy.js"
 
+import { DeviceApi } from "@ren/hand-api/device-api"
 import { Device } from "@ren/schema/device"
 import { Signature } from "@ren/schema/signature"
 import { Option, Schema } from "effect"
@@ -9,25 +10,25 @@ const root = join(import.meta.dir, "..")
 
 export const wrangler = ["node", join(root, "node_modules/wrangler/wrangler-dist/cli.js")] as const
 
-export interface Settings {
-  readonly url: string
-  readonly variables: { readonly HAND_PUBLIC_KEYS: string; readonly REN_URL: string }
+export interface Variables {
+  readonly HAND_PUBLIC_KEYS: string
+  readonly REN_URL: string
 }
 
-// oxlint-disable-next-line ren/no-comments -- The errors name the setting and never its value: somebody can put the signing keys there by mistake.
-export const settings = (env: Readonly<Record<string, string | undefined>>): Settings => {
-  const [url, renUrl] = ["DEVICE_RELAY_URL", "REN_URL"].map((name) => {
-    const value = env[name]?.replace(/\/$/u, "") ?? ""
-    if (!URL.canParse(value)) throw new Error(`${name} is not a URL`)
-    return value
-  })
-  const keys = Schema.decodeUnknownOption(Signature.PublicKeys)(env.HAND_PUBLIC_KEYS)
-  if (Option.isNone(keys))
-    throw new Error("HAND_PUBLIC_KEYS is not the output of packages/schema/script/public-keys.ts")
-  return {
-    url: url ?? "",
-    variables: { HAND_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)(keys.value), REN_URL: renUrl ?? "" },
-  }
+export const urlIn = (env: Readonly<Record<string, string | undefined>>, name: string) => {
+  const value = env[name]?.replace(/\/$/u, "") ?? ""
+  if (!URL.canParse(value)) throw new Error(`${name} is not a URL`)
+  return value
+}
+
+const Keys = Schema.decodeUnknownOption(DeviceApi.PublicKeys)
+
+// oxlint-disable-next-line ren/no-comments -- Ren says which keys it signs with, so the relay always has the same ones.
+export const variables = async (renUrl: string): Promise<Variables> => {
+  const response = await fetch(`${renUrl}/device/public-keys`, { signal: AbortSignal.timeout(30_000) })
+  const keys = Keys(await response.json().catch(() => undefined))
+  if (Option.isNone(keys)) throw new Error(`Ren did not give its public keys: status ${response.status}`)
+  return { HAND_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)(keys.value), REN_URL: renUrl }
 }
 
 export interface Built {
@@ -35,7 +36,7 @@ export interface Built {
   readonly version: string
 }
 
-export const build = async (out: string, variables: Settings["variables"]): Promise<Built> => {
+export const build = async (out: string, variables: Variables): Promise<Built> => {
   await Bun.$`${wrangler} deploy --dry-run --minify --outdir ${out}`
     .cwd(root)
     .env({ ...process.env, WRANGLER_SEND_METRICS: "false" })
@@ -54,20 +55,31 @@ export const build = async (out: string, variables: Settings["variables"]): Prom
 }
 
 const Live = Schema.fromJsonString(
-  Schema.Struct({ versions: Schema.Tuple([Schema.Struct({ version_id: Schema.String })]) }),
+  Schema.Struct({ versions: Schema.NonEmptyArray(Schema.Struct({ version_id: Schema.String })) }),
 )
 
-const Version = Schema.fromJsonString(Schema.Struct({ annotations: Schema.Struct({ "workers/tag": Schema.String }) }))
+const Version = Schema.fromJsonString(
+  Schema.Struct({ annotations: Schema.Struct({ "workers/tag": Schema.optionalKey(Schema.String) }) }),
+)
 
+// oxlint-disable-next-line ren/no-comments -- Cloudflare's code for a worker that does not exist.
+const isMissing = (output: string) => output.includes("[code: 10007]")
+
+// oxlint-disable-next-line ren/no-comments -- None when nothing is live. When Cloudflare does not say it, this fails: a deploy without need closes lines.
 const liveVersion = async (command: ReadonlyArray<string>, config: string) => {
-  const ask = (...input: ReadonlyArray<string>) =>
-    Bun.$`${command} ${input} --json --config ${config}`.cwd(dirname(config)).quiet().nothrow().text()
-  const live = Schema.decodeUnknownOption(Live)(await ask("deployments", "status"))
-  if (Option.isNone(live)) return Option.none()
-  return Option.map(
-    Schema.decodeUnknownOption(Version)(await ask("versions", "view", live.value.versions[0].version_id)),
-    (version) => version.annotations["workers/tag"],
-  )
+  const ask = async (...input: ReadonlyArray<string>) => {
+    const asked = await Bun.$`${command} ${input} --json --config ${config}`.cwd(dirname(config)).quiet().nothrow()
+    const said = `${asked.stdout.toString()}${asked.stderr.toString()}`
+    if (asked.exitCode === 0) return Option.some(asked.stdout.toString())
+    if (isMissing(said)) return Option.none()
+    throw new Error(`Cloudflare did not say which version is live:\n${said}`)
+  }
+  const status = await ask("deployments", "status")
+  if (Option.isNone(status)) return Option.none()
+  const [live, ...others] = Schema.decodeUnknownSync(Live)(status.value).versions
+  if (others.length > 0) return Option.none()
+  const version = Option.getOrElse(await ask("versions", "view", live.version_id), () => "")
+  return Option.fromUndefinedOr(Schema.decodeUnknownSync(Version)(version).annotations["workers/tag"])
 }
 
 // oxlint-disable-next-line ren/no-comments -- A deploy closes the line of each computer that is in use, so the same worker is not deployed again. It runs beside the built files, because Wrangler reads the .env files of the folder it starts in.
