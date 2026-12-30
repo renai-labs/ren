@@ -16,7 +16,7 @@ export class SoleOwner extends Schema.TaggedError<SoleOwner>()("AccountDeletion.
 }) {}
 
 export interface Interface {
-  readonly request: (user: User) => Effect.Effect<void, SoleOwner>
+  readonly request: (user: User, options: { readonly enqueue: Effect.Effect<void> }) => Effect.Effect<void, SoleOwner>
   readonly isArchived: (userId: Auth.UserID) => Effect.Effect<boolean>
 }
 
@@ -38,7 +38,8 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const mailer = yield* Mailer.Service
     return Service.of({
-      request: Effect.fn("AccountDeletion.request")(function* (user: User) {
+      // oxlint-disable-next-line ren/no-comments -- enqueue starts the durable work that must follow a deletion. It commits with the archive, because the person can't sign in to ask again.
+      request: Effect.fn("AccountDeletion.request")(function* (user, options) {
         const archived = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const members = yield* transaction
@@ -89,7 +90,9 @@ export const layer = Layer.effect(
             yield* transaction
               .delete(Database.Schema.oauthAccessToken)
               .where(eq(Database.Schema.oauthAccessToken.userId, user.id))
-            return inserted.length > 0
+            if (inserted.length === 0) return false
+            yield* options.enqueue
+            return true
           }),
         )
         if (!archived) return

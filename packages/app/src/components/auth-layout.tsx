@@ -1,4 +1,4 @@
-import { AuthForm, type AuthError, type AuthSignInProvider } from "@ren/client"
+import { AuthError, AuthForm, type AuthSignInProvider } from "@ren/client"
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useLocation } from "@tanstack/react-router"
@@ -165,11 +165,7 @@ export function BackButton(props: { onClick: () => void; children?: ReactNode | 
 
 const socialIcons = { google: GoogleMark, apple: IconBrandAppleFilled, github: GitHubMark, slack: SlackMark }
 
-export function SocialButtons(props: {
-  destination: Destination
-  providers?: ReadonlyArray<AuthSignInProvider>
-  before?: () => Promise<unknown>
-}) {
+export function SocialButtons(props: { destination: Destination; providers?: ReadonlyArray<AuthSignInProvider> }) {
   const { api, auth } = RouterContext.useRouterContext()
   const platform = Platform.usePlatform()
   const here = useLocation({ select: (location) => location.href })
@@ -185,7 +181,6 @@ export function SocialButtons(props: {
           ? { ...props.destination, redirect: props.destination.redirect ?? "/settings/channels/slack?connect=true" }
           : props.destination
       const afterAuth = `${platform.appUrl}${destinationHref({ ...destination, join: true })}`
-      await props.before?.()
       const result = await auth.signIn.social({
         provider,
         callbackURL: afterAuth,
@@ -196,8 +191,8 @@ export function SocialButtons(props: {
       platform.markSignedIn?.(true)
     },
   })
-  const failed =
-    start.isError || (start.isIdle && error && error !== "user_cancelled_authorize" && error !== "access_denied")
+  const returned = start.isIdle && error !== "user_cancelled_authorize" && error !== "access_denied" ? error : null
+  const failure = start.isError ? "" : returned
   return (
     <>
       {(offered.data?.items ?? (["google"] as const)).map((provider) => {
@@ -221,7 +216,7 @@ export function SocialButtons(props: {
           </Button>
         )
       })}
-      {failed ? <FormError>Couldn’t sign in. Try again or use another sign-in method.</FormError> : null}
+      {failure === null ? null : <FormError>{AuthError.describeRedirect(failure)}</FormError>}
     </>
   )
 }

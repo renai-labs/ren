@@ -23,7 +23,10 @@ export async function signedOutGuard(
   context: Runtime.Context,
   search: { readonly redirect?: string | undefined; readonly invitationId?: string | undefined },
 ) {
-  const session = await context.queryClient.query(sessionOptions(context.auth))
+  const [session] = await Promise.all([
+    context.queryClient.query(sessionOptions(context.auth)),
+    context.queryClient.query(context.api["sign-in"]["sign-in-provider"].list.queryOptions()).catch(() => undefined),
+  ])
   if (session && !context.platform.authorizationQuery) {
     const target = safeRedirect(search.redirect) ?? "/"
     throw redirect({

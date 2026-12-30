@@ -8,8 +8,8 @@ import { APIError, createAuthEndpoint } from "better-auth/api"
 import { setSessionCookie } from "better-auth/cookies"
 import { handleOAuthUserInfo } from "better-auth/oauth2"
 import { and, eq, lt } from "drizzle-orm"
-import { Config, Context, Effect, Option, Redacted, Schedule, Schema } from "effect"
-import { createRemoteJWKSet, decodeJwt, importPKCS8, jwtVerify, SignJWT } from "jose"
+import { Config, Context, Effect, FiberSet, Option, Redacted, Schedule, Schema } from "effect"
+import { createRemoteJWKSet, decodeJwt, errors, importPKCS8, jwtVerify, type JWTVerifyOptions, SignJWT } from "jose"
 
 export const issuer = "https://appleid.apple.com"
 
@@ -29,6 +29,7 @@ const NativeBody = Schema.toStandardSchemaV1(
 )
 
 const Tokens = Schema.Struct({ id_token: Schema.NonEmptyString, refresh_token: Schema.NonEmptyString })
+const Refusal = Schema.Struct({ error: Schema.String })
 
 const Notification = Schema.toStandardSchemaV1(Schema.Struct({ payload: Schema.NonEmptyString }))
 const Event = Schema.Struct({ type: Schema.String, sub: Schema.NonEmptyString, event_time: Schema.Int })
@@ -67,7 +68,51 @@ export const make = Effect.fnUntraced(function* (db: AuthDatabase.Interface["db"
     Effect.schedule(Schedule.spaced("1 day")),
     Effect.forkScoped,
   )
+  const run = yield* FiberSet.makeRuntime()
+  const unavailable = (error: unknown) => {
+    run(Effect.logError("Sign in with Apple failed", error))
+    return new APIError("SERVICE_UNAVAILABLE", {
+      code: "APPLE_UNAVAILABLE",
+      message: "Sign in with Apple isn’t working right now. Try again later or use another sign-in method.",
+    })
+  }
   const keys = createRemoteJWKSet(new URL("/auth/keys", endpoint))
+  const verify = (token: string, options: JWTVerifyOptions) =>
+    jwtVerify(token, keys, { issuer, algorithms: ["RS256"], ...options }).then(
+      (verified) => verified.payload,
+      (error: unknown) => {
+        if (
+          error instanceof errors.JOSEError &&
+          error.code !== errors.JOSEError.code &&
+          error.code !== errors.JWKSTimeout.code
+        )
+          return
+        throw unavailable(error)
+      },
+    )
+  const exchange = async (code: string) => {
+    const response = await fetch(`${endpoint}/auth/token`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: config.bundle,
+        client_secret: await sign(config.bundle),
+        code,
+      }),
+    }).catch((error: unknown) => {
+      throw unavailable(error)
+    })
+    const answer: unknown = await response.json().catch(() => undefined)
+    if (response.ok) {
+      const tokens = Schema.decodeUnknownOption(Tokens)(answer)
+      if (Option.isSome(tokens)) return tokens.value
+    }
+    const refusal = Option.getOrUndefined(Schema.decodeUnknownOption(Refusal)(answer))?.error
+    if (refusal === "invalid_grant") return
+    throw unavailable(new Error(`Apple’s token exchange answered ${response.status} ${refusal ?? "without tokens"}`))
+  }
   const revoke = yield* DurableRunner.supervised(Revoke, ({ userId }) =>
     Effect.tryPromise({
       try: async () => {
@@ -99,7 +144,7 @@ export const make = Effect.fnUntraced(function* (db: AuthDatabase.Interface["db"
           }),
         )
       },
-      catch: () => new Error("Could not revoke Apple authorization"),
+      catch: (error) => new Error(`Could not revoke Apple authorization: ${String(error)}`),
     }),
   )
   const identity = async (profile: { sub: string; email?: unknown; email_verified?: unknown }, name?: string) => {
@@ -115,7 +160,7 @@ export const make = Effect.fnUntraced(function* (db: AuthDatabase.Interface["db"
     return {
       email: profile.email,
       emailVerified: profile.email_verified === true || profile.email_verified === "true",
-      name: name?.trim() || "Apple user",
+      name: name?.trim() ?? "",
     }
   }
 
@@ -138,79 +183,73 @@ export const make = Effect.fnUntraced(function* (db: AuthDatabase.Interface["db"
           "/apple/notifications",
           { method: "POST", body: Notification },
           async (ctx) => {
-            const verified = await jwtVerify(ctx.body.payload, keys, {
-              issuer,
+            const payload = await verify(ctx.body.payload, {
               audience: [config.bundle, clientId],
-              algorithms: ["RS256"],
               requiredClaims: ["iat", "jti"],
-            }).catch(() => undefined)
-            if (!verified) throw new APIError("UNAUTHORIZED")
-            const decoded = decodeEvent(verified.payload.events)
+            })
+            if (!payload) throw new APIError("UNAUTHORIZED")
+            const decoded = decodeEvent(payload.events)
             if (Option.isNone(decoded)) throw new APIError("BAD_REQUEST")
             const event = decoded.value
             if (event.type === "consent-revoked" || event.type === "account-deleted") {
               const until = new Date(event.event_time > 1e12 ? event.event_time + 1 : (event.event_time + 1) * 1000)
               const account = Database.Schema.account
               const session = Database.Schema.session
+              const refreshToken = Database.Schema.oauthRefreshToken
               await db.transaction(async (tx) => {
-                const [linked] = await tx
+                const linked = await tx.query.account.findFirst({
+                  columns: { id: true, userId: true },
+                  where: { providerId: "apple", accountId: event.sub, createdAt: { lt: until } },
+                })
+                if (!linked) return
+                await tx
                   .update(account)
                   .set({ accessToken: null, refreshToken: null, idToken: null })
-                  .where(
-                    and(
-                      eq(account.providerId, "apple"),
-                      eq(account.accountId, event.sub),
-                      lt(account.updatedAt, until),
-                    ),
-                  )
-                  .returning({ userId: account.userId })
-                if (linked)
-                  await tx.delete(session).where(and(eq(session.userId, linked.userId), lt(session.createdAt, until)))
+                  .where(and(eq(account.id, linked.id), lt(account.updatedAt, until)))
+                await tx.delete(session).where(and(eq(session.userId, linked.userId), lt(session.createdAt, until)))
+                // oxlint-disable-next-line ren/no-comments -- A refreshed token is a new row; authTime keeps the sign-in it came from.
+                await tx
+                  .delete(refreshToken)
+                  .where(and(eq(refreshToken.userId, linked.userId), lt(refreshToken.authTime, until)))
               })
             }
             return ctx.json({ ok: true })
           },
         ),
         signInApple: createAuthEndpoint("/sign-in/apple", { method: "POST", body: NativeBody }, async (ctx) => {
-          const response = await fetch(`${endpoint}/auth/token`, {
-            method: "POST",
-            redirect: "error",
-            signal: AbortSignal.timeout(10000),
-            body: new URLSearchParams({
-              grant_type: "authorization_code",
-              client_id: config.bundle,
-              client_secret: await sign(config.bundle),
-              code: ctx.body.authorizationCode,
-            }),
-          })
           const invalid = new APIError("UNAUTHORIZED", { message: "Couldn’t verify Apple sign-in. Try again." })
-          if (!response.ok) throw invalid
-          const tokens = Schema.decodeUnknownOption(Tokens)(await response.json())
-          if (Option.isNone(tokens)) throw invalid
-          const verified = await jwtVerify(tokens.value.id_token, keys, {
-            issuer,
+          const tokens = await exchange(ctx.body.authorizationCode)
+          if (!tokens) throw invalid
+          const profile = await verify(tokens.id_token, {
             audience: config.bundle,
-            algorithms: ["RS256"],
             maxTokenAge: "10m",
             requiredClaims: ["exp", "sub", "nonce"],
-          }).catch(() => undefined)
-          const profile = verified?.payload
+          })
           if (!profile?.sub || profile.nonce !== new Bun.CryptoHasher("sha256").update(ctx.body.nonce).digest("hex"))
             throw invalid
           const user = await identity(
             { sub: profile.sub, email: profile.email, email_verified: profile.email_verified },
             ctx.body.name,
           )
-          if (!user?.emailVerified) throw invalid
+          if (!user?.emailVerified)
+            throw new APIError("UNAUTHORIZED", {
+              code: "VERIFIED_EMAIL_REQUIRED",
+              message: "Apple didn’t share a verified email address. Use another sign-in method.",
+            })
           const result = await handleOAuthUserInfo(ctx, {
             userInfo: { id: profile.sub, ...user },
             account: {
               providerId: "apple",
               accountId: profile.sub,
-              refreshToken: tokens.value.refresh_token,
-              idToken: tokens.value.id_token,
+              refreshToken: tokens.refresh_token,
+              idToken: tokens.id_token,
             },
           })
+          if (result.error === "account not linked")
+            throw new APIError("UNAUTHORIZED", {
+              code: "ACCOUNT_NOT_LINKED",
+              message: "You already have an account with this email. Sign in with an emailed code instead.",
+            })
           if (!result.data) throw invalid
           await setSessionCookie(ctx, result.data)
           return ctx.json({ token: result.data.session.token, user: result.data.user })

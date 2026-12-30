@@ -1,9 +1,11 @@
 import { afterAll, expect, test } from "bun:test"
+import { Auth } from "@ren/schema/auth"
 import { Layer } from "effect"
 import { exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from "jose"
 import { AppleSignIn } from "../src/apple-sign-in.js"
 import { Routes } from "../src/routes.js"
-import { authRequest, call, makeApp, sessionCookie, signUp } from "./lib/app.js"
+import { authRequest, call, makeApp, origin, sessionCookie, signUp } from "./lib/app.js"
+import { base, finishAuthorization, organizationOf, startAuthorization } from "./lib/mcp.js"
 
 const app = makeApp()
 
@@ -13,6 +15,17 @@ const publicKey = await exportJWK(appleKey.publicKey)
 const revoked = Promise.withResolvers<string>()
 const allowRevocation = Promise.withResolvers<void>()
 const nonce = crypto.randomUUID()
+const appleUsers = new Map([
+  ["returning", { sub: "apple-user" }],
+  ["unverified", { sub: "unverified-user", email: "eve@privaterelay.appleid.com", email_verified: "false" }],
+  ["notify", { sub: "notify-user", email: "grace@private.icloud.com", email_verified: "true" }],
+  ["nameless", { sub: "nameless-user", email: "nameless@privaterelay.appleid.com", email_verified: "true" }],
+  ["existing", { sub: "existing-user", email: "existing@example.org", email_verified: "true" }],
+])
+const appleErrors = new Map([
+  ["used", "invalid_grant"],
+  ["misconfigured", "invalid_client"],
+])
 const appleServer = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -32,27 +45,29 @@ const appleServer = Bun.serve({
       revoked.resolve(body.get("token") ?? "")
       return new Response(null, { status: 200 })
     }
-    const code = body.get("code")
+    const code = body.get("code") ?? ""
+    const error = appleErrors.get(code)
+    if (error) return Response.json({ error }, { status: 400 })
+    const user = appleUsers.get(code) ?? {
+      sub: "apple-user",
+      email: "ada@privaterelay.appleid.com",
+      email_verified: "true",
+    }
     const token = await new SignJWT({
       nonce: new Bun.CryptoHasher("sha256").update(nonce).digest("hex"),
-      ...(code === "returning"
-        ? {}
-        : {
-            email: code === "notify" ? "grace@private.icloud.com" : "ada@privaterelay.appleid.com",
-            email_verified: code === "unverified" ? "false" : "true",
-          }),
+      ...user,
     })
       .setProtectedHeader({ alg: "RS256", kid: "apple" })
       .setIssuedAt()
       .setExpirationTime("5m")
       .setAudience(code === "other-app" ? "other.app" : "test.ren.ios")
       .setIssuer("https://appleid.apple.com")
-      .setSubject(code === "notify" ? "notify-user" : "apple-user")
       .sign(appleKey.privateKey)
     return Response.json({ id_token: token, refresh_token: `refresh-${code}` })
   },
 })
 
+const logs: Array<string> = []
 const withApple = makeApp(
   Routes.layer.pipe(Layer.provide(Layer.succeed(AppleSignIn.Endpoint, appleServer.url.origin))),
   {
@@ -63,26 +78,32 @@ const withApple = makeApp(
       APPLE_KEY_ID: "test-key",
       APPLE_PRIVATE_KEY: await exportPKCS8(clientKey.privateKey),
     },
+    logs,
   },
 )
 
 const slackServer = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: (request) => {
+  fetch: async (request) => {
     const path = new URL(request.url).pathname
-    if (path === "/api/openid.connect.token")
-      return Response.json({ ok: true, access_token: "xoxp-ana", token_type: "Bearer" })
-    if (path === "/api/openid.connect.userInfo" && request.headers.get("authorization") === "Bearer xoxp-ana")
+    if (path === "/api/openid.connect.token") {
+      const code = new URLSearchParams(await request.text()).get("code")
+      return Response.json({ ok: true, access_token: `xoxp-${code}`, token_type: "Bearer" })
+    }
+    const person = request.headers.get("authorization")?.replace("Bearer xoxp-", "")
+    if (path === "/api/openid.connect.userInfo" && person) {
+      const id = person === "ana" ? "U01" : person
       return Response.json({
         ok: true,
-        sub: "U01",
-        email: `ana-${crypto.randomUUID()}@acme.test`,
+        sub: id,
+        email: `${person}-${crypto.randomUUID()}@acme.test`,
         email_verified: true,
         name: "Ana",
         "https://slack.com/team_id": "T01",
-        "https://slack.com/user_id": "U01",
+        "https://slack.com/user_id": id,
       })
+    }
     return new Response(null, { status: 404 })
   },
 })
@@ -160,6 +181,29 @@ test("native Apple sign-in requires the right app, nonce and a verified email fo
   expect((await nativeApple("unverified")).status).toBe(401)
 })
 
+test("native Apple sign-in tells a refused code, an existing account and an Apple failure apart", async () => {
+  expect((await nativeApple("used")).status).toBe(401)
+  expect(logs.filter((log) => log.includes("invalid_grant"))).toEqual([])
+
+  await signUp(withApple, "existing@example.org")
+  const existing = await nativeApple("existing")
+  expect(existing.status).toBe(401)
+  expect(await existing.json()).toMatchObject({ code: "ACCOUNT_NOT_LINKED" })
+
+  const failed = await nativeApple("misconfigured")
+  expect(failed.status).toBe(503)
+  expect(await failed.json()).toMatchObject({ code: "APPLE_UNAVAILABLE" })
+  expect(logs.filter((log) => log.includes("invalid_client"))).toHaveLength(1)
+})
+
+test("a new Apple user without a name gets a personal organization that is not named after Apple", async () => {
+  const cookie = sessionCookie(await nativeApple("nameless"))
+  expect(await (await call(withApple, cookie, "GET", "/me")).json()).toMatchObject({
+    user: { name: "" },
+    organization: { name: "Personal Org" },
+  })
+})
+
 test("a signed-in user can start linking Apple with the web Services ID", async () => {
   const cookie = sessionCookie(await signUp(withApple, "link@example.org"))
   const request = authRequest("/link-social", { provider: "apple", callbackURL: "http://localhost:5173/app" }, cookie)
@@ -170,24 +214,54 @@ test("a signed-in user can start linking Apple with the web Services ID", async 
   expect(url.searchParams.get("client_id")).toBe("test.ren.web")
 })
 
+const notifyApple = async (event: { sub: string; event_time: number }, audience = "test.ren.ios") => {
+  const payload = await new SignJWT({ events: { type: "consent-revoked", ...event } })
+    .setProtectedHeader({ alg: "RS256", kid: "apple" })
+    .setIssuer(AppleSignIn.issuer)
+    .setAudience(audience)
+    .setIssuedAt()
+    .setJti(crypto.randomUUID())
+    .sign(appleKey.privateKey)
+  return withApple.handler(authRequest("/apple/notifications", { payload }))
+}
+
+const signedInAt = async (cookie: string) => {
+  const session = await withApple.handler(new Request(`${base}/auth/get-session`, { headers: { cookie } }))
+  return new Date((await session.json()).session.createdAt).getTime()
+}
+
 test("Apple consent revocation signs the user out only after verification", async () => {
   const cookie = sessionCookie(await nativeApple("notify"))
-  const notify = async (audience: string) => {
-    const payload = await new SignJWT({
-      events: { type: "consent-revoked", sub: "notify-user", event_time: Math.floor(Date.now() / 1000) },
-    })
-      .setProtectedHeader({ alg: "RS256", kid: "apple" })
-      .setIssuer(AppleSignIn.issuer)
-      .setAudience(audience)
-      .setIssuedAt()
-      .setJti(crypto.randomUUID())
-      .sign(appleKey.privateKey)
-    return withApple.handler(authRequest("/apple/notifications", { payload }))
-  }
-  expect((await notify("unrelated.app")).status).toBe(401)
+  const event = { sub: "notify-user", event_time: Math.floor(Date.now() / 1000) }
+  expect((await notifyApple(event, "unrelated.app")).status).toBe(401)
   expect((await call(withApple, cookie, "GET", "/me")).status).toBe(200)
-  expect((await notify("test.ren.ios")).status).toBe(200)
+  expect((await notifyApple(event)).status).toBe(200)
   expect((await call(withApple, cookie, "GET", "/me")).status).toBe(401)
+})
+
+test("a late Apple consent revocation ends what came before it and keeps the sign-in that came after", async () => {
+  const before = sessionCookie(await nativeApple("notify"))
+  const client = { id: Auth.cliClient.client_id, redirectUri: Auth.cliClient.redirect_uris[0] }
+  const started = await startAuthorization(withApple, { cookie: before, client })
+  const organizationId = await organizationOf(withApple, before)
+  const flow = await finishAuthorization(withApple, before, started.page, started.verifier, organizationId)
+  const refresh = (token: string) =>
+    withApple.handler(
+      new Request(`${base}/auth/oauth2/token`, {
+        method: "POST",
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: token, client_id: client.id }),
+      }),
+    )
+  const refreshed = await refresh((await flow.token.json()).refresh_token)
+  expect(refreshed.status).toBe(200)
+  const revokedAt = await signedInAt(before)
+  const after = sessionCookie(await nativeApple("notify"))
+
+  expect((await notifyApple({ sub: "notify-user", event_time: revokedAt })).status).toBe(200)
+
+  expect((await call(withApple, before, "GET", "/me")).status).toBe(401)
+  expect((await refresh((await refreshed.json()).refresh_token)).status).toBe(400)
+  expect((await call(withApple, after, "GET", "/me")).status).toBe(200)
 })
 
 test("a private Apple account reuses its organization without a second email and revokes on deletion", async () => {
@@ -300,4 +374,40 @@ test("Sign in with Slack keeps the account as team:user, since a Slack user id i
     new Request("http://localhost:4000/auth/list-accounts", { headers: { cookie: sessionCookie(callback) } }),
   )
   expect(await accounts.json()).toMatchObject([{ providerId: "slack", accountId: "T01:U01" }])
+})
+
+const slackSignIn = async (code: string, callbackURL: string, cookie = "") => {
+  const back = `${origin}/login`
+  const started = await withSlack.handler(
+    authRequest("/sign-in/social", { provider: "slack", callbackURL, errorCallbackURL: back }, cookie),
+  )
+  const state = new URL((await started.json()).url).searchParams.get("state") ?? ""
+  return withSlack.handler(
+    new Request(`${base}/auth/callback/slack?${new URLSearchParams({ code, state })}`, {
+      headers: { cookie: [cookie, sessionCookie(started)].filter(Boolean).join("; ") },
+    }),
+  )
+}
+
+test("a provider sign-in joins through the invite link it started from, not one the person left before", async () => {
+  const owner = sessionCookie(await signUp(withSlack, "owner@northstar.test", "Owner"))
+  const link = await (
+    await call(withSlack, owner, "POST", "/organization-invite-links", { spaceIds: [], expiresIn: "7d" })
+  ).json()
+  const organization = async (response: Response) =>
+    (await (await call(withSlack, sessionCookie(response), "GET", "/me")).json()).organization
+
+  expect(await organization(await slackSignIn("invited", `${origin}/join/${link.token}`))).toBeNull()
+
+  const left = sessionCookie(await withSlack.handler(authRequest("/join-link/remember", { token: link.token })))
+  expect(await organization(await slackSignIn("later", `${origin}/`, left))).toMatchObject({ name: "Acme" })
+})
+
+test("a provider sign-in to an account being deleted returns to the page with the reason", async () => {
+  const cookie = sessionCookie(await slackSignIn("deleted", `${origin}/`))
+  expect((await call(withSlack, cookie, "POST", "/me/deletion")).status).toBe(204)
+  const refused = await slackSignIn("deleted", `${origin}/`)
+  const back = new URL(refused.headers.get("location") ?? "")
+  expect(back.pathname).toBe("/login")
+  expect(back.searchParams.get("error")).toBe("ACCOUNT_BEING_DELETED")
 })

@@ -10,6 +10,8 @@ const messages = {
   DISPOSABLE_EMAIL: "Use a permanent email address.",
   UNDELIVERABLE_EMAIL_DOMAIN: "This email domain can’t receive email. Check the address and try again.",
   ALIAS_EMAIL: "An account already exists for this inbox. Sign in instead.",
+  ACCOUNT_NOT_LINKED: "You already have an account with this email. Sign in with an emailed code instead.",
+  ACCOUNT_BEING_DELETED: "This account is being deleted. Contact support@renai.build.",
 }
 
 type Code = keyof typeof messages | "UNKNOWN"
@@ -46,4 +48,10 @@ export function describe(error: {
     (text) => text !== "" && !transportMessages.has(text),
   )
   return { code: "UNKNOWN", message: detail ?? unavailable }
+}
+
+// oxlint-disable-next-line ren/no-comments -- A provider sign-in that fails returns with its code in the URL. Only a known code gets its own message: anyone can write a link with other text in it.
+export const describeRedirect = (code: string) => {
+  const known = code.toUpperCase()
+  return isKnown(known) ? messages[known] : "Couldn’t sign in. Try again or use another sign-in method."
 }

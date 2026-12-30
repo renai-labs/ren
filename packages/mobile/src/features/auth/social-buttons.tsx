@@ -9,16 +9,18 @@ import { Text } from "#components/text"
 import { Api } from "#lib/api"
 import { Auth } from "#lib/auth"
 
+const providers = ["google", "github", "slack"] as const
+
 const marks = { google: BrandMarks.google, github: BrandMarks.github, slack: BrandMarks.slack } as const
 
 export function SocialButtons(props: { readonly onError: (message: string) => void }) {
   const queryClient = useQueryClient()
-  const [pending, setPending] = useState<(typeof AuthForm.providers)[number] | null>(null)
+  const [pending, setPending] = useState<(typeof providers)[number] | null>(null)
   const offered = useQuery({
     ...Api.query["sign-in"]["sign-in-provider"].list.queryOptions(),
     select: (result) => result.items,
   })
-  return AuthForm.providers
+  return providers
     .filter((provider) => provider === "google" || offered.data?.includes(provider))
     .map((provider) => (
       <Button

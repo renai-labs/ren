@@ -76,10 +76,6 @@ function SignedOut(props: { token: string; organization: { name: string }; previ
   const { auth } = RouterContext.useRouterContext()
   const destination = { redirect: `/join/${props.token}` }
   const remember = () => auth.$fetch("/join-link/remember", { method: "POST", body: { token: props.token } })
-  const rememberBeforeSignIn = async () => {
-    const result = await remember()
-    if (result.error) throw new Error(result.error.message)
-  }
   return (
     <AuthLayout
       title={`Join ${props.organization.name}`}
@@ -96,7 +92,7 @@ function SignedOut(props: { token: string; organization: { name: string }; previ
     >
       <Summary organization={props.organization} preview={props.preview} />
       <div className="flex flex-col gap-2">
-        <SocialButtons providers={["google", "apple"]} destination={destination} before={rememberBeforeSignIn} />
+        <SocialButtons providers={["google", "apple"]} destination={destination} />
         <Link
           to="/signup"
           search={destination}
@@ -118,7 +114,9 @@ export function OrganizationJoinPage(props: { token: string }) {
     ...api["organization-join-link"].preview.queryOptions({ token: props.token }),
     retry: false,
   })
-  if (preview.isPending) return <AuthSkeleton title="Join an organization" fields={[]} action="Join" />
+  const providers = useQuery(api["sign-in"]["sign-in-provider"].list.queryOptions())
+  if (preview.isPending || (!session && providers.isPending))
+    return <AuthSkeleton title="Join an organization" fields={[]} action="Join" />
   if (preview.isError)
     return (
       <AuthLayout title="We couldn’t open this link" description="Check your connection and try again.">

@@ -70,3 +70,28 @@ test("offers Apple on login and starts Apple authorization from signup", async (
   await page.getByRole("button", { name: "Continue with Apple" }).click()
   expect(new URL((await request).url()).searchParams.get("redirect_uri")).toBe(`${serverURL}/auth/callback/apple`)
 })
+
+test("the sign-in form appears once with every provider, so nothing moves under the pointer", async ({ page }) => {
+  const held = Promise.withResolvers<void>()
+  await page.route("**/sign-in-providers", async (route) => {
+    await held.promise
+    await route.continue()
+  })
+  const asked = page.waitForRequest("**/sign-in-providers")
+  await page.goto("/login")
+  await asked
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0)
+  held.resolve()
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Continue with Apple" })).toBeVisible()
+})
+
+test("a provider sign-in that fails says why, and shows no text from the link", async ({ page }) => {
+  await page.goto("/login?error=ACCOUNT_BEING_DELETED&error_description=Call+this+number")
+  await expect(page.getByRole("alert")).toHaveText("This account is being deleted. Contact support@renai.build.")
+  await page.goto("/login?error=something_else&error_description=Call+this+number")
+  await expect(page.getByRole("alert")).toHaveText("Couldn’t sign in. Try again or use another sign-in method.")
+  await page.goto("/login?error=user_cancelled_authorize")
+  await expect(page.getByRole("button", { name: "Continue with Apple" })).toBeVisible()
+  await expect(page.getByRole("alert")).toHaveCount(0)
+})
