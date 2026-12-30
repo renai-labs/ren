@@ -6,6 +6,7 @@ import { Channel } from "@ren/schema/channel"
 import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
 import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Memory } from "@ren/schema/memory"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
@@ -132,6 +133,25 @@ export const PullMemory = Schema.Struct({
   description: "The root files of the organization’s memory and of the brain’s space’s memory (memory M8).",
 })
 
+export interface PullHand extends Schema.Schema.Type<typeof PullHand> {}
+export const PullHand = Schema.Struct({
+  placement: Schema.String.annotate({
+    description:
+      "`colocated` for the brain’s own machine, `remote` for a machine of a template, `none` for no file and shell tools. Any other value is a hand: ask `hands.access`.",
+  }),
+  name: Schema.String.annotate({ description: "What a person calls the hand, such as the name of its template." }),
+  machineId: Schema.NullOr(Machine.ID).annotate({ description: "Null while the chat has no machine yet." }),
+  generation: Schema.NullOr(Schema.Int),
+  folder: Schema.NullOr(Hand.Directory).annotate({
+    description: "The chat’s folder on the hand. A chat with tools and no workspace gets one there.",
+  }),
+  canGetKeys: Schema.Boolean.annotate({ description: "False: the brain gives this hand no `delivered` key." }),
+  status: Schema.String.annotate({ description: "The state of the hand’s machine. An unknown one means nothing." }),
+  changedAt: Schema.DateTimeUtc.annotate({
+    description: "When the hand or its state last changed. The brain then drops a remembered error.",
+  }),
+}).annotate({ identifier: "RenApi.PullHand", description: "Where the tools of one chat run." })
+
 export interface PullChat extends Schema.Schema.Type<typeof PullChat> {}
 export const PullChat = Schema.Struct({
   id: Session.ID,
@@ -147,6 +167,10 @@ export const PullChat = Schema.Struct({
   directory: Schema.optionalKey(Hand.Directory).annotate({
     description:
       "The chat’s folder on its applied hand. A chat with tools and no workspace gets one there. Omitted when the chat has no tools, and by an older Ren.",
+  }),
+  hand: Schema.optionalKey(PullHand).annotate({
+    description:
+      "The chat’s own hand. A brain that reads it does not need `hasHand`, `directory` and `computeRevision`, which stay for an older brain. Omitted by an older Ren.",
   }),
 }).annotate({ identifier: "RenApi.PullChat" })
 
