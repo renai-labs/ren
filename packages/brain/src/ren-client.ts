@@ -48,12 +48,11 @@ export const layer = Layer.effect(
       if (yield* fence.isRetired) return yield* noToken
       const token = yield* brainToken.current
       if (Option.isNone(token) || (yield* fence.isRetired)) return yield* noToken
-      const refused = () => store.removeBrainTokenIfUnchanged(token.value).pipe(Effect.andThen(noToken))
       return {
         token: token.value,
         errors: {
-          UnauthorizedError: refused,
-          ForbiddenError: refused,
+          UnauthorizedError: () => store.removeBrainTokenIfUnchanged(token.value).pipe(Effect.andThen(noToken)),
+          ForbiddenError: () => noToken,
           GenerationRetiredError: (error: { readonly message: string }) =>
             fence.retire(error.message).pipe(Effect.andThen(noToken)),
           TimeoutError: () => unreachable,
@@ -146,7 +145,7 @@ export const layer = Layer.effect(
         }).pipe(
           CurrentToken.withToken(presented.token),
           Effect.timeout(CurrentToken.renAnswersWithin),
-          Effect.catchTags({ ...presented.errors, ForbiddenError: () => noToken }),
+          Effect.catchTags(presented.errors),
         )
       }),
     })
