@@ -1383,7 +1383,8 @@ describe("Hands", () => {
       expect(yield* Fiber.join(pending)).toMatchObject({
         _tag: "Hands.Unavailable",
         reason: "capacity",
-        retryAt: DateTime.makeUnsafe(30_000),
+        // oxlint-disable-next-line ren/no-comments -- An event counts from 1 ms after its phase began, and this clock stands still.
+        retryAt: DateTime.makeUnsafe(30_001),
       })
       yield* TestClock.adjust(Duration.seconds(30))
       expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
