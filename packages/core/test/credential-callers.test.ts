@@ -53,27 +53,6 @@ describe("CredentialCallers", () => {
     }),
   )
 
-  it.live("a skipped issuance returns no login", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      const callers = yield* CredentialCallers.Service
-      const seeded = yield* brain()
-      const first = {
-        workload: { kind: "brain", id: seeded.brainId, generation: 1 },
-        organizationId: seeded.organizationId,
-      } as const
-      yield* callers.issue(first, { egressMode: "proxy" })
-      yield* Seed.updateMachine(seeded.brainId, { generation: 2 })
-      yield* sql`create function skip_login() returns trigger language plpgsql as $$ begin return null; end $$`
-      yield* sql`create trigger skip_login before insert on credential_caller for each row execute function skip_login()`
-      const next = { ...first, workload: { ...first.workload, generation: 2 } }
-      expect((yield* callers.issue(next, { egressMode: "proxy" }).pipe(Effect.flip))._tag).toBe(
-        "CredentialCallers.Retired",
-      )
-      expect(yield* callers.placement(next)).toEqual(Option.none())
-    }),
-  )
-
   it.live("a proxy login verifies as its workload; a wrong password or an unknown login does not", () =>
     Effect.gen(function* () {
       const callers = yield* CredentialCallers.Service

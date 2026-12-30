@@ -1,49 +1,36 @@
 CREATE FUNCTION ren_retire_machine() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.generation < OLD.generation THEN RAISE EXCEPTION 'The generation of a machine cannot go down'; END IF;
+  NEW.retired_at := clock_timestamp() AT TIME ZONE 'UTC';
+  NEW.stopping := NULL;
+  NEW.stopping_since := NULL;
+  NEW.keeps_work := false;
+  NEW.refusals := '[]';
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER ren_retire_machine BEFORE UPDATE OF generation ON machine
+  FOR EACH ROW WHEN (NEW.generation <> OLD.generation) EXECUTE FUNCTION ren_retire_machine();
+--> statement-breakpoint
+CREATE FUNCTION ren_refuse_brain() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-  retired timestamp := clock_timestamp() AT TIME ZONE 'UTC';
-  owner_id text := CASE WHEN OLD.kind = 'brain' THEN 'brn_' || substr(OLD.id, 5) ELSE coalesce(OLD.old_id, OLD.id) END;
+  retired timestamp := CASE WHEN TG_OP = 'DELETE' THEN clock_timestamp() AT TIME ZONE 'UTC' ELSE NEW.retired_at END;
+  refused text := 'brn_' || substr(OLD.id, 5);
   hand_id text;
 BEGIN
-  IF TG_OP = 'UPDATE' THEN
-    IF NEW.generation = OLD.generation THEN RETURN NEW; END IF;
-    IF NEW.generation < OLD.generation THEN RAISE EXCEPTION 'Machine generation went backwards'; END IF;
-    NEW.retired_at := retired;
-    NEW.stopping := NULL;
-    NEW.stopping_since := NULL;
-    NEW.keeps_work := false;
-    NEW.refusals := '[]';
-  END IF;
-  UPDATE credential_caller SET revoked_at = retired, address = NULL
-    WHERE workload_kind = OLD.kind AND workload_id = owner_id AND generation = OLD.generation AND revoked_at IS NULL;
-  IF OLD.kind = 'brain' THEN
-    FOR hand_id IN SELECT DISTINCT h.machine_id FROM agent_session s JOIN session_hand h ON h.session_id = s.id
-      WHERE s.brain_id = owner_id AND h.machine_id IS NOT NULL AND h.machine_id <> OLD.id ORDER BY h.machine_id
-    LOOP
-      UPDATE machine SET refusals =
-        coalesce((SELECT jsonb_agg(entry) FROM jsonb_array_elements(refusals) entry WHERE entry ->> 'brain' <> owner_id), '[]')
-        || jsonb_build_array(jsonb_build_object('brain', owner_id, 'before', ceil(extract(epoch FROM retired)), 'confirmedAt', NULL))
-      WHERE id = hand_id AND kind = 'hand';
-    END LOOP;
-  END IF;
-  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
-  RETURN NEW;
+  FOR hand_id IN SELECT DISTINCT h.machine_id FROM agent_session s JOIN session_hand h ON h.session_id = s.id
+    WHERE s.brain_id = refused AND h.machine_id <> OLD.id ORDER BY h.machine_id
+  LOOP
+    UPDATE machine m SET refusals =
+      coalesce((SELECT jsonb_agg(entry) FROM jsonb_array_elements(m.refusals) entry WHERE entry ->> 'brain' <> refused), '[]')
+      || jsonb_build_array(jsonb_build_object('brain', refused, 'before', ceil(extract(epoch FROM retired)), 'confirmedAt', NULL))
+    WHERE m.id = hand_id AND m.kind = 'hand';
+  END LOOP;
+  RETURN NULL;
 END $$;
 --> statement-breakpoint
-CREATE TRIGGER ren_retire_machine BEFORE UPDATE OF generation OR DELETE ON machine
-  FOR EACH ROW EXECUTE FUNCTION ren_retire_machine();
+CREATE TRIGGER ren_refuse_brain AFTER UPDATE OF generation ON machine
+  FOR EACH ROW WHEN (NEW.kind = 'brain' AND NEW.generation <> OLD.generation) EXECUTE FUNCTION ren_refuse_brain();
 --> statement-breakpoint
-CREATE FUNCTION ren_check_machine_login() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-  current_generation integer;
-BEGIN
-  SELECT generation INTO current_generation FROM machine
-    WHERE id = 'mch_' || substr(NEW.workload_id, 5) AND kind = NEW.workload_kind
-      AND organization_id = NEW.organization_id
-      AND (CASE WHEN kind = 'brain' THEN 'brn_' || substr(id, 5) ELSE coalesce(old_id, id) END) = NEW.workload_id
-    FOR SHARE;
-  IF current_generation IS DISTINCT FROM NEW.generation THEN RETURN NULL; END IF;
-  RETURN NEW;
-END $$;
---> statement-breakpoint
-CREATE TRIGGER ren_check_machine_login BEFORE INSERT ON credential_caller
-  FOR EACH ROW EXECUTE FUNCTION ren_check_machine_login();
+CREATE TRIGGER ren_refuse_deleted_brain AFTER DELETE ON machine
+  FOR EACH ROW WHEN (OLD.kind = 'brain') EXECUTE FUNCTION ren_refuse_brain();
