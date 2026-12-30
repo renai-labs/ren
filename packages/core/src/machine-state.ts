@@ -235,6 +235,8 @@ const whileStopping = (state: State, event: Event): Next => {
   return unchanged(state)
 }
 
+const reasonOf = (event: Event) => ("reason" in event ? event.reason : event._tag)
+
 const giveUp = (state: State, at: number, reason: string): Next => ({
   state: enterPhase(state, "failed", at, {
     failure: reason,
@@ -270,12 +272,16 @@ const resumeFailed = (state: State, at: number, reason: string): Next =>
       }
     : giveUp(state, at, reason)
 
-const updateFailed = (state: State, at: number, reason: string): Next => {
+// oxlint-disable-next-line ren/no-comments -- Only a machine that does not answer can be broken by its update. When the provider or the downloads fail, Ren keeps the machine with its files and tries again later.
+const updateFailed = (state: State, event: Event): Next => {
+  const at = event.at
+  const reason = reasonOf(event)
   if (state.failures + 1 < limitsMs.tries)
     return {
       state: enterPhase(state, "updating", at, { failures: state.failures + 1, failure: reason }),
       actions: [{ _tag: "Update" }],
     }
+  if (event._tag !== "NoAnswer") return giveUp(state, at, reason)
   if (state.kind === "brain") return replacing(state, at)
   return {
     state: enterPhase(state, "waking", at, { failures: 0, failure: reason }),
@@ -307,8 +313,6 @@ const noRoom = (state: State, at: number, retryAfterMs: number): Next => ({
   state: enterPhase(state, "capacity", at, { retryAt: at + retryAfterMs }),
   actions: [{ _tag: "TellChats" }],
 })
-
-const reasonOf = (event: Event) => ("reason" in event ? event.reason : event._tag)
 
 const due = (state: State, event: Event) =>
   event._tag === "TimeLimitReached" && event.at >= (limitOf(state) ?? Number.POSITIVE_INFINITY)
@@ -381,7 +385,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
     const at = event.at
     if (event._tag === "Answered") return answered(state, at)
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
-    return lost(state, event) ? updateFailed(state, at, reasonOf(event)) : unchanged(state)
+    return lost(state, event) ? updateFailed(state, event) : unchanged(state)
   },
   failed: afterFailure,
   capacity: (state, event) => (retry(state, event) ? startAgain(state, event.at, { retryAt: null }) : unchanged(state)),
