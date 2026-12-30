@@ -26,6 +26,22 @@ export const Info = Schema.Union([
     reason: Schema.Literals(["machineLostTwice", "tooManyTries"]),
   }),
   Schema.Struct({ type: Schema.Literal("deviceIsBack"), name: Schema.String, ...Turn.fields }),
+  Schema.Struct({ type: Schema.Literal("handReplaced"), work: Schema.Literals(["moved", "lost"]) }),
+  Schema.Struct({
+    type: Schema.Literal("handChanged"),
+    name: Schema.String,
+    folder: Schema.NullOr(Schema.String).annotate({ description: "Null for a chat that has no device now." }),
+    work: Schema.Literals(["moved", "leftBehind"]),
+    from: Schema.String,
+    renamedFolder: Schema.NullOr(Schema.String).annotate({
+      description: "Where an older folder of the chat on the new device is now.",
+    }),
+    leftBehind: Schema.Array(Schema.String),
+    keysNotAvailable: Schema.Array(Schema.String),
+    appsNotAvailable: Schema.Array(Schema.String),
+    by: Schema.Literals(["person", "agentAsked", "agentOffline", "ren"]),
+    person: Schema.NullOr(Schema.String),
+  }),
 ]).annotate({
   identifier: "SessionNote.Info",
   description: "The agent reads a text made from it. The app shows it as a marker.",
@@ -58,6 +74,31 @@ const replacedText = (note: Extract<Info, { readonly type: "brainReplaced" }>) =
     checkFirst,
   ].join(" ")
 
+const namesInText = 30
+
+// oxlint-disable-next-line ren/no-comments -- A device, a folder and a file have names that a person or a program chose. The quotes keep them apart from Ren's own words.
+const listed = (names: ReadonlyArray<string>) =>
+  [
+    ...names.slice(0, namesInText).map((name) => JSON.stringify(name.slice(0, 200))),
+    ...(names.length > namesInText ? [`and ${names.length - namesInText} more`] : []),
+  ].join(", ")
+
+const changedText = (note: Extract<Info, { readonly type: "handChanged" }>) =>
+  [
+    ...(!note.folder
+      ? [`This chat has no device now. Files that are not on GitHub stayed on ${quoted(note.from)}.`]
+      : [
+          `This chat now runs on ${quoted(note.name)} in ${note.folder}.`,
+          note.work === "moved"
+            ? "Your unpushed work moved with it. Ignored files, installed packages and running commands did not. A command may have run."
+            : `Files that are not on GitHub are still on ${quoted(note.from)}.`,
+        ]),
+    ...(note.leftBehind.length > 0 ? [`These did not move: ${listed(note.leftBehind)}.`] : []),
+    ...(note.renamedFolder ? [`An older folder of this chat is now ${JSON.stringify(note.renamedFolder)}.`] : []),
+    ...(note.keysNotAvailable.length > 0 ? [`These keys do not work there: ${listed(note.keysNotAvailable)}.`] : []),
+    ...(note.appsNotAvailable.length > 0 ? [`These apps do not work there: ${listed(note.appsNotAvailable)}.`] : []),
+  ].join(" ")
+
 // oxlint-disable-next-line ren/no-comments -- `text` is for the agent, `description` for the person.
 export const describe = (note: Info): { readonly text: string; readonly description: string } => {
   if (note.type === "brainReplaced")
@@ -76,6 +117,18 @@ export const describe = (note: Info): { readonly text: string; readonly descript
     return {
       text: `${note.name} is online again. A command that failed when it went offline may have run, completely or in part. ${checkFirst}`,
       description: `${note.name} is online again`,
+    }
+  if (note.type === "handReplaced") {
+    const text =
+      note.work === "moved"
+        ? "This chat has a new device. Your unpushed work moved with it. Ignored files, installed packages and running commands did not."
+        : "This chat has a new device. Files from the old one are gone."
+    return { text, description: text }
+  }
+  if (note.type === "handChanged")
+    return {
+      text: changedText(note),
+      description: note.folder ? `This chat now runs on ${note.name} in ${note.folder}` : "This chat has no device now",
     }
   if (note.reason === "tooManyTries")
     return {

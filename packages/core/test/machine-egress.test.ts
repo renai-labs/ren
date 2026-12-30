@@ -87,29 +87,34 @@ describe("MachineEgress", () => {
     }),
   )
 
-  it.live("a new generation of a brain is refused by the hand it uses and by the one it leaves, all or nothing", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      const owner = yield* Seed.owner()
-      const brainId = Brain.ID.create()
-      const id = Machine.ofBrain(brainId)
-      const chat = yield* Seed.session({ ...owner, brainId })
-      const template = yield* Seed.machineTemplate(owner.organizationId)
-      const current = yield* Seed.hand(owner.spaceId, template)
-      const leaving = yield* Seed.hand(owner.spaceId, template)
-      yield* sql`insert into session_hand(id, session_id, machine_id, template_id, state) values
+  it.live(
+    "a new generation of a brain is refused by the hand it uses, the one it leaves and the one a chat moves to, all or nothing",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const owner = yield* Seed.owner()
+        const brainId = Brain.ID.create()
+        const id = Machine.ofBrain(brainId)
+        const chat = yield* Seed.session({ ...owner, brainId })
+        const template = yield* Seed.machineTemplate(owner.organizationId)
+        const current = yield* Seed.hand(owner.spaceId, template)
+        const leaving = yield* Seed.hand(owner.spaceId, template)
+        yield* sql`insert into session_hand(id, session_id, machine_id, template_id, state) values
         ('shd_current', ${chat}, ${current}, ${template}, 'current'), ('shd_prior', ${chat}, ${leaving}, ${template}, 'leaving')`
-      const change = sql`update machine set generation = generation + 1 where id = ${id}`
-      const waiting = sql`select count(*)::int as waiting from machine h, machine b where b.id = ${id} and h.kind = 'hand'
+        const arriving = yield* Seed.hand(owner.spaceId, template)
+        yield* sql`insert into session_move(id, session_id, from_hand_id, to_hand, to_machine_id, files, asker) values
+        ('mov_a', ${chat}, 'shd_current', '{"placement":"none"}', ${arriving}, 'move', '{"type":"ren","reason":"brainChange"}')`
+        const change = sql`update machine set generation = generation + 1 where id = ${id}`
+        const waiting = sql`select count(*)::int as waiting from machine h, machine b where b.id = ${id} and h.kind = 'hand'
         and h.refusals = jsonb_build_array(jsonb_build_object('brain', ${brainId}::text, 'before', ceil(extract(epoch from b.retired_at)), 'confirmedAt', null))`
-      yield* sql.withTransaction(change.pipe(Effect.andThen(Effect.fail("rollback")))).pipe(Effect.flip)
-      expect(yield* waiting).toEqual([{ waiting: 0 }])
-      yield* change
-      yield* change
-      expect(yield* waiting).toEqual([{ waiting: 2 }])
-      yield* sql`update machine set generation = generation + 1 where id = ${current}`
-      expect(yield* sql`select refusals from machine where id = ${current}`).toEqual([{ refusals: [] }])
-    }),
+        yield* sql.withTransaction(change.pipe(Effect.andThen(Effect.fail("rollback")))).pipe(Effect.flip)
+        expect(yield* waiting).toEqual([{ waiting: 0 }])
+        yield* change
+        yield* change
+        expect(yield* waiting).toEqual([{ waiting: 3 }])
+        yield* sql`update machine set generation = generation + 1 where id = ${current}`
+        expect(yield* sql`select refusals from machine where id = ${current}`).toEqual([{ refusals: [] }])
+      }),
   )
 
   // oxlint-disable-next-line ren/no-comments -- The statements of a server from before the generation of a login was checked. It runs beside this one during a deploy, and after a revert.

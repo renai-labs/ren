@@ -14,6 +14,7 @@ import {
   GenerationRetiredError,
   ModelsNotConfiguredError,
   ModelsUnavailableError,
+  SessionMovingError,
   type SessionNotStartedError,
   SyncUnavailableError,
   UnauthorizedError,
@@ -132,7 +133,13 @@ export interface Interface {
     options?: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> },
   ) => Effect.Effect<
     Hand.Access,
-    HandNotFoundError | HandFailedError | HandOfflineError | HandStartingError | ForbiddenError | GenerationRetiredError
+    | HandNotFoundError
+    | HandFailedError
+    | HandOfflineError
+    | HandStartingError
+    | SessionMovingError
+    | ForbiddenError
+    | GenerationRetiredError
   >
   readonly renewHand: (
     caller: CallingBrain["Service"],
@@ -907,6 +914,7 @@ export const layer = Layer.effect(
               Effect.fail(new HandOfflineError({ message: error.message, name: error.deviceName, since: error.since })),
             "Hands.Starting": (error) =>
               Effect.fail(new HandStartingError({ message: "The device is still starting.", since: error.since })),
+            "Hands.Moving": (error) => Effect.fail(new SessionMovingError({ message: error.message })),
           }),
         )
       }),
