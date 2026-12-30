@@ -145,6 +145,7 @@ export const start = (
     origin: "",
     loseDeployAnswer: false,
     refuseHosts: false,
+    refuseRenewals: false,
     generation: 1,
     refreshGate: undefined as (() => Promise<void>) | undefined,
     settings: TestSettings.layers(),
@@ -478,6 +479,13 @@ export const start = (
     ).pipe(Layer.provide(authentication), Layer.provide(HttpServer.layerServices)),
     { disableLogger: true },
   )
+  const refusedHand = (url: URL) => {
+    handRequests.push(url.pathname + url.search)
+    if (options.legacyHands && url.pathname.includes("/hand/")) return new Response(null, { status: 404 })
+    return state.refuseRenewals && /\/(renew|release)$/u.test(url.pathname)
+      ? new Response(null, { status: 503 })
+      : undefined
+  }
   const server = Bun.serve({
     hostname: options.hostname ?? "127.0.0.1",
     port: options.port ?? 0,
@@ -487,8 +495,8 @@ export const start = (
       state.origin = url.origin
       const name = url.pathname.split("/").at(-1) ?? ""
       if (url.pathname.startsWith("/host/sessions/")) {
-        handRequests.push(url.pathname + url.search)
-        if (options.legacyHands && url.pathname.includes("/hand/")) return new Response(null, { status: 404 })
+        const refused = refusedHand(url)
+        if (refused) return refused
       }
       if (url.pathname.startsWith("/fake-uploads/") && request.method === "PUT") {
         uploads.set(name, new Uint8Array(await request.arrayBuffer()))
@@ -545,6 +553,9 @@ export const start = (
     },
     refuseHosts: (refusing: boolean) => {
       state.refuseHosts = refusing
+    },
+    refuseRenewals: (refusing: boolean) => {
+      state.refuseRenewals = refusing
     },
     holdRefresh: (gate: (() => Promise<void>) | undefined) => {
       state.refreshGate = gate
