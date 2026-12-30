@@ -102,6 +102,12 @@ const checkDeadlines = (state: MachineState.State, options: { movesWork: boolean
   }
 }
 
+const checkKept = (state: MachineState.State, event: MachineState.Event, result: MachineState.Next) => {
+  if (event._tag !== "Failed" || state.stopping || !["resuming", "updating"].includes(state.phase)) return
+  expect(result.state).toMatchObject({ generation: state.generation, isBound: state.isBound })
+  expect(result.state.phase).not.toBe("replacing")
+}
+
 test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first, movesWork }))))(
   "$first.life $first.kind movesWork=$movesWork: replay, generation fences and bounded recovery",
   (options) => {
@@ -133,10 +139,7 @@ test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first,
         const once = MachineState.next(state, event)
         const twice = MachineState.next(once.state, event)
         if (!Bun.deepEquals(once.state, twice.state)) throw new Error(JSON.stringify({ state, event, once, twice }))
-        if (event._tag === "Failed" && ["resuming", "updating"].includes(state.phase) && !state.stopping)
-          expect(once.state).toMatchObject({ generation: state.generation, isBound: state.isBound })
-        if (event._tag === "Failed" && ["resuming", "updating"].includes(state.phase) && !state.stopping)
-          expect(once.state.phase).not.toBe("replacing")
+        checkKept(state, event, once)
         add(state, once, event.at)
       }
       if (state.phase === "replacing") {
