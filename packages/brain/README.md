@@ -95,6 +95,7 @@ The image has only Linux and tools. Everything that Ren writes, and every npm pa
 | `executor`     | the source of the executor                           | the executor            |
 
 - `start.sh`, in the image, downloads the starter and runs its `start.js`. That downloads the other parts and runs the brain and the executor. After an update to a newer starter, `start.js` ends and `start.sh` runs the new one.
+- `start.js update` runs the steps that a template added, each one once (`~/.ren/steps.json`), then unpacks the parts. The brain and the executor of a hand both use it. When a new executor ends 3 times within a minute of its start, a hand goes back to the parts from before it.
 - The versions change only when all parts are there and match their checksums, so a failed download leaves the old code running.
 - The template's tag is a hash of the Dockerfiles, `start.sh`, the version of Bun and the size. A new tag replaces every machine at its next wake, so nothing that a machine downloads belongs in it. The image also has a copy of the big parts, only to save time.
 - `dependencies` is an install of only the packages whose code a machine runs (`machine/bundle.ts`), so a package of the apps never reaches a machine.
