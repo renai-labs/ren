@@ -188,7 +188,11 @@ const inspect = Effect.fnUntraced(function* (mode: Mode) {
 export const check = Effect.fn("PublishBundles.check")(function* (mode: Mode, revision?: number) {
   const current = yield* inspect(mode)
   if (!current.stored.parts && !current.stored.bundles) {
-    const from = yield* Config.schema(Source, "BUNDLE_INSTALL_FROM")
+    const from = yield* Config.schema(Source, "BUNDLE_INSTALL_FROM").pipe(
+      Effect.mapError(
+        () => new Unpublished({ message: "No completed server revision to install from; retry after ECS settles" }),
+      ),
+    )
     const to = yield* Config.schema(Image, "GITHUB_SHA")
     const pending = current.stored.pendingInstall
     if (pending ? from !== pending.from && from !== pending.to : from !== "bootstrap")
