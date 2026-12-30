@@ -8,7 +8,7 @@ import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import type { Access } from "../access.js"
 import { Actor } from "../actor.js"
 import { SessionPolicy } from "../session/policy.js"
@@ -53,13 +53,14 @@ type HandRow = Pick<
   "hand_placement" | "hand_template_id" | "hand_device_id"
 > & { readonly isDefaultDeviceGone: boolean }
 
-// oxlint-disable-next-line ren/no-comments -- The hand of a new chat for which nobody picks one. A default that is gone reads as the default of the brain's provider.
-export const defaultHand = (row: HandRow, brain: MachineProvider.BrainKind): SessionHand.Choice => {
+// oxlint-disable-next-line ren/no-comments -- The hand of a new chat for which nobody picks one. A default that is gone reads as the default of the brain's provider, or as the brain's own machine when this Ren does not know the provider.
+export const defaultHand = (row: HandRow, brain: Option.Option<MachineProvider.BrainKind>): SessionHand.Choice => {
   if (row.hand_placement === "remote" && row.hand_template_id)
     return { placement: "remote", machineTemplateId: row.hand_template_id }
   if (row.hand_placement === "device" && row.hand_device_id && !row.isDefaultDeviceGone)
     return { placement: "device", deviceId: row.hand_device_id }
-  if (row.hand_placement === "remote" || row.hand_placement === "device") return MachineProvider.defaultHand(brain)
+  if (row.hand_placement === "remote" || row.hand_placement === "device")
+    return MachineProvider.defaultHand(Option.getOrElse(brain, () => "HasOwnHand" as const))
   return { placement: row.hand_placement }
 }
 

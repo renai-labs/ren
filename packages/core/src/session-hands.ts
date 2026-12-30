@@ -8,12 +8,13 @@ import { SessionHand } from "@ren/schema/session-hand"
 import type { Space } from "@ren/schema/space"
 import { and, asc, eq, isNotNull, isNull, or } from "drizzle-orm"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Context, DateTime, Effect, Equal, Layer } from "effect"
+import { Context, DateTime, Effect, Equal, Layer, Option } from "effect"
 import type { Actor } from "./actor.js"
 import { HandChoices } from "./hand-choices.js"
 import { Machines } from "./machines.js"
 import { Primitive } from "./primitive.js"
 import { SpaceQueries } from "./space/queries.js"
+import { StandardHand } from "./standard-hand.js"
 
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- In the transaction that makes the chat: gives it the default of its space. A server from before each chat had its own hand gives every chat of a brain that default at the brain's wake, so another hand would lose its files while one still runs. So Ren refuses it.
@@ -92,8 +93,8 @@ export const layer = Layer.effect(
             return { space, built, shared }
           }),
         )
-        const kind = HandChoices.kindOf(registry, found.space.provider)
-        const placements = MachineProvider.handChoices(kind)
+        const kind = StandardHand.brainKindOf(registry, found.space.provider)
+        const placements = MachineProvider.handChoices(Option.getOrElse(kind, () => "HasOwnHand" as const))
         const standing = { ownerName: null, isOnline: true, offlineSince: null }
         const offers: ReadonlyArray<Omit<SessionHand.Offer, "isDefault">> = [
           ...(placements.includes("colocated")
@@ -140,7 +141,9 @@ export const layer = Layer.effect(
             : []),
         ]
         const chosen = SpaceQueries.defaultHand(found.space, kind)
-        return offers.map((offer) => Object.assign(offer, { isDefault: Equal.equals(offer.hand, chosen) }))
+        return offers
+          .map((offer) => Object.assign(offer, { isDefault: Equal.equals(offer.hand, chosen) }))
+          .filter((offer) => offer.isDefault || Option.isSome(kind))
       }),
     })
   }),

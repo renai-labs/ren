@@ -16,7 +16,6 @@ import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { Agent } from "./agent.js"
 import { AgentMembership } from "./agent/membership.js"
-import { HandChoices } from "./hand-choices.js"
 import { Machines } from "./machines.js"
 import { InfraApps } from "./infra-specs/apps.js"
 import { InfraChannels } from "./infra-specs/channels.js"
@@ -34,6 +33,7 @@ import { OrganizationSettings } from "./organization-settings.js"
 import { Primitive } from "./primitive.js"
 import { Space } from "./space.js"
 import { SpaceQueries } from "./space/queries.js"
+import { StandardHand } from "./standard-hand.js"
 import { SpaceSettings } from "./space/settings.js"
 import { SettingsRows } from "./settings/rows.js"
 
@@ -390,7 +390,7 @@ export const layer = Layer.effect(
                   brain: SpaceQueries.brainMachine(row.space, deploymentProvider),
                   hand: SpaceQueries.defaultHand(
                     { ...row.space, isDefaultDeviceGone: row.isDefaultDeviceGone },
-                    HandChoices.kindOf(registry, row.space.brain_provider),
+                    StandardHand.brainKindOf(registry, row.space.brain_provider),
                   ),
                 })),
               ),

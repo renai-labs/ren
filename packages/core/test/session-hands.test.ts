@@ -88,6 +88,20 @@ describe("the hands that a space offers", () => {
     }),
   )
 
+  it.live("a space whose brain provider this Ren does not know keeps the brain's own machine as its default", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const database = yield* Database.Service
+      const service = yield* SessionHands.Service
+      const s = yield* setup
+      yield* sql`update space set brain_provider = 'newer', hand_placement = 'device' where id = ${s.spaceId}`
+      const sessionId = yield* Seed.session({ ...s, createdBy: s.ada.userId })
+      yield* database.transaction((transaction) => service.start(transaction, { ...s, sessionId }, undefined))
+      expect(yield* handOf(sessionId)).toMatchObject([{ placement: "colocated" }])
+      expect((yield* service.offers(s.ada, s.spaceId)).map((offer) => offer.name)).toEqual(["Space device"])
+    }),
+  )
+
   it.live("a device of a person who left the organization is offered to nobody and is no default", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
