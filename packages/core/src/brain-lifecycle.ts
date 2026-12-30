@@ -450,7 +450,7 @@ export const layer = Layer.effect(
       running: Effect.fnUntraced(function* (target, row) {
         const api = yield* client.brain(target)
         const found = yield* api.brain["brain.state"]().pipe(
-          Effect.retry({ while: restarting, schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
+          Effect.retry({ schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
           Effect.repeat({
             until: (state) => !state.version.endsWith("-pending"),
             schedule: Schedule.spaced(MachineLifecycle.timing.poll),
