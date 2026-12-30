@@ -18,6 +18,7 @@ import { DeviceRemoval } from "./device/removal.js"
 import { EgressControl } from "./egress-control.js"
 import { HandChoices } from "./hand-choices.js"
 import { AppQueries } from "./app/queries.js"
+import { BrainPlace } from "./brain-place.js"
 import { Machines } from "./machines.js"
 import { Actor } from "./actor.js"
 import { AgentQueries } from "./agent/queries.js"
@@ -540,7 +541,18 @@ export const layer = Layer.effect(
                 isHandPicked: true,
               })
             else yield* checkOwnHand(registry, transaction, actor, input, space)
-            if (space.brain_change_state || current.provider !== brain.provider)
+            // oxlint-disable-next-line ren/no-comments -- A brain can name a platform that its space does not. A change to the provider that the space has already brings it back.
+            const platforms = BrainPlace.onDemandIds(registry).filter((provider) => provider !== brain.provider)
+            const elsewhere = yield* transaction.$count(
+              Database.Schema.machine,
+              and(
+                eq(Database.Schema.machine.space_id, id),
+                eq(Database.Schema.machine.kind, "brain"),
+                isNull(Database.Schema.machine.binding),
+                inArray(Database.Schema.machine.provider, platforms),
+              ),
+            )
+            if (space.brain_change_state || current.provider !== brain.provider || elsewhere > 0)
               yield* transaction
                 .update(Database.Schema.space)
                 .set({
