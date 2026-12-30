@@ -6,6 +6,8 @@ import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { GenerationRetiredError } from "@ren/brain-api/errors"
 import type { CallingBrain } from "@ren/brain-api/ren-api"
+import { HandClient } from "@ren/hand-api/hand-client"
+import { HandApi } from "@ren/hand-api/hand-api"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
@@ -35,7 +37,20 @@ import {
 } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema, Struct } from "effect"
+import {
+  Clock,
+  Config,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schedule,
+  Schema,
+  Struct,
+} from "effect"
 import { HttpClient } from "effect/http"
 import { WorkflowEngine } from "effect/workflow"
 import { Bundles } from "./bundles.js"
@@ -390,14 +405,18 @@ export const layer = Layer.effect(
       readonly target: Machine.Version
     }
 
-    // oxlint-disable-next-line ren/no-comments -- A hand runs the executor only: it gets the dependencies and the executor bundles, none when this Ren serves no bundles.
-    const currentBundles = Effect.map(
-      code.current,
-      Option.map((bundles) => bundles.filter((bundle) => bundle.kind !== "brain")),
-    )
+    const currentBundles = (format: "current" | "legacy") =>
+      Effect.map(
+        code[format],
+        Option.map((bundles) => bundles.filter((bundle) => Bundle.needs.hand.includes(bundle.kind))),
+      )
     const versionsOf = (bundles: ReadonlyArray<Bundle.Info>) => {
       const versions = Bundle.versionsOf(bundles)
-      return { dependencies: versions.dependencies, executor: versions.executor }
+      return {
+        ...(versions.starter && { starter: versions.starter }),
+        dependencies: versions.dependencies,
+        executor: versions.executor,
+      }
     }
 
     const find = (machineId: Machine.ID) =>
@@ -474,6 +493,67 @@ export const layer = Layer.effect(
 
     const engine = yield* WorkflowEngine.WorkflowEngine
 
+    const helloOf = Effect.fn("Hands.helloOf")(function* (target: Target, within: Duration.Duration) {
+      const unreachable = new MachineLifecycle.Unreachable({
+        message: `The executor did not authenticate this generation within ${Duration.format(within)}`,
+      })
+      // oxlint-disable-next-line ren/no-comments -- Each try signs again: a brain that was replaced meanwhile has a newer generation, and the hand refuses the older one.
+      const hello = yield* Effect.gen(function* () {
+        const brain = Database.Schema.brain
+        const caller = (yield* database.db
+          .select({
+            sessionId: chats.id,
+            organizationId: brain.organization_id,
+            spaceId: brain.space_id,
+            brainId: brain.id,
+            generation: table.generation,
+          })
+          .from(sessions)
+          .innerJoin(chats, eq(chats.id, sessions.session_id))
+          .innerJoin(brain, eq(brain.id, chats.brain_id))
+          .innerJoin(table, eq(table.id, brain.machine_id))
+          .where(and(current, eq(sessions.machine_id, target.machineId)))
+          .limit(1)
+          .pipe(Effect.orDie)).at(0)
+        if (!caller) return yield* new MachineProvider.Failed({ message: "The hand no longer has a session" })
+        const signed = yield* signToken(caller, target.machineId, target)
+        const client = yield* HandClient.make({
+          url: new URL(target.url),
+          token: Effect.succeed(Redacted.value(signed.token)),
+        }).pipe(Effect.provideService(HttpClient.HttpClient, http))
+        return yield* client["executor.hello"]()
+      }).pipe(
+        Effect.scoped,
+        Effect.mapError((error) => (error._tag === "MachineProvider.Failed" ? error : unreachable)),
+        Effect.retry({
+          while: (error) => error._tag === "MachineLifecycle.Unreachable",
+          schedule: Schedule.spaced(MachineLifecycle.timing.poll),
+        }),
+        Effect.timeoutOrElse({ duration: within, orElse: () => Effect.fail(unreachable) }),
+      )
+      const answered = hello.machineId ?? Machine.ofHand(hello.environmentId)
+      if (answered !== target.machineId || hello.protocol !== HandApi.protocol)
+        return yield* new MachineProvider.Failed({
+          message: "The executor answered for a different machine or release",
+        })
+      return hello.version
+    })
+
+    const verifyExecutor = Effect.fn("Hands.verifyExecutor")(function* (
+      target: Target,
+      within: Duration.Duration,
+      parts: Bundle.Versions | null,
+    ) {
+      if (!parts) return yield* MachineProvider.waitForExecutor(http, new URL(target.url), within)
+      const version = yield* helloOf(target, within)
+      // oxlint-disable-next-line ren/no-comments -- The frozen executor reported its npm package version before the starter supplied the tree.
+      if (!parts.starter && version === "0.0.0") return
+      if (version !== Bundle.executorVersion(`${parts.executor}-${parts.dependencies}`, parts.starter ?? ""))
+        return yield* new MachineProvider.Failed({
+          message: "The executor answered for a different machine or release",
+        })
+    })
+
     // oxlint-disable-next-line ren/no-comments -- A remote hand's machine: the state machine of a brain's, with the executor's answer as its ready check.
     const hands = MachineLifecycle.make<Machine.ID, Row, Target, never>({
       kind: "hand",
@@ -505,9 +585,9 @@ export const layer = Layer.effect(
         DurableRunner.ensure(HandRun, runOf(row.id, row.run_epoch)).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         ),
-      startup: Effect.fnUntraced(function* (row) {
+      startup: Effect.fnUntraced(function* (row, format) {
         const keys = yield* signingKeys
-        const bundles = yield* currentBundles
+        const bundles = yield* currentBundles(format)
         const variables = {
           ...ExecutorVariables.make(row.id, keys.publicKeys, { generation: row.generation }),
           ...machineVariables({ "ren.organization.id": row.organization_id, "ren.space.id": row.space_id }),
@@ -519,12 +599,8 @@ export const layer = Layer.effect(
         }
         return {
           variables,
-          created: MachineRows.update(
-            database.db,
-            row.id,
-            { bundles: Option.getOrNull(Option.map(bundles, versionsOf)) },
-            MachineRows.isOf("hand", row),
-          ).pipe(Effect.orDie, Effect.asVoid),
+          created: Effect.void,
+          bundles: Option.getOrNull(Option.map(bundles, versionsOf)),
         }
       }),
       desiredSetup: (row) => desiredSetupOf(row),
@@ -538,13 +614,26 @@ export const layer = Layer.effect(
           generation: row.generation,
           egress: row.egress,
         })),
-      boot: (target, within) =>
-        MachineProvider.waitForExecutor(http, new URL(target.url), within).pipe(
+      boot: (target, within, row) =>
+        verifyExecutor(target, within, row.bundles).pipe(
           Effect.as(Option.none<string>()),
           Effect.catch((error) => Effect.succeedSome(error.message)),
         ),
+      running: Effect.fnUntraced(function* (target) {
+        const version = yield* helloOf(target, MachineLifecycle.timing.wake)
+        const reported = Bundles.reported("executor", version)
+        if (reported) return Struct.pick(reported, ["executor", "dependencies", "starter"])
+        if (version === "0.0.0") {
+          const legacy = yield* currentBundles("legacy")
+          if (Option.isSome(legacy)) return versionsOf(legacy.value)
+        }
+        return yield* new MachineProvider.Failed({
+          message: "The executor could not confirm its running release. Retry the hand.",
+        })
+      }),
       wake: (target, within) =>
-        MachineProvider.waitForExecutor(http, new URL(target.url), within).pipe(
+        read(target.machineId).pipe(
+          Effect.flatMap((row) => verifyExecutor(target, within, row.bundles)),
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         ),
@@ -554,14 +643,19 @@ export const layer = Layer.effect(
           Effect.option,
           Effect.map((answered) => Option.isSome(answered) && Option.isSome(answered.value)),
         ),
-      // oxlint-disable-next-line ren/no-comments -- A hand has no brain to update its code in place, so newer bundles replace it.
-      changeAtWake: Effect.fnUntraced(function* (row) {
-        const bundles = yield* currentBundles
+      changeAtWake: Effect.fnUntraced(function* (row, format) {
+        const bundles = yield* currentBundles(format)
         if (Option.isNone(bundles)) return "current" as const
         const versions = versionsOf(bundles.value)
-        return row.bundles?.dependencies === versions.dependencies && row.bundles.executor === versions.executor
-          ? ("current" as const)
-          : ("replace" as const)
+        if (Bundles.matches("hand", row.bundles, versions)) return "current" as const
+        if (
+          row.bundles &&
+          format === "current" &&
+          (versions.starter || row.bundles.starter) &&
+          (yield* providerOf(row)).bootstrapHand
+        )
+          return "bootstrap" as const
+        return "replace" as const
       }),
     })
 
