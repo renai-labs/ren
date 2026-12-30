@@ -5,7 +5,7 @@ import { type CallingBrain, type EgressLogin, Feature, type PullRequest } from "
 import type { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
-import { and, eq, isNull, lt, ne, notExists, sql } from "drizzle-orm"
+import { and, eq, isNull, lt, ne, notExists, or, sql } from "drizzle-orm"
 import { Cache, Cause, Context, DateTime, Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
@@ -230,7 +230,8 @@ export const layerCloudflare = Layer.effect(
         .where(
           and(
             isNull(sessions.id),
-            BrainPlace.isOnDemand(registry),
+            // oxlint-disable-next-line ren/no-comments -- An empty space can name another provider with a normal save. Its old brains still hold their messages here.
+            or(BrainPlace.isOnDemand(registry), and(isNull(machines.binding), eq(machines.provider, platform.id))),
             lt(brains.created_at, DateTime.toDateUtc(DateTime.subtractDuration(at, unusedAfter))),
           ),
         )
