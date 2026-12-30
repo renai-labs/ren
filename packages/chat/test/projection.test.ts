@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
+import { SessionNote } from "@ren/schema/session-note"
 import { DateTime, Predicate } from "effect"
 import { Projection } from "../src/projection.js"
 import { TimelineDetail } from "../src/timeline-detail.js"
 import { TimelineRow } from "../src/timeline-row.js"
+import { TurnProblems } from "../src/turn-problems.js"
 
 const at = (millis: number) => DateTime.makeUnsafe(millis)
 
@@ -1027,6 +1029,30 @@ describe("current session timeline rows", () => {
         }).rows,
       ),
     ).toEqual(["UserMessage", "AssistantPart", "Notice", "AssistantPart"])
+  })
+
+  test("a turn that Ren stopped ends with one error row, and a newer note stays a notice", () => {
+    const note = (id: string, info: SessionNote.Info | { readonly type: "later" }): SessionMessage.Synthetic => ({
+      id: SessionMessage.ID.make(id),
+      type: "synthetic",
+      text: "for the agent",
+      time: { created: at(10) },
+      description: `about ${info.type}`,
+      metadata: { source: SessionNote.source, note: info },
+    })
+    const rows = (messages: ReadonlyArray<SessionMessage.Info>) =>
+      Projection.project({ messages: [user("msg_user"), ...messages], busy: false, reasoning: "full" }).rows
+    const stopped = note("msg_note", { type: "turnStopped", reason: "tooManyTries" })
+    const error = new TimelineRow.Error({
+      userMessageID: "msg_user",
+      kind: TurnProblems.stopped,
+      text: "about turnStopped",
+    })
+    expect(rows([stopped]).at(-1)).toEqual(error)
+    const both = rows([stopped, idle("msg_idle", { type: "aborted", message: "stopped" }, 12)])
+    expect(tags(both)).toEqual(["UserMessage", "Error"])
+    expect(both.at(-1)).toEqual(error)
+    expect(tags(rows([note("msg_later", { type: "later" })]))).toEqual(["UserMessage", "Notice"])
   })
 
   test("surfaces failed idle errors when no assistant step owns the failure", () => {
