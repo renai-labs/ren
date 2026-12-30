@@ -109,7 +109,9 @@ const checkDeadlines = (state: MachineState.State, options: { movesWork: boolean
 const checkKept = (state: MachineState.State, event: MachineState.Event, result: MachineState.Next) => {
   if (event._tag === "UpdateFailed" && state.phase !== "replacing") expect(result.state.phase).not.toBe("replacing")
   const isKept =
-    (state.phase === "resuming" && event._tag === "Failed") || (state.phase === "updating" && event._tag !== "Gone")
+    (state.phase === "resuming" && event._tag === "Failed") ||
+    (state.phase === "updating" && event._tag !== "Gone") ||
+    (state.phase === "waking" && event._tag !== "Gone" && event._tag !== "NoAnswer")
   if (!isKept || state.stopping) return
   expect(result.state).toMatchObject({ generation: state.generation, isBound: state.isBound })
   expect(result.state.phase).not.toBe("replacing")

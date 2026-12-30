@@ -57,6 +57,7 @@ const runs = Array.from({ length: 250 }, (_, index) => ({
 
 // oxlint-disable-next-line ren/no-comments -- Fixed answers by path: a resume, a network update, and the template build API (tags, a build request, its steps and its status).
 const answers: Readonly<Record<string, () => Response>> = {
+  "/sandboxes/sbx_asleep": () => Response.json({ sandboxID: "sbx_asleep", state: "paused" }),
   "/sandboxes/sbx_1": () => Response.json({ sandboxID: "sbx_1", envdAccessToken: "envd", state: "running" }),
   "/sandboxes/sbx_1/connect": () => Response.json({ sandboxID: "sbx_1" }),
   "/sandboxes/sbx_1/network": () => new Response(null, { status: 204 }),
@@ -534,6 +535,30 @@ describe("E2BSandbox templates on a machine", () => {
         expect(provider.images?.stepsBetween(from, { ...from, buildCommands: ["make all"] })).toEqual(Option.none())
         expect(provider.images?.stepsBetween(from, { ...from, cpuCount: 4, memoryMiB: 4096 })).toEqual(Option.none())
       }),
+  )
+})
+
+describe("E2BSandbox that does not run", () => {
+  it.live("a paused sandbox is not gone, although E2B answers 404 to its timeout and to its network", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const bindingOf = (sandboxId: string) => ({ sandboxId, domain: "e2b.test", port: 4800 })
+      const network = {
+        egressTraffic: MachineProvider.noEgressTraffic,
+        hosts: Option.some(["example.com"]),
+      }
+      const failures = (sandboxId: string) =>
+        Effect.all([
+          Effect.fromNullishOr(provider.keepAlive?.(bindingOf(sandboxId), Duration.minutes(5))),
+          Effect.fromNullishOr(provider.updateNetwork?.(bindingOf(sandboxId), network)),
+        ]).pipe(
+          Effect.flatMap((calls) =>
+            Effect.forEach(calls, (call) => Effect.map(Effect.flip(call), (error) => error._tag)),
+          ),
+        )
+      expect(yield* failures("sbx_asleep")).toEqual(["MachineProvider.Failed", "MachineProvider.Failed"])
+      expect(yield* failures("sbx_killed")).toEqual(["MachineProvider.Gone", "MachineProvider.Gone"])
+    }),
   )
 })
 
