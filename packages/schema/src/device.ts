@@ -62,7 +62,12 @@ export const ListInput = Schema.Struct({
   ...Pagination.fields(50),
 }).annotate({ identifier: "Device.ListInput" })
 
-const Page = Pagination.Page(Info).annotate({ identifier: "Device.Page" })
+const Page = Schema.Struct({
+  ...Pagination.Page(Info).fields,
+  canConnect: Schema.Boolean.annotate({
+    description: "False on a Ren that has no relay for devices, so nobody can connect one.",
+  }),
+}).annotate({ identifier: "Device.Page" })
 
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 export const UpdateInput = Schema.Struct({
@@ -101,6 +106,12 @@ export const Pairing = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
 }).annotate({ identifier: "Device.Pairing" })
 
+export interface FindPairingInput extends Schema.Schema.Type<typeof FindPairingInput> {}
+export const FindPairingInput = Schema.Struct({ code: Code }).annotate({
+  identifier: "Device.FindPairingInput",
+  description: "The code is in the body, because servers and browsers keep the URLs of requests.",
+})
+
 export interface PairingRequest extends Schema.Schema.Type<typeof PairingRequest> {}
 export const PairingRequest = Schema.Struct({
   id: PairingID,
@@ -108,6 +119,9 @@ export const PairingRequest = Schema.Struct({
   name: Schema.String,
   os: Os,
   arch: Arch,
+  address: Schema.NullOr(Schema.String).annotate({
+    description: "The network address of the terminal that asks. Null when Ren cannot tell it.",
+  }),
   expiresAt: Schema.DateTimeUtc,
 }).annotate({ identifier: "Device.PairingRequest", description: "What the approval page shows." })
 
