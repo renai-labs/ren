@@ -32,6 +32,7 @@ const templateId = MachineTemplate.ID.create()
 const kindWith = (options: {
   readonly canUpdateInPlace: boolean
   readonly kind?: Machine.Kind
+  readonly isNeeded?: boolean
   readonly canSample?: boolean
   readonly egress?: boolean
 }) =>
@@ -71,6 +72,7 @@ const kindWith = (options: {
     const destroyed: Array<number> = []
     const made = { count: 0 }
     const log: Array<string> = []
+    const left: Array<number> = []
     const creating: {
       held?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
     } = {}
@@ -137,7 +139,11 @@ const kindWith = (options: {
             log.push(`destroy ${binding.number}`)
           }),
         status: () => Effect.succeed("running" as const),
-        list: Effect.succeed([]),
+        list: Effect.sync(() =>
+          [...rows.values()].flatMap((row) =>
+            left.map((number) => ({ kind: "hand" as const, id: row.id, generation: 1, binding: { number } })),
+          ),
+        ),
       },
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
       keepAlive: (_, window) =>
@@ -191,7 +197,7 @@ const kindWith = (options: {
           rows.set(owned.id, { ...row, ...decided.values })
           return Option.some(row)
         }),
-      isNeeded: () => Effect.succeed(true),
+      isNeeded: () => Effect.succeed(options.isNeeded ?? true),
       // oxlint-disable-next-line ren/no-comments -- Like the durable run: one run per machine at a time; an ensure during it does nothing.
       start: (row) =>
         !holder.run || running.has(row.id)
@@ -302,6 +308,7 @@ const kindWith = (options: {
       update,
       add,
       log,
+      left,
       creating,
       images,
       networks,
@@ -975,6 +982,39 @@ describe("MachineLifecycle updates", () => {
         yield* memory.machines.access(id)
         expect(yield* memory.read(id)).toMatchObject({ generation: 2, image: "image-b", failures: 0 })
       }),
+  )
+})
+
+describe("MachineLifecycle losses", () => {
+  const unused = Effect.gen(function* () {
+    const memory = yield* kindWith({ canUpdateInPlace: true, isNeeded: false })
+    memory.switches.boots = true
+    const id = memory.add()
+    yield* memory.machines.access(id)
+    return { memory, id }
+  })
+
+  it.effect("a machine that is gone and that no work waits for leaves nothing behind, and gets no next one", () =>
+    Effect.gen(function* () {
+      const { memory, id } = yield* unused
+      memory.left.push(1)
+      yield* memory.machines.gone({ id, generation: 1 })
+      yield* memory.machines.gone({ id, generation: 1 })
+      expect(memory.log).toEqual(["destroy 1"])
+      expect(memory.images).toHaveLength(1)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "creating", generation: 2, binding: null })
+    }),
+  )
+
+  it.effect("a replace that a crash left half done ends, and makes no machine that nobody needs", () =>
+    Effect.gen(function* () {
+      const { memory, id } = yield* unused
+      yield* memory.update({ id }, { phase: "replacing" })
+      yield* memory.machines.recover(id)
+      expect(memory.log).toEqual(["destroy 1"])
+      expect(memory.images).toHaveLength(1)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "creating", generation: 2 })
+    }),
   )
 })
 
