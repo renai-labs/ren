@@ -290,6 +290,43 @@ test("the previous server can still lock and write a machine and a chat's hand a
   )
 }, 20_000)
 
+test("the notes migration never waits with the brains locked while a chat is created", async () => {
+  await Migration.before("session_note", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`insert into "user" (id, name, email, created_at, updated_at) values ('usr_1', 'A', 'a@example.com', now(), now())`
+      yield* sql`insert into organization (id, name, slug, created_at) values ('org_1', 'A', 'a', now())`
+      yield* sql`insert into space (id, organization_id, slug, name) values ('spc_1', 'org_1', 'a', 'A')`
+      yield* sql`insert into brain (id, organization_id, space_id, scope) values ('brn_1', 'org_1', 'spc_1', 'space')`
+      const creating = yield* Latch.make()
+      const migrating = yield* Latch.make()
+      const create = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`lock table agent_session in row exclusive mode`
+          yield* creating.open
+          yield* migrating.await
+          yield* sql`lock table brain in row share mode nowait`
+          yield* sql`insert into agent_session (id, organization_id, space_id, created_by, root_id, brain_id, harness)
+            values ('ses_1', 'org_1', 'spc_1', 'usr_1', 'ses_1', 'brn_1', 'opencode')`
+        }),
+      )
+      const waiting = creating.await.pipe(
+        Effect.andThen(
+          sql<{ waiting: string }>`select wait_event as waiting from pg_stat_activity where datname = current_database()
+          and pid <> pg_backend_pid() and state = 'active' and (wait_event = 'PgSleep' or wait_event_type = 'Lock')`.pipe(
+            Effect.repeat({ until: (rows) => rows.length > 0 }),
+          ),
+        ),
+        Effect.ensuring(migrating.open),
+      )
+      const result = yield* Effect.all([create, creating.await.pipe(Effect.andThen(run)), waiting], { concurrency: 3 })
+      expect(result[2]).toEqual([{ waiting: "PgSleep" }])
+      expect(yield* sql`select id from agent_session`).toEqual([{ id: "ses_1" }])
+      expect(yield* sql`select features from brain`).toEqual([{ features: [] }])
+    }),
+  )
+}, 20_000)
+
 test("no SQL in the code names an old table or column of brains, hands and chats' hands", async () => {
   const root = new URL("../../..", import.meta.url).pathname
   const old =
