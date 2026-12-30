@@ -768,11 +768,8 @@ it.live(
       const provider = yield* BrainProvider.first
       const machine = (yield* provider.list.pipe(Effect.orDie)).find((each) => each.id === chat.brainId)
       if (!machine) return yield* Effect.die(new Error("The chat's brain has no machine"))
-      Bun.spawnSync([
-        "kill",
-        "-KILL",
-        `-${Schema.decodeUnknownSync(Schema.Struct({ pid: Schema.Int }))(machine.binding).pid}`,
-      ])
+      const group = Schema.decodeUnknownSync(Schema.Struct({ pid: Schema.Int }))(machine.binding).pid
+      process.kill(-group, "SIGKILL")
       script.release()
       const continued = database.db
         .select({ data: Database.Schema.opencode_message.data })
