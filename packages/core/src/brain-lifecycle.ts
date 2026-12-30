@@ -521,7 +521,7 @@ export const layer = Layer.effect(
           expected: string,
         ) {
           yield* api.brain["brain.update"]({
-            payload: { bundles: yield* code.downloads(parts), steps: commands },
+            payload: { bundles: yield* code.downloads(parts), steps: commands, ...(row.image && { image: row.image }) },
           }).pipe(
             Effect.retry({
               while: restarting,

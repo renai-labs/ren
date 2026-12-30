@@ -804,7 +804,11 @@ export const layer = Layer.effect(
           const client = yield* HandClient.make({ url: new URL(target.url), token: updateToken(target) }).pipe(
             Effect.provideService(HttpClient.HttpClient, http),
           )
-          yield* client["executor.update"]({ parts: yield* code.downloads(bundles), steps }).pipe(
+          yield* client["executor.update"]({
+            parts: yield* code.downloads(bundles),
+            steps,
+            ...(row.image && { image: row.image }),
+          }).pipe(
             Effect.retry({
               while: HandClient.isNoAnswer,
               schedule: Schedule.spaced(MachineLifecycle.timing.poll).pipe(
