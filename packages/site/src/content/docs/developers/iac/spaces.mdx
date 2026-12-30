@@ -45,7 +45,7 @@ A space's chats run on two kinds of [machine](/docs/machines/). The brain runs t
 | Key              | Values                                                                                                                             | Default                    |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | `brainScope`     | `space` (**Per space**): all chats share one brain. `session` (**Per chat**): each chat gets its own.                              | `space`                    |
-| `brain.provider` | Where the brain runs. `ren environment provider brains` lists the choices.                                                         | Ren's default provider     |
+| `brain.provider` | Where the brain runs. `ren machine provider brains` lists the choices.                                                             | Ren's default provider     |
 | `brain.machine`  | A machine of that provider, by its name in `machines.yaml`                                                                         | **Ren's standard machine** |
 | `hand.placement` | `colocated`: tools run on the brain's machine. `remote`: on the machine that `hand.machine` names. `none`: no file or shell tools. | `colocated`                |
 | `hand.machine`   | A machine, by its name in `machines.yaml`. Required with `remote`.                                                                 |                            |
@@ -60,7 +60,23 @@ hand:
   machine: Web build
 ```
 
-A runtime change takes effect when the brain next starts. [Compute](/docs/compute/#apply-a-change) explains when that is, and how to shut the space down to apply the change now.
+`hand` is the default for new chats. A new default changes no chat that exists.
+
+### A person's device as the default
+
+A device that a person connected can be the default too. Its `hand` goes in `deploy.yaml`, because it belongs to one real organization, and wins over the `hand` in `space.yaml`:
+
+```yaml title="deploy.yaml"
+spaces:
+  engineering:
+    hand: { device: Mac mini, owner: ada@acme.com }
+```
+
+The owner must connect the device and allow the space first. Until then, the plan has a problem and `apply` refuses it. A device that is offline is no problem.
+
+### Apply a change of the brain
+
+A change of the brain takes effect when it next starts. [Compute](/docs/compute/#apply-a-change) explains when that is, and how to shut the space down to apply the change now.
 
 ## Remove a space
 
