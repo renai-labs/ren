@@ -6,6 +6,7 @@ import { RpcClient, RpcClientError, RpcGroup, RpcMiddleware, RpcSerialization } 
 import { DriveApi } from "./drive-api.js"
 import { HandApi } from "./hand-api.js"
 import { RelayFrames } from "./relay-frames.js"
+import { SessionFilesApi } from "./session-files-api.js"
 
 // oxlint-disable-next-line ren/no-comments -- Every call that some hand serves. A hand in the cloud does not know the calls of a device, and answers them with a defect.
 const Rpcs = HandApi.AllRpcs.merge(DriveApi.Rpcs)
@@ -33,6 +34,7 @@ const answerWithinFor: Readonly<Record<string, Duration.Duration>> = {
   "files.download": Duration.minutes(15),
   "drive.transfer": Duration.minutes(15),
   "drive.fetch": Duration.minutes(3),
+  ...Record.map(SessionFilesApi.answerWithinMs, (ms) => Duration.millis(ms)),
 } satisfies Partial<Record<RpcGroup.Rpcs<typeof Rpcs>["_tag"], Duration.Duration>>
 
 const unauthorizedResponse = (error: unknown) =>

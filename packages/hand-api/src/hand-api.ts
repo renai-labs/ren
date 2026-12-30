@@ -11,6 +11,7 @@ import { Primitive } from "@ren/schema/primitive"
 import { Brain } from "@ren/schema/brain"
 import { Context, Duration, Effect, ErrorReporter, Schema } from "effect"
 import { Rpc, type RpcClientError, RpcGroup, RpcMiddleware } from "effect/rpc"
+import { SessionFilesApi } from "./session-files-api.js"
 import { Signal } from "./signal.js"
 
 export const protocol = 2
@@ -415,6 +416,7 @@ export const Rpcs = RpcGroup.make(
     error: SetupFailedError,
   }),
 )
+  .merge(SessionFilesApi.Rpcs)
   .middleware(Authentication)
   .merge(
     RpcGroup.make(
