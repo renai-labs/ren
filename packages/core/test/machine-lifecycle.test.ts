@@ -46,6 +46,7 @@ const kindWith = (options: {
       release: Option.none<Effect.Effect<Readonly<Record<string, string>>, MachineProvider.Failed>>(),
       connects: true,
       alive: true,
+      isBusyProvider: false,
       capacity: false,
       full: false,
       changeAtWake: "current" as "current" | "update" | "replace",
@@ -147,9 +148,12 @@ const kindWith = (options: {
       },
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
       keepAlive: (_, window) =>
-        switches.alive
-          ? Effect.sync(() => void leases.push(Duration.toSeconds(window)))
-          : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
+        Effect.suspend((): Effect.Effect<void, MachineProvider.Gone | MachineProvider.Failed> => {
+          if (!switches.alive) return Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" }))
+          if (switches.isBusyProvider && Duration.toSeconds(window) > 600)
+            return Effect.fail(new MachineProvider.Failed({ message: "the provider answered 429" }))
+          return Effect.sync(() => void leases.push(Duration.toSeconds(window)))
+        }),
       bootError: () => Effect.succeed(switches.fatal),
       ...(options.canSample && { samples: () => Effect.sync(() => switches.sample) }),
     })
@@ -877,6 +881,27 @@ describe("MachineLifecycle updates", () => {
       })
       expect(yield* generationOf("hand")).toEqual([1, 0])
       expect(yield* generationOf("brain")).toEqual([2, 1])
+    }),
+  )
+
+  it.effect("a brain keeps its machine and its files when its provider fails three times during an update", () =>
+    Effect.gen(function* () {
+      const memory = yield* kindWith({ canUpdateInPlace: true, kind: "brain" })
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      yield* TestClock.adjust(Duration.minutes(11))
+      memory.switches.changeAtWake = "update"
+      memory.switches.isBusyProvider = true
+      const run = yield* memory.machines.access(id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(30))
+      yield* Fiber.join(run)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "failed", generation: 1, binding: { number: 1 } })
+      expect(memory.log).toEqual([])
+      memory.switches.isBusyProvider = false
+      yield* TestClock.adjust(Duration.minutes(11))
+      yield* memory.machines.access(id)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1 })
     }),
   )
 
