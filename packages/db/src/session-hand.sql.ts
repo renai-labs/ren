@@ -5,7 +5,7 @@ import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { sql } from "drizzle-orm"
-import { check, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
+import { boolean, check, index, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { device } from "./device.sql.js"
 import { machine } from "./machine.sql.js"
 import { machine_template } from "./machine-template.sql.js"
@@ -45,6 +45,8 @@ export const session_hand = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::timestamp[]`),
+    // oxlint-disable-next-line ren/no-comments -- The chat's files are still on the machine that this one replaces.
+    is_work_pending: boolean().notNull().default(false),
     created_at: timestamp().defaultNow().notNull(),
   },
   (table) => [

@@ -1,10 +1,12 @@
 export * as SessionHand from "./session-hand.js"
 
 import { Schema } from "effect"
+import { Auth } from "./auth.js"
 import { DeviceIdentity } from "./device/identity.js"
 import { Identifier } from "./identifier.js"
 import { MachineTemplate } from "./machine-template.js"
 import { SessionFiles } from "./session-files.js"
+import { SessionMessage } from "./session/message.js"
 
 export const ID = Identifier.make("shd", "SessionHand.ID")
 export type ID = typeof ID.Type
@@ -118,3 +120,33 @@ export const SetInput = Schema.Struct({
   }),
   whenDeviceIsBack: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "SessionHand.SetInput" })
+
+export interface CancelInput extends Schema.Schema.Type<typeof CancelInput> {}
+export const CancelInput = Schema.Struct({ moveId: SessionFiles.MoveID }).annotate({
+  identifier: "SessionHand.CancelInput",
+})
+
+export interface Preview extends Schema.Schema.Type<typeof Preview> {}
+export const Preview = Schema.Struct({
+  folder: Schema.NullOr(Schema.String),
+  unpushedCommits: Schema.Int,
+  changedFiles: Schema.Int,
+  leftBehind: Schema.Array(Schema.String).annotate({ description: "Names such as .env and node_modules." }),
+  keysNotAvailable: Schema.Array(Schema.String),
+  appsNotAvailable: Schema.Array(Schema.String),
+  checkpointAt: Schema.NullOr(Schema.DateTimeUtc),
+  allowed: Schema.Array(Files),
+  canWaitForDevice: Schema.Boolean,
+}).annotate({ identifier: "SessionHand.Preview", description: "What the move dialog shows." })
+
+export const Asker = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("person"), userId: Auth.UserID }),
+  Schema.Struct({
+    type: Schema.Literal("agent"),
+    userId: Auth.UserID,
+    messageId: SessionMessage.ID,
+    reason: Schema.Literals(["asked", "offline"]),
+  }),
+  Schema.Struct({ type: Schema.Literal("ren"), reason: Schema.Literals(["brainChange", "deviceIsBack"]) }),
+]).annotate({ identifier: "SessionHand.Asker" })
+export type Asker = typeof Asker.Type
