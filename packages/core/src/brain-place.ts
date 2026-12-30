@@ -2,7 +2,7 @@ export * as BrainPlace from "./brain-place.js"
 
 import { Database } from "@ren/db/database"
 import type { Brain } from "@ren/schema/brain"
-import { and, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { and, eq, exists, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm"
 import { Effect, Option } from "effect"
 import { Machines } from "./machines.js"
 
@@ -101,9 +101,14 @@ export const settle = Effect.gen(function* () {
       ),
     )
     .limit(1)
+  // oxlint-disable-next-line ren/no-comments -- A machine that a brain has would be replaced at its next wake if its space named a platform, and its files would go. The chats of the platform stay there without it, because their brains name it.
+  const bound = database.db
+    .select({ id: machines.id })
+    .from(machines)
+    .where(and(eq(machines.space_id, spaces.id), eq(machines.kind, "brain"), isNotNull(machines.binding)))
   yield* database.db
     .update(spaces)
     .set({ brain_provider: sql`(${had})` })
-    .where(and(isNull(spaces.brain_provider), exists(had)))
+    .where(and(isNull(spaces.brain_provider), exists(had), Machines.isOnDemand(first) ? undefined : not(exists(bound))))
     .pipe(Effect.orDie)
 }).pipe(Effect.withSpan("BrainPlace.settle"))
