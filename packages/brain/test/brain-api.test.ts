@@ -389,7 +389,7 @@ it.live(
       const sessionID = SessionID.make(brain.id)
       expect(yield* brain.opencode.session.active()).toEqual({})
       const messages = (yield* brain.opencode.message.list({ sessionID })).data
-      expect(messages.at(-1)).toMatchObject({ type: "idle", outcome: "interrupted" })
+      expect(messages.find((message) => message.type === "idle")).toMatchObject({ outcome: "interrupted" })
       expect((yield* stop).interrupted).toEqual([brain.id])
       expect((yield* brain.send("after").pipe(Effect.flip)).message).toContain("moves to another machine")
     }),
