@@ -139,13 +139,15 @@ const changingHandEvery = 2_000
 
 function useHand(root: Session.ID, boot: ChatSession.Boot | undefined) {
   const { api } = RouterContext.useRouterContext()
-  const info = useQuery({
+  const state = useQuery({
     ...api.chat.state.queryOptions({ id: root }),
     enabled: boot?._tag === "Ready",
     retry: false,
     refetchInterval: (query) =>
       query.state.data?.state.status === "starting" || query.state.data?.move ? changingHandEvery : handEvery,
-  }).data
+  })
+  // oxlint-disable-next-line ren/no-comments -- An answer that Ren no longer gives, such as after a revert, is not kept on the screen.
+  const info = state.isError ? undefined : state.data
   return { info, isStarting: info?.state.status === "starting" }
 }
 

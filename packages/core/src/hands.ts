@@ -179,7 +179,7 @@ export const reservation = Duration.days(14)
 
 type Observed = Pick<
   typeof Database.Schema.machine.$inferSelect,
-  "phase" | "phase_since" | "keep_alive_until" | "failures" | "retry_at"
+  "phase" | "phase_since" | "last_active_at" | "keep_alive_until" | "failures" | "retry_at"
 >
 
 const isAwakeAt = (row: Observed, at: Date) => (row.keep_alive_until?.getTime() ?? 0) > at.getTime()
@@ -198,7 +198,7 @@ const statusOf = (row: Observed | undefined, at: Date): SessionHand.Status => {
   if (row.phase === "offline") return { status: "offline", since, isWaiting: false }
   if (row.phase === "capacity" && row.retry_at)
     return { status: "capacity", retryAt: DateTime.makeUnsafe(row.retry_at) }
-  return { status: "starting", since }
+  return MachineLifecycle.isUnstarted(row) ? { status: "asleep" } : { status: "starting", since }
 }
 
 // oxlint-disable-next-line ren/no-comments -- The payload is stored, and a server of another version can run it, so its field keeps its name.
@@ -490,7 +490,7 @@ export const layer = Layer.effect(
       MachineRows.update(
         database.db,
         row.id,
-        Struct.omit(values, ["id", "organization_id", "space_id", "provider", "phase_since"]),
+        Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
         and(
           MachineRows.isOf("hand", row),
           only?.phase ? eq(table.phase, only.phase) : undefined,
@@ -1019,15 +1019,12 @@ export const layer = Layer.effect(
         if (!template || template.archivedAt || Option.isNone(registry.get(template.provider)))
           return { name, state: { status: "removed", reason: "type" } }
         const held = (yield* database.db
-          .select({ machine: table, reservedUntil: sessions.reserved_until })
+          .select({ machine: table })
           .from(sessions)
           .innerJoin(table, eq(table.id, sessions.machine_id))
           .where(and(current, eq(sessions.session_id, sessionId), eq(sessions.template_id, machineTemplateId)))
           .pipe(Effect.orDie)).at(0)
-        const state = statusOf(held?.machine, at)
-        // oxlint-disable-next-line ren/no-comments -- An unused machine that the cleanup destroyed also waits in `creating`, until the chat takes a place again.
-        const isIdle = state.status === "starting" && !((held?.reservedUntil?.getTime() ?? 0) > at.getTime())
-        return { name, state: isIdle ? { status: "asleep" } : state }
+        return { name, state: statusOf(held?.machine, at) }
       }),
       ownStatus: Effect.fn("Hands.ownStatus")(function* (brainId: Brain.ID) {
         const at = new Date(yield* Clock.currentTimeMillis)

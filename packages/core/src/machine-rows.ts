@@ -20,10 +20,7 @@ export class Contended extends Schema.TaggedError<Contended>()("MachineRows.Cont
   }
 }
 
-export type Values = Omit<
-  PgUpdateSetSource<typeof table>,
-  "id" | "kind" | "phase_since" | "template_id" | "image_template"
-> &
+export type Values = Omit<PgUpdateSetSource<typeof table>, "id" | "kind" | "template_id" | "image_template"> &
   Pick<typeof table.$inferInsert, "image_template">
 
 // oxlint-disable-next-line ren/no-comments -- What names the machine outside this table: its provider's labels, its egress login and its token. A machine from before the table keeps its old id there until Ren replaces it: the write that raises its generation clears old_id.
