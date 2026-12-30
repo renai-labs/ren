@@ -302,7 +302,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(await session.tool("shell", { command: "ls -a; echo listed" })).toBe(".\n..\nlisted\n")
     })
 
-    test("a refused token request names the cause, and the brain does not ask again for 30 seconds", async () => {
+    test("a refused token request names the cause, and the next command asks Ren again and runs", async () => {
       const session = await stack().session()
       const rule = stack().renProxy.inject(
         { operation: `POST /host/sessions/${session.sessionId}/hand/access` },
@@ -310,14 +310,12 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
         1,
       )
       const refused = await session.tool("shell", { command: "echo refused" })
-      expect([rule.applied(), refused.includes("Unable to execute"), refused.includes("refused\n")]).toEqual([
+      expect([rule.applied(), refused.includes("The command did not run."), refused.includes("refused\n")]).toEqual([
         true,
         true,
         false,
       ])
-      const asked = stack().issued()
-      expect(await session.tool("shell", { command: "echo soon" })).toContain("StatusCode error (403 POST")
-      expect(stack().issued()).toBe(asked)
+      expect(await session.tool("shell", { command: "echo soon" })).toBe("soon\n")
     }, 600_000)
 
     test("the agent calls Ren MCP as the sender of each turn", async () => {
