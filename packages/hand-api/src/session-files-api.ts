@@ -11,6 +11,11 @@ export const Link = Schema.Struct({
   headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 }).annotate({ identifier: "Executor.Link", description: "One file, one direction, valid for 15 minutes." })
 
+const OlderFolders = Schema.optionalKey(Schema.Array(Hand.Directory)).annotate({
+  description:
+    "Folders beside the chat’s own that a move renamed. They can have work of the chat, and they do not move.",
+})
+
 export interface Inspection extends Schema.Schema.Type<typeof Inspection> {}
 export const Inspection = Schema.Struct({
   repositories: Schema.Array(
@@ -27,6 +32,7 @@ export const Inspection = Schema.Struct({
   otherFiles: Schema.Int,
   sizeBytes: Schema.Int.annotate({ description: "About how large the pack will be." }),
   leftBehind: Schema.Array(Schema.String),
+  olderFolders: OlderFolders,
 }).annotate({ identifier: "Executor.Inspection" })
 
 export class SessionFilesError extends Schema.TaggedError<SessionFilesError>()("SessionFilesError", {
@@ -77,6 +83,7 @@ export const Packed = Schema.Struct({
   sizeBytes: Schema.Int,
   repositories: Schema.Array(SessionFiles.Repository),
   leftBehind: Schema.Array(Schema.String),
+  olderFolders: OlderFolders,
 }).annotate({ identifier: "Executor.Packed" })
 
 export class UnpackFailedError extends Schema.TaggedError<UnpackFailedError>()("UnpackFailedError", {

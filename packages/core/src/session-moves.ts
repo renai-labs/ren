@@ -173,6 +173,12 @@ const encodeChoice = Schema.encodeSync(SessionHand.Choice)
 const encodeAsker = Schema.encodeSync(SessionHand.Asker)
 const decodeAsker = Schema.decodeUnknownSync(SessionHand.Asker)
 
+// oxlint-disable-next-line ren/no-comments -- The note names these folders, and the machine that has them stays for a while.
+const olderFolder = "an older folder of this chat, which can have work of it: "
+
+const olderFoldersOf = (found: { readonly olderFolders?: ReadonlyArray<string> }) =>
+  (found.olderFolders ?? []).map((folder) => `${olderFolder}${folder}`)
+
 const packFolder = "moves/"
 
 const packKeyOf = (moveId: SessionFiles.MoveID) => `${packFolder}${moveId}.tar.gz`
@@ -599,9 +605,12 @@ export const layer = Layer.effect(
         step: "unpack",
         pack_key: key,
         repositories: packed.repositories,
-        left_behind: isGone
-          ? [...packed.leftBehind, `the files of the chat: they were gone from ${old.name} when Ren came to copy them`]
-          : packed.leftBehind,
+        left_behind: [
+          // oxlint-disable-next-line ren/no-comments -- First, because the note lists only so many names.
+          ...olderFoldersOf(packed),
+          ...packed.leftBehind,
+          ...(isGone ? [`the files of the chat: they were gone from ${old.name} when Ren came to copy them`] : []),
+        ],
       })
     })
 
@@ -637,7 +646,7 @@ export const layer = Layer.effect(
       yield* advance(row, {
         step: "switch",
         renamed_folder: row.renamed_folder ?? first,
-        left_behind: [...row.left_behind, ...rest.map((folder) => `an older copy of this chat's files, in ${folder}`)],
+        left_behind: [...rest.map((folder) => `an older copy of this chat's files, in ${folder}`), ...row.left_behind],
       })
     })
 
@@ -770,6 +779,7 @@ export const layer = Layer.effect(
       const note = yield* noteOf(row, chat, name, asker)
       // oxlint-disable-next-line ren/no-comments -- Ren can have replaced the new machine since the copy, and the next one is empty.
       const placed = row.pack_key ? yield* unpackOn(row, chat) : undefined
+      const hasLeftWork = note.work === "leftBehind" || row.left_behind.some((each) => each.startsWith(olderFolder))
       const at = yield* now
       const isDone = yield* database
         .transaction((transaction) =>
@@ -784,7 +794,7 @@ export const layer = Layer.effect(
               .update(hands)
               .set({
                 state: "leaving",
-                reserved_until: note.work === "leftBehind" ? MachineLifecycle.later(at, timing.leftFiles) : null,
+                reserved_until: hasLeftWork ? MachineLifecycle.later(at, timing.leftFiles) : null,
               })
               .where(and(eq(hands.session_id, row.session_id), eq(hands.state, "current")))
             if (to.placement === "device") yield* freeFolder(transaction, row, to.deviceId)
@@ -1133,7 +1143,7 @@ export const layer = Layer.effect(
               Effect.map((each) => ({
                 unpushedCommits: each.repositories.reduce((total, one) => total + one.unpushedCommits, 0),
                 changedFiles: each.repositories.reduce((total, one) => total + one.changedFiles, each.otherFiles),
-                leftBehind: each.leftBehind,
+                leftBehind: [...olderFoldersOf(each), ...each.leftBehind],
                 allowed: ["move", "leave"] as const,
               })),
               Effect.catchTags({

@@ -315,8 +315,8 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
     const isEmpty =
       older &&
       (yield* Failure.attempt(async () => (await lstat(folder)).isDirectory() && (await readdir(folder)).length === 0))
-    const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)).replaceAll(/[:.]/gu, "-")
-    const renamedFolder = older && !isEmpty ? `${folder}.before-${now}` : null
+    const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis))
+    const renamedFolder = older && !isEmpty ? Folder.olderNameOf(folder, now) : null
     const before = yield* Folder.olderThan(folder)
     const mark: Folder.Mark = {
       moveId,

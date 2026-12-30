@@ -3,7 +3,7 @@ export * as Folder from "./folder.js"
 import { SessionFiles } from "@ren/schema/session-files"
 import { Effect, Option, Schema } from "effect"
 import { existsSync } from "node:fs"
-import { lstat, mkdir, readFile, readlink, realpath } from "node:fs/promises"
+import { lstat, mkdir, readdir, readFile, readlink, realpath } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { Failure } from "./failure.js"
 
@@ -104,6 +104,25 @@ const markIn = (folder: string) =>
   Failure.attempt(() => readFile(join(folder, markPath), "utf8")).pipe(
     Effect.map(Schema.decodeUnknownOption(Schema.fromJsonString(Mark))),
     Effect.orElseSucceed(() => Option.none<Mark>()),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- The date of a rename, as part of a name. A folder that a person named has another form.
+const renamedAt = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/u
+
+export const olderNameOf = (folder: string, at: string) => `${folder}.before-${at.replaceAll(/[:.]/gu, "-")}`
+
+export const olderBeside = (folder: string) =>
+  Failure.attempt(() => readdir(dirname(folder), { withFileTypes: true })).pipe(
+    Effect.map((siblings) => {
+      const start = `${basename(folder)}.before-`
+      return siblings
+        .filter(
+          (each) => each.isDirectory() && each.name.startsWith(start) && renamedAt.test(each.name.slice(start.length)),
+        )
+        .map((each) => join(dirname(folder), each.name))
+        .toSorted()
+    }),
+    Effect.orElseSucceed((): ReadonlyArray<string> => []),
   )
 
 // oxlint-disable-next-line ren/no-comments -- The folders that earlier moves renamed here, whether or not Ren ended them.

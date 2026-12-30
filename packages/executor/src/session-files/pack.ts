@@ -8,6 +8,7 @@ import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import { Archive } from "./archive.js"
 import { Failure } from "./failure.js"
+import { Folder } from "./folder.js"
 import { Git } from "./git.js"
 import { References } from "./references.js"
 import { Storage } from "./storage.js"
@@ -131,7 +132,12 @@ export const make = (git: Git.Run) => {
         ]),
       )
       .digest("hex")
-    const packed = { fingerprint, repositories, leftBehind: Survey.leftBehindOf(found) }
+    const packed = {
+      fingerprint,
+      repositories,
+      leftBehind: Survey.leftBehindOf(found),
+      olderFolders: yield* Folder.olderBeside(folder),
+    }
     if (input.unless === fingerprint) return { ...packed, isSent: false, sizeBytes: 0 }
 
     const archive = join(outgoing, "pack.tar.gz")

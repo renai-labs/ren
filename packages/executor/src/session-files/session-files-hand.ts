@@ -6,6 +6,7 @@ import type { ChildProcessSpawner } from "effect/process"
 import { realpath } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
 import { Failure } from "./failure.js"
+import { Folder } from "./folder.js"
 import { Git } from "./git.js"
 import { Pack } from "./pack.js"
 import { Prepare } from "./prepare.js"
@@ -55,7 +56,8 @@ export const make = (hand: {
   return {
     inspect: Effect.fn("SessionFiles.inspect")(function* (input: { readonly folder: string }) {
       const limit = limitOf("sessionFiles.inspect")
-      const found = yield* Effect.flatMap(realFolder(input.folder), survey).pipe(
+      const folder = yield* realFolder(input.folder)
+      const found = yield* survey(folder).pipe(
         Effect.mapError((failure) => new SessionFilesApi.SessionFilesError({ message: failure.message })),
         Effect.timeoutOrElse({
           duration: limit,
@@ -79,6 +81,7 @@ export const make = (hand: {
         otherFiles: found.files.length,
         sizeBytes: Survey.sizeOf(found),
         leftBehind: Survey.leftBehindOf(found),
+        olderFolders: yield* Folder.olderBeside(folder),
       }
     }),
     prepare: Effect.fn("SessionFiles.prepare")(function* (input: SessionFilesApi.PrepareInput) {
