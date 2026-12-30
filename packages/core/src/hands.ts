@@ -172,6 +172,8 @@ export class Starting extends Schema.TaggedError<Starting>()("Hands.Starting", {
 // oxlint-disable-next-line ren/no-comments -- An access waits this long for a hand's machine, under the 10 s for which Ren's server keeps a quiet connection (server main.ts, idleTimeout). A hand that takes longer answers Starting, and the brain asks again.
 export const startingAfter = Duration.seconds(5)
 
+const sweepEvery = Duration.seconds(30)
+
 // oxlint-disable-next-line ren/no-comments -- How long a chat keeps its reservation on a hand machine after its last turn or file request.
 export const reservation = Duration.days(14)
 
@@ -448,6 +450,12 @@ export const layer = Layer.effect(
       }
     }
 
+    const rowOf = Effect.fnUntraced(function* (found: typeof table.$inferSelect) {
+      if (!found.space_id) return yield* Effect.die(new Error(`Hand ${found.id} has no space`))
+      if (!found.target) return yield* Effect.die(new Error(`Hand ${found.id} has no version`))
+      return { ...found, space_id: found.space_id, target: found.target } satisfies Row
+    })
+
     const find = (machineId: Machine.ID) =>
       database.db
         .select()
@@ -457,10 +465,7 @@ export const layer = Layer.effect(
           Effect.orDie,
           Effect.flatMap((rows) => {
             const found = rows.at(0)
-            if (!found) return Effect.succeedNone
-            if (!found.space_id) return Effect.die(new Error(`Hand ${machineId} has no space`))
-            if (!found.target) return Effect.die(new Error(`Hand ${machineId} has no version`))
-            return Effect.succeedSome<Row>({ ...found, space_id: found.space_id, target: found.target })
+            return found ? Effect.asSome(rowOf(found)) : Effect.succeedNone
           }),
         )
 
@@ -481,10 +486,9 @@ export const layer = Layer.effect(
         Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
         and(
           MachineRows.isOf("hand", row),
-          only?.phase ? eq(table.phase, only.phase) : undefined,
-          only?.generation ? eq(table.generation, only.generation) : undefined,
+          only && and(eq(table.phase, only.phase), eq(table.generation, only.generation)),
         ),
-      ).pipe(Effect.orDie)
+      ).pipe(Effect.orDie, Effect.asVoid)
 
     const providerOf = (row: Row) => registry.get(row.provider ?? "").pipe(Effect.orDie)
 
@@ -587,24 +591,24 @@ export const layer = Layer.effect(
       wakeWithin: MachineLifecycle.timing.wake,
       find,
       update,
-      replace: (row) =>
-        update(row, {
-          generation: row.generation + 1,
-          old_id: null,
-          binding: null,
-          url: null,
-          keep_alive_until: null,
-          phase: "creating",
-        }),
-      forceReplace: (machineId, generation) =>
-        MachineRows.update(
-          database.db,
-          machineId,
-          { phase: "replacing" },
-          and(isHand, eq(table.generation, generation), notInArray(table.phase, ["creating", "replacing"])),
-        ).pipe(Effect.orDie),
+      change: (owned, decide) =>
+        MachineRows.change(database, (transaction) =>
+          Effect.gen(function* () {
+            const found = (yield* transaction
+              .select()
+              .from(table)
+              .where(and(eq(table.id, owned.id), MachineRows.isOf("hand", owned)))
+              .for("update")).at(0)
+            if (!found) return Option.none()
+            const row = yield* rowOf(found)
+            const change = yield* decide(row)
+            if (Object.keys(change.values).length > 0)
+              yield* MachineRows.update(transaction, owned.id, Struct.omit(change.values, ["id"]))
+            return Option.some(row)
+          }),
+        ),
       isNeeded: () => Effect.succeed(false),
-      ensure: (row) =>
+      start: (row) =>
         DurableRunner.ensure(HandRun, runOf(row.id, row.run_epoch)).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         ),
@@ -684,7 +688,7 @@ export const layer = Layer.effect(
 
     yield* DurableRunner.register(HandRun, (payload) => {
       const machineId = Machine.ofHand(payload.environmentId)
-      return DurableRunner.supervise(`hand:${payload.environmentId}`, hands.run(machineId)).pipe(
+      return DurableRunner.supervise(`hand:${payload.environmentId}`, hands.run(machineId, payload.epoch)).pipe(
         Effect.andThen(
           MachineRows.update(
             database.db,
@@ -695,6 +699,24 @@ export const layer = Layer.effect(
         ),
       )
     })
+
+    yield* Effect.gen(function* () {
+      const at = new Date(yield* Clock.currentTimeMillis)
+      const overdue = yield* database.db
+        .select({ id: table.id })
+        .from(table)
+        .where(and(isHand, MachineRows.isOverdue(at)))
+        .pipe(Effect.orDie)
+      yield* Effect.forEach(overdue, (row) => hands.ensure(row.id), {
+        concurrency: 8,
+        discard: true,
+      })
+    }).pipe(
+      Effect.repeat(Schedule.spaced(sweepEvery)),
+      Effect.delay(sweepEvery),
+      Effect.withErrorReporting,
+      Effect.forkScoped,
+    )
 
     // oxlint-disable-next-line ren/no-comments -- Deletes each hand machine where `where` holds, under its template's lock as an assign takes it, so a chat that takes a reservation meanwhile keeps its machine. Then destroys it with its files. Returns what it could not destroy; the daily cleanup tries again.
     const remove = Effect.fnUntraced(function* (where: SQL | undefined) {

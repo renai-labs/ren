@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Auth } from "@ren/schema/auth"
 import { Hand } from "@ren/schema/hand"
+import type { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Space } from "@ren/schema/space"
 import { Clock, DateTime, Deferred, Duration, Effect, ErrorReporter, Fiber, Option, Redacted, Schema } from "effect"
@@ -30,6 +31,7 @@ const templateId = MachineTemplate.ID.create()
 // oxlint-disable-next-line ren/no-comments -- A kind of machine that lives in memory: its rows in a map, its provider a counter, its ready check and its probe two switches.
 const kindWith = (options: {
   readonly canUpdateInPlace: boolean
+  readonly kind?: Machine.Kind
   readonly canSample?: boolean
   readonly egress?: boolean
 }) =>
@@ -68,6 +70,10 @@ const kindWith = (options: {
     const beforeBoot: Array<Readonly<Record<string, string>> | null | undefined> = []
     const destroyed: Array<number> = []
     const made = { count: 0 }
+    const log: Array<string> = []
+    const creating: {
+      held?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
+    } = {}
     const provider = MachineProvider.make({
       id: MachineProvider.ID.make("memory"),
       title: "Memory",
@@ -104,13 +110,19 @@ const kindWith = (options: {
             return Effect.fail(new MachineProvider.Capacity({ message: "no room", retryAfter: capacityFor }))
           }
           made.count += 1
-          return Effect.succeed({
+          const created = {
             binding: {
               number: made.count,
               ...Option.match(switches.launch, { onNone: () => ({}), onSome: (launch) => ({ launch }) }),
             },
             url: `http://machine-${made.count}.test`,
-          })
+          }
+          const held = creating.held
+          if (!held) return Effect.succeed(created)
+          return Deferred.succeed(held.entered, undefined).pipe(
+            Effect.andThen(Deferred.await(held.release)),
+            Effect.as(created),
+          )
         },
         resume: (binding, network) =>
           switches.connects
@@ -119,7 +131,11 @@ const kindWith = (options: {
                 return { url: `http://machine-${binding.number}.test` }
               })
             : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
-        destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
+        destroy: (binding) =>
+          Effect.sync(() => {
+            destroyed.push(binding.number)
+            log.push(`destroy ${binding.number}`)
+          }),
         status: () => Effect.succeed("running" as const),
         list: Effect.succeed([]),
       },
@@ -146,9 +162,9 @@ const kindWith = (options: {
           return true
         }),
       )
-    const holder: { run?: (id: Hand.ID) => Effect.Effect<void, unknown> } = {}
-    const machines = MachineLifecycle.make({
-      kind: "hand",
+    const holder: { run?: (id: Hand.ID, epoch: number) => Effect.Effect<void, unknown> } = {}
+    const machines = MachineLifecycle.make<Hand.ID, MachineLifecycle.Row<Hand.ID>, string, never>({
+      kind: options.kind ?? "hand",
       egress: {
         enabled: Boolean(options.egress),
         trafficFor: (machine, machineCan) =>
@@ -167,28 +183,21 @@ const kindWith = (options: {
       wakeWithin: Duration.seconds(1),
       find: (id) => Effect.sync(() => Option.fromNullishOr(rows.get(id))),
       update,
-      replace: (row) =>
-        update(row, {
-          generation: row.generation + 1,
-          old_id: null,
-          binding: null,
-          url: null,
-          keep_alive_until: null,
-          phase: "creating",
+      change: (owned, decide) =>
+        Effect.gen(function* () {
+          const row = rows.get(owned.id)
+          if (!row) return Option.none()
+          const decided = yield* decide(row)
+          rows.set(owned.id, { ...row, ...decided.values })
+          return Option.some(row)
         }),
-      forceReplace: (id, generation) =>
-        Effect.flatMap(read(id), (row) =>
-          row.generation === generation && row.phase !== "creating" && row.phase !== "replacing"
-            ? update(row, { phase: "replacing" })
-            : Effect.succeed(false),
-        ),
       isNeeded: () => Effect.succeed(true),
       // oxlint-disable-next-line ren/no-comments -- Like the durable run: one run per machine at a time; an ensure during it does nothing.
-      ensure: (row) =>
+      start: (row) =>
         !holder.run || running.has(row.id)
           ? Effect.void
           : Effect.sync(() => running.add(row.id)).pipe(
-              Effect.andThen(holder.run(row.id)),
+              Effect.andThen(holder.run(row.id, row.run_epoch)),
               Effect.ignore,
               Effect.ensuring(Effect.sync(() => running.delete(row.id))),
             ),
@@ -238,6 +247,11 @@ const kindWith = (options: {
           ),
       }),
       answers: () => Effect.sync(() => switches.answers),
+      askToStop: (target, reason) =>
+        Effect.sync(() => {
+          log.push(`${reason} ${target}`)
+          return { problems: [`${target} saved late`], interrupted: Option.none() }
+        }),
     })
     holder.run = machines.run
     const add = (values: Partial<MachineLifecycle.Row<Hand.ID>> = {}) => {
@@ -257,6 +271,11 @@ const kindWith = (options: {
         run_epoch: 0,
         phase: "creating",
         phase_since: new Date(0),
+        attempt: 0,
+        stopping: null,
+        stopping_since: null,
+        keeps_work: false,
+        lost_at: null,
         failures: 0,
         failure: null,
         keep_alive_until: null,
@@ -282,6 +301,8 @@ const kindWith = (options: {
       read,
       update,
       add,
+      log,
+      creating,
       images,
       networks,
       traffics,
@@ -300,7 +321,7 @@ describe("MachineLifecycle", () => {
       memory.switches.boots = true
       const id = memory.add({ phase: "resuming", binding: { number: 42 }, bundles: { starter: "a".repeat(16) } })
       memory.switches.release = Option.some(Effect.never)
-      const run = yield* memory.machines.run(id).pipe(Effect.forkChild)
+      const run = yield* memory.machines.run(id, 0).pipe(Effect.forkChild)
       yield* TestClock.adjust(Duration.millis(999))
       expect(memory.destroyed).toEqual([])
       yield* TestClock.adjust(Duration.millis(1))
@@ -317,7 +338,8 @@ describe("MachineLifecycle", () => {
       memory.switches.release = Option.some(
         Effect.fail(new MachineProvider.Failed({ message: "Invalid current.json" })),
       )
-      yield* memory.machines.run(id).pipe(Effect.ignore)
+      yield* memory.machines.run(id, 0).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.millis(1))
       expect(yield* memory.read(id)).toMatchObject({ failures: 1, generation: 1, binding: { number: 42 } })
       expect(memory.destroyed).toEqual([])
     }),
@@ -328,7 +350,7 @@ describe("MachineLifecycle", () => {
       memory.switches.launch = Option.some({ image: "system", versions: { dependencies: "a".repeat(16) } })
       memory.switches.fatal = Option.some("The starter failed")
       const id = memory.add()
-      const run = yield* memory.machines.run(id).pipe(Effect.forkChild)
+      const run = yield* memory.machines.run(id, 0).pipe(Effect.forkChild)
       yield* TestClock.adjust(Duration.seconds(30))
       yield* Fiber.join(run)
       expect(yield* memory.read(id)).toMatchObject({ phase: "failed", failure: "The starter failed", failures: 3 })
@@ -357,7 +379,7 @@ describe("MachineLifecycle", () => {
         url: "http://machine-1.test",
         bundles: { dependencies: "a".repeat(16) },
       } as const
-      yield* memory.machines.run(memory.add(row))
+      yield* memory.machines.run(memory.add(row), 0)
       expect(memory.boots).toEqual([600])
       expect(memory.leases.at(0)).toBeGreaterThan(600)
     }),
@@ -407,7 +429,7 @@ describe("MachineLifecycle", () => {
         bundles: { starter: "a".repeat(16) },
       })
       memory.switches.system = "later"
-      yield* memory.machines.run(id)
+      yield* memory.machines.run(id, 0)
       expect(memory.machineCans).toEqual([{ egress: true, forward: true }])
       expect(memory.formats).toEqual(["current"])
       expect(memory.destroyed).toEqual([])
@@ -429,7 +451,7 @@ describe("MachineLifecycle", () => {
         bundles: versions,
       })
       memory.switches.system = "later"
-      yield* memory.machines.run(id)
+      yield* memory.machines.run(id, 0)
       expect(memory.formats).toEqual(["current"])
       expect(memory.destroyed).toEqual([])
     }),
@@ -494,7 +516,7 @@ describe("MachineLifecycle", () => {
         const id = memory.add()
         const phase = Effect.map(memory.machines.access(id), (access) => access._tag)
         expect(yield* phase).toBe("Starting")
-        expect(yield* memory.read(id)).toMatchObject({ phase: "failed", failures: 3, retries: 0 })
+        expect(yield* memory.read(id)).toMatchObject({ phase: "failed", failures: 3, retries: 1 })
         const waits = [Duration.minutes(10), Duration.minutes(30), Duration.hours(1), Duration.hours(1)]
         yield* Effect.forEach(
           waits,
@@ -502,7 +524,7 @@ describe("MachineLifecycle", () => {
             Effect.gen(function* () {
               yield* TestClock.adjust(Duration.subtract(wait, Duration.seconds(1)))
               expect(yield* phase).toBe("Failed")
-              yield* TestClock.adjust(Duration.seconds(1))
+              yield* TestClock.adjust(Duration.seconds(2))
               if (index === waits.length - 1) memory.switches.boots = true
               expect(yield* phase).toBe("Starting")
             }),
@@ -519,7 +541,9 @@ describe("MachineLifecycle", () => {
       const memory = yield* kind
       memory.switches.connects = false
       const id = memory.add({ phase: "resuming", binding: { number: 1 } })
-      yield* Effect.forEach([1, 2, 3], () => memory.machines.ensure(id), { discard: true })
+      const run = yield* memory.machines.ensure(id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(10))
+      yield* Fiber.join(run)
       expect(yield* memory.read(id)).toMatchObject({ phase: "failed", failures: 3 })
       expect(reports.filter((report) => report.includes("MachineLifecycle.Failed"))).toHaveLength(1)
     }),
@@ -572,12 +596,12 @@ describe("MachineLifecycle", () => {
       const memory = yield* kind
       const id = memory.add()
       yield* memory.machines.access(id)
-      yield* TestClock.adjust(Duration.minutes(10))
+      yield* TestClock.adjust(Duration.minutes(11))
       yield* memory.machines.access(id)
-      expect(yield* memory.read(id)).toMatchObject({ phase: "failed", retries: 1 })
+      expect(yield* memory.read(id)).toMatchObject({ phase: "failed", retries: 2 })
       yield* memory.machines.retry(id)
-      expect(yield* memory.read(id)).toMatchObject({ phase: "failed", retries: 0 })
-      yield* TestClock.adjust(Duration.minutes(10))
+      expect(yield* memory.read(id)).toMatchObject({ phase: "failed", retries: 1 })
+      yield* TestClock.adjust(Duration.minutes(11))
       expect((yield* memory.machines.access(id))._tag).toBe("Starting")
     }),
   )
@@ -638,7 +662,7 @@ describe("MachineLifecycle", () => {
       memory.switches.capacity = true
       const id = memory.add()
       const access = yield* memory.machines.access(id).pipe(Effect.forkChild)
-      yield* TestClock.adjust(capacityFor)
+      yield* TestClock.adjust(Duration.sum(capacityFor, Duration.seconds(1)))
       yield* Fiber.join(access)
       expect(yield* memory.read(id)).toMatchObject({ phase: "ready", failures: 0 })
       expect(reports.filter((report) => report.includes("no room"))).toHaveLength(1)
@@ -668,7 +692,7 @@ describe("MachineLifecycle", () => {
       yield* TestClock.adjust(Duration.seconds(1))
       expect(yield* memory.read(id)).toMatchObject({ phase: "capacity", generation: 1 })
       yield* memory.update({ id }, { phase: "failed", generation: 2 })
-      yield* TestClock.adjust(capacityFor)
+      yield* TestClock.adjust(Duration.sum(capacityFor, Duration.seconds(1)))
       yield* Fiber.join(access)
       expect(yield* memory.read(id)).toMatchObject({ phase: "failed", generation: 2 })
       expect(memory.images).toHaveLength(1)
@@ -779,15 +803,24 @@ describe("MachineLifecycle updates", () => {
       }),
   )
 
-  it.effect("an update that fails 3 times replaces the machine", () =>
+  it.effect("an update that fails 3 times keeps a hand and its files on the old version, and replaces a brain", () =>
     Effect.gen(function* () {
-      const found = yield* asleep()
-      found.memory.switches.changeAtWake = "update"
-      found.memory.switches.updates = false
-      yield* found.memory.machines.access(found.id)
-      expect(found.memory.leases.filter((seconds) => seconds > 600)).toHaveLength(3)
-      expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "ready", generation: 2 })
-      expect(found.memory.destroyed).toHaveLength(1)
+      const generationOf = Effect.fnUntraced(function* (kindOf: Machine.Kind) {
+        const memory = yield* kindWith({ canUpdateInPlace: true, kind: kindOf })
+        memory.switches.boots = true
+        const id = memory.add()
+        yield* memory.machines.access(id)
+        yield* TestClock.adjust(Duration.minutes(11))
+        memory.switches.changeAtWake = "update"
+        memory.switches.updates = false
+        yield* memory.machines.access(id)
+        const row = yield* memory.read(id)
+        expect(row.phase).toBe("ready")
+        expect(memory.leases.filter((seconds) => seconds > 600)).toHaveLength(3)
+        return [row.generation, memory.destroyed.length]
+      })
+      expect(yield* generationOf("hand")).toEqual([1, 0])
+      expect(yield* generationOf("brain")).toEqual([2, 1])
     }),
   )
 
@@ -942,5 +975,79 @@ describe("MachineLifecycle updates", () => {
         yield* memory.machines.access(id)
         expect(yield* memory.read(id)).toMatchObject({ generation: 2, image: "image-b", failures: 0 })
       }),
+  )
+})
+
+describe("MachineLifecycle stops", () => {
+  const brain = kindWith({ canUpdateInPlace: true, kind: "brain" })
+
+  it.effect("an awake machine saves before Ren destroys it, and stays stopped until new work", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      expect(yield* memory.machines.stop(id, "shutdown")).toEqual(["http://machine-1.test saved late"])
+      expect(memory.log).toEqual(["shutdown http://machine-1.test", "destroy 1"])
+      expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2, binding: null, stopping: null })
+      expect(yield* memory.machines.access(id)).toEqual({ _tag: "Stopped" })
+      expect(yield* memory.machines.stop(id, "shutdown")).toEqual([])
+    }),
+  )
+
+  it.effect("a machine that sleeps gets no call at its stop", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      yield* TestClock.adjust(Duration.minutes(11))
+      expect(yield* memory.machines.stop(id, "shutdown")).toEqual([])
+      expect(memory.log).toEqual(["destroy 1"])
+    }),
+  )
+
+  it.effect("a stop that Ren began and lost in a crash ends in the next run", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      yield* memory.update({ id }, { stopping: "move", stopping_since: new Date(yield* Clock.currentTimeMillis) })
+      yield* memory.machines.ensure(id)
+      expect(memory.log).toEqual(["move http://machine-1.test", "destroy 1"])
+      expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2 })
+    }),
+  )
+
+  it.effect("a brain on old code saves its work before its wake replaces it", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      yield* TestClock.adjust(Duration.minutes(11))
+      memory.switches.changeAtWake = "replace"
+      yield* memory.machines.access(id)
+      expect(memory.log).toEqual(["move http://machine-1.test", "destroy 1"])
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2 })
+    }),
+  )
+
+  it.effect("a machine whose create ends after Ren stopped it is destroyed, and never gets a row", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      memory.switches.boots = true
+      const held = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      memory.creating.held = held
+      const id = memory.add()
+      const starting = yield* memory.machines.access(id).pipe(Effect.forkChild)
+      yield* Deferred.await(held.entered)
+      yield* memory.machines.stop(id, "shutdown")
+      yield* Deferred.succeed(held.release, undefined)
+      yield* Fiber.join(starting)
+      expect(memory.log).toEqual(["destroy 1"])
+      expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2, binding: null })
+    }),
   )
 })

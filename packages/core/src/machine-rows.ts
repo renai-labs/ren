@@ -7,11 +7,12 @@ import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm"
+import { and, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Cause, Effect, Option, Schedule, Schema } from "effect"
 import { SqlError } from "effect/sql"
+import { MachineState } from "./machine-state.js"
 
 const table = Database.Schema.machine
 
@@ -89,6 +90,33 @@ export const isOf = (
   row: { readonly organization_id: Auth.OrganizationID; readonly space_id: Space.ID },
 ) => and(eq(table.kind, kind), eq(table.organization_id, row.organization_id), eq(table.space_id, row.space_id))
 
+const isDeadlock = (error: unknown): boolean => {
+  if (SqlError.isSqlError(error)) return error.reason._tag === "DeadlockError"
+  if (!(error instanceof EffectDrizzleQueryError)) return false
+  if (!Cause.isCause(error.cause)) return isDeadlock(error.cause)
+  return Option.exists(Cause.findErrorOption(error.cause), isDeadlock)
+}
+
+export const change = <A, E>(
+  database: Database.Interface,
+  body: (transaction: Database.Transaction) => Effect.Effect<A, E>,
+) =>
+  database.db
+    .transaction(body)
+    .pipe(Effect.retry({ times: 8, schedule: Schedule.exponential("10 millis"), while: isDeadlock }), Effect.orDie)
+
+export const isOverdue = (at: Date) => {
+  const before = (ms: number) => new Date(at.getTime() - ms)
+  return or(
+    lt(table.stopping_since, before(MachineState.limitsMs.stop)),
+    and(
+      inArray(table.phase, ["booting", "resuming", "updating", "waking", "replacing"]),
+      lt(table.phase_since, before(MachineState.limitsMs.create)),
+    ),
+    and(eq(table.phase, "capacity"), lt(table.retry_at, before(MachineState.limitsMs.stop))),
+  )
+}
+
 export const update = Effect.fnUntraced(function* (
   client: Pick<Database.Transaction, "update">,
   machineId: Machine.ID,
@@ -104,9 +132,10 @@ export const update = Effect.fnUntraced(function* (
           (select id from machine_template where id = ${values.image_template?.machineTemplateId ?? null})
           else ${table.template_id} end`,
       }),
-      ...(values.phase && {
-        phase_since: sql`case when ${table.phase} = ${values.phase} then ${table.phase_since} else now() end`,
-      }),
+      ...(values.phase &&
+        !values.phase_since && {
+          phase_since: sql`case when ${table.phase} = ${values.phase} then ${table.phase_since} else now() end`,
+        }),
     })
     .where(and(eq(table.id, machineId), where))
     .returning({ id: table.id })

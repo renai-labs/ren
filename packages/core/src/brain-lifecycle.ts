@@ -9,7 +9,7 @@ import { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
-import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists, notInArray, or, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists, or } from "drizzle-orm"
 import {
   Cause,
   Clock,
@@ -38,6 +38,7 @@ import { MachineRows } from "./machine-rows.js"
 import { Hands } from "./hands.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
 import { MachineProvider } from "./machine-provider.js"
+import { MachineState } from "./machine-state.js"
 import { Machines } from "./machines.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { MachineEgress } from "./machine-egress.js"
@@ -56,12 +57,10 @@ export interface Interface extends Machines.Interface<Brain.ID, BrainClient.Targ
   readonly hand: (brainId: Brain.ID) => Effect.Effect<Option.Option<Hands.Hand>>
   readonly refreshNetwork: (brainId: Brain.ID) => Effect.Effect<void>
   readonly cleanup: Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- A shutdown of the brain: an awake brain refuses new work and syncs within stopWithin; then Ren retires its generation, stops it until new work and destroys its machine. Returns what it could not confirm.
-  readonly stop: (brainId: Brain.ID) => Effect.Effect<ReadonlyArray<string>>
+  readonly stop: (brainId: Brain.ID, reason: "shutdown" | "move") => Effect.Effect<ReadonlyArray<string>>
   readonly onInterrupted: (listener: (interrupted: Interrupted) => Effect.Effect<void>) => Effect.Effect<void>
 }
 
-// oxlint-disable-next-line ren/no-comments -- The chats that a lost machine stopped mid-turn. A repeated loss (within timing.relapse of the last one) fails them instead, so the next step is a person's, not another sandbox that dies the same way.
 export interface Interrupted {
   readonly brainId: Brain.ID
   readonly sessionIds: ReadonlyArray<Session.ID>
@@ -69,9 +68,8 @@ export interface Interrupted {
 }
 
 export const timing = {
-  stop: Duration.seconds(60),
+  stop: Duration.millis(MachineState.limitsMs.stop),
   pull: Duration.seconds(90),
-  relapse: Duration.minutes(30),
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainLifecycle") {}
@@ -139,9 +137,9 @@ export const layer = Layer.effect(
       )
 
     const update = (
-      row: Pick<Row, "id" | "organization_id" | "space_id">,
+      row: MachineLifecycle.Owned<Brain.ID>,
       values: Partial<MachineLifecycle.Row<Brain.ID>>,
-      only?: Partial<Pick<Row, "phase" | "generation">>,
+      only?: Pick<Row, "phase" | "generation">,
     ) =>
       MachineRows.update(
         database.db,
@@ -149,10 +147,9 @@ export const layer = Layer.effect(
         Struct.omit(values, ["id", "organization_id", "space_id"]),
         and(
           MachineRows.isOf("brain", row),
-          only?.phase ? eq(table.phase, only.phase) : undefined,
-          only?.generation ? eq(table.generation, only.generation) : undefined,
+          only && and(eq(table.phase, only.phase), eq(table.generation, only.generation)),
         ),
-      ).pipe(Effect.orDie)
+      ).pipe(Effect.orDie, Effect.asVoid)
 
     const pulled = Effect.fnUntraced(function* (brainId: Brain.ID) {
       yield* database.db
@@ -198,49 +195,71 @@ export const layer = Layer.effect(
         ),
       ).pipe(Effect.withErrorReporting, Effect.forkIn(scope), Effect.asVoid)
 
-    const forceReplace = Effect.fn("BrainLifecycle.forceReplace")(function* (
-      brainId: Brain.ID,
-      generation: number,
+    const changeChats = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      row: Row,
+      change: MachineLifecycle.Change<Brain.ID>,
+      interrupted: Option.Option<ReadonlyArray<Session.ID>>,
       at: Date,
     ) {
-      const machineId = Machine.ofBrain(brainId)
-      const interrupted = yield* database
-        .transaction((transaction) =>
-          Effect.gen(function* () {
-            const found = (yield* transaction
-              .select({ lostAt: table.lost_at })
-              .from(table)
-              .where(
-                and(
-                  eq(table.id, machineId),
-                  eq(table.kind, "brain"),
-                  eq(table.generation, generation),
-                  notInArray(table.phase, ["creating", "replacing"]),
-                ),
-              )
-              .for("update")).at(0)
-            if (!found) return Option.none<Interrupted>()
-            yield* MachineRows.update(transaction, machineId, { phase: "replacing", lost_at: at })
-            const repeated = Option.exists(
-              Option.fromNullishOr(found.lostAt),
-              (last) => at.getTime() - last.getTime() < Duration.toMillis(timing.relapse),
-            )
-            yield* Effect.logWarning(
-              repeated
-                ? `Brain ${brainId} is replaced again within ${Duration.format(timing.relapse)}; its busy chats fail`
-                : `Brain ${brainId} is replaced; its busy chats are interrupted`,
-            )
-            const sessionIds = yield* SessionNotes.interruptChats(transaction, brainId, {
-              at,
-              outcome: repeated ? "failed" : "interrupted",
-            })
-            return Option.some({ brainId, sessionIds, repeated })
-          }),
-        )
-        .pipe(Effect.orDie)
-      if (Option.isNone(interrupted)) return false
-      yield* tellInterrupted(interrupted.value)
-      return true
+      const isEnding = Boolean(change.values.generation) && change.values.generation !== row.generation
+      const outcome = change.chats.flatMap((action) => (action._tag === "InterruptChats" ? [action.outcome] : [])).at(0)
+      if (change.chats.some((action) => action._tag === "NoteBusyChats"))
+        yield* SessionNotes.noteBusyChats(transaction, row.id)
+      if (!isEnding && Option.isNone(interrupted)) return Option.none<Interrupted>()
+      if (isEnding) yield* SessionNotes.noteLostMessages(transaction, row.id)
+      if (outcome === "shutdown") {
+        yield* SessionNotes.dropContinuing(transaction, row.id)
+        yield* OpenCodeStore.endBusyTurns(transaction, row.id, at, "interrupted", [])
+        yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, row.id))
+        return Option.none<Interrupted>()
+      }
+      if (Option.isSome(interrupted)) yield* SessionNotes.continueOnly(transaction, row.id, interrupted.value)
+      if (!isEnding) return Option.none<Interrupted>()
+      const sessionIds = yield* SessionNotes.interruptChats(transaction, row.id, {
+        at,
+        outcome: outcome ?? "interrupted",
+      })
+      if (change.values.phase === "stopped")
+        yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, row.id))
+      if (!outcome) return Option.none<Interrupted>()
+      const repeated = outcome === "failed"
+      yield* Effect.logWarning(
+        repeated
+          ? `Brain ${row.id} is replaced again within ${Duration.format(Duration.millis(MachineState.limitsMs.relapse))}; its busy chats fail`
+          : `Brain ${row.id} is replaced; its busy chats are interrupted`,
+      )
+      return Option.some<Interrupted>({ brainId: row.id, sessionIds, repeated })
+    })
+
+    const change = Effect.fn("BrainLifecycle.change")(function* (
+      owned: MachineLifecycle.Owned<Brain.ID>,
+      decide: (row: Row) => Effect.Effect<MachineLifecycle.Change<Brain.ID>>,
+      options: { readonly interrupted: Option.Option<ReadonlyArray<Session.ID>> },
+    ) {
+      const at = yield* now
+      const changed = yield* MachineRows.change(database, (transaction) =>
+        Effect.gen(function* () {
+          const found = (yield* transaction
+            .select({ brain: brains, machine: table })
+            .from(brains)
+            .innerJoin(table, MachineRows.ownedByBrain)
+            .where(and(eq(brains.id, owned.id), MachineRows.isOf("brain", owned)))
+            .for("update", { of: table })).at(0)
+          if (!found) return Option.none()
+          const row = rowOf(found)
+          const decided = yield* decide(row)
+          if (Object.keys(decided.values).length > 0)
+            yield* MachineRows.update(transaction, Machine.ofBrain(owned.id), Struct.omit(decided.values, ["id"]))
+          return Option.some({
+            row,
+            interrupted: yield* changeChats(transaction, row, decided, options.interrupted, at),
+          })
+        }),
+      )
+      if (Option.isSome(changed) && Option.isSome(changed.value.interrupted))
+        yield* tellInterrupted(changed.value.interrupted.value)
+      return Option.map(changed, (found) => found.row)
     })
 
     // oxlint-disable-next-line ren/no-comments -- A new brain gets its space's brain provider, else the deployment's first; an existing one keeps its own. Ren does not start when a brain runs on one it does not register.
@@ -326,7 +345,7 @@ export const layer = Layer.effect(
       )
     })
 
-    const machines = MachineLifecycle.make({
+    const machines = MachineLifecycle.make<Brain.ID, Row, BrainClient.Target, unknown, MachineRows.Contended>({
       kind: "brain",
       egress,
       workload: (row) => ({ kind: "brain", id: row.id, generation: row.generation }),
@@ -335,32 +354,7 @@ export const layer = Layer.effect(
       wakeWithin,
       find,
       update,
-      replace: (row, at) =>
-        database
-          .transaction((transaction) =>
-            Effect.gen(function* () {
-              const isReplaced = yield* MachineRows.update(
-                transaction,
-                Machine.ofBrain(row.id),
-                {
-                  generation: sql`${table.generation} + 1`,
-                  old_id: null,
-                  provider: null,
-                  binding: null,
-                  url: null,
-                  keep_alive_until: null,
-                  phase: "creating",
-                },
-                MachineRows.isOf("brain", row),
-              )
-              if (!isReplaced) return false
-              yield* SessionNotes.noteLostMessages(transaction, row.id)
-              yield* SessionNotes.interruptChats(transaction, row.id, { at, outcome: "interrupted" })
-              return true
-            }),
-          )
-          .pipe(Effect.orDie),
-      forceReplace,
+      change,
       isNeeded: (brainId) =>
         database.db
           .select({ id: brains.id })
@@ -370,7 +364,7 @@ export const layer = Layer.effect(
             Effect.orDie,
             Effect.map((rows) => rows.length > 0),
           ),
-      ensure: (row) =>
+      start: (row) =>
         DurableRunner.ensure(BrainRun, { brainId: row.id, epoch: row.run_epoch }).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         ),
@@ -573,6 +567,23 @@ export const layer = Layer.effect(
         yield* update(row, { bundles: versions }, { phase: "updating", generation: row.generation })
         return Option.none()
       }),
+      askToStop: (target, reason) =>
+        client.brain(target).pipe(
+          Effect.flatMap((api) => api.brain["brain.stop"]({ query: { reason } })),
+          Effect.timeout(timing.stop),
+          Effect.map((answer) => ({
+            problems: answer.drained ? [] : [`Brain ${target.brainId} did not sync all its chats before it stopped`],
+            interrupted: Option.fromUndefinedOr(answer.interrupted),
+          })),
+          Effect.catchCause((cause) =>
+            Effect.succeed({
+              problems: [
+                `Brain ${target.brainId} did not confirm that it stopped and synced: ${String(Cause.squash(cause))}`,
+              ],
+              interrupted: Option.none(),
+            }),
+          ),
+        ),
       // oxlint-disable-next-line ren/no-comments -- A brain answers only while it also reaches Ren. One that answers Ren but has not pulled within pullWithin counts as silent, so it is replaced after `silent` like one that does not answer. An older brain leaves pulledAt out.
       answers: (target) =>
         client.brain(target).pipe(
@@ -597,9 +608,7 @@ export const layer = Layer.effect(
       { concurrency: "unbounded" },
     ).pipe(
       Stream.runForEach((lost) =>
-        lost.kind === "brain"
-          ? machines.forceReplace({ id: lost.id, generation: lost.generation }, "its machine is gone")
-          : Effect.void,
+        lost.kind === "brain" ? machines.gone({ id: lost.id, generation: lost.generation }) : Effect.void,
       ),
       Effect.withErrorReporting,
       Effect.forkScoped,
@@ -628,12 +637,26 @@ export const layer = Layer.effect(
         )
         .pipe(Effect.orDie)
       yield* Effect.forEach(silent, (row) => machines.check(row.id), { concurrency: 8, discard: true })
-      // oxlint-disable-next-line ren/no-comments -- A failed brain whose retry time passed starts again with no access when a chat waits to continue on it; access does the restart.
+      yield* Effect.forEach(
+        yield* database.db
+          .select({ id: brains.id })
+          .from(brains)
+          .innerJoin(table, MachineRows.ownedByBrain)
+          .where(MachineRows.isOverdue(at))
+          .pipe(Effect.orDie),
+        (row) => machines.ensure(row.id),
+        { concurrency: 8, discard: true },
+      )
       const due = yield* database.db
         .select({ id: brains.id })
         .from(brains)
         .innerJoin(table, MachineRows.ownedByBrain)
-        .where(and(eq(table.phase, "failed"), lt(table.retry_at, at), SessionNotes.isContinuing(brains.id)))
+        .where(
+          and(
+            or(and(eq(table.phase, "failed"), lt(table.retry_at, at)), eq(table.phase, "creating")),
+            SessionNotes.isContinuing(brains.id),
+          ),
+        )
         .pipe(Effect.orDie)
       yield* Effect.forEach(due, (row) => machines.access(row.id), { concurrency: 8, discard: true })
     }).pipe(
@@ -692,14 +715,7 @@ export const layer = Layer.effect(
           ),
         )
         .pipe(Effect.orDie)
-      yield* Effect.forEach(
-        resting.map(rowOf),
-        (row) =>
-          machines
-            .destroyIdle(row)
-            .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of brain ${row.id} failed`, error))),
-        { discard: true },
-      )
+      yield* Effect.forEach(resting.map(rowOf), machines.destroyIdle, { discard: true })
       yield* MachineProvider.destroyStray(registry.providers, "brain", (ids) =>
         database.db
           .select({ id: brains.id, generation: table.generation })
@@ -741,7 +757,7 @@ export const layer = Layer.effect(
       DurableRunner.supervise(
         `brain:${payload.brainId}`,
         machines
-          .run(payload.brainId)
+          .run(payload.brainId, payload.epoch)
           .pipe(Observability.Trace.brainRun, Effect.annotateSpans("ren.brain.id", payload.brainId)),
       ).pipe(
         Effect.andThen(
@@ -796,72 +812,7 @@ export const layer = Layer.effect(
         if (lastProgress) yield* hands.keepAwake(background, lastProgress)
       }),
       cleanup,
-      stop: Effect.fn("BrainLifecycle.stop")(function* (brainId: Brain.ID) {
-        const awake = yield* machines.awake(brainId)
-        const synced = yield* Option.match(awake, {
-          onNone: () => Effect.succeed<ReadonlyArray<string>>([]),
-          onSome: (target) =>
-            client.brain(target).pipe(
-              Effect.flatMap((api) => api.brain["brain.stop"]()),
-              Effect.timeout(timing.stop),
-              Effect.map((answer): ReadonlyArray<string> =>
-                answer.drained ? [] : [`Brain ${brainId} did not sync all its chats before it stopped`],
-              ),
-              Effect.catchCause((cause) =>
-                Effect.succeed([
-                  `Brain ${brainId} did not confirm that it stopped and synced: ${String(Cause.squash(cause))}`,
-                ]),
-              ),
-            ),
-        })
-        // oxlint-disable-next-line ren/no-comments -- One transaction retires the generation, so the old machine's brain token, pulls and late syncs fail from here, and stops the brain until new work or a person's Retry.
-        const old = yield* database
-          .transaction((transaction) =>
-            Effect.gen(function* () {
-              const machineId = Machine.ofBrain(brainId)
-              const found = (yield* transaction
-                .select({ brain: brains, machine: table })
-                .from(brains)
-                .innerJoin(table, MachineRows.ownedByBrain)
-                .where(eq(brains.id, brainId))
-                .for("update")).at(0)
-              if (!found) return Option.none<Row>()
-              const row = rowOf(found)
-              yield* MachineRows.update(transaction, machineId, {
-                generation: row.generation + 1,
-                old_id: null,
-                binding: null,
-                url: null,
-                keep_alive_until: null,
-                phase: "stopped",
-                failure: null,
-                failures: 0,
-                retry_at: null,
-              })
-              yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, brainId))
-              yield* SessionNotes.noteLostMessages(transaction, brainId)
-              yield* SessionNotes.dropContinuing(transaction, brainId)
-              return Option.some(row)
-            }),
-          )
-          .pipe(Effect.orDie)
-        if (Option.isNone(old)) return synced
-        yield* egress.retire({ kind: "brain", id: brainId, generation: old.value.generation })
-        if (!old.value.binding) return synced
-        const binding = old.value.binding
-        const destroyed = yield* providerOf(old.value).pipe(
-          Effect.flatMap((provider) =>
-            provider.life._tag === "Managed" ? provider.life.destroy(binding) : Effect.void,
-          ),
-          Effect.as<ReadonlyArray<string>>([]),
-          Effect.catchCause((cause) =>
-            Effect.succeed([
-              `The machine of brain ${brainId} was not destroyed; the daily cleanup tries again: ${String(Cause.squash(cause))}`,
-            ]),
-          ),
-        )
-        return [...synced, ...destroyed]
-      }),
+      stop: machines.stop,
       onInterrupted: Effect.fn("BrainLifecycle.onInterrupted")(function* (
         listener: (interrupted: Interrupted) => Effect.Effect<void>,
       ) {

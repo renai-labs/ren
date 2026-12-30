@@ -5,6 +5,7 @@ import type { Auth } from "@ren/schema/auth"
 import type { Hand } from "@ren/schema/hand"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Machine } from "@ren/schema/machine"
+import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import type { Workload } from "@ren/schema/workload"
 import {
@@ -22,8 +23,10 @@ import {
   Schema,
 } from "effect"
 import { Machines } from "./machines.js"
+import { CredentialCallers } from "./credential-callers.js"
+import { MachineEgress } from "./machine-egress.js"
 import { MachineProvider } from "./machine-provider.js"
-import type { MachineEgress } from "./machine-egress.js"
+import { MachineState } from "./machine-state.js"
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("MachineLifecycle.Unavailable", {
   message: Schema.String,
@@ -47,11 +50,11 @@ export class Frozen extends Schema.TaggedError<Frozen>()("MachineLifecycle.Froze
 }) {}
 
 export const timing = {
-  boot: Duration.seconds(120),
-  download: Duration.minutes(10),
-  wake: Duration.seconds(60),
-  idle: Duration.minutes(10),
-  busy: Duration.minutes(30),
+  boot: Duration.millis(MachineState.limitsMs.create),
+  download: Duration.millis(MachineState.limitsMs.updateWithDownload),
+  wake: Duration.millis(MachineState.limitsMs.resume),
+  idle: Duration.millis(MachineState.limitsMs.idle),
+  busy: Duration.millis(MachineState.limitsMs.busy),
   stuck: Duration.minutes(30),
   // oxlint-disable-next-line ren/no-comments -- A background process keeps a machine awake until this long after its last turn's progress.
   background: Duration.hours(2),
@@ -59,11 +62,6 @@ export const timing = {
   probeTimeout: Duration.seconds(3),
   sampleMaxAge: Duration.seconds(60),
   fullShare: 0.95,
-  failures: 3,
-  // oxlint-disable-next-line ren/no-comments -- The waits before a failed machine starts again at its next access: 10 min, 30 min, then every hour.
-  retries: [Duration.minutes(10), Duration.minutes(30), Duration.hours(1)],
-  // oxlint-disable-next-line ren/no-comments -- A machine that runs but whose brain gives no answer for this long is replaced. A check later than `silentCount` after the first one starts the count again, because the brain may have answered in between.
-  silent: Duration.minutes(5),
   silentCount: Duration.minutes(10),
 }
 
@@ -84,6 +82,11 @@ export interface Row<Id extends string> {
   readonly run_epoch: number
   readonly phase: Machine.Phase
   readonly phase_since: Date
+  readonly attempt: number
+  readonly stopping: MachineState.StopReason | null
+  readonly stopping_since: Date | null
+  readonly keeps_work: boolean
+  readonly lost_at: Date | null
   readonly failures: number
   readonly failure: string | null
   readonly keep_alive_until: Date | null
@@ -95,6 +98,10 @@ export interface Row<Id extends string> {
   // oxlint-disable-next-line ren/no-comments -- The host list the provider last got for the machine; null for any host.
   readonly network_hosts: ReadonlyArray<string> | null
 }
+
+export type Owned<Id extends string> = Pick<Row<Id>, "id" | "organization_id" | "space_id">
+
+export type Format = "current" | "legacy"
 
 export interface TemplateConfig {
   readonly machineTemplateId: MachineTemplate.ID
@@ -110,6 +117,18 @@ export interface DesiredSetup {
   readonly hosts: Option.Option<ReadonlyArray<string>>
 }
 
+export type ChatAction = Extract<MachineState.Action, { readonly _tag: "NoteBusyChats" | "InterruptChats" }>
+
+export interface Change<Id extends string> {
+  readonly values: Partial<Row<Id>>
+  readonly chats: ReadonlyArray<ChatAction>
+}
+
+export interface Stopped {
+  readonly problems: ReadonlyArray<string>
+  readonly interrupted: Option.Option<ReadonlyArray<Session.ID>>
+}
+
 export interface Definition<Id extends string, R extends Row<Id>, Target, E, SetupError = never> {
   readonly kind: MachineProvider.Labels["kind"]
   readonly egress: MachineEgress.Interface
@@ -121,21 +140,22 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   readonly wakeWithin: Duration.Duration
   readonly find: (id: Id) => Effect.Effect<Option.Option<R>>
   readonly update: (
-    row: Pick<Row<Id>, "id" | "organization_id" | "space_id">,
+    row: Owned<Id>,
     values: Partial<Row<Id>>,
-    only?: Partial<Pick<Row<Id>, "phase" | "generation">>,
-  ) => Effect.Effect<boolean>
-  readonly replace: (row: R, at: Date) => Effect.Effect<boolean>
-  // oxlint-disable-next-line ren/no-comments -- Marks the machine of this generation `replacing`, unless it is already creating or replacing, and does the kind's own work in the same transaction. True when it marked it.
-  readonly forceReplace: (id: Id, generation: number, at: Date) => Effect.Effect<boolean>
-  // oxlint-disable-next-line ren/no-comments -- Whether work waits for the machine after a forced replace, such as a chat to continue. Then the replace starts at once.
+    only?: Pick<Row<Id>, "phase" | "generation">,
+  ) => Effect.Effect<void>
+  readonly change: (
+    row: Owned<Id>,
+    decide: (row: R) => Effect.Effect<Change<Id>>,
+    options: { readonly interrupted: Option.Option<ReadonlyArray<Session.ID>> },
+  ) => Effect.Effect<Option.Option<R>>
   readonly isNeeded: (id: Id) => Effect.Effect<boolean>
-  // oxlint-disable-next-line ren/no-comments -- Starts the kind's durable run for the row's run epoch, which calls `run`.
-  readonly ensure: (row: R) => Effect.Effect<void>
+  readonly start: (row: R) => Effect.Effect<void>
+  readonly askToStop?: (target: Target, reason: "shutdown" | "move") => Effect.Effect<Stopped>
   // oxlint-disable-next-line ren/no-comments -- What a new machine starts with, and the write of the kind's own columns that records it. Both come from one read, so the row says what the machine got.
   readonly startup: (
     row: R,
-    format: "current" | "legacy",
+    format: Format,
   ) => Effect.Effect<
     {
       readonly variables: Readonly<Record<string, string>>
@@ -159,18 +179,31 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   // oxlint-disable-next-line ren/no-comments -- The kind's wake call after a resume. It ends within the time with true, or with whether the machine still answers.
   readonly wake: (target: Target, within: Duration.Duration) => Effect.Effect<boolean, E>
   readonly answers: (target: Target) => Effect.Effect<boolean>
-  // oxlint-disable-next-line ren/no-comments -- Whether the machine's code is current when it wakes: `update` in place, or `replace` when it cannot be updated in place.
   readonly changeAtWake: (
     row: R,
-    format: "current" | "legacy",
+    format: Format,
   ) => Effect.Effect<"current" | "update" | "replace" | "bootstrap", MachineProvider.Failed>
   // oxlint-disable-next-line ren/no-comments -- The in-place update of a woken machine: Ren's code when it is out of date, then the steps to its template's new config. None when it worked, or the reason it did not. A kind without it is replaced for any change.
   readonly updateInPlace?: (
     row: R,
     target: Target,
     steps: ReadonlyArray<MachineProvider.Step>,
-    format: "current" | "legacy",
+    format: Format,
   ) => Effect.Effect<Option.Option<string>, E | MachineProvider.Failed>
+}
+
+export interface Lifecycle<Id extends string, R, Target> extends Machines.Interface<Id, Target> {
+  readonly run: (id: Id, epoch: number) => Effect.Effect<void, unknown>
+  readonly ready: (id: Id) => Effect.Effect<Target, Unavailable | Starting>
+  readonly awake: (id: Id) => Effect.Effect<Option.Option<Target>>
+  readonly keepAwake: (
+    row: R,
+    activity: { readonly isBusy: boolean; readonly hasBackground: boolean },
+  ) => Effect.Effect<void>
+  readonly refreshNetwork: (id: Id) => Effect.Effect<void>
+  readonly gone: (machine: { readonly id: Id; readonly generation: number }) => Effect.Effect<void>
+  readonly destroyIdle: (row: R) => Effect.Effect<void>
+  readonly stop: (id: Id, reason: "shutdown" | "move") => Effect.Effect<ReadonlyArray<string>>
 }
 
 const kindNames = {
@@ -197,16 +230,6 @@ const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
   replacing: "replace",
 }
 
-// oxlint-disable-next-line ren/no-comments -- What a woken machine does next: wake as it is, update in place, or, for a change that its kind cannot make in place, be replaced.
-const phaseAfterResume = (
-  code: "current" | "update" | "replace",
-  options: { readonly hasSteps: boolean; readonly canUpdateInPlace: boolean },
-) => {
-  if (code === "replace") return "replacing" as const
-  if (code === "current" && !options.hasSteps) return "waking" as const
-  return options.canUpdateInPlace ? ("updating" as const) : ("replacing" as const)
-}
-
 const now = Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis))
 
 export const later = (at: Date, duration: Duration.Input) =>
@@ -215,8 +238,83 @@ export const later = (at: Date, duration: Duration.Input) =>
 const sameHosts = Option.makeEquivalence(Array.makeEquivalence(Equivalence.strictEqual<string>()))
 
 // oxlint-disable-next-line ren/no-comments -- A machine past its keep-alive may be paused.
-const isAwake = (row: Pick<Row<string>, "phase" | "keep_alive_until">, at: Date) =>
-  row.phase === "ready" && (row.keep_alive_until?.getTime() ?? 0) > at.getTime()
+const isAwake = (row: Pick<Row<string>, "phase" | "stopping" | "keep_alive_until">, at: Date) =>
+  row.phase === "ready" && !row.stopping && (row.keep_alive_until?.getTime() ?? 0) > at.getTime()
+
+const isResting = (row: Pick<Row<string>, "phase" | "stopping">) =>
+  !row.stopping &&
+  (row.phase === "ready" || row.phase === "failed" || row.phase === "stopped" || row.phase === "offline")
+
+const millisOf = (date: Date | null) => date?.getTime() ?? null
+
+const dateOf = (millis: number | null) => (typeof millis === "number" ? new Date(millis) : null)
+
+const stateOf = (row: Row<string>, kind: Machine.Kind, provider: MachineProvider.Provider): MachineState.State => ({
+  kind,
+  life: provider.life._tag,
+  phase: row.phase,
+  phaseSince: row.phase_since.getTime(),
+  generation: row.generation,
+  attempt: row.attempt,
+  connectionId: null,
+  isBound: row.binding !== null,
+  hasPrevious: false,
+  keepsWork: row.keeps_work,
+  stopping: row.stopping,
+  stoppingSince: millisOf(row.stopping_since),
+  keepAliveUntil: millisOf(row.keep_alive_until),
+  unansweredSince: millisOf(row.unanswered_since),
+  offlineSince: null,
+  failures: row.failures,
+  failure: row.failure,
+  retries: row.retries,
+  retryAt: millisOf(row.retry_at),
+  lostAt: millisOf(row.lost_at),
+})
+
+const valuesOf = (before: Row<string>, state: MachineState.State, kind: Machine.Kind) => ({
+  phase: state.phase,
+  phase_since: new Date(state.phaseSince),
+  attempt: state.attempt,
+  generation: state.generation,
+  keeps_work: state.keepsWork,
+  stopping: state.stopping,
+  stopping_since: dateOf(state.stoppingSince),
+  keep_alive_until: dateOf(state.keepAliveUntil),
+  unanswered_since: dateOf(state.unansweredSince),
+  failures: state.failures,
+  failure: state.failure,
+  retries: state.retries,
+  retry_at: dateOf(state.retryAt),
+  lost_at: dateOf(state.lostAt),
+  ...(!state.isBound && { binding: null, url: null }),
+  ...(state.generation !== before.generation && { old_id: null, ...(kind === "brain" && { provider: null }) }),
+})
+
+const stopTries = 5
+
+type StepError<E> =
+  | E
+  | MachineProvider.Failed
+  | MachineProvider.Capacity
+  | MachineProvider.Gone
+  | Unreachable
+  | MachineEgress.ForwardUnavailable
+  | CredentialCallers.Retired
+
+type Decide = (state: MachineState.State, at: number) => MachineState.Next
+
+interface CommitOptions<Id extends string> {
+  readonly values?: Partial<Row<Id>>
+  readonly interrupted?: Option.Option<ReadonlyArray<Session.ID>>
+  readonly reason?: string
+}
+
+interface Committed<R> {
+  readonly before: R
+  readonly state: MachineState.State
+  readonly problems: ReadonlyArray<string>
+}
 
 const waitingFor = (row: Pick<Row<string>, "phase" | "phase_since" | "retry_at">, at: Date): Machines.Access<never> => {
   if (row.phase === "capacity" && row.retry_at) return { _tag: "Capacity", retryAt: row.retry_at }
@@ -244,14 +342,13 @@ const stepsInPlace = <Id extends string>(row: Row<Id>, desired: DesiredSetup, pr
 
 export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError = never>(
   definition: Definition<Id, R, Target, E, SetupError>,
-) => {
+): Lifecycle<Id, R, Target> => {
   const names = kindNames[definition.kind]
   const name = names.name
   const noun = names.noun
   const egress = definition.egress
   const isBehindEgress = (provider: MachineProvider.Provider) => egress.enabled && provider.egress.length > 0
-  const managedOf = (row: R) => Effect.flatMap(definition.providerOf(row), MachineProvider.managed)
-  const retire = (row: R) => egress.retire(definition.workload(row))
+  const providerOf = (row: R) => Effect.flatMap(definition.providerOf(row), MachineProvider.managed)
   const read = (id: Id) =>
     Effect.flatMap(
       definition.find(id),
@@ -267,33 +364,125 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       [`ren.${names.annotation}.generation`]: row.generation,
     })
 
+  // oxlint-disable-next-line ren/no-comments -- Ren sends an error report when a machine fails, waits for capacity, or is replaced by force.
+  const report = (row: Pick<R, "id" | "generation">, error: Failed | Replaced | MachineProvider.Capacity) =>
+    ErrorReporter.report(Cause.fail(error)).pipe(annotate(row))
+
+  const destroy = Effect.fnUntraced(function* (row: R, generation: number) {
+    const life = (yield* providerOf(row)).life
+    const workload = definition.workload(row)
+    const bindings = row.binding
+      ? [row.binding]
+      : (yield* life.list).flatMap((each) =>
+          each.kind === workload.kind && each.id === workload.id && each.generation === generation
+            ? [each.binding]
+            : [],
+        )
+    yield* Effect.forEach(bindings, life.destroy, { discard: true })
+  })
+
+  const perform = Effect.fnUntraced(function* (row: R, actions: ReadonlyArray<MachineState.Action>) {
+    const problems = yield* Effect.forEach(actions, (action): Effect.Effect<ReadonlyArray<string>> => {
+      if (action._tag === "RetireLogin")
+        return egress.retire({ ...definition.workload(row), generation: action.generation }).pipe(Effect.as([]))
+      if (action._tag === "Report")
+        return report(row, new Failed({ message: `${noun} ${row.id} failed: ${action.reason}` })).pipe(Effect.as([]))
+      if (action._tag !== "Destroy" || (!row.binding && row.phase !== "creating")) return Effect.succeed([])
+      return destroy(row, action.generation).pipe(
+        Effect.as([]),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`Destroying the machine of ${noun.toLowerCase()} ${row.id} failed`, cause).pipe(
+            Effect.as([
+              `The machine of ${noun.toLowerCase()} ${row.id} was not destroyed; the daily cleanup tries again: ${String(Cause.squash(cause))}`,
+            ]),
+          ),
+        ),
+      )
+    })
+    return problems.flat()
+  })
+
+  const commit = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, options: CommitOptions<Id> = {}) {
+    const at = yield* Clock.currentTimeMillis
+    const decided: { next?: MachineState.Next } = {}
+    const before = yield* definition.change(
+      owned,
+      Effect.fnUntraced(function* (row) {
+        const state = stateOf(row, definition.kind, yield* definition.providerOf(row))
+        const next = decide(state, Math.max(at, state.phaseSince + 1))
+        decided.next = next
+        return {
+          values: next.state === state ? {} : { ...valuesOf(row, next.state, definition.kind), ...options.values },
+          chats: next.actions.filter(
+            (action): action is ChatAction => action._tag === "NoteBusyChats" || action._tag === "InterruptChats",
+          ),
+        }
+      }),
+      { interrupted: options.interrupted ?? Option.none() },
+    )
+    if (Option.isNone(before) || !decided.next) return Option.none<Committed<R>>()
+    return Option.some<Committed<R>>({
+      before: before.value,
+      state: decided.next.state,
+      problems: yield* perform(before.value, decided.next.actions),
+    })
+  })
+
+  const leaveReplacing = (owned: Owned<Id>) =>
+    commit(owned, (state, at) => MachineState.enterReplacing(state, at, { movesWork: false }))
+
+  const transition = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, options: CommitOptions<Id> = {}) {
+    const found = yield* definition.find(owned.id)
+    if (Option.isSome(found) && found.value.phase === "replacing") yield* leaveReplacing(owned)
+    const changed = yield* commit(owned, decide, options)
+    if (Option.isNone(changed) || changed.value.state.phase !== "replacing") return changed
+    if (!changed.value.state.keepsWork)
+      yield* report(
+        changed.value.before,
+        new Replaced({ message: `${noun} ${owned.id}: ${options.reason ?? "it did not answer"}` }),
+      )
+    const left = yield* leaveReplacing(owned)
+    return Option.map(left, (next) => ({ ...next, problems: [...changed.value.problems, ...next.problems] }))
+  })
+
+  const resultOf = (row: Pick<R, "attempt" | "generation">) => ({ attempt: row.attempt, generation: row.generation })
+
+  const lose = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, reason: string) {
+    const changed = yield* transition(owned, decide, { reason })
+    if (!Option.exists(changed, (found) => found.state.generation > found.before.generation)) return false
+    if (yield* definition.isNeeded(owned.id)) yield* Effect.flatMap(read(owned.id), definition.start)
+    return true
+  })
+
+  const loseGone = (row: R) =>
+    lose(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "Gone", generation: row.generation, attempt: state.attempt, at }),
+      "its machine is gone",
+    ).pipe(Effect.asVoid)
+
   const keepAlive = Effect.fnUntraced(function* (row: R, window: Duration.Duration) {
     if (!row.binding) return
     const at = yield* now
     const left = row.keep_alive_until ? row.keep_alive_until.getTime() - at.getTime() : 0
     if (left > Duration.toMillis(window) / 2) return
-    const provider = yield* managedOf(row)
+    const provider = yield* providerOf(row)
     if (provider.keepAlive) yield* provider.keepAlive(row.binding, window)
-    yield* update(row, { keep_alive_until: later(at, window) })
+    yield* update(row, { keep_alive_until: later(at, window) }, row)
   })
 
-  const reserve = (row: R, within: Duration.Duration) =>
-    keepAlive({ ...row, keep_alive_until: null }, Duration.sum(within, definition.wakeWithin)).pipe(
-      Effect.catchTag("MachineProvider.Gone", (error) =>
-        Effect.fail(new MachineProvider.Failed({ message: error.message })),
-      ),
-    )
-
-  // oxlint-disable-next-line ren/no-comments -- Ren sends an error report when a machine fails, waits for capacity, or is replaced by force.
-  const report = (row: Pick<R, "id" | "generation">, error: Failed | Replaced | MachineProvider.Capacity) =>
-    ErrorReporter.report(Cause.fail(error)).pipe(annotate(row))
+  const reserve = Effect.fnUntraced(function* (row: R, duration: Duration.Duration) {
+    const provider = yield* providerOf(row)
+    if (row.binding && provider.keepAlive)
+      yield* provider.keepAlive(row.binding, Duration.sum(duration, definition.wakeWithin))
+  })
 
   // oxlint-disable-next-line ren/no-comments -- The keep-alive from what runs on the machine: a turn with progress in the last 30 min keeps it 30 min more; a background process keeps it until 2 h after the last turn's progress.
   const keepAwake = Effect.fnUntraced(function* (
     row: R,
     activity: { readonly isBusy: boolean; readonly hasBackground: boolean },
   ) {
-    if (!row.last_progress_at) return
+    if (!row.last_progress_at || row.phase !== "ready") return
     const at = (yield* now).getTime()
     const last = row.last_progress_at.getTime()
     const turnMs = activity.isBusy && at - last < Duration.toMillis(timing.stuck) ? Duration.toMillis(timing.busy) : 0
@@ -307,54 +496,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
   })
 
-  // oxlint-disable-next-line ren/no-comments -- True when this failure was the last one allowed, so the machine is now `failed`.
-  const fail = Effect.fnUntraced(function* (row: R, reason: string, next: Machine.Phase) {
-    const failures = row.failures + 1
-    yield* Effect.logWarning(`${noun} ${row.id} failed (${failures}/${timing.failures}): ${reason}`)
-    if (failures < timing.failures) {
-      yield* update(row, { failures, failure: reason, phase: next })
-      return false
-    }
-    const wait = timing.retries[Math.min(row.retries, timing.retries.length - 1)] ?? Duration.hours(1)
-    yield* update(row, {
-      failures,
-      failure: reason,
-      phase: "failed",
-      retry_at: later(yield* now, wait),
-    })
-    yield* report(row, new Failed({ message: `${noun} ${row.id} failed: ${reason}` }))
-    return true
-  })
-
-  const ready = (row: R) =>
-    update(
-      row,
-      {
-        phase: "ready",
-        failures: 0,
-        failure: null,
-        retries: 0,
-        retry_at: null,
-        unanswered_since: null,
-        ...(row.phase === "booting" && row.bundles && { bundles: row.bundles }),
-      },
-      { phase: row.phase, generation: row.generation },
-    )
-
-  // oxlint-disable-next-line ren/no-comments -- Capacity is not a failure: the machine shows "waiting for capacity", and the step that hit it runs again after Retry-After.
-  const waitForCapacity = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
-    yield* Effect.logWarning(`Waiting for capacity: ${error.message}`)
-    yield* report(row, error)
-    yield* update(
-      row,
-      { phase: "capacity", retry_at: later(yield* now, error.retryAfter) },
-      { phase: row.phase, generation: row.generation },
-    )
-    yield* Effect.sleep(error.retryAfter)
-    yield* update(row, { phase: row.phase, retry_at: null }, { phase: "capacity", generation: row.generation })
-  })
-
-  const trafficOf = (row: R, provider: MachineProvider.Provider, format: "current" | "legacy") =>
+  const trafficOf = (row: R, provider: MachineProvider.Provider, format: Format) =>
     egress.trafficFor(
       { workload: definition.workload(row), organizationId: row.organization_id },
       {
@@ -363,20 +505,16 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       },
     )
 
-  const runningFormat = (row: R, provider: MachineProvider.Provider) => {
-    if (row.bundles?.starter) return "current" as const
-    const format = MachineProvider.launchOf(row.binding)?.format
-    if (format) return format
-    const system = row.image_template ? row.image_template.system : row.image
-    return system === (provider.systemImage ?? null) ? ("current" as const) : ("legacy" as const)
-  }
+  const formatOf = (system: string | null, provider: MachineProvider.Provider): Format =>
+    system === (provider.systemImage ?? null) ? "current" : "legacy"
 
-  const toReplacing = (row: R, reason: string) =>
-    Effect.logInfo(`${noun} ${row.id} ${reason}; Ren replaces it`).pipe(
-      Effect.andThen(update(row, { phase: "replacing" }, { phase: row.phase, generation: row.generation })),
-      Effect.as(false),
-    )
+  const runningFormat = (row: R, provider: MachineProvider.Provider) =>
+    row.bundles?.starter
+      ? "current"
+      : (MachineProvider.launchOf(row.binding)?.format ??
+        formatOf(row.image_template ? row.image_template.system : row.image, provider))
 
+  // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the brain token.
   const variablesFor = (input: Readonly<Record<string, string>>, traffic: MachineProvider.EgressTraffic) => {
     const variables = {
       ...input,
@@ -386,26 +524,68 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return { ...variables, ...HiddenVariables.hide(Object.keys(variables)) }
   }
 
-  const create = Effect.fnUntraced(function* (row: R) {
-    const provider = yield* managedOf(row)
-    const desired = yield* definition.desiredSetup(row)
-    const system = Option.match(desired.image, {
-      onNone: () => provider.systemImage ?? null,
-      onSome: (image) => image.template.system,
+  const failed = (row: R, reason: string) =>
+    transition(row, (state, at) => MachineState.next(state, { _tag: "Failed", ...resultOf(row), reason, at }), {
+      reason,
     })
-    const format = system === (provider.systemImage ?? null) ? "current" : "legacy"
-    const traffic = yield* trafficOf(row, provider, format).pipe(
-      Effect.map(Option.some),
-      Effect.catchTag("CredentialCallers.Retired", () => Effect.succeedNone),
-      Effect.catchTag("MachineEgress.ForwardUnavailable", (error) =>
-        toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
-      ),
+
+  const providerFailed = Effect.fnUntraced(function* (row: R, error: MachineProvider.Failed) {
+    yield* Effect.logWarning(
+      `${noun} ${row.id} failed (${row.failures + 1}/${MachineState.limitsMs.tries}): ${error.message}`,
     )
-    if (Option.isNone(traffic)) return false
-    const hasEgress = traffic.value._tag !== "None"
+    const changed = yield* failed(row, error.message)
+    if (Option.exists(changed, (found) => found.state.failures > 0 && found.state.phase !== "failed"))
+      yield* Effect.sleep(Duration.seconds(2 ** row.failures))
+  })
+
+  const noRoom = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
+    yield* Effect.logWarning(`Waiting for capacity: ${error.message}`)
+    yield* report(row, error)
+    yield* transition(row, (state, at) =>
+      MachineState.next(state, {
+        _tag: "NoRoom",
+        ...resultOf(row),
+        retryAfterMs: Duration.toMillis(error.retryAfter),
+        at,
+      }),
+    )
+  })
+
+  const waitForCapacity = Effect.fnUntraced(function* (row: R) {
+    const wait = (row.retry_at?.getTime() ?? 0) - (yield* Clock.currentTimeMillis)
+    if (wait > 0) yield* Effect.sleep(Duration.millis(wait))
+    yield* transition(row, (state, at) => MachineState.next(state, { _tag: "TimeLimitReached", ...resultOf(row), at }))
+  })
+
+  const within = <A, E>(limitMs: number, what: string, call: Effect.Effect<A, E>) =>
+    call.pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(limitMs),
+        orElse: () =>
+          Effect.fail(
+            new MachineProvider.Failed({
+              message: `The provider did not ${what} the machine within ${Duration.format(Duration.millis(limitMs))}`,
+            }),
+          ),
+      }),
+    )
+
+  const create = Effect.fnUntraced(function* (row: R) {
+    const provider = yield* providerOf(row)
+    const desired = yield* definition.desiredSetup(row)
+    const format = formatOf(
+      Option.match(desired.image, {
+        onNone: () => provider.systemImage ?? null,
+        onSome: (image) => image.template.system,
+      }),
+      provider,
+    )
+    const traffic = yield* trafficOf(row, provider, format)
     const startup = yield* definition.startup(row, format)
-    const created = yield* provider.life
-      .create({
+    const created = yield* within(
+      MachineState.limitsMs.create,
+      "make",
+      provider.life.create({
         labels: {
           ...definition.workload(row),
           organizationId: row.organization_id,
@@ -414,60 +594,72 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         config: desired.config,
         image: Option.map(desired.image, (image) => image.name),
         bundleFormat: format,
-        variables: variablesFor(startup.variables, traffic.value),
-        network: { egressTraffic: traffic.value, hosts: desired.hosts },
-      })
-      .pipe(
-        Effect.map(Option.some),
-        Effect.catchTag("MachineProvider.Capacity", (error) =>
-          waitForCapacity(row, error).pipe(Effect.as(Option.none<MachineProvider.Created>())),
-        ),
-      )
-    if (Option.isNone(created)) return false
-    const launch = MachineProvider.launchOf(created.value.binding)
+        variables: variablesFor(startup.variables, traffic),
+        network: { egressTraffic: traffic, hosts: desired.hosts },
+      }),
+    )
+    const launch = MachineProvider.launchOf(created.binding)
     const image = launch ? launch.image : desiredImage(desired, provider)
     const template = Option.match(desired.image, { onNone: () => null, onSome: (found) => found.template })
+    // oxlint-disable-next-line ren/no-comments -- The kind's own columns go before the machine's, so a crash between the two leaves a row that creates again.
     yield* startup.created
-    const isKept = yield* update(
+    const changed = yield* transition(
       row,
+      (state, at) => MachineState.next(state, { _tag: "Created", ...resultOf(row), at }),
       {
-        provider: provider.info.id,
-        binding: created.value.binding,
-        image,
-        image_template: image === desiredImage(desired, provider) ? template : null,
-        bundles: launch ? null : (startup.bundles ?? null),
-        egress: hasEgress,
-        network_hosts: Option.getOrNull(desired.hosts),
-        url: created.value.url,
-        phase: "booting",
-        keep_alive_until: later(yield* now, timing.idle),
+        values: {
+          provider: provider.id,
+          binding: created.binding,
+          image,
+          image_template: image === desiredImage(desired, provider) ? template : null,
+          bundles: launch ? null : (startup.bundles ?? null),
+          egress: traffic._tag !== "None",
+          network_hosts: Option.getOrNull(desired.hosts),
+          url: created.url,
+          keep_alive_until: later(yield* now, timing.idle),
+        },
       },
-      { phase: "creating", generation: row.generation },
     )
-    if (!isKept)
-      yield* provider.life
-        .destroy(created.value.binding)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning(
-              `The machine of ${noun} ${row.id} was not destroyed; the daily cleanup tries again`,
-              error,
-            ),
-          ),
-        )
-    return false
+    if (!Option.exists(changed, (found) => found.state.generation === row.generation))
+      yield* provider.life.destroy(created.binding)
   })
 
+  const answered = Effect.fnUntraced(function* (row: R, values: Partial<Row<Id>> = {}) {
+    const provider = yield* providerOf(row)
+    if (row.binding && provider.keepAlive)
+      yield* provider
+        .keepAlive(row.binding, timing.idle)
+        .pipe(Effect.catchTag("MachineProvider.Failed", (error) => Effect.logWarning("keepAlive failed", error)))
+    yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }), {
+      values,
+    })
+  })
+
+  const noAnswer = Effect.fnUntraced(function* (row: R, reason: string) {
+    yield* Effect.logWarning(
+      `${noun} ${row.id} did not answer (${row.failures + 1}/${MachineState.limitsMs.tries}): ${reason}`,
+    )
+    yield* transition(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
+      { reason },
+    )
+  })
+
+  const targetOf = (row: R) =>
+    Option.match(definition.target(row), {
+      onNone: () => Effect.die(new Error(`${noun} ${row.id} is ${row.phase} and has no address`)),
+      onSome: Effect.succeed,
+    })
+
   const boot = Effect.fnUntraced(function* (row: R) {
-    const target = Option.getOrUndefined(definition.target(row))
-    if (!target) return yield* update(row, { phase: "creating" }).pipe(Effect.as(false))
     const launch = MachineProvider.launchOf(row.binding)
     const expected = launch ? { ...row, bundles: launch.versions } : row
     const downloads = Boolean(expected.bundles?.dependencies || expected.bundles?.claude)
-    const within = downloads ? timing.download : definition.bootWithin
-    if (downloads) yield* reserve(row, within)
-    const provider = yield* managedOf(row)
-    const check = definition.boot(target, within, expected)
+    const limit = downloads ? timing.download : definition.bootWithin
+    if (downloads) yield* reserve(row, limit)
+    const provider = yield* providerOf(row)
+    const check = definition.boot(yield* targetOf(row), limit, expected)
     const failure = yield* provider.bootError && row.binding
       ? Effect.raceFirst(
           check,
@@ -476,23 +668,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
             .pipe(Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("5 seconds") })),
         )
       : check
-    if (Option.isSome(failure)) {
-      if (row.binding) yield* provider.life.destroy(row.binding).pipe(Effect.ignore)
-      yield* fail(row, failure.value, "creating")
-      yield* update(row, { binding: null, url: null })
-      return false
-    }
-    yield* ready(expected)
-    yield* keepAlive(yield* read(row.id), timing.idle)
-    return true
+    if (Option.isSome(failure)) return yield* noAnswer(row, failure.value)
+    yield* answered(row, expected.bundles ? { bundles: expected.bundles } : {})
   })
 
   const reconcile = Effect.fnUntraced(function* (row: R) {
     const intended = row.bundles ?? MachineProvider.launchOf(row.binding)?.versions
     if (!intended || !definition.running) return row
-    const target = definition.target(row)
-    if (Option.isNone(target)) return yield* new Unreachable({ message: "has no address for the running release" })
-    const bundles = yield* definition.running(target.value, { ...row, bundles: intended }).pipe(
+    const bundles = yield* definition.running(yield* targetOf(row), { ...row, bundles: intended }).pipe(
       Effect.timeoutOrElse({
         duration: definition.wakeWithin,
         orElse: () =>
@@ -503,174 +686,198 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
           ),
       }),
     )
-    if (!Equal.equals(row.bundles, bundles))
-      yield* update(row, { bundles }, { phase: row.phase, generation: row.generation })
+    if (!Equal.equals(row.bundles, bundles)) yield* update(row, { bundles }, row)
     return { ...row, bundles }
   })
 
-  const resume = Effect.fnUntraced(function* (row: R) {
-    if (!row.binding) return yield* update(row, { phase: "creating" }).pipe(Effect.as(false))
-    const provider = yield* managedOf(row)
-    // oxlint-disable-next-line ren/no-comments -- An asleep machine on another image moves to the desired one at its wake: in place when its template's steps can, or by a replace. Only this step checks, so a running machine is never changed for its image.
-    const desired = yield* definition.desiredSetup(row)
-    const steps = stepsInPlace(row, desired, provider)
-    if (Option.isNone(steps)) {
-      yield* Effect.logInfo(
-        `${noun} ${row.id} runs image ${row.image}; Ren replaces it with ${desiredImage(desired, provider)}`,
-      )
-      return yield* update(row, { phase: "replacing" }).pipe(Effect.as(false))
-    }
-    // oxlint-disable-next-line ren/no-comments -- A machine built for the other egress mode would get the wrong keys; it moves to the current one by a replace, as for a build.
-    if (row.egress !== isBehindEgress(provider)) {
-      yield* Effect.logInfo(
-        `${noun} ${row.id} was created ${row.egress ? "behind" : "without"} the egress; Ren replaces it`,
-      )
-      return yield* update(row, { phase: "replacing" }).pipe(Effect.as(false))
-    }
-    const format = runningFormat(row, provider)
-    const traffic = yield* trafficOf(row, provider, format).pipe(
-      Effect.map(Option.some),
-      Effect.catchTag("CredentialCallers.Retired", () => Effect.succeedNone),
-      Effect.catchTag("MachineEgress.ForwardUnavailable", (error) =>
-        toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
-      ),
-    )
-    if (Option.isNone(traffic)) return false
-    const resumed = yield* provider.life
-      .resume(row.binding, { egressTraffic: traffic.value, hosts: desired.hosts })
-      .pipe(
-        Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
-        Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
-        Effect.catchTag("MachineProvider.Capacity", (error) =>
-          waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
-        ),
-      )
-    if (resumed._tag === "Waited") return false
-    if (resumed._tag === "Gone") {
-      yield* report(row, new Replaced({ message: `${noun} ${row.id} is gone at its wake` }))
-      return yield* update(row, { phase: "replacing" }).pipe(Effect.as(false))
-    }
-    yield* update(row, {
-      url: resumed.url,
-      keep_alive_until: null,
-      network_hosts: Option.getOrNull(desired.hosts),
-    })
-    yield* keepAlive({ ...row, keep_alive_until: null }, timing.idle)
-    const observed = yield* reconcile({ ...row, url: resumed.url }).pipe(
-      Effect.map(Option.some),
-      Effect.catchTag("MachineLifecycle.Unreachable", (error) =>
-        toReplacing(row, error.message).pipe(Effect.as(Option.none<R>())),
-      ),
-    )
-    if (Option.isNone(observed)) return false
-    const running = observed.value
-    const code = yield* definition.changeAtWake(running, runningFormat(running, provider))
-    if (code === "bootstrap") {
-      const binding = row.binding
-      return yield* Effect.gen(function* () {
-        if (!provider.bootstrapHand)
-          return yield* new MachineProvider.Failed({
-            message: "The provider cannot install the requested hand release",
-          })
-        const release = yield* definition.startup(running, runningFormat(running, provider))
-        if (!release.bundles?.executor || !release.bundles.dependencies)
-          return yield* new MachineProvider.Failed({
-            message: "The hand release changed during startup. Retry the hand.",
-          })
-        yield* reserve(row, timing.download)
-        const configured = yield* provider.bootstrapHand(binding, variablesFor(release.variables, traffic.value))
-        const expected = { ...running, url: configured.url, bundles: release.bundles }
-        const target = definition.target(expected)
-        if (Option.isNone(target)) return yield* new MachineProvider.Failed({ message: "The hand has no address" })
-        yield* definition
-          .boot(target.value, timing.probeTimeout, expected)
-          .pipe(Effect.repeat({ until: Option.isNone, schedule: Schedule.spaced(timing.poll) }))
-        yield* update(
-          row,
-          { url: configured.url, bundles: release.bundles, phase: "waking" },
-          { phase: "resuming", generation: row.generation },
-        )
-        return false
-      }).pipe(
-        Effect.timeoutOrElse({
-          duration: timing.download,
-          orElse: () =>
-            Effect.fail(
-              new MachineProvider.Failed({
-                message: "The executor update failed. Retry the hand to keep its files.",
-              }),
-            ),
-        }),
-      )
-    }
-    const phase = phaseAfterResume(code, {
-      hasSteps: steps.value.length > 0,
-      canUpdateInPlace: Boolean(definition.updateInPlace),
-    })
-    if (phase === "replacing")
-      yield* Effect.logInfo(`${noun} ${row.id} runs code or an image that cannot update in place; Ren replaces it`)
-    yield* update(row, { phase })
-    return false
+  const bootstrap = Effect.fnUntraced(function* (
+    row: R,
+    binding: Schema.Json,
+    provider: MachineProvider.Provider,
+    traffic: MachineProvider.EgressTraffic,
+  ) {
+    if (!provider.bootstrapHand)
+      return yield* new MachineProvider.Failed({ message: "The provider cannot install the requested hand release" })
+    const release = yield* definition.startup(row, runningFormat(row, provider))
+    if (!release.bundles?.executor || !release.bundles.dependencies)
+      return yield* new MachineProvider.Failed({
+        message: "The hand release changed during startup. Retry the hand.",
+      })
+    yield* reserve(row, timing.download)
+    const configured = yield* provider.bootstrapHand(binding, variablesFor(release.variables, traffic))
+    const expected = { ...row, url: configured.url, bundles: release.bundles }
+    yield* definition
+      .boot(yield* targetOf(expected), timing.probeTimeout, expected)
+      .pipe(Effect.repeat({ until: Option.isNone, schedule: Schedule.spaced(timing.poll) }))
+    return { url: configured.url, bundles: release.bundles }
   })
 
-  const updating = Effect.fnUntraced(function* (row: R) {
-    const target = Option.getOrUndefined(definition.target(row))
-    const provider = yield* managedOf(row)
+  const resumed = (row: R, change: "none" | "update" | "replace", values: Partial<Row<Id>>) =>
+    transition(row, (state, at) => MachineState.next(state, { _tag: "Resumed", ...resultOf(row), change, at }), {
+      values,
+    }).pipe(Effect.asVoid)
+
+  const changeOf = Effect.fnUntraced(function* (
+    row: R,
+    provider: MachineProvider.Provider,
+    steps: Option.Option<ReadonlyArray<MachineProvider.Step>>,
+  ) {
+    const code = yield* definition.changeAtWake(row, runningFormat(row, provider))
+    if (code === "replace" || Option.isNone(steps)) return "replace" as const
+    if (steps.value.length > 0 && !definition.updateInPlace) return "replace" as const
+    if (code === "bootstrap") return "bootstrap" as const
+    return code === "current" && steps.value.length === 0 ? ("none" as const) : ("update" as const)
+  })
+
+  const resume = Effect.fnUntraced(function* (row: R) {
+    const provider = yield* providerOf(row)
     const desired = yield* definition.desiredSetup(row)
-    const steps = stepsInPlace(row, desired, provider)
-    if (!target || Option.isNone(steps) || !definition.updateInPlace)
-      return yield* update(row, { phase: "replacing" }).pipe(Effect.as(false))
-    yield* reserve(row, Duration.sum(timing.download, definition.bootWithin))
-    const failure = yield* definition.updateInPlace(row, target, steps.value, runningFormat(row, provider))
-    if (Option.isNone(failure))
-      return yield* update(row, {
-        phase: "waking",
-        failures: 0,
-        failure: null,
-        image: desiredImage(desired, provider),
-        image_template: Option.match(desired.image, {
-          onNone: () => null,
-          onSome: (image) => image.template,
-        }),
-      }).pipe(Effect.as(false))
-    const failures = row.failures + 1
-    yield* Effect.logWarning(`${noun} ${row.id} did not update (${failures}/${timing.failures}): ${failure.value}`)
-    yield* update(
-      row,
-      failures >= timing.failures
-        ? { phase: "replacing", failures: 0, failure: failure.value }
-        : { phase: "updating", failures, failure: failure.value },
+    if (!row.binding || row.egress !== isBehindEgress(provider)) return yield* resumed(row, "replace", {})
+    const binding = row.binding
+    const traffic = yield* trafficOf(row, provider, runningFormat(row, provider)).pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("MachineEgress.ForwardUnavailable", () => Effect.succeedNone),
     )
-    return false
+    if (Option.isNone(traffic)) return yield* resumed(row, "replace", {})
+    const found = yield* within(
+      MachineState.limitsMs.resume,
+      "resume",
+      provider.life.resume(binding, { egressTraffic: traffic.value, hosts: desired.hosts }),
+    )
+    if (provider.keepAlive) yield* provider.keepAlive(binding, timing.idle)
+    const values = {
+      url: found.url,
+      network_hosts: Option.getOrNull(desired.hosts),
+      keep_alive_until: later(yield* now, timing.idle),
+    }
+    yield* update(row, values, row)
+    const running = yield* reconcile({ ...row, ...values })
+    const change = yield* changeOf(running, provider, stepsInPlace(running, desired, provider))
+    if (change === "bootstrap") {
+      const installed = yield* within(
+        MachineState.limitsMs.updateWithDownload,
+        "update",
+        bootstrap(running, binding, provider, traffic.value),
+      )
+      return yield* resumed(row, "none", { ...values, ...installed })
+    }
+    if (change === "replace")
+      yield* Effect.logInfo(`${noun} ${row.id} runs code or an image that cannot update in place; Ren replaces it`)
+    yield* resumed(row, change, values)
   })
 
   const wake = Effect.fnUntraced(function* (row: R) {
-    const target = Option.getOrUndefined(definition.target(row))
-    if (definition.applySettings && !(yield* definition.applySettings(row))) {
-      yield* Effect.logInfo(`${noun} ${row.id} cannot run its owner's new settings; Ren replaces it`)
-      return yield* update(row, { phase: "replacing" }).pipe(Effect.as(false))
-    }
-    if (!target || !(yield* definition.wake(target, definition.wakeWithin)))
-      return yield* update(row, { phase: "replacing" }).pipe(Effect.as(false))
-    yield* ready(row)
-    return true
+    if (definition.applySettings && !(yield* definition.applySettings(row)))
+      return yield* noAnswer(row, "it cannot run its owner’s new settings")
+    if (!(yield* definition.wake(yield* targetOf(row), definition.wakeWithin)))
+      return yield* noAnswer(row, "it did not confirm its wake")
+    yield* answered(row)
   })
 
-  const replace = Effect.fnUntraced(function* (row: R) {
-    if (yield* definition.replace(row, yield* now)) yield* retire(row)
-    const provider = yield* managedOf(row)
-    if (row.binding)
-      yield* provider.life
-        .destroy(row.binding)
-        .pipe(Effect.catch((error) => Effect.logWarning("Destroying the replaced machine failed", error)))
+  const updating = Effect.fnUntraced(function* (row: R) {
+    const provider = yield* providerOf(row)
+    const desired = yield* definition.desiredSetup(row)
+    const steps = stepsInPlace(row, desired, provider)
+    if (Option.isNone(steps) || !definition.updateInPlace)
+      return yield* noAnswer(row, "its template changed again, and the machine cannot update in place")
+    yield* reserve(row, Duration.sum(timing.download, definition.bootWithin))
+    const failure = yield* definition.updateInPlace(
+      row,
+      yield* targetOf(row),
+      steps.value,
+      runningFormat(row, provider),
+    )
+    if (Option.isSome(failure)) return yield* noAnswer(row, failure.value)
+    yield* update(
+      row,
+      {
+        image: desiredImage(desired, provider),
+        image_template: Option.match(desired.image, { onNone: () => null, onSome: (image) => image.template }),
+      },
+      row,
+    )
+    yield* wake(row)
+  })
+
+  const endStop = Effect.fnUntraced(function* (row: R) {
+    const at = yield* now
+    const target = Option.filter(definition.target(row), () => (row.keep_alive_until?.getTime() ?? 0) > at.getTime())
+    const stopped =
+      Option.isSome(target) && definition.askToStop
+        ? yield* definition.askToStop(target.value, row.stopping === "shutdown" ? "shutdown" : "move")
+        : { problems: [], interrupted: Option.none() }
+    const changed = yield* transition(
+      row,
+      (state, time) => MachineState.next(state, { _tag: "StopEnded", ...resultOf(row), at: time }),
+      { interrupted: stopped.interrupted },
+    )
+    return [...stopped.problems, ...Option.match(changed, { onNone: () => [], onSome: (found) => found.problems })]
+  })
+
+  const step = (row: R) => {
+    const steps: Partial<Record<Machine.Phase, (row: R) => Effect.Effect<unknown, StepError<E | SetupError>>>> = {
+      creating: create,
+      booting: boot,
+      resuming: resume,
+      updating,
+      waking: wake,
+      capacity: waitForCapacity,
+      replacing: (found) => leaveReplacing(found),
+    }
+    const run = row.stopping ? endStop : steps[row.phase]
+    if (!run) return Effect.void
+    return run(row).pipe(
+      Effect.catchIf(Schema.is(MachineProvider.Failed), (error) => providerFailed(row, error)),
+      Effect.catchIf(Schema.is(MachineProvider.Capacity), (error) => noRoom(row, error)),
+      Effect.catchIf(Schema.is(MachineProvider.Gone), () => loseGone(row)),
+      Effect.catchIf(Schema.is(Unreachable), (error) => noAnswer(row, error.message)),
+      Effect.catchIf(Schema.is(MachineEgress.ForwardUnavailable), (error) => failed(row, error.message)),
+      Effect.catchIf(Schema.is(CredentialCallers.Retired), () => Effect.void),
+      Effect.asVoid,
+    )
+  }
+
+  const workArrived = (owned: Owned<Id>) =>
+    transition(owned, (state, at) =>
+      MachineState.next(state, { _tag: "WorkArrived", generation: state.generation, at }),
+    )
+
+  const advance = Effect.fn(`${name}.step`)(function* (id: Id, epoch: number) {
+    const found = yield* definition.find(id)
+    if (Option.isNone(found)) return true
+    const current = yield* definition.change(
+      found.value,
+      (row) =>
+        Effect.succeed({
+          values: row.run_epoch === epoch && isResting(row) ? { run_epoch: epoch + 1 } : {},
+          chats: [],
+        }),
+      { interrupted: Option.none() },
+    )
+    if (Option.isNone(current)) return false
+    if (current.value.run_epoch !== epoch || isResting(current.value)) return true
+    yield* step(current.value)
     return false
   })
 
-  const forceReplace = Effect.fnUntraced(function* (row: Pick<R, "id" | "generation">, reason: string) {
-    if (!(yield* definition.forceReplace(row.id, row.generation, yield* now))) return
-    yield* report(row, new Replaced({ message: `${noun} ${row.id}: ${reason}` }))
-    // oxlint-disable-next-line ren/no-comments -- A forced replace starts at once when work waits, so the chats it interrupted continue without anyone asking.
-    if (yield* definition.isNeeded(row.id)) yield* ensure(row.id)
+  const run = Effect.fnUntraced(function* (id: Id, epoch: number) {
+    const found = yield* definition.find(id)
+    if (Option.isNone(found) || found.value.run_epoch !== epoch) return
+    const first = found.value
+    if (first.phase === "ready" && !isAwake(first, yield* now)) yield* workArrived(first)
+    yield* Effect.yieldNow.pipe(Effect.andThen(advance(id, epoch)), Effect.repeat({ until: (isDone) => isDone }))
+    yield* Effect.annotateCurrentSpan(
+      `ren.${names.annotation}.start_kind`,
+      startKinds[first.phase] ?? (first.binding ? "resume" : "new"),
+    )
+  })
+
+  const start = (id: Id) => Effect.flatMap(read(id), definition.start)
+
+  const ensure = Effect.fnUntraced(function* (id: Id) {
+    const row = yield* read(id)
+    if (row.phase === "ready" && !row.stopping && !isAwake(row, yield* now)) yield* workArrived(row)
+    yield* start(id)
   })
 
   // oxlint-disable-next-line ren/no-comments -- A machine that runs but does not answer is logged at the first check that finds it silent only; the checks until isSilent replaces it log nothing.
@@ -714,121 +921,71 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       : `${noun} ${row.id} does not answer, and its machine reports no samples; Ren replaces it`
     const reason = reasonOf(sample)
     yield* logged(Effect.logError(message, Cause.fail(new Frozen({ message, reason }))))
-    yield* forceReplace(
+    yield* lose(
       row,
+      (state, at) =>
+        MachineState.next(
+          { ...state, unansweredSince: at - MachineState.limitsMs.silent },
+          { _tag: "NoAnswer", ...resultOf(row), reason, at },
+        ),
       reason === "unknown" ? "its machine stopped" : `its machine stopped with its ${reason} full`,
     )
   })
 
-  // oxlint-disable-next-line ren/no-comments -- Counts how long a running machine's brain has given no answer, from the first check that found it silent.
-  const isSilent = Effect.fnUntraced(function* (row: R) {
-    const at = yield* now
-    const since =
-      row.unanswered_since && at.getTime() - row.unanswered_since.getTime() < Duration.toMillis(timing.silentCount)
-        ? row.unanswered_since
-        : at
-    if (since !== row.unanswered_since) yield* update(row, { unanswered_since: since })
-    return at.getTime() - since.getTime() >= Duration.toMillis(timing.silent)
-  })
-
   const check = Effect.fn(`${name}.check`)(function* (id: Id) {
     const row = yield* read(id)
-    if (!row.binding) return
-    const target = Option.filter(definition.target(row), () => row.phase === "ready")
+    if (!isResting(row)) yield* definition.start(row)
+    if (!row.binding || row.phase !== "ready" || row.stopping) return
+    const target = definition.target(row)
     if (Option.isSome(target) && (yield* definition.answers(target.value))) {
-      if (row.unanswered_since) yield* update(row, { unanswered_since: null })
+      if (row.unanswered_since)
+        yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
       return
     }
-    const provider = yield* managedOf(row)
+    const provider = yield* providerOf(row)
     const status = yield* provider.life.status(row.binding).pipe(
       Effect.tapError((error) => Effect.logWarning("The machine status is unknown", error)),
       Effect.option,
     )
     if (Option.isNone(status)) return
-    if (status.value === "gone") return yield* forceReplace(row, "its machine is gone")
-    if (row.phase !== "ready") return
-    // oxlint-disable-next-line ren/no-comments -- A paused machine wakes; it is never replaced here.
-    if (status.value === "paused") return yield* update(row, { phase: "resuming" })
-    if (yield* isSilent(row)) return yield* forceReplace(row, `it gave no answer for ${Duration.format(timing.silent)}`)
-    yield* replaceIfFrozen(row, row.binding, provider)
-  })
-
-  // oxlint-disable-next-line ren/no-comments -- Ends a machine that nothing uses: destroys it and leaves the row at the next generation, `creating`.
-  const destroyIdle = Effect.fnUntraced(function* (row: R) {
-    if (!row.binding) return
-    yield* retire(row)
-    const provider = yield* managedOf(row)
-    yield* provider.life.destroy(row.binding)
-    yield* update(row, {
-      generation: row.generation + 1,
-      old_id: null,
-      binding: null,
-      url: null,
-      keep_alive_until: null,
-      phase: "creating",
-    })
-  })
-
-  const resumeIfExpired = Effect.fnUntraced(function* (row: R) {
-    const at = yield* now
-    if (row.keep_alive_until && row.keep_alive_until.getTime() > at.getTime()) return true
-    return yield* update(row, { phase: row.binding ? "resuming" : "creating" }).pipe(Effect.as(false))
-  })
-
-  const phases = {
-    creating: create,
-    booting: boot,
-    resuming: resume,
-    updating,
-    waking: wake,
-    replacing: replace,
-    ready: resumeIfExpired,
-    failed: () => Effect.succeed(true),
-    stopped: () => Effect.succeed(true),
-    capacity: (row) => update(row, { phase: row.binding ? "resuming" : "creating" }).pipe(Effect.as(false)),
-  } satisfies Record<Exclude<Machine.Phase, "offline">, (row: R) => Effect.Effect<boolean, unknown>>
-
-  // oxlint-disable-next-line ren/no-comments -- True when the run is done: the machine is ready or failed, or its row was deleted meanwhile.
-  const step = Effect.fn(`${name}.step`)(function* (id: Id) {
-    const found = yield* definition.find(id)
-    if (Option.isNone(found)) return true
-    const phase = found.value.phase
-    if (phase === "offline") return yield* Effect.die(new Error(`${noun} ${id} is offline`))
-    return yield* phases[phase](found.value)
-  })
-
-  // oxlint-disable-next-line ren/no-comments -- The body of the kind's durable run: steps until the machine is ready or failed.
-  const run = (id: Id) =>
-    Effect.gen(function* () {
-      const found = yield* definition.find(id)
-      if (Option.isNone(found)) return
-      const first = found.value
-      if (yield* step(id)) return
-      yield* Effect.yieldNow.pipe(Effect.andThen(step(id)), Effect.repeat({ until: (isDone) => isDone }))
-      yield* Effect.annotateCurrentSpan(
-        `ren.${names.annotation}.start_kind`,
-        startKinds[first.phase] ?? (first.binding ? "resume" : "new"),
-      )
-    }).pipe(
-      // oxlint-disable-next-line ren/no-comments -- Every provider failure counts, so an outage ends in failed and its report, not in endless retries. The run tries again until the machine is failed, then ends.
-      Effect.catchIf(Schema.is(MachineProvider.Failed), (error) =>
-        read(id).pipe(
-          Effect.flatMap((row) => fail(row, error.message, row.phase)),
-          Effect.flatMap((isFailed) => (isFailed ? Effect.void : Effect.fail(error))),
-        ),
-      ),
+    if (status.value === "gone") {
+      yield* loseGone(row)
+      return
+    }
+    if (status.value === "paused") {
+      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at }))
+      yield* start(id)
+      return
+    }
+    const silentFor = row.unanswered_since ? (yield* now).getTime() - row.unanswered_since.getTime() : 0
+    if (silentFor >= Duration.toMillis(timing.silentCount))
+      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
+    const reason = `it gave no answer for ${Duration.format(Duration.millis(MachineState.limitsMs.silent))}`
+    const isLost = yield* lose(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
+      reason,
     )
+    if (!isLost) yield* replaceIfFrozen(row, row.binding, provider)
+  })
 
-  const ensure = (id: Id) => Effect.flatMap(read(id), definition.ensure)
+  const destroyIdle = (row: R) =>
+    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at })).pipe(Effect.asVoid)
 
-  const restart = (row: R, retries: number) =>
-    update(row, {
-      phase: row.binding ? "resuming" : "creating",
-      failures: 0,
-      run_epoch: row.run_epoch + 1,
-      retries,
-      retry_at: null,
-    })
+  const stop = Effect.fn(`${name}.stop`)(function* (id: Id, reason: "shutdown" | "move") {
+    const problems = yield* Effect.gen(function* () {
+      const found = yield* definition.find(id)
+      if (Option.isNone(found)) return Option.some<ReadonlyArray<string>>([])
+      yield* transition(found.value, (state, at) =>
+        MachineState.next(state, { _tag: "StopAsked", generation: state.generation, reason, at }),
+      )
+      const row = yield* definition.find(id)
+      if (!Option.exists(row, (found) => found.phase !== "stopped")) return Option.some<ReadonlyArray<string>>([])
+      if (Option.isNone(row) || !row.value.stopping) return Option.none<ReadonlyArray<string>>()
+      return Option.some(yield* endStop(row.value))
+    }).pipe(Effect.repeat({ until: Option.isSome, times: stopTries, schedule: Schedule.spaced(timing.poll) }))
+    return Option.getOrElse(problems, () => [`${noun} ${id} did not stop, because its machine kept changing`])
+  })
 
   const access = Effect.fn(`${name}.access`)(function* (id: Id): Effect.fn.Return<Machines.Access<Target>> {
     const row = yield* read(id)
@@ -838,24 +995,22 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       yield* update(row, { last_active_at: at })
       const isAlive = yield* keepAlive(row, timing.idle).pipe(
         Effect.as(true),
-        Effect.catchTag("MachineProvider.Gone", () =>
-          update(row, { phase: "replacing" }).pipe(Effect.andThen(ensure(row.id)), Effect.as(false)),
-        ),
+        Effect.catchTag("MachineProvider.Gone", () => loseGone(row).pipe(Effect.andThen(start(id)), Effect.as(false))),
         Effect.catch((error) => Effect.logWarning("keepAlive failed", error).pipe(Effect.as(true))),
       )
       if (!isAlive) return { _tag: "Starting", phase: "replacing", since: at } as const
       return { _tag: "Ready", target: target.value } as const
     }
     // oxlint-disable-next-line ren/no-comments -- A stopped machine starts again only for new work or a retry, never for an access alone.
-    if (row.phase === "stopped") return { _tag: "Stopped" } as const
-    if (row.phase === "failed" && !(row.retry_at && row.retry_at.getTime() <= at.getTime()))
+    if (row.phase === "stopped" || row.stopping === "shutdown") return { _tag: "Stopped" } as const
+    if (row.phase === "failed" && row.retry_at && row.retry_at.getTime() > at.getTime())
       return {
         _tag: "Failed",
         reason: row.failure ?? `The ${noun.toLowerCase()} failed`,
         retryAt: row.retry_at,
       } as const
-    if (row.phase === "failed") yield* restart(row, row.retries + 1)
-    yield* ensure(id)
+    if (row.phase === "failed" || (row.phase === "ready" && !row.stopping)) yield* workArrived(row)
+    yield* start(id)
     return waitingFor(row, at)
   })
 
@@ -867,13 +1022,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const applied = yield* definition.appliedHosts(row)
     const hosts = Option.getOrNull(applied)
     if (sameHosts(applied, Option.fromNullishOr(row.network_hosts))) return
-    const provider = yield* managedOf(row)
+    const provider = yield* providerOf(row)
     const updateNetwork = provider.updateNetwork
     if (!updateNetwork) return
     const binding = row.binding
     yield* trafficOf(row, provider, runningFormat(row, provider)).pipe(
       Effect.flatMap((traffic) => updateNetwork(binding, { egressTraffic: traffic, hosts: applied })),
-      Effect.andThen(update(row, { network_hosts: hosts })),
+      Effect.andThen(update(row, { network_hosts: hosts }, row)),
       // oxlint-disable-next-line ren/no-comments -- Kept until its wake replaces the machine.
       Effect.catchTag("MachineEgress.ForwardUnavailable", () => Effect.void),
       Effect.catch((error) => Effect.logWarning(`${noun} ${row.id} did not get its new host list`, error)),
@@ -881,15 +1036,23 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
   })
 
-  const lifecycle = {
+  return {
     run,
     refreshNetwork,
     keepAwake,
-    forceReplace,
     destroyIdle,
+    stop,
     access,
     ensure,
     check,
+    gone: (machine) =>
+      Effect.flatMap(
+        definition.find(machine.id),
+        Option.match({
+          onNone: () => Effect.void,
+          onSome: (row) => loseGone({ ...row, generation: machine.generation }),
+        }),
+      ),
     // oxlint-disable-next-line ren/no-comments -- Reads the row only. It never calls ensure or touch, so it never resumes a paused machine or extends a keep-alive. A machine past its keep-alive may be paused, so it has no target.
     awake: Effect.fn(`${name}.awake`)(function* (id: Id) {
       const row = yield* read(id)
@@ -922,9 +1085,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     }),
     retry: Effect.fn(`${name}.retry`)(function* (id: Id) {
       const row = yield* read(id)
-      if (row.phase === "failed" || row.phase === "stopped") yield* restart(row, 0)
+      if (row.phase === "stopped") yield* workArrived(row)
+      if (row.phase === "failed" || row.phase === "capacity")
+        yield* transition(row, (state, at) =>
+          MachineState.next(state, { _tag: "RetryAsked", generation: state.generation, at }),
+        )
       yield* ensure(id)
     }),
   }
-  return lifecycle satisfies Machines.Interface<Id, Target>
 }
