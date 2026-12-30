@@ -160,6 +160,9 @@ const refusedWithin = Duration.seconds(3)
 // oxlint-disable-next-line ren/no-comments -- How long a chat keeps its reservation on a hand machine after its last turn or file request.
 export const reservation = Duration.days(14)
 
+// oxlint-disable-next-line ren/no-comments -- How long a chat waits for its device to come back and then goes on by itself.
+export const waitsFor = Duration.hours(24)
+
 type Observed = Pick<
   typeof Database.Schema.machine.$inferSelect,
   "phase" | "phase_since" | "last_active_at" | "keep_alive_until" | "failures" | "retry_at"
@@ -1061,8 +1064,9 @@ export const layer = Layer.effect(
     })
 
     // oxlint-disable-next-line ren/no-comments -- Each chat whose hand is a device, also after the device was removed: its row stays, so that Ren can name it.
-    const devicesOf = (sessionIds: ReadonlyArray<Session.ID>) =>
-      database.db
+    const devicesOf = Effect.fnUntraced(function* (sessionIds: ReadonlyArray<Session.ID>) {
+      const since = DateTime.toDateUtc(DateTime.subtractDuration(yield* DateTime.now, waitsFor))
+      return yield* database.db
         .select({
           sessionId: sessions.session_id,
           deviceId: devices.id,
@@ -1078,6 +1082,7 @@ export const layer = Layer.effect(
           generation: table.generation,
           isRemoved: isNotNull(devices.removed_at).mapWith(Boolean),
           isAllowed: isNotNull(allowed.space_id).mapWith(Boolean),
+          waitingSince: sessions.waiting_since,
         })
         .from(sessions)
         .innerJoin(chats, eq(chats.id, sessions.session_id))
@@ -1093,7 +1098,13 @@ export const layer = Layer.effect(
           ),
         )
         .where(and(current, eq(sessions.placement, "device"), inArray(sessions.session_id, [...sessionIds])))
-        .pipe(Effect.orDie)
+        .pipe(
+          Effect.orDie,
+          Effect.map((rows) =>
+            rows.map((row) => Object.assign(row, { isWaiting: Boolean(row.waitingSince && row.waitingSince > since) })),
+          ),
+        )
+    })
 
     type OnDevice = Effect.Success<ReturnType<typeof devicesOf>>[number]
 
@@ -1106,7 +1117,7 @@ export const layer = Layer.effect(
       return {
         status: "offline",
         since: DateTime.fromDateUnsafe(device.offlineSince ?? device.changedAt),
-        isWaiting: false,
+        isWaiting: device.isWaiting,
       }
     }
 

@@ -9,13 +9,14 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, ne, not, notIn
 import { alias } from "drizzle-orm/pg-core"
 import { Clock, DateTime, Duration, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { BrainHost } from "./brain-host.js"
+import { Hands } from "./hands.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
 
 export const timing = {
   // oxlint-disable-next-line ren/no-comments -- A laptop can wake for some seconds by itself, so it must be awake for a minute. Ren hears that a line is silent only after the relay's own limit, so a device counts as awake for a minute when it is still online that much later.
   online: Duration.sum(Duration.minutes(1), Duration.millis(RelayFrames.limits.offlineAfterMs)),
-  waits: Duration.hours(24),
+  waits: Hands.waitsFor,
   sweep: Duration.seconds(15),
 }
 
@@ -324,7 +325,10 @@ export const layer = Layer.effectDiscard(
       yield* continueReady(database, new Date(yield* Clock.currentTimeMillis))
       yield* Effect.forEach(
         yield* brainsToWake(database),
-        (brain) => brainHost.access(brain.id).pipe(Effect.andThen(brainHost.notify(brain.id))),
+        (brain) =>
+          brainHost
+            .access(brain.id)
+            .pipe(Effect.andThen(brainHost.notify(brain.id)), Effect.withErrorReporting, Effect.ignoreCause),
         { concurrency: 8, discard: true },
       )
     }).pipe(

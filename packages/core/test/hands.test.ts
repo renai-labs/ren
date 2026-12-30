@@ -647,6 +647,16 @@ describe("Hands", () => {
         ["Hands.Offline", "Ada’s MacBook is offline since 2026-12-30T08:00:00.000Z."],
         "offline",
       ])
+      const isWaiting = Effect.map(subject.hands.describe(session.sessionId, Option.none()), (info) =>
+        info.state.status === "offline" ? info.state.isWaiting : undefined,
+      )
+      const waited = (hours: number) =>
+        Effect.andThen(
+          client`update session_hand set waiting_since = (now() at time zone 'utc') - make_interval(hours => ${hours})
+            where session_id = ${session.sessionId}`,
+          isWaiting,
+        )
+      expect([yield* isWaiting, yield* waited(1), yield* waited(25)]).toEqual([false, true, false])
       // oxlint-disable-next-line ren/no-comments -- The device names the machine, not the chat's own copy of its id.
       yield* client`update session_hand set machine_id = null where session_id = ${session.sessionId}`
       expect(yield* status).toBe("offline")
