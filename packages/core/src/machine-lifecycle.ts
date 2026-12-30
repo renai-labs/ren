@@ -222,8 +222,7 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
 }
 
 export const isUnstarted = (row: Pick<Row<string>, "phase_since" | "last_active_at">) =>
-  !row.last_active_at ||
-  row.phase_since.getTime() - row.last_active_at.getTime() > Duration.toMillis(Duration.minutes(5))
+  !row.last_active_at || row.phase_since.getTime() - row.last_active_at.getTime() > unstartedAfterMs
 
 const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
   creating: "new",
@@ -293,6 +292,8 @@ const valuesOf = (before: Row<string>, state: MachineState.State, kind: Machine.
 })
 
 const stopTries = 5
+
+const unstartedAfterMs = Duration.toMillis(Duration.minutes(5))
 
 type StepError<E> =
   | E
@@ -412,8 +413,16 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         const state = stateOf(row, definition.kind, yield* definition.providerOf(row))
         const next = decide(state, Math.max(at, state.phaseSince + 1))
         decided.next = next
+        const isRetried = row.phase === "failed" && next.state.phase !== "failed"
         return {
-          values: next.state === state ? {} : { ...valuesOf(row, next.state, definition.kind), ...options.values },
+          values:
+            next.state === state
+              ? {}
+              : {
+                  ...valuesOf(row, next.state, definition.kind),
+                  ...(isRetried && { run_epoch: row.run_epoch + 1 }),
+                  ...options.values,
+                },
           chats: next.actions.filter(
             (action): action is ChatAction => action._tag === "NoteBusyChats" || action._tag === "InterruptChats",
           ),
@@ -864,6 +873,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     if (Option.isNone(current)) return false
     if (current.value.run_epoch !== epoch || isResting(current.value)) return true
     yield* step(current.value)
+    const next = yield* definition.find(id)
+    if (Option.exists(next, (row) => row.attempt === current.value.attempt && row.phase === current.value.phase))
+      yield* Effect.sleep(timing.poll)
     return false
   })
 
@@ -998,6 +1010,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return Option.getOrElse(problems, () => [`${noun} ${id} did not stop, because its machine kept changing`])
   })
 
+  const begin = Effect.fnUntraced(function* (row: R, at: Date) {
+    const isNew = row.phase === "creating" && isUnstarted(row)
+    const isAsleep = row.phase === "failed" || (row.phase === "ready" && !row.stopping)
+    if (isAsleep) yield* workArrived(row)
+    if (isNew || isAsleep) yield* update(row, { last_active_at: at, ...(isNew && { phase_since: at }) })
+    return yield* read(row.id)
+  })
+
   const use = Effect.fnUntraced(function* (
     row: R,
     target: Target,
@@ -1028,9 +1048,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         reason: row.failure ?? `The ${noun.toLowerCase()} failed`,
         retryAt: row.retry_at,
       } as const
-    if (row.phase === "failed" || (row.phase === "ready" && !row.stopping)) yield* workArrived(row)
-    yield* start(id)
-    return waitingFor(row, at)
+    const current = yield* begin(row, at)
+    yield* definition.start(current)
+    return waitingFor(current, at)
   })
 
   // oxlint-disable-next-line ren/no-comments -- An awake machine gets its owner's new host list at once, and the provider hears nothing while the list is the same. A paused one gets it at its wake.

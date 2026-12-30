@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { eq, inArray } from "drizzle-orm"
@@ -44,6 +44,8 @@ const pause = (binding: Schema.Json) =>
   )
 
 beforeAll(() => runs.setup())
+
+afterEach(() => runs.stopAll())
 
 afterAll(() => runs.dispose())
 

@@ -660,6 +660,7 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
       yield* Effect.forEach(due, (row) => machines.access(row.id), { concurrency: 8, discard: true })
     }).pipe(
+      Effect.catchCause((cause) => Effect.logError("The sweep of the brains failed", cause)),
       Effect.repeat(Schedule.spaced(Duration.divideUnsafe(pullWithin, 3))),
       Effect.delay(pullWithin),
       Effect.withErrorReporting,

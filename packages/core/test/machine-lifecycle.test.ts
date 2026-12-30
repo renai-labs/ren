@@ -711,6 +711,21 @@ describe("MachineLifecycle", () => {
     }),
   )
 
+  it.effect("the wait for an unused machine counts from the access that starts it", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      const id = memory.add()
+      memory.creating.held = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* TestClock.adjust(Duration.hours(3))
+      const at = new Date(yield* Clock.currentTimeMillis)
+      yield* memory.machines.access(id).pipe(Effect.forkChild)
+      yield* Deferred.await(memory.creating.held.entered)
+      yield* TestClock.adjust(Duration.seconds(5))
+      const waiting = yield* memory.machines.access(id)
+      expect(waiting).toEqual({ _tag: "Starting", phase: "creating", since: at })
+    }),
+  )
+
   it.effect("a stopped machine answers Stopped to an access and makes nothing; a retry starts it again", () =>
     Effect.gen(function* () {
       const memory = yield* kind

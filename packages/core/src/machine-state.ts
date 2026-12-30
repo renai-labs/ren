@@ -109,7 +109,8 @@ export const limitOf = (state: State): number | null => {
   if (state.life === "Connected") return null
   if (state.stopping && typeof state.stoppingSince === "number") return state.stoppingSince + limitsMs.stop
   if (state.phase === "replacing") return state.phaseSince
-  if (state.phase === "failed" || state.phase === "capacity") return state.retryAt
+  if (state.phase === "failed") return state.retryAt
+  if (state.phase === "capacity") return state.retryAt ?? state.phaseSince
   if (state.phase === "ready")
     return typeof state.unansweredSince === "number" ? state.unansweredSince + limitsMs.silent : null
   const limit = phaseLimit[state.phase]

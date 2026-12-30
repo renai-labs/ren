@@ -175,6 +175,8 @@ export const startingAfter = Duration.seconds(5)
 
 const sweepEvery = Duration.seconds(30)
 
+const refusedWithin = Duration.seconds(3)
+
 // oxlint-disable-next-line ren/no-comments -- How long a chat keeps its reservation on a hand machine after its last turn or file request.
 export const reservation = Duration.days(14)
 
@@ -246,6 +248,7 @@ export const layer = Layer.effect(
       )
     const lifetime = Duration.min(config.lifetime, longest)
     const database = yield* Database.Service
+    const scope = yield* Effect.scope
     const isSessionOf = (subject: Subject) =>
       and(
         eq(sessions.session_id, subject.sessionId),
@@ -716,6 +719,7 @@ export const layer = Layer.effect(
         discard: true,
       })
     }).pipe(
+      Effect.catchCause((cause) => Effect.logError("The sweep of the hands failed", cause)),
       Effect.repeat(Schedule.spaced(sweepEvery)),
       Effect.delay(sweepEvery),
       Effect.withErrorReporting,
@@ -859,9 +863,10 @@ export const layer = Layer.effect(
         }),
       ).pipe(
         Effect.provideService(HttpClient.HttpClient, http),
+        Effect.timeout(refusedWithin),
         Effect.catchCause((cause) =>
           Effect.logWarning(`Hand ${target.machineId} did not confirm its refusals`, cause).pipe(
-            Effect.andThen(hands.check(target.machineId)),
+            Effect.andThen(hands.check(target.machineId).pipe(Effect.withErrorReporting, Effect.forkIn(scope))),
             Effect.andThen(
               Effect.flatMap(DateTime.now, (since) =>
                 Effect.fail(new Starting({ message: "The device does not answer yet.", since })),
