@@ -1,4 +1,6 @@
+import type { SessionHand } from "@ren/schema/session-hand"
 import { afterAll, beforeAll, expect, test } from "bun:test"
+import { Equal } from "effect"
 import { Laptop } from "../lib/laptop.js"
 import { ProcessStack } from "../lib/process-stack.js"
 import { ModelProvider } from "../lib/provider/model.js"
@@ -134,7 +136,110 @@ test("a chat whose computer was away goes on by itself, one time", async () => {
   expect(lost.turn.calls).toHaveLength(3)
 }, 600_000)
 
-test.todo("the chat moves to the space's own machine with the work that is on no remote", () => {})
+// oxlint-disable-next-line ren/no-comments -- A repository as an agent leaves it: a commit, a change, a new file, and a file that git ignores.
+const leavesWork = async (chat: ProcessStack.Chat) => {
+  const git = "git -c user.name=Ada -c user.email=ada@example.com"
+  const turn = await chat.turn([
+    ModelProvider.tool("shell", {
+      command: `mkdir app && cd app && git init -q && echo .env > .gitignore && echo committed > a.txt && git add . && ${git} commit -qm "Only here" && echo changed >> a.txt && echo new > new.txt && echo secret > .env`,
+    }),
+    ModelProvider.text("done"),
+  ])
+  await turn.called(2, 120_000)
+  await chat.idle()
+}
+
+const readsWork = async (chat: ProcessStack.Chat) => {
+  const turn = await chat.turn([
+    ModelProvider.tool("shell", { command: "pwd; cd app && git log --format=%s && cat a.txt new.txt && ls -A" }),
+    ModelProvider.text("done"),
+  ])
+  const said = (await turn.called(2, 120_000)).toolResults
+  await chat.idle()
+  return said
+}
+
+const isOn = (chat: ProcessStack.Chat, hand: SessionHand.Choice) =>
+  Wait.until(`chat ${chat.id} to be on its new device`, 120_000, async () => {
+    const state = await chat.state()
+    if (state.failedMove) throw new Error(`The move ended at ${state.failedMove.step}: ${state.failedMove.reason}`)
+    return !state.move && Equal.equals(state.hand, hand) ? state : undefined
+  })
+
+const spaceDevice = { placement: "colocated" } as const
+
+test("a chat moves to the space's own machine with the work that is on no remote, and back", async () => {
+  const { stack, laptop } = await day.promise
+  const chat = await stack.chat({ hand: onLaptop(laptop) })
+  const folder = `${laptop.chats}/${chat.id}`
+  await leavesWork(chat)
+  const goes = async (hand: SessionHand.Choice) => {
+    const answer = await fetch(`${stack.url}/sessions/${chat.id}/hand`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...stack.login },
+      body: JSON.stringify({ hand }),
+    })
+    expect({ status: answer.status, body: await answer.text() }).toMatchObject({ status: 200 })
+    return isOn(chat, hand)
+  }
+  await goes(spaceDevice)
+  const there = await readsWork(chat)
+  expect(there).not.toContain(folder)
+  expect(there).toContain(`/${chat.id}\nOnly here\ncommitted\nchanged\nnew\n`)
+  expect(there).not.toContain(".env\n.git\n")
+  const [note] = await stack.sql<{ data: string }[]>`select data from opencode_message
+    where session_id = ${chat.id} and type = 'synthetic' and data like '%This chat now runs on%' and removed_at is null`
+  expect(note?.data).toContain("Your unpushed work moved with it.")
+  expect(await Bun.file(`${folder}/app/.env`).text()).toBe("secret\n")
+  await goes(onLaptop(laptop))
+  const back = await readsWork(chat)
+  expect(back).toContain(`${folder}\nOnly here\ncommitted\nchanged\nnew\n`)
+  const older = await Array.fromAsync(
+    new Bun.Glob(`${chat.id}.before-*/app/.env`).scan({ cwd: laptop.chats, dot: true }),
+  )
+  expect(older).toHaveLength(1)
+}, 600_000)
+
+test("an agent whose computer sleeps moves its chat with the last copy, goes on there, and stays when the computer is back", async () => {
+  const { stack, laptop } = await day.promise
+  const chat = await stack.chat({ hand: onLaptop(laptop) })
+  await leavesWork(chat)
+  await Wait.until("Ren to keep a copy of the work", 60_000, async () => {
+    const rows =
+      await stack.sql`select 1 from session_checkpoint where session_id = ${chat.id} and storage_key is not null`
+    return rows.length > 0 ? true : undefined
+  })
+  await Bun.write(`${laptop.chats}/${chat.id}/app/later.txt`, "after the copy")
+  const at = laptop.screen().length
+  using _line = { [Symbol.dispose]: () => stack.publicLink.refuse(false) }
+  stack.publicLink.refuse(true)
+  stack.publicLink.cut()
+  await laptop.sees("Connection lost", at)
+  await Wait.until("Ren to see that the computer sleeps", 120_000, async () =>
+    (await chat.state()).state.status === "offline" ? true : undefined,
+  )
+  const turn = await chat.turn([
+    ModelProvider.tool("execute", {
+      code: `return await tools.ren.move_chat({ device: "Space device", reason: "offline" })`,
+    }),
+    ModelProvider.text("I go on there."),
+  ])
+  await turn.called(2, 120_000)
+  await isOn(chat, spaceDevice)
+  const note = (await turn.called(3, 120_000)).prompt
+  expect(note).toContain("This chat now runs on")
+  expect(note).toContain(`what changed on ${laptop.name} after`)
+  await chat.idle()
+  stack.publicLink.refuse(false)
+  await laptop.sees("Connected", at)
+  await Wait.until("Ren to see the computer again", 60_000, async () =>
+    (await isOnline(stack, laptop)) ? true : undefined,
+  )
+  const there = await readsWork(chat)
+  expect(there).toContain("Only here\ncommitted\nchanged\nnew\n")
+  expect(there).not.toContain("later.txt")
+  expect((await chat.state()).hand).toEqual(spaceDevice)
+}, 600_000)
 
 test("after the person removes the computer its program ends, and Ren and the relay refuse every token of it", async () => {
   const { stack, laptop, chat } = await day.promise

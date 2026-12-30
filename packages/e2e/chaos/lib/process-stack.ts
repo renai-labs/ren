@@ -457,7 +457,8 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         }),
       access,
       live: async () => (await attempt(`the messages of chat ${id}`, 30_000, messages)).items.toReversed(),
-      state: () => decoded(SessionHand.Info, fetch(`${url}/sessions/${id}/state`, { headers: login })),
+      state: () =>
+        decoded(Schema.toCodecJson(SessionHand.Info), fetch(`${url}/sessions/${id}/state`, { headers: login })),
       saved: async () =>
         (
           await decoded(
