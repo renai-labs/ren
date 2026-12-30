@@ -834,7 +834,7 @@ export const layer = Layer.effect(
           refusals: sql`coalesce((select jsonb_agg(entry) from jsonb_array_elements(${table.refusals}) entry
             where entry ->> 'brain' <> ${refusal.brain} or (entry ->> 'before')::bigint > ${refusal.before}), '[]')`,
         })
-        .where(eq(table.id, machineId))
+        .where(and(eq(table.id, machineId), isHand))
         .pipe(Effect.orDie)
 
     // oxlint-disable-next-line ren/no-comments -- A retired brain can hold a token of this hand for some minutes more. The hand refuses it before Ren gives anyone a new token, so two generations never work there at once. An executor from before this call answers 401: it keeps the old brain until its token ends.
