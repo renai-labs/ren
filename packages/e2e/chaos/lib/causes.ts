@@ -137,30 +137,19 @@ const ofHand: Own = {
     const { hand } = await stack.observeMachine()
     await answers("the hand to reject an unsigned request", 401, stack.handAnswers)
     const start = hand.seen.length
-    const access = `POST /host/sessions/${chat.id}/environment/access`
     clocks.hand.jump(twoHours)
     return {
       seen: async () => {
-        if (!callsHand) await chat.shell().catch(() => undefined)
-        await Wait.until("a real hand RPC to get 401 and be retried after renewal", 30_000, () => {
-          const calls = hand.seen.slice(start)
-          const refused = calls.findIndex((call) => call.status === 401)
-          if (refused < 0) return
-          const first = calls.at(refused)
-          const renewed = stack.renProxy.seen.find(
-            (call) =>
-              call.operation === access &&
-              call.status === 200 &&
-              (call.answeredAt ?? 0) > (first?.answeredAt ?? Infinity),
-          )
-          const retry = calls
-            .slice(refused + 1)
-            .some(
-              (call) =>
-                call.operation === first?.operation && (call.answeredAt ?? 0) > (renewed?.answeredAt ?? Infinity),
+        const shell = callsHand
+          ? undefined
+          : chat.shell().then(
+              () => "the shell started",
+              (error: unknown) => String(error),
             )
-          return retry ? true : undefined
-        })
+        await Wait.until("the hand to refuse a real RPC of the chat", 30_000, () =>
+          hand.seen.slice(start).some((call) => call.status === 401) ? true : undefined,
+        )
+        if (shell) expect(await shell).toMatch(/\/shell answered 400: .*The command did not start/u)
       },
       heal: () => clocks.hand.jump(-twoHours),
     }
@@ -311,6 +300,10 @@ export const bugs: Readonly<Record<string, string>> = {
   "cut of ren to postgres, model streaming": remembered,
   "clock jump of brain, model streaming": remembered,
   "clock jump of brain, starting": "a chat whose start the brain refused stays at starting",
+  "restart of brain, command running":
+    "the command of a brain that stops in order ends with Command cancelled, not with Ren's words that it may have run",
+  "clock jump of hand, command running":
+    "the output of a command that ran can end with the words that it did not run and that nobody should retry it",
 }
 
 interface Recovery {

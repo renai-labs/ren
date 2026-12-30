@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { Clock } from "../lib/clock/clock.js"
+import { FaultRun } from "../lib/fault-run.js"
 import { FinalCheck } from "../lib/final-check.js"
 import { ProcessStack } from "../lib/process-stack.js"
 import { ModelProvider } from "../lib/provider/model.js"
@@ -8,7 +9,7 @@ import { Wait } from "../lib/wait.js"
 const clock = await Clock.make()
 
 const lanes: Array<ProcessStack.Instance> = []
-const interrupted = { marker: "", error: /Tool execution interrupted: shell/u }
+const interrupted = { marker: "", error: FaultRun.aborted }
 
 const laneAt = (index: number) => {
   const lane = lanes[index]
