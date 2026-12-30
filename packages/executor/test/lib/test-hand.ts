@@ -23,9 +23,9 @@ export const rooted = (root: string) =>
       const under = (path: string) => join(root, path)
       return Executor.Service.of({
         ...executor,
-        spawn: (brain, input) =>
+        spawn: (caller, input) =>
           executor.spawn(
-            brain,
+            caller,
             Struct.assign(input, {
               ...(input.directory && { directory: under(input.directory) }),
               ...(input.outputFile && { outputFile: under(input.outputFile) }),

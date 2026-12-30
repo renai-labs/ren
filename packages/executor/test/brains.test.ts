@@ -3,7 +3,7 @@ import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Duration, Effect, Exit, Fiber, Latch } from "effect"
 import { TestClock } from "effect/testing"
-import { mkdtemp } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Brains } from "../src/brains.js"
@@ -42,14 +42,21 @@ test("a refusal holds over a restart, and goes when every token that it refuses 
   )
 })
 
-test("a refusal that cannot be stored counts and fails, so Ren sends it again", async () => {
+test("a refusal that cannot be stored counts and fails, and the one that Ren sends again is stored", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "ren-brains-"))
+  const blocked = join(folder, "blocked")
+  await Bun.write(blocked, "")
+  const path = join(blocked, "brains.json")
   const brain = Brain.ID.create()
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* TestClock.setTime(now * 1000)
-      const brains = yield* Brains.make("/dev/null/brains.json")
+      const brains = yield* Brains.make(path)
       expect((yield* brains.refuse({ brain, before: now }).pipe(Effect.flip))._tag).toBe("FileSystemError")
       expect(yield* brains.accepts(claims(brain, now))).toBe(false)
+      yield* Effect.promise(() => rm(blocked))
+      yield* brains.refuse({ brain, before: now })
+      expect(yield* (yield* Brains.make(path)).accepts(claims(brain, now))).toBe(false)
     }).pipe(Effect.provide(TestClock.layer())),
   )
 })
@@ -62,12 +69,19 @@ test("a refusal stops the running calls of that brain only, and waits for a call
       const brains = yield* Brains.make(path)
       const isEnding = yield* Latch.make()
       const mayEnd = yield* Latch.make()
-      const waiting = yield* Effect.forkChild(brains.running(refused, Effect.never), { startImmediately: true })
+      const waiting = yield* Effect.forkChild(brains.running({ brain: refused, iat: now }, Effect.never), {
+        startImmediately: true,
+      })
       const ending = yield* Effect.forkChild(
-        brains.running(refused, Effect.uninterruptible(isEnding.open.pipe(Effect.andThen(mayEnd.await)))),
+        brains.running(
+          { brain: refused, iat: now },
+          Effect.uninterruptible(isEnding.open.pipe(Effect.andThen(mayEnd.await))),
+        ),
         { startImmediately: true },
       )
-      const other = yield* Effect.forkChild(brains.running(Brain.ID.create(), Effect.never), { startImmediately: true })
+      const other = yield* Effect.forkChild(brains.running({ brain: Brain.ID.create(), iat: now }, Effect.never), {
+        startImmediately: true,
+      })
       yield* isEnding.await
       const refusal = yield* Effect.forkChild(brains.refuse({ brain: refused, before: now }), {
         startImmediately: true,

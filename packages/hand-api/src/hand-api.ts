@@ -293,7 +293,10 @@ export class ProcessNotFoundError extends Schema.TaggedError<ProcessNotFoundErro
   override readonly [ErrorReporter.ignore] = true
 }
 
-export class Caller extends Context.Service<Caller, { readonly brain: Brain.ID }>()("@ren/hand-api/Caller") {}
+// oxlint-disable-next-line ren/no-comments -- `iat` is when Ren signed the token of the call. A refusal of the brain ends what its older tokens started, and spares the rest.
+export class Caller extends Context.Service<Caller, { readonly brain: Brain.ID; readonly iat: number }>()(
+  "@ren/hand-api/Caller",
+) {}
 
 export class Authentication extends RpcMiddleware.Service<
   Authentication,

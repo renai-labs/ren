@@ -34,7 +34,7 @@ export const make = Effect.fnUntraced(function* (path: string) {
       ),
     ),
   )
-  const calls = new Map<Brain.ID, Set<Fiber.Fiber<unknown, unknown>>>()
+  const calls = new Map<Brain.ID, Map<Fiber.Fiber<unknown, unknown>, number>>()
   const lock = yield* Semaphore.make(1)
   const nowSeconds = Effect.map(Clock.currentTimeMillis, (now) => Math.floor(now / 1000))
 
@@ -73,17 +73,17 @@ export const make = Effect.fnUntraced(function* (path: string) {
       }
       return true
     }),
-    // oxlint-disable-next-line ren/no-comments -- Runs a call of the brain so that a refusal can stop it.
-    running: <A, E, R>(brain: Brain.ID, call: Effect.Effect<A, E, R>) =>
+    // oxlint-disable-next-line ren/no-comments -- Runs a call of the brain so that a refusal of its token can stop it.
+    running: <A, E, R>(caller: HandApi.Caller["Service"], call: Effect.Effect<A, E, R>) =>
       Effect.withFiber<A, E, R>((fiber) => {
-        const running = calls.get(brain) ?? new Set()
-        calls.set(brain, running)
-        running.add(fiber)
+        const running = calls.get(caller.brain) ?? new Map<Fiber.Fiber<unknown, unknown>, number>()
+        calls.set(caller.brain, running)
+        running.set(fiber, caller.iat)
         return Effect.ensuring(
           call,
           Effect.sync(() => {
             running.delete(fiber)
-            if (running.size === 0) calls.delete(brain)
+            if (running.size === 0) calls.delete(caller.brain)
           }),
         )
       }),
@@ -95,7 +95,9 @@ export const make = Effect.fnUntraced(function* (path: string) {
         before: Math.max(entry?.before ?? 0, input.before),
         until: Math.max(entry?.until ?? 0, input.before + keptForSeconds),
       })
-      yield* Fiber.interruptAll([...(calls.get(input.brain) ?? [])])
+      yield* Fiber.interruptAll(
+        [...(calls.get(input.brain) ?? [])].flatMap(([fiber, iat]) => (iat <= input.before ? [fiber] : [])),
+      )
       yield* write
     }),
   }
