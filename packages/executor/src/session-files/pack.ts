@@ -87,27 +87,30 @@ export const make = (git: Git.Run, options: Survey.Options) => {
       { ...withIndex, variables: { ...withIndex.variables, GIT_AUTHOR_DATE: epoch, GIT_COMMITTER_DATE: epoch } },
     )).trim()
     const references = [...repository.references, { name: "refs/ren/index", object: staged }]
-    yield* References.write(
-      collected.directory,
-      [...new Set(references.map((reference) => reference.object))].map((object) => ({
-        object,
-        name: `refs/ren/${object}`,
-      })),
-    )
-    yield* git(["bundle", "create", "--quiet", "../commits.bundle", "--all", "--stdin"], {
-      ...collected,
-      input: repository.excluded.map((commit) => `^${commit}\n`).join(""),
-    })
-    yield* Archive.save(
-      join(directory, "changes.tar"),
-      Archive.encode(
-        Stream.fromIterable(repository.changes).pipe(
-          Stream.mapEffect((entry) => Archive.entriesOf("", entry, reading)),
-          Stream.flatMap(Stream.fromIterable),
+    // oxlint-disable-next-line ren/no-comments -- The work that reads every new commit and every changed file. A pack that sends nothing leaves it out.
+    const write = Effect.gen(function* () {
+      yield* References.write(
+        collected.directory,
+        [...new Set(references.map((reference) => reference.object))].map((object) => ({
+          object,
+          name: `refs/ren/${object}`,
+        })),
+      )
+      yield* git(["bundle", "create", "--quiet", "../commits.bundle", "--all", "--stdin"], {
+        ...collected,
+        input: repository.excluded.map((commit) => `^${commit}\n`).join(""),
+      })
+      yield* Archive.save(
+        join(directory, "changes.tar"),
+        Archive.encode(
+          Stream.fromIterable(repository.changes).pipe(
+            Stream.mapEffect((entry) => Archive.entriesOf("", entry, reading)),
+            Stream.flatMap(Stream.fromIterable),
+          ),
         ),
-      ),
-    )
-    return references
+      )
+    })
+    return { references, write }
   })
 
   // oxlint-disable-next-line ren/no-comments -- One archive of the folder as a survey saw it, and what did not stand still meanwhile.
@@ -131,9 +134,10 @@ export const make = (git: Git.Run, options: Survey.Options) => {
     }
     yield* Failure.attempt(() => mkdir(reading.copies, { recursive: true }))
     const directoryOf = (index: number) => join(outgoing, String(index))
-    const references = yield* Effect.forEach(found.repositories, (repository, index) =>
+    const collected = yield* Effect.forEach(found.repositories, (repository, index) =>
       collect(repository, directoryOf(index), reading),
     )
+    const references = collected.map((each) => each.references)
     const repositories = found.repositories.map((repository) => repository.identity)
     const versionOf = (entry: Survey.Found["files"][number]) => [
       entry.path,
@@ -169,6 +173,7 @@ export const make = (git: Git.Run, options: Survey.Options) => {
     if (input.unless === fingerprint) return { packed }
 
     const known = yield* survey.withHidden(folder, found)
+    yield* Effect.forEach(collected, (each) => each.write, { discard: true })
     const archive = join(outgoing, "pack.tar.gz")
     const manifest = Schema.encodeSync(Schema.fromJsonString(SessionFiles.PackFormat))({
       format: SessionFiles.packFormat,
