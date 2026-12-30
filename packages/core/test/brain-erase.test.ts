@@ -77,6 +77,20 @@ describe("BrainErase", () => {
     }),
   )
 
+  it.live("the brains of a deleted space are erased, and those of another space stay", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const brainId = Brain.ofSession(yield* Seed.session(owner))
+      yield* Seed.session(yield* Seed.owner())
+      yield* database.db.delete(Database.Schema.space).where(eq(Database.Schema.space.id, owner.spaceId))
+      const { objects, erased } = yield* platform
+      yield* objects.sweep
+      expect(erased).toEqual([{ brainId, nextGeneration: 2 }])
+      expect(yield* left).toEqual([])
+    }),
+  )
+
   it.effect(
     "a platform that does not answer for a day is asked again until it erased the brain, and the log says so",
     () =>
@@ -90,7 +104,7 @@ describe("BrainErase", () => {
         const logged: Array<string> = []
         const look = objects.sweep.pipe(Effect.andThen(TestClock.adjust("5 minutes")))
         yield* look.pipe(
-          Effect.repeat({ times: 24 * 60 + 60 }),
+          Effect.repeat({ times: 25 * 12 }),
           Effect.provide(
             Logger.layer([Logger.make((entry) => void logged.push(`${entry.logLevel} ${String(entry.message)}`))]),
           ),
