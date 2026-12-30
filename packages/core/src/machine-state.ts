@@ -188,6 +188,8 @@ export const release = (state: State, event: { readonly generation: number; read
         }),
         actions: [
           { _tag: "RetireLogin", generation: state.generation },
+          // oxlint-disable-next-line ren/no-comments -- An archived chat must not continue by itself, or it would start its brain again.
+          { _tag: "InterruptChats", outcome: "shutdown" },
           { _tag: "Destroy", generation: state.generation },
         ],
       }
