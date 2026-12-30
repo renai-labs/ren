@@ -4,6 +4,7 @@ import { Clock, Context, DateTime, Deferred, Duration, Effect, Layer, Option, Re
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { RpcClient, RpcClientError, RpcGroup, RpcMiddleware, RpcSerialization } from "effect/rpc"
 import { HandApi } from "./hand-api.js"
+import { RelayFrames } from "./relay-frames.js"
 
 export const path = "/v1/rpc"
 
@@ -38,6 +39,31 @@ const unauthorizedResponse = (error: unknown) =>
 
 export const isNoAnswer = (error: unknown) =>
   error instanceof RpcClientError.RpcClientError && !unauthorizedResponse(error)
+
+// oxlint-disable-next-line ren/no-comments -- What the relay of a device said when it did not bring an answer. `wasSent` tells whether the call may have run.
+export const refusalOf = (error: unknown) =>
+  error instanceof RpcClientError.RpcClientError &&
+  error.reason._tag === "HttpError" &&
+  error.reason.cause instanceof HttpClientError.StatusCodeError &&
+  Schema.is(RelayFrames.Refusal)(error.reason.cause.cause)
+    ? error.reason.cause.cause
+    : undefined
+
+const withRefusal = (response: HttpClientResponse.HttpClientResponse) =>
+  HttpClientResponse.filterStatusOk(response).pipe(
+    Effect.catch((error) =>
+      HttpClientResponse.schemaBodyJson(RelayFrames.Refusal)(response).pipe(
+        Effect.catch(() => Effect.fail(error)),
+        Effect.flatMap((cause) =>
+          Effect.fail(
+            new HttpClientError.HttpClientError({
+              reason: new HttpClientError.StatusCodeError({ request: response.request, response, cause }),
+            }),
+          ),
+        ),
+      ),
+    ),
+  )
 
 export type Client = RpcClient.RpcClient<RpcGroup.Rpcs<typeof HandApi.Rpcs>, RpcClientError.RpcClientError>
 
@@ -139,7 +165,7 @@ const layer = (options: Options) => {
             HttpClient.mapRequestEffect((request) =>
               Effect.map(Bearer, (token) => HttpClientRequest.bearerToken(request, token)),
             ),
-            HttpClient.filterStatusOk,
+            HttpClient.transformResponse(Effect.flatMap(withRefusal)),
           ),
         ),
       ),
