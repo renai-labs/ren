@@ -2,12 +2,15 @@ import { Database } from "bun:sqlite"
 import { expect } from "bun:test"
 import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
+import { SqliteReader } from "@ren/opencode-transcript/sqlite-reader"
 import { Session } from "@ren/schema/session"
 import { Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { RenAddress } from "../src/ren-address.js"
+import { Sync } from "../src/sync.js"
 import { BrainTest } from "./lib/brain.js"
 import { Shared } from "./lib/shared.js"
 import { StubModel } from "./lib/stub-model.js"
@@ -123,6 +126,120 @@ it.effect(
       yield* continued(script.marker)
       yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
       expect((yield* kinds(restarted, chat.sessionID)).at(-1)).toBe("idle:succeeded")
+    }),
+  limit,
+)
+
+it.effect(
+  "a stop interrupted between creation and enqueue restores the original input once after restart",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "ren-initial-"))),
+        (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+      )
+      const database = join(folder, "opencode.db")
+      const stored = new Map<string, string>()
+      const id = Session.ID.create()
+      const sessionID = SessionID.make(id)
+      const messageId = Session.MessageID.create()
+      const script = Shared.stub().script()
+      const start = {
+        sessionId: id,
+        harness: "opencode" as const,
+        interactive: true,
+        title: "Original",
+        initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
+      }
+      const ren = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: (request) => {
+              const path = new URL(request.url).pathname
+              if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
+              if (path !== "/host/sync/restore") return new Response(null, { status: 404 })
+              return Response.json({
+                chats: [
+                  {
+                    id,
+                    harness: "opencode",
+                    harnessVersion: null,
+                    parentId: null,
+                    revertMessageId: null,
+                    session: null,
+                    start,
+                    inbox: [],
+                  },
+                ],
+              })
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      )
+      const open = BrainTest.make({
+        database,
+        directory: folder,
+        id,
+        stored,
+        sync: Sync.layer(SqliteReader.make(database), ren.url.origin).pipe(
+          Layer.provide(RenAddress.layerFixed(ren.url.origin)),
+        ),
+      })
+      const copies = Effect.fnUntraced(function* (brain: BrainTest.Service["Service"]) {
+        const inbox = yield* brain.opencode.session.inbox.list({ sessionID })
+        const history = (yield* brain.opencode.message.list({ sessionID })).data
+        return {
+          inbox: inbox.map((message) => String(message.id)).filter((each) => each === messageId),
+          history: history.map((message) => String(message.id)).filter((each) => each === messageId),
+        }
+      })
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* open
+          const connected = yield* Deferred.make<void>()
+          const created = yield* first.opencode.event.subscribe().pipe(
+            Stream.tap((event) =>
+              event.type === "server.connected" ? Deferred.succeed(connected, undefined) : Effect.void,
+            ),
+            Stream.filter((event) => event.type === "session.created" && event.data.sessionID === sessionID),
+            Stream.runHead,
+            Effect.forkChild,
+          )
+          yield* Deferred.await(connected)
+          yield* first.fence.dispatch(
+            Effect.gen(function* () {
+              const stop = yield* Effect.forkChild(
+                first.chat.session["session.interrupt"]({ params: { sessionID: id }, query: {} }).pipe(Effect.result),
+              )
+              yield* Fiber.join(created)
+              expect(yield* copies(first)).toEqual({ inbox: [], history: [] })
+              yield* TestClock.adjust("30 seconds")
+              expect(yield* Fiber.join(stop)).toMatchObject({ _tag: "Failure", failure: { _tag: "UnavailableError" } })
+            }),
+          )
+          expect(yield* copies(first)).toEqual({ inbox: [], history: [] })
+          expect(stored.get("ren:restoring")).toContain(id)
+          yield* first.opencode.session.update({ sessionID, title: "Local title" })
+        }),
+      )
+      const restarted = yield* open
+      const read = restarted.chat.session["session.get"]({ params: { sessionID: id } })
+      yield* read
+      expect(yield* copies(restarted)).toEqual({ inbox: [messageId], history: [] })
+      expect(stored.get("ren:restoring")).not.toContain(id)
+      expect((yield* read).title).toBe("Local title")
+      yield* restarted.transcript.start(start, {})
+      expect(yield* copies(restarted)).toEqual({ inbox: [messageId], history: [] })
+      expect(script.calls).toHaveLength(0)
+      const next = Shared.stub().script()
+      yield* restarted.driver.prompt(id, next.marker)
+      yield* restarted.driver.wait(id)
+      yield* restarted.transcript.start(start, {})
+      expect(yield* copies(restarted)).toEqual({ inbox: [], history: [messageId] })
+      expect((yield* read).title).toBe("Local title")
     }),
   limit,
 )
