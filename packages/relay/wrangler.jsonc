@@ -6,5 +6,7 @@
   "durable_objects": {
     "bindings": [{ "name": "RELAY_OBJECT", "class_name": "RelayObject" }],
   },
+  // The relay's own logs only. The log of a request would have its headers, and tokens travel there.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayObject"] }],
 }

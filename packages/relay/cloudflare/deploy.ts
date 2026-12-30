@@ -1,0 +1,17 @@
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { RelayDeploy } from "./relay-deploy.js"
+
+const settings = RelayDeploy.settings(process.env)
+const out = await mkdtemp(join(tmpdir(), "ren-relay-worker-"))
+const built = await RelayDeploy.build(out, settings.variables)
+const outcome = await RelayDeploy.publish(built)
+await rm(out, { recursive: true, force: true })
+process.stdout.write(
+  outcome === "deployed"
+    ? `Deployed version ${built.version} of the relay\n`
+    : `The relay already runs version ${built.version}, so no computer loses its connection\n`,
+)
+if (!(await RelayDeploy.refusesStrangers(settings.url)))
+  throw new Error("No relay answers at DEVICE_RELAY_URL. Is it the address of this worker?")

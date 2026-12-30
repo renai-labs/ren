@@ -47,7 +47,13 @@
       "ignoreBinaries": ["rclone", "fusermount3"]
     },
     "packages/relay": {
-      "entry": ["src/worker.ts", "test/**/*.test.ts", "test/lib/worker.ts", "test/lib/wrangler-host.ts"],
+      "entry": [
+        "src/worker.ts",
+        "cloudflare/deploy.ts",
+        "test/**/*.test.ts",
+        "test/lib/worker.ts",
+        "test/lib/wrangler-host.ts"
+      ],
       "ignoreDependencies": ["cloudflare"]
     },
     "packages/db": {
