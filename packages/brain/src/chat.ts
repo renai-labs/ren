@@ -42,6 +42,8 @@ const userNameHeader = "ren-user-name"
 
 const memberHeader = "ren-user-member"
 
+const agentHeader = "ren-user-agent"
+
 const sessionHeader = "ren-session"
 
 const expiresHeader = "ren-token-expires"
@@ -52,6 +54,7 @@ export const setMember = (
     readonly sub?: string
     readonly member?: string
     readonly name?: string
+    readonly byAgent?: boolean
     readonly sid?: string
     readonly exp?: number
   },
@@ -59,6 +62,7 @@ export const setMember = (
   headers.delete(userHeader)
   headers.delete(userNameHeader)
   headers.delete(memberHeader)
+  headers.delete(agentHeader)
   headers.delete(sessionHeader)
   headers.delete(expiresHeader)
   if (member.sid) headers.set(sessionHeader, member.sid)
@@ -66,6 +70,7 @@ export const setMember = (
   if (!member.sub) return
   headers.set(userHeader, member.sub)
   if (member.member) headers.set(memberHeader, member.member)
+  if (member.byAgent) headers.set(agentHeader, "true")
   if (member.name) headers.set(userNameHeader, Base64Url.encode(member.name))
 }
 
@@ -222,7 +227,12 @@ const sender = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
       Option.filter((decoded) => decoded.trim().length > 0),
     )
     const memberId = request.headers[memberHeader]
-    return { userId, ...(memberId && { memberId }), ...(Option.isSome(name) && { name: name.value }) }
+    return {
+      userId,
+      ...(memberId && { memberId }),
+      ...(Option.isSome(name) && { name: name.value }),
+      ...(request.headers[agentHeader] && { byAgent: true }),
+    }
   }),
 )
 

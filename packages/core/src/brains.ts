@@ -98,6 +98,13 @@ export interface Placement {
   readonly brainId: Brain.ID
 }
 
+interface Member {
+  readonly userId: Auth.UserID
+  readonly memberId: typeof Auth.MemberID.Type
+  readonly name?: string
+  readonly byAgent?: true
+}
+
 export interface Interface {
   readonly start: (input: Session.StartInput, placement: Placement) => Effect.Effect<void, BrainRejectedError>
   readonly onStartRejected: (listener: (sessionId: Session.ID) => Effect.Effect<void>) => Effect.Effect<void>
@@ -107,7 +114,7 @@ export interface Interface {
   ) => Effect.Effect<Session.Accepted, BrainHost.BrainUnavailable | BrainRejectedError | SessionNotStartedError>
   readonly access: (
     sessionId: Session.ID,
-    member: { readonly userId: Auth.UserID; readonly memberId: typeof Auth.MemberID.Type; readonly name?: string },
+    member: Member,
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<Session.ClientAccess>
   readonly prepare: (spaceId: Space.ID) => Effect.Effect<void>
@@ -648,7 +655,7 @@ export const layer = Layer.effect(
       send,
       access: Effect.fn("Brains.access")(function* (
         sessionId: Session.ID,
-        member: { readonly userId: Auth.UserID; readonly memberId: typeof Auth.MemberID.Type; readonly name?: string },
+        member: Member,
         options: { readonly unreachable?: boolean } = {},
       ) {
         yield* Effect.annotateCurrentSpan("ren.session.id", sessionId)
@@ -678,6 +685,7 @@ export const layer = Layer.effect(
           sub: member.userId,
           member: member.memberId,
           ...(member.name && { name: member.name }),
+          ...(member.byAgent && { byAgent: member.byAgent }),
         })
         return {
           status: "ready",

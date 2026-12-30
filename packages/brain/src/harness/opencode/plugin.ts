@@ -30,8 +30,10 @@ import {
   Clock,
   DateTime,
   Deferred,
+  Duration,
   Effect,
   Equal,
+  FiberHandle,
   Option,
   Predicate,
   Record,
@@ -47,6 +49,7 @@ import { ModelCredentials } from "./model-credentials.js"
 import { ModelProviders } from "./model-providers.js"
 import { OpenCodeModelTools } from "./model-tools.js"
 import { OpenCodeActivity } from "./activity.js"
+import { OpenCodeDeviceTools } from "./device-tools.js"
 import { OpenCodeFeedback } from "./feedback.js"
 import { basename, resolve } from "node:path"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
@@ -93,6 +96,8 @@ export class ManagedKeyError extends Schema.TaggedError<ManagedKeyError>()("Mana
 }) {}
 
 const never = Number.MAX_SAFE_INTEGER
+
+const checkpointEvery = Duration.minutes(5)
 
 const memoryText = (tag: string, root: Memory.Root | null, attributes = "") =>
   [`<${tag}${attributes}${root?.truncated ? ' truncated="true"' : ""}>`, root?.content ?? "", `</${tag}>`].join("\n")
@@ -391,6 +396,7 @@ export const make = (
     readonly lastUserMessage: (
       sessionId: string,
     ) => Effect.Effect<{ readonly id: string; readonly speaker: OpenCodeChat.Speaker | undefined } | undefined>
+    readonly isStartedByNotice: (sessionId: string) => Effect.Effect<boolean>
   },
 ) =>
   Plugin.define({
@@ -442,7 +448,29 @@ export const make = (
         if (Option.isSome(connections) && workspaceID) {
           const own = RenWorkspaceDriver.sessionIdOf(workspaceID)
           turns.ended.push((sessionID) =>
-            Session.ID.make(sessionID) === own ? connections.value.release(own) : Effect.void,
+            Session.ID.make(sessionID) === own
+              ? connections.value.checkpoint(own).pipe(Effect.andThen(connections.value.release(own)))
+              : Effect.void,
+          )
+          // oxlint-disable-next-line ren/no-comments -- The timer runs only during a turn, so it keeps no idle brain awake.
+          const copies = yield* FiberHandle.make()
+          yield* context.session.hook("prompt", (event) =>
+            Session.ID.make(event.sessionID) === own
+              ? FiberHandle.run(
+                  copies,
+                  connections.value
+                    .checkpoint(own)
+                    .pipe(
+                      Effect.delay(checkpointEvery),
+                      Effect.repeat({ while: () => turns.running.has(event.sessionID) }),
+                      Effect.withErrorReporting,
+                    ),
+                  { onlyIfMissing: true },
+                ).pipe(Effect.asVoid)
+              : Effect.void,
+          )
+          turns.ended.push((sessionID) =>
+            Session.ID.make(sessionID) === own ? FiberHandle.clear(copies) : Effect.void,
           )
         }
         // oxlint-disable-next-line ren/no-comments -- Claude models act on an instruction in the first message instead of titling it; as data in a tag they title it.
@@ -863,6 +891,15 @@ export const make = (
           }
           OpenCodeModelTools.register(editor, modelTools)
         })
+        yield* tool.transform((editor) =>
+          OpenCodeDeviceTools.register(editor, {
+            ren: Option.filter(ren, () => isSession && Boolean(workspaceID)),
+            sessionId,
+            canMove: Option.exists(Ref.getUnsafe(installed), (chat) => chat.resolved.canMove === true),
+            lastUserMessage: modelRequest.lastUserMessage,
+            isStartedByNotice: modelRequest.isStartedByNotice,
+          }),
+        )
         yield* tool.transform(OpenCodeActivity.register)
         yield* context.session.hook("context", (event) =>
           Effect.sync(() => {

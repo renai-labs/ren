@@ -137,6 +137,27 @@ export const layer = Layer.effect(
           }),
         )
       }),
+      startCheckpoint: Effect.fn("RenClient.startCheckpoint")(function* (sessionId, machineId) {
+        const presented = yield* withBrainToken
+        return yield* ren.checkpoints["checkpoints.start"]({
+          params: { id: sessionId },
+          query: { ...(machineId && { machineId }) },
+        }).pipe(
+          CurrentToken.withToken(presented.token),
+          Effect.timeout(CurrentToken.renAnswersWithin),
+          Effect.asSome,
+          Effect.catchTags({ ...presented.errors, LinkRefusedError: () => Effect.succeedNone }),
+        )
+      }),
+      finishCheckpoint: Effect.fn("RenClient.finishCheckpoint")(function* (sessionId, payload) {
+        const presented = yield* withBrainToken
+        yield* ren.checkpoints["checkpoints.finish"]({ params: { id: sessionId }, payload }).pipe(
+          CurrentToken.withToken(presented.token),
+          Effect.timeout(CurrentToken.renAnswersWithin),
+          Effect.retry({ times: 1, while: isLost }),
+          Effect.catchTags(presented.errors),
+        )
+      }),
       renew: Effect.fn("RenClient.renew")(function* (sessionId) {
         const presented = yield* withBrainToken
         const params = { id: sessionId }

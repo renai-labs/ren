@@ -56,6 +56,8 @@ export const start = Effect.fnUntraced(function* (
   const http = FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch)(watchedFetch(requests))))
   const access = Layer.succeed(HandAccess.Service)({
     renew: () => Effect.void,
+    startCheckpoint: () => Effect.succeedNone,
+    finishCheckpoint: () => Effect.void,
     open: () =>
       Effect.map(TestRen.handToken(computer, brain, claims), (token) => ({
         directory,

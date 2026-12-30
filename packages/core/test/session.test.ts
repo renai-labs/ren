@@ -285,6 +285,32 @@ describe("Session", () => {
     }),
   )
 
+  it.live("the first message of a chat that an agent makes says so, and a person's does not", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const sessions = yield* Session.Service
+      const owner = yield* Seed.owner()
+      const person = { organizationId: owner.organizationId, userId: owner.createdBy, roles: ["owner"] }
+      const agent = {
+        agentId: yield* Seed.agent(owner, "helper", { isSubagent: false }),
+        sessionId: Session.ID.create(),
+        spaceId: owner.spaceId,
+        fence: null,
+      }
+      const markOf = Effect.fnUntraced(function* (actor: Actor.Info) {
+        const id = Session.ID.create()
+        yield* sessions.create(actor, {
+          id,
+          spaceId: owner.spaceId,
+          message: { id: SessionMessage.ID.create(), text: "Move this to the laptop" },
+        })
+        return (yield* sql`select start_input #> '{initialMessage,sender,byAgent}' as mark
+          from agent_session where id = ${id}`).at(0)?.mark
+      })
+      expect([yield* markOf({ ...person, agent }), yield* markOf(person)]).toEqual([true, null])
+    }),
+  )
+
   it.live("a chat started with an agent of its space runs that agent, and an agent of another space is not found", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

@@ -93,6 +93,7 @@ export const check = Effect.fn("Entry.check")(function* (
           exp: claims.exp,
           ...(claims.member && { member: claims.member }),
           ...(claims.name && { name: claims.name }),
+          ...(claims.byAgent && { byAgent: true }),
         }
       : {},
   )

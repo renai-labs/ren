@@ -31,6 +31,8 @@ export const brainTools = [
   "artifact_read",
   "artifact_delete",
   "artifact_status",
+  "list_devices",
+  "move_chat",
 ] as const
 
 export type BrainTool = (typeof brainTools)[number]

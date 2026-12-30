@@ -13,12 +13,21 @@ import {
   legacyHandError,
   ForbiddenError,
   GenerationRetiredError,
+  LinkRefusedError,
+  MoveRefusedError,
   ModelsUnavailableError,
   StaleUploadError,
   UnauthorizedError,
 } from "@ren/brain-api/errors"
 import { FilesApi } from "@ren/brain-api/files-api"
-import { CallingBrain, BrainAuthentication, type PullChat, type PullRequest, RenApi } from "@ren/brain-api/ren-api"
+import {
+  type AgentMove,
+  CallingBrain,
+  BrainAuthentication,
+  type PullChat,
+  type PullRequest,
+  RenApi,
+} from "@ren/brain-api/ren-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
@@ -26,6 +35,7 @@ import type { Hand } from "@ren/schema/hand"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import { Models } from "@ren/schema/models"
 import type { Session } from "@ren/schema/session"
+import type { SessionHand } from "@ren/schema/session-hand"
 import type { SessionSettings } from "@ren/schema/session/settings"
 import type { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
@@ -142,6 +152,7 @@ export const start = (
   const calls: Array<Call> = []
   const pulls: Array<PullRequest> = []
   const held: Array<() => void> = []
+  const moves: Array<AgentMove> = []
   const state = {
     origin: "",
     loseDeployAnswer: false,
@@ -159,6 +170,7 @@ export const start = (
     revoked: new Set<string>(),
     deleted: new Set<Session.ID>(),
     issued: 0,
+    offers: [] as SessionHand.Offers,
   }
   const modelsOf = (brainId: Brain.ID) => state.models.get(brainId) ?? state.models.get("all")
   const renewed = Effect.fnUntraced(function* (brainId: Brain.ID) {
@@ -315,7 +327,25 @@ export const start = (
           .handle("hands.access", (request) => access(request.params.id))
           .handle("hands.renew", (request) => renew(request.params.id))
           .handle("environments.access", (request) => access(request.params.id).pipe(Effect.mapError(legacyHandError)))
-          .handle("environments.release", (request) => renew(request.params.id)),
+          .handle("environments.release", (request) => renew(request.params.id))
+          .handle("hands.offers", () => Effect.succeed(state.offers))
+          .handle("hands.move", (request) =>
+            Effect.suspend(() => {
+              moves.push(request.payload)
+              return Effect.fail(
+                new MoveRefusedError({ message: "Moves by agents are off for Mac mini.", reason: "agentMovesOff" }),
+              )
+            }),
+          ),
+      ),
+    ),
+    HttpApiBuilder.group(RenApi, "checkpoints", (group) =>
+      Effect.succeed(
+        group
+          .handle("checkpoints.start", () =>
+            Effect.fail(new LinkRefusedError({ message: "This Ren keeps no copies", reason: "notAllowed" })),
+          )
+          .handle("checkpoints.finish", () => Effect.void),
       ),
     ),
     HttpApiBuilder.group(RenApi, "files", (group) =>
@@ -540,6 +570,10 @@ export const start = (
     calls,
     handRequests,
     pulls,
+    moves,
+    offers: (offers: SessionHand.Offers) => {
+      state.offers = offers
+    },
     synced: (sessionId: Session.ID) => synced.sessions.get(sessionId),
     answer: (sessionId: Session.ID, answer: () => Answer | Promise<Answer>) => {
       answers.set(sessionId, answer)

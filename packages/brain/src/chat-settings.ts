@@ -88,6 +88,7 @@ export const layer = Layer.effect(
               hasHand: ChatHand.of(chat).hasTools,
               hand: chat.hand,
               deviceDrives: chat.deviceDrives,
+              canMove: chat.canMove,
             },
             lookup,
           ),

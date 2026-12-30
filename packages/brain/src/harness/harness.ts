@@ -76,6 +76,7 @@ interface Prompt extends Submission {
 export interface Sender extends SessionMessage.Sender {
   readonly memberId?: string
   readonly name?: string
+  readonly byAgent?: boolean
 }
 
 interface Command extends Submission {
