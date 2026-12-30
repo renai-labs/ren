@@ -172,6 +172,44 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
   )
 
   it(
+    "carries a copy of files that takes longer than a call may take to begin its answer",
+    Effect.gen(function* () {
+      const { host, computer, advance } = yield* newComputer
+      const laptop = yield* laptopOnline(computer)
+      const { client } = yield* brainOn(host, computer)
+      const uploading = yield* Deferred.make<void>()
+      const stored = Promise.withResolvers<Response>()
+      const storage = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            port: 0,
+            hostname: "127.0.0.1",
+            idleTimeout: 0,
+            fetch: async (request) => {
+              await request.arrayBuffer()
+              Effect.runSync(Deferred.succeed(uploading, undefined))
+              return stored.promise
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      )
+      const folder = join(laptop.root, "chat")
+      yield* client["files.write"]({ path: join(folder, "work.txt"), bytes: new TextEncoder().encode("unpushed") })
+      const packing = yield* client["sessionFiles.pack"]({
+        folder,
+        link: { url: storage.url.href },
+        maxBytes: 1_000_000,
+        withinMs: 300_000,
+      }).pipe(Effect.forkScoped)
+      yield* Deferred.await(uploading)
+      yield* advance(RelayFrames.limits.headersWithinMs + 1000)
+      stored.resolve(new Response())
+      expect((yield* Fiber.join(packing)).repositories).toEqual([])
+    }),
+  )
+
+  it(
     "takes only a hand token for this machine and its generation",
     Effect.gen(function* () {
       const { host, computer } = yield* newComputer
