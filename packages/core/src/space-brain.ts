@@ -14,6 +14,7 @@ import { BrainHost } from "./brain-host.js"
 import { Brains } from "./brains.js"
 import { DurableRunner } from "./durable-runner.js"
 import { HandChoices } from "./hand-choices.js"
+import { MachineRows } from "./machine-rows.js"
 import { Machines } from "./machines.js"
 import { SessionNotes } from "./session-notes.js"
 import { SpaceCompute } from "./space-compute.js"
@@ -228,10 +229,7 @@ export const layer = Layer.effect(
         }),
         { discard: true },
       )
-      yield* transaction
-        .update(machines)
-        .set({ provider: to.provider })
-        .where(and(eq(machines.kind, "brain"), eq(machines.space_id, to.space.id)))
+      yield* transaction.update(machines).set({ provider: to.provider }).where(MachineRows.isOf("brain", owner))
       yield* transaction
         .update(chats)
         .set({

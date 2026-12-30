@@ -46,6 +46,7 @@ import { App } from "../src/app.js"
 import { Billing } from "../src/billing.js"
 import { BrainClient } from "../src/brain-client.js"
 import { BrainHost } from "../src/brain-host.js"
+import { BrainRegistry } from "../src/brain-registry.js"
 import { Brains } from "../src/brains.js"
 import { CredentialCallers } from "../src/credential-callers.js"
 import { CredentialEnv } from "../src/credential-env.js"
@@ -1101,6 +1102,113 @@ describe("BrainHost on Cloudflare", () => {
         .from(Database.Schema.session_note)
         .where(eq(Database.Schema.session_note.session_id, subject.sessionId))
       expect(notes).toMatchObject([{ note: { type: "messagesLost" }, continues: false }])
+    }),
+  )
+
+  for (const reason of ["shutdown", "move"] as const)
+    it.live(`a ${reason} whose brain is deleted meanwhile changes nothing in another space that got its ID`, () =>
+      Effect.gen(function* () {
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const context = yield* Effect.context<Database.Service | SqlClient.SqlClient>()
+        const machines = Database.Schema.machine
+        const turns = Database.Schema.opencode_session
+        const brainId = Brain.ofSession(subject.sessionId)
+        const next = yield* Seed.owner()
+        // oxlint-disable-next-line ren/no-comments -- While Ren waits for the answer, the organization goes, and another space makes the same chat. Its turn runs.
+        const reuse = Effect.gen(function* () {
+          yield* database.db
+            .delete(Database.Schema.organization)
+            .where(eq(Database.Schema.organization.id, subject.owner.organizationId))
+          yield* Seed.session(next, { sessionId: subject.sessionId })
+          yield* SyncFixture.pass(
+            { ...SyncFixture.caller(next.organizationId, subject.sessionId), spaceId: next.spaceId },
+            SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
+            1,
+            [],
+          ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
+        })
+        const brain = yield* serve(async (request) => {
+          if (new URL(request.url).pathname !== "/ren/stop") return new Response(null, { status: 500 })
+          await Effect.runPromise(reuse.pipe(Effect.scoped, Effect.provide(context)))
+          return Response.json({ drained: true, interrupted: [subject.sessionId] })
+        })
+        const problems = yield* BrainHost.Service.use((host) => host.stop(brainId, reason)).pipe(
+          Effect.provide(cloudflareBrain(brain.url.origin)),
+        )
+        const machine = (yield* database.db
+          .select({ space: machines.space_id, generation: machines.generation, phase: machines.phase })
+          .from(machines)
+          .where(eq(machines.id, Machine.ofBrain(brainId)))).at(0)
+        const turn = (yield* database.db
+          .select({ busy: turns.time_suspended })
+          .from(turns)
+          .where(eq(turns.session_id, subject.sessionId))).at(0)
+        expect(machine).toEqual({ space: next.spaceId, generation: 1, phase: "creating" })
+        expect(turn?.busy).not.toBeNull()
+        expect(yield* database.db.select().from(Database.Schema.session_note)).toEqual([])
+        expect(yield* database.db.select().from(Database.Schema.brain_erase)).toMatchObject([
+          { brain_id: brainId, organization_id: subject.owner.organizationId, next_generation: 2 },
+        ])
+        expect(problems).toEqual([])
+      }),
+    )
+
+  it.live("a chat with the ID of a deleted one starts at the generation that its erase waits for", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const machines = Database.Schema.machine
+      yield* Seed.updateMachine(Brain.ofSession(subject.sessionId), { generation: 3 })
+      yield* database.db
+        .delete(Database.Schema.organization)
+        .where(eq(Database.Schema.organization.id, subject.owner.organizationId))
+      const next = yield* Seed.owner()
+      yield* Effect.gen(function* () {
+        const registry = yield* BrainRegistry.Service
+        const placed = (sessionId: Session.ID) =>
+          database
+            .transaction((transaction) => registry.assign(transaction, { ...next, sessionId }))
+            .pipe(
+              Effect.andThen((brainId) =>
+                database.db
+                  .select({ generation: machines.generation })
+                  .from(machines)
+                  .where(eq(machines.id, Machine.ofBrain(brainId))),
+              ),
+            )
+        expect(yield* placed(subject.sessionId)).toEqual([{ generation: 4 }])
+        expect(yield* placed(Session.ID.create())).toEqual([{ generation: 1 }])
+      }).pipe(Effect.provide(BrainRegistry.layer.pipe(Layer.provideMerge(cloudflareBrain("http://127.0.0.1:9")))))
+    }),
+  )
+
+  it.live("a late pull of a deleted brain does not take the egress from a brain of another space with its ID", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const other = yield* Seed.owner()
+      const database = yield* Database.Service
+      const brainId = Brain.ofSession(subject.sessionId)
+      yield* Seed.updateMachine(brainId, { egress: true })
+      yield* BrainHost.Service.use((host) =>
+        host.egressLogin({ brainId, organizationId: other.organizationId, spaceId: other.spaceId, generation: 1 }, {}),
+      ).pipe(
+        Effect.provide(
+          Host.cloudflareLayer(
+            { CELL_URL: "http://127.0.0.1:9" },
+            fixed,
+            Host.noTemplates,
+            CredentialEnv.layerNone,
+            TestMachineEgress.layer,
+          ),
+        ),
+      )
+      expect(
+        yield* database.db
+          .select({ egress: Database.Schema.machine.egress })
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.id, Machine.ofBrain(brainId))),
+      ).toEqual([{ egress: true }])
     }),
   )
 

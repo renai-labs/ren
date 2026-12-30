@@ -46,7 +46,7 @@ export interface Interface {
   readonly stop: (brainId: Brain.ID, reason: BrainLifecycle.StopReason) => Effect.Effect<ReadonlyArray<string>>
   // oxlint-disable-next-line ren/no-comments -- The egress login of a brain that calls the forward entry itself, because Ren cannot send the traffic of its machine there. It also decides whether the apps of the brain can sign in. A managed brain has none: its machine has the login.
   readonly egressLogin: (
-    brain: BrainClient.Subject,
+    brain: CallingBrain["Service"],
     asked: Pick<PullRequest, "features" | "refusedLogin">,
   ) => Effect.Effect<Option.Option<EgressLogin>>
   // oxlint-disable-next-line ren/no-comments -- Runs each day: removes the brains and the hands that nothing uses.
@@ -99,6 +99,11 @@ const CleanupRun = DurableRunner.make("BrainObjectCleanup", {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainHost") {}
 
+interface Found {
+  readonly target: BrainClient.Target
+  readonly owner: Parameters<typeof MachineRows.isOf>[1]
+}
+
 export const layerCloudflare = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -137,8 +142,12 @@ export const layerCloudflare = Layer.effect(
         // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no egress in front of it: it always holds its own token and model keys, also when it calls the egress itself for its apps.
         egress: false,
       } satisfies BrainClient.Target
-      return { target, isStopped: row.phase === "stopped" }
+      const owner = { organization_id: row.organizationId, space_id: row.spaceId }
+      return { target, owner, isStopped: row.phase === "stopped" }
     })
+    // oxlint-disable-next-line ren/no-comments -- The machine that `find` read. The brain can be deleted during a wait, and another space can have a new one with its ID.
+    const isFound = (found: Found) =>
+      and(eq(machines.id, Machine.ofBrain(found.target.brainId)), MachineRows.isOf("brain", found.owner))
     const target = (brainId: Brain.ID) => Effect.map(find(brainId), (found) => found.target)
     const awake = (brainId: Brain.ID) =>
       Effect.map(find(brainId), (found) => (found.isStopped ? Option.none() : Option.some(found.target)))
@@ -151,9 +160,9 @@ export const layerCloudflare = Layer.effect(
         ),
       { capacity: 10_000, timeToLive: (exit) => (Exit.isSuccess(exit) ? answersFor : 0) },
     )
-    // oxlint-disable-next-line ren/no-comments -- From here Ren refuses every token, pull and save of the old generation, and knows what the object still has to erase.
+    // oxlint-disable-next-line ren/no-comments -- From here Ren refuses every token, pull and save of the old generation, and knows what the object still has to erase. None when the brain is gone, or when a move finds a newer generation: its erase is recorded already. A shutdown ends each generation, because a person wants no turn to go on.
     const retire = Effect.fnUntraced(function* (
-      found: BrainClient.Target,
+      found: Found,
       reason: BrainLifecycle.StopReason,
       interrupted: Option.Option<ReadonlyArray<Session.ID>>,
     ) {
@@ -163,37 +172,41 @@ export const layerCloudflare = Layer.effect(
           const row = (yield* transaction
             .update(machines)
             .set({ generation: sql`${machines.generation} + 1`, old_id: null, phase: "stopped", phase_since: at })
-            .where(eq(machines.id, Machine.ofBrain(found.brainId)))
+            .where(
+              and(isFound(found), reason === "move" ? eq(machines.generation, found.target.generation) : undefined),
+            )
             .returning({ generation: machines.generation, provider: machines.provider })).at(0)
-          yield* SessionNotes.noteLostMessages(transaction, found.brainId)
+          if (!row) return Option.none<BrainErase.Retired>()
+          const brainId = found.target.brainId
+          yield* SessionNotes.noteLostMessages(transaction, brainId)
           if (reason === "shutdown") {
-            yield* SessionNotes.dropContinuing(transaction, found.brainId)
-            yield* OpenCodeStore.endBusyTurns(transaction, found.brainId, at, "interrupted", [])
+            yield* SessionNotes.dropContinuing(transaction, brainId)
+            yield* OpenCodeStore.endBusyTurns(transaction, brainId, at, "interrupted", [])
           } else {
-            if (Option.isSome(interrupted))
-              yield* SessionNotes.continueOnly(transaction, found.brainId, interrupted.value)
-            yield* SessionNotes.interruptChats(transaction, found.brainId, { at, outcome: "interrupted" })
+            if (Option.isSome(interrupted)) yield* SessionNotes.continueOnly(transaction, brainId, interrupted.value)
+            yield* SessionNotes.interruptChats(transaction, brainId, { at, outcome: "interrupted" })
           }
           const retired = {
-            brainId: found.brainId,
-            organizationId: found.organizationId,
-            provider: row?.provider ?? platform.id,
-            nextGeneration: row?.generation ?? found.generation + 1,
+            brainId,
+            organizationId: found.target.organizationId,
+            provider: row.provider ?? platform.id,
+            nextGeneration: row.generation,
           }
           yield* objects.record(transaction, retired)
-          return retired
+          return Option.some<BrainErase.Retired>(retired)
         }),
       )
     })
     // oxlint-disable-next-line ren/no-comments -- Marked before the brain ends its turns, because its last save says that no chat is busy. While it stops, it gets none of the notes that are for the next brain.
-    const markMoving = (brainId: Brain.ID) =>
+    const markMoving = (found: Found) =>
       MachineRows.change(database, (transaction) =>
         Effect.gen(function* () {
-          yield* transaction
+          const marked = yield* transaction
             .update(machines)
             .set({ stopping: "move", stopping_since: DateTime.toDateUtc(yield* DateTime.now) })
-            .where(eq(machines.id, Machine.ofBrain(brainId)))
-          yield* SessionNotes.noteBusyChats(transaction, brainId)
+            .where(and(isFound(found), eq(machines.generation, found.target.generation)))
+            .returning({ id: machines.id })
+          if (marked.length > 0) yield* SessionNotes.noteBusyChats(transaction, found.target.brainId)
         }),
       )
     // oxlint-disable-next-line ren/no-comments -- Asks again while the brain could not save everything, and keeps its last answer.
@@ -223,7 +236,7 @@ export const layerCloudflare = Layer.effect(
       const sessions = Database.Schema.agent_session
       const at = yield* DateTime.now
       const unused = yield* database.db
-        .select({ id: brains.id })
+        .select({ id: brains.id, organization_id: brains.organization_id, space_id: brains.space_id })
         .from(brains)
         .innerJoin(machines, eq(machines.id, brains.machine_id))
         .leftJoin(sessions, eq(sessions.brain_id, brains.id))
@@ -247,6 +260,8 @@ export const layerCloudflare = Layer.effect(
                   .where(
                     and(
                       eq(brains.id, brain.id),
+                      eq(brains.organization_id, brain.organization_id),
+                      eq(brains.space_id, brain.space_id),
                       notExists(
                         transaction.select({ id: sessions.id }).from(sessions).where(eq(sessions.brain_id, brain.id)),
                       ),
@@ -254,7 +269,9 @@ export const layerCloudflare = Layer.effect(
                   )
                   .returning({ id: brains.id })
                 if (gone.length > 0)
-                  yield* transaction.delete(machines).where(eq(machines.id, Machine.ofBrain(brain.id)))
+                  yield* transaction
+                    .delete(machines)
+                    .where(and(eq(machines.id, Machine.ofBrain(brain.id)), MachineRows.isOf("brain", brain)))
               }),
             )
             .pipe(Effect.catchCause((cause) => Effect.logWarning(`Brain ${brain.id} was not removed`, cause))),
@@ -306,21 +323,23 @@ export const layerCloudflare = Layer.effect(
       refreshNetwork: () => Effect.void,
       unavailable: (brainId) => Effect.flatMap(target(brainId), (found) => Cache.invalidate(opened, found)),
       // oxlint-disable-next-line ren/no-comments -- The next call of Ren raises the generation of the object, which first erases what an older one left there.
-      retry: (brainId) =>
-        database.db
+      retry: Effect.fnUntraced(function* (brainId) {
+        yield* database.db
           .update(machines)
           .set({ phase: "ready", phase_since: sql`now()` })
-          .where(and(eq(machines.id, Machine.ofBrain(brainId)), eq(machines.phase, "stopped")))
-          .pipe(Effect.orDie, Effect.asVoid),
+          .where(and(isFound(yield* find(brainId)), eq(machines.phase, "stopped")))
+          .pipe(Effect.orDie)
+      }),
       notify: (brainId) => pushTo(client, brainId, awake(brainId)),
       stop: Effect.fn("BrainHost.stopObject")(function* (brainId: Brain.ID, reason: BrainLifecycle.StopReason) {
         const current = yield* find(brainId)
         if (current.isStopped) return []
-        if (reason === "move") yield* markMoving(brainId)
+        if (reason === "move") yield* markMoving(current)
         const answer = yield* askToStop(current.target, reason)
-        const retired = yield* retire(current.target, reason, answer.interrupted)
+        const retired = yield* retire(current, reason, answer.interrupted)
+        if (Option.isNone(retired)) return answer.problems
         yield* egress.retire({ kind: "brain", id: brainId, generation: current.target.generation })
-        const erased = yield* objects.erase(retired).pipe(
+        const erased = yield* objects.erase(retired.value).pipe(
           Effect.as<ReadonlyArray<string>>([]),
           Effect.catchTag("MachineProvider.Failed", (error) => Effect.succeed([`${error.message}. Ren tries again`])),
         )
@@ -339,6 +358,7 @@ export const layerCloudflare = Layer.effect(
           .where(
             and(
               eq(machines.id, Machine.ofBrain(brain.brainId)),
+              MachineRows.isOf("brain", { organization_id: brain.organizationId, space_id: brain.spaceId }),
               eq(machines.generation, brain.generation),
               ne(machines.egress, Option.isSome(login)),
             ),
