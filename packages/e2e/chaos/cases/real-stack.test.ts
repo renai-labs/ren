@@ -186,7 +186,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       await full().container.restart()
       full().retarget()
       const result = (await turn.called(2, 120_000)).toolResults
-      expect([result.includes("environment disconnected"), result.includes("finished")]).toEqual([true, false])
+      expect([result.includes("The command may have run."), result.includes("finished")]).toEqual([true, false])
       expect(Date.now() - started).toBeLessThan(60_000)
       await session.settled()
       expect(await session.tool("shell", { command: "echo back" })).toBe("back\n")
@@ -305,7 +305,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     test("a refused token request names the cause, and the brain does not ask again for 30 seconds", async () => {
       const session = await stack().session()
       const rule = stack().renProxy.inject(
-        { operation: `POST /host/sessions/${session.sessionId}/environment/access` },
+        { operation: `POST /host/sessions/${session.sessionId}/hand/access` },
         { type: "status", status: 403 },
         1,
       )

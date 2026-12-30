@@ -135,7 +135,8 @@ export const legacyHandError = (
     case "HandOfflineError":
     case "SessionMovingError":
       return new EnvironmentUnavailableError({ message: error.message })
-    default:
+    case "ForbiddenError":
+    case "GenerationRetiredError":
       return error
   }
 }

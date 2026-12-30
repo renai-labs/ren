@@ -29,6 +29,8 @@ const missingRoute = Effect.fnUntraced(function* (response: HttpClientResponse.H
   return body === null || (Predicate.isObject(body) && !Array.isArray(body) && !Predicate.hasProperty(body, "_tag"))
 })
 
+const nameOf = (error: { readonly name: string | null }, otherwise: string) => error.name ?? otherwise
+
 const noToken = HandError.retryLater("noToken", "Ren needs to renew this chat's access.")
 const unreachable = HandError.retryLater("renUnreachable", "Ren can't be reached.")
 const stillStarting = HandError.retryLater("stillStarting", "The device is still starting.")
@@ -110,11 +112,11 @@ export const layer = Layer.effect(
                   return Effect.fail(HandError.failed("deviceTypeRemoved", "This chat's device type was removed."))
                 case "deviceRemoved":
                   return Effect.fail(
-                    HandError.failed("deviceRemoved", `${error.name ?? "This device"} was removed from Ren.`),
+                    HandError.failed("deviceRemoved", `${nameOf(error, "This device")} was removed from Ren.`),
                   )
                 case "spaceRemoved":
                   return Effect.fail(
-                    HandError.failed("spaceRemoved", `This space can no longer use ${error.name ?? "this device"}.`),
+                    HandError.failed("spaceRemoved", `This space can no longer use ${nameOf(error, "this device")}.`),
                   )
               }
             },
@@ -144,7 +146,7 @@ export const layer = Layer.effect(
         }).pipe(
           CurrentToken.withToken(presented.token),
           Effect.timeout(CurrentToken.renAnswersWithin),
-          Effect.catchTags(presented.errors),
+          Effect.catchTags({ ...presented.errors, ForbiddenError: () => noToken }),
         )
       }),
     })

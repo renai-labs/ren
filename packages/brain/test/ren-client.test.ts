@@ -180,6 +180,20 @@ it.live("a refused brain token is dropped and reported separately from an outage
   }),
 )
 
+it.live("a renewal that Ren refuses for one chat keeps the token that the brain's other chats use", () =>
+  Effect.gen(function* () {
+    const subject = yield* build()
+    const token = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId))
+    yield* subject.configure(token)
+    ren.refuseHosts(true)
+    const error = yield* subject.access
+      .renew(subject.sessionId)
+      .pipe(Effect.flip, Effect.ensuring(Effect.sync(() => ren.refuseHosts(false))))
+    expect(error.code).toBe("noToken")
+    expect(yield* subject.store.readBrainToken).toEqual(Option.some(token))
+  }),
+)
+
 it.live("a 401 during access or renewal discards only the refused token and a new token restores access", () =>
   Effect.gen(function* () {
     const subject = yield* build()
@@ -274,7 +288,9 @@ it.live("offline, removed and moving devices stop access without polling or usin
     expect((yield* open).message).toContain("Laptop was removed from Ren.")
     ren.answer(subject.sessionId, () => ({ type: "not_found", reason: "spaceRemoved", name: "Laptop" }))
     expect((yield* open).message).toContain("This space can no longer use Laptop.")
-    expect(ren.handRequests.filter((path) => path.includes(subject.sessionId))).toHaveLength(4)
+    ren.answer(subject.sessionId, () => ({ type: "not_found", reason: "deviceRemoved" }))
+    expect((yield* open).message).toContain("This device was removed from Ren.")
+    expect(ren.handRequests.filter((path) => path.includes(subject.sessionId))).toHaveLength(5)
   }),
 )
 

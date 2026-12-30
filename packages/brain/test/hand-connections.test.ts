@@ -679,32 +679,30 @@ it.effect("a process keeps access across turns and expiry only while the device 
   }),
 )
 
-it.effect("a refused reservation renewal prevents held clients from reusing a token, then fresh access works", () =>
-  Effect.gen(function* () {
-    const access = yield* accessAt(yield* TestHand.url, { issuedAt: 0 })
-    const link = yield* Probe.link
-    const hands = yield* handsWith(
-      Layer.succeed(
-        HandAccess.Service,
-        HandAccess.Service.of({
-          open: () => Effect.succeed(access),
-          renew: () => HandError.retryLater("noToken", "Ren refused access."),
-        }),
-      ),
-      link.layer,
-    )
-    const first = yield* connect(hands)
-    const command = yield* first.client["process.spawn"]({ command: "cat", arguments: [], hasStdin: true })
-    yield* hands.release(sessionId)
-    const before = yield* Ref.get(link.requests)
-    const heartbeat = yield* Effect.flip(first.client["process.heartbeat"]({ id: command.id }))
-    expect(HandConnections.failureOf(heartbeat)?.code).toBe("noToken")
-    expect(yield* Ref.get(link.requests)).toEqual(before)
-    const recovered = yield* connect(hands)
-    yield* recovered.client["process.kill"]({ id: command.id, signal: "SIGKILL" })
-    expect(yield* which(recovered)).toBe(workspace)
-  }),
-)
+for (const code of ["noToken", "startFailed"] as const)
+  it.effect(`a command survives ${code} at the end of a turn and at a refresh until its device token expires`, () =>
+    Effect.gen(function* () {
+      const access = yield* accessAt(yield* TestHand.url, { issuedAt: 0, lifetimeMs: 90_000 })
+      const isFailing = yield* Ref.make(false)
+      const failure = HandError.retryLater(code, "Not now.")
+      const hands = yield* handsWith(
+        Layer.succeed(
+          HandAccess.Service,
+          HandAccess.Service.of({
+            open: () => Effect.flatMap(Ref.get(isFailing), (failing) => (failing ? failure : Effect.succeed(access))),
+            renew: () => failure,
+          }),
+        ),
+      )
+      const connection = yield* connect(hands)
+      const command = yield* connection.client["process.spawn"]({ command: "cat", arguments: [], hasStdin: true })
+      const heartbeat = connection.client["process.heartbeat"]({ id: command.id })
+      yield* Ref.set(isFailing, true)
+      yield* hands.release(sessionId)
+      yield* heartbeat.pipe(Effect.andThen(TestClock.adjust(Duration.seconds(10))), Effect.repeat({ times: 8 }))
+      expect(HandConnections.failureOf(yield* Effect.flip(heartbeat))?.code).toBe(code)
+    }),
+  )
 
 it.effect("a renewal for a previous turn that finds a replacement also stops the current turn's writes", () =>
   Effect.gen(function* () {
