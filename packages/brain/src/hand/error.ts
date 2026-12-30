@@ -13,6 +13,7 @@ export const kinds = {
   incompatible: "final",
   clockWrong: "final",
   pipedCommand: "final",
+  tooLarge: "final",
   renUnreachable: "retry",
   noToken: "retry",
   stillStarting: "retry",
