@@ -1032,7 +1032,10 @@ describe("current session timeline rows", () => {
   })
 
   test("a turn that Ren stopped ends with one error row, and a newer note stays a notice", () => {
-    const note = (id: string, info: SessionNote.Info | { readonly type: "later" }): SessionMessage.Synthetic => ({
+    const note = (
+      id: string,
+      info: typeof SessionNote.Info.Encoded | { readonly type: "later" },
+    ): SessionMessage.Synthetic => ({
       id: SessionMessage.ID.make(id),
       type: "synthetic",
       text: "for the agent",

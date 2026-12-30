@@ -106,6 +106,7 @@ export const layer = Layer.effect(
               busy: session.active,
               progress: session.progress,
               background: session.background,
+              seq: session.seq,
               ...(touched.has(session.id) && { touched: true }),
             })),
             roots,

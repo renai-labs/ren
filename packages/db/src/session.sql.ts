@@ -66,6 +66,9 @@ export const agent_session = pgTable(
     sync_upload_open: boolean().notNull().default(false),
     // oxlint-disable-next-line ren/no-comments -- The upload of the last commit. A brain compares it with the last upload that its disk announced, to know whether that disk is old.
     saved_upload: integer(),
+    saved_at: timestamp(),
+    // oxlint-disable-next-line ren/no-comments -- The last event that the brain said it holds, saved or not. Null after a restore and after its machine is retired, because the next brain counts from another number.
+    held_seq: bigint({ mode: "number" }),
     created_at: timestamp().defaultNow().notNull(),
     archived_at: timestamp(),
     started_at: timestamp().defaultNow(),

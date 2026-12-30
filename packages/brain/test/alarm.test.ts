@@ -203,6 +203,7 @@ const restart = Effect.fnUntraced(function* (
       root: true,
       progress: "0",
       background: false,
+      seq: 0,
       active: false,
       inbox: [],
       unfinished: false,
