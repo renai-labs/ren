@@ -42,8 +42,11 @@ DECLARE
   current_generation integer;
 BEGIN
   SELECT generation INTO current_generation FROM machine
-    WHERE id = 'mch_' || substr(NEW.workload_id, 5) AND kind = NEW.workload_kind FOR SHARE;
-  IF current_generation > NEW.generation THEN RETURN NULL; END IF;
+    WHERE id = 'mch_' || substr(NEW.workload_id, 5) AND kind = NEW.workload_kind
+      AND organization_id = NEW.organization_id
+      AND (CASE WHEN kind = 'brain' THEN 'brn_' || substr(id, 5) ELSE coalesce(old_id, id) END) = NEW.workload_id
+    FOR SHARE;
+  IF current_generation IS DISTINCT FROM NEW.generation THEN RETURN NULL; END IF;
   RETURN NEW;
 END $$;
 --> statement-breakpoint

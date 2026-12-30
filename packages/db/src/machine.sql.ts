@@ -33,6 +33,7 @@ export const machine = pgTable(
     old_id: text().$type<Hand.ID>(),
     phase: text().$type<Machine.Phase>().notNull().default("creating"),
     phase_since: timestamp().defaultNow().notNull(),
+    attempt: integer().notNull().default(0),
     generation: integer().notNull().default(1),
     run_epoch: integer().notNull().default(0),
     binding: jsonb().$type<Schema.Json>(),
