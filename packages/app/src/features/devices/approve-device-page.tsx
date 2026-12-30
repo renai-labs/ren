@@ -5,9 +5,10 @@ import { useState, type ReactNode } from "react"
 import { IconBrowser, IconKey, IconTerminal2 } from "@tabler/icons-react"
 import { Button, buttonVariants } from "@ren/ui/button"
 import { Checkbox } from "@ren/ui/checkbox"
-import { Field, FieldError, FieldLabel } from "@ren/ui/field"
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
 import { Spinner } from "@ren/ui/spinner"
+import { Switch } from "@ren/ui/switch"
 import { AuthLayout, FormError } from "../../components/auth-layout.js"
 import { AuthSkeleton } from "../../components/auth-skeleton.js"
 import { DevicePairing } from "../../lib/device-pairing.js"
@@ -16,7 +17,7 @@ import { formText } from "../../lib/format.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
 import { Platform } from "../../platform/platform.js"
-import { command, systemName, warnings } from "./system.js"
+import { command, switches, systemName, warnings } from "./system.js"
 
 function EnterCode(props: { onCode: (code: string) => void }) {
   const [error, setError] = useState("")
@@ -65,6 +66,7 @@ function Approval(props: { request: DevicePairingRequest; onDone: () => void }) 
   const approve = useMutation(api.devicePairing.approve.mutationOptions())
   const deny = useMutation(api.devicePairing.deny.mutationOptions())
   const [ticked, setTicked] = useState(false)
+  const [chosen, setChosen] = useState({ keepsCheckpoints: true, letsAgentsMove: true })
   const request = props.request
   const pending = approve.isPending || deny.isPending
   if (approve.isSuccess)
@@ -108,6 +110,22 @@ function Approval(props: { request: DevicePairingRequest; onDone: () => void }) 
             {warnings.secrets}
           </li>
         </ul>
+        <div className="flex flex-col gap-4">
+          {switches.map((each) => (
+            <Field key={each.key} orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor={each.key}>{each.title}</FieldLabel>
+                <FieldDescription>{each.description}</FieldDescription>
+              </FieldContent>
+              <Switch
+                id={each.key}
+                checked={chosen[each.key]}
+                disabled={pending}
+                onCheckedChange={(checked) => setChosen({ ...chosen, [each.key]: checked })}
+              />
+            </Field>
+          ))}
+        </div>
         <Field orientation="horizontal" className="items-start">
           <Checkbox id="own-computer" checked={ticked} disabled={pending} onCheckedChange={setTicked} />
           <FieldLabel htmlFor="own-computer" className="font-normal">
@@ -120,7 +138,7 @@ function Approval(props: { request: DevicePairingRequest; onDone: () => void }) 
             disabled={!ticked || pending}
             onClick={() =>
               approve.mutate(
-                { id: request.id, isOwnComputer: true, organizationId: organization.id },
+                { id: request.id, isOwnComputer: true, organizationId: organization.id, ...chosen },
                 { onSuccess: props.onDone },
               )
             }

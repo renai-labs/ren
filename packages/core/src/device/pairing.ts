@@ -1,7 +1,6 @@
 export * as DevicePairing from "./pairing.js"
 
 import { Database } from "@ren/db/database"
-import type { Auth } from "@ren/schema/auth"
 import { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
 import { and, eq, gt, isNull } from "drizzle-orm"
@@ -34,7 +33,7 @@ export interface Interface {
   readonly approve: (
     actor: Actor.Info,
     id: Device.PairingID,
-    organizationId: Auth.OrganizationID,
+    input: Omit<Device.ApproveInput, "isOwnComputer">,
   ) => Effect.Effect<Device.Info, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict>
   readonly deny: (id: Device.PairingID) => Effect.Effect<void, Primitive.NotFound>
 }
@@ -190,10 +189,10 @@ export const layer = Layer.effect(
         if (!row) return yield* invalid
         return toRequest(row)
       }),
-      approve: Effect.fn("DevicePairing.approve")(function* (actor, id, organizationId) {
+      approve: Effect.fn("DevicePairing.approve")(function* (actor, id, input) {
         if (!access.isAllowed({ actor, action: DevicePolicy.actions.connect, resource: DevicePolicy.resource(actor) }))
           return yield* new Primitive.Forbidden({ message: "Only a person can connect a device." })
-        if (organizationId !== actor.organizationId)
+        if (input.organizationId !== actor.organizationId)
           return yield* new Primitive.Conflict({
             message: "You are in another organization now. Reload the page, then check it again.",
           })
@@ -225,6 +224,8 @@ export const layer = Layer.effect(
               name: row.name,
               os: row.os,
               arch: row.arch,
+              keeps_checkpoints: input.keepsCheckpoints,
+              lets_agents_move: input.letsAgentsMove,
             })
             const personal = yield* transaction
               .select({ id: spaces.id })

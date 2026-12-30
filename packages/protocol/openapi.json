@@ -22715,9 +22715,17 @@
           },
           "organizationId": {
             "$ref": "#/components/schemas/Auth.OrganizationID_1"
+          },
+          "keepsCheckpoints": {
+            "type": "boolean",
+            "description": "Ren keeps a copy of work that is not pushed yet, so a chat can go on while the device is offline. Ignored files and `.env` files are not in it. Keys in other files of the repository are."
+          },
+          "letsAgentsMove": {
+            "type": "boolean",
+            "description": "An agent can move its chat to or from this device. When it is off, only a person can."
           }
         },
-        "required": ["isOwnComputer", "organizationId"],
+        "required": ["isOwnComputer", "organizationId", "keepsCheckpoints", "letsAgentsMove"],
         "additionalProperties": false
       },
       "Device.Arch": {
@@ -22870,10 +22878,12 @@
             "description": "For a caller who is not the owner: only the caller’s spaces."
           },
           "keepsCheckpoints": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Ren keeps a copy of work that is not pushed yet, so a chat can go on while the device is offline. Ignored files and `.env` files are not in it. Keys in other files of the repository are."
           },
           "letsAgentsMove": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "An agent can move its chat to or from this device. When it is off, only a person can."
           },
           "isRelayBehind": {
             "type": "boolean",
@@ -23074,7 +23084,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only a person in the browser, who sees what Ren keeps, can turn it on."
           },
           "letsAgentsMove": {
             "anyOf": [
@@ -23084,7 +23095,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Only a person in the browser can turn it on, so that no agent can."
           }
         },
         "additionalProperties": false

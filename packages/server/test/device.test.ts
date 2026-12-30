@@ -28,6 +28,8 @@ const leave = (token: string) => app.handler(json("/device/leave", {}, { authori
 const tick = async (cookie: string) => ({
   isOwnComputer: true,
   organizationId: await organizationOf(app, cookie),
+  keepsCheckpoints: true,
+  letsAgentsMove: true,
 })
 
 const inBrowser = (cookie: string, path: string, body: unknown = {}) =>
@@ -127,6 +129,46 @@ describe("device pairing", () => {
     expect((await update({ cookie: owner.cookie, origin }, shared)).status).toBe(200)
     const removed = await update({ authorization }, [team.id])
     expect((await removed.json()).spaceIds).toEqual([team.id])
+  })
+
+  test("the person chooses both switches when they approve, and an approval without them is refused", async () => {
+    const owner = sessionCookie(await signUp(app, "karen@device.dev", "Karen"))
+    const pairing = await start("203.0.113.28")
+    const approve = `/device-pairings/${pairing.id}/approve`
+    const ticked = await tick(owner)
+    expect((await inBrowser(owner, approve, { ...ticked, keepsCheckpoints: undefined })).status).toBe(400)
+    expect((await inBrowser(owner, approve, { ...ticked, letsAgentsMove: undefined })).status).toBe(400)
+    const approved = await inBrowser(owner, approve, { ...ticked, keepsCheckpoints: false })
+    expect(await approved.json()).toMatchObject({ keepsCheckpoints: false, letsAgentsMove: true })
+  })
+
+  test("an access token turns a switch of a device off but not on, and a page of another origin turns none on", async () => {
+    const owner = await accessToken(app, "frances@device.dev")
+    const pairing = await start("203.0.113.29")
+    const approved = await inBrowser(owner.cookie, `/device-pairings/${pairing.id}/approve`, await tick(owner.cookie))
+    const device = await approved.json()
+    const update = (headers: Record<string, string>, change: unknown) =>
+      app.handler(
+        new Request(`http://localhost:4000/devices/${device.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify(change),
+        }),
+      )
+    const authorization = `Bearer ${owner.token}`
+    for (const name of ["keepsCheckpoints", "letsAgentsMove"]) {
+      expect((await update({ authorization }, { [name]: true })).status).toBe(200)
+      expect((await (await update({ authorization }, { [name]: false })).json())[name]).toBe(false)
+      const refused = await update({ authorization }, { name: "Renamed", [name]: true })
+      expect(refused.status).toBe(403)
+      expect((await refused.json()).message).toContain(`/settings/machines/${device.id}`)
+      expect((await update({ cookie: owner.cookie, origin: "http://localhost:9999" }, { [name]: true })).status).toBe(
+        403,
+      )
+      const now = await (await call(app, owner.cookie, "GET", `/devices/${device.id}`)).json()
+      expect(now).toMatchObject({ name: device.name, [name]: false })
+      expect((await (await update({ cookie: owner.cookie, origin }, { [name]: true })).json())[name]).toBe(true)
+    }
   })
 
   test("a computer cannot ask with a name that hides or imitates text", async () => {

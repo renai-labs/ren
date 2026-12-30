@@ -1,4 +1,4 @@
-import { ApiError, type DeviceInfo, type SpaceInfo } from "@ren/client"
+import { ApiError, type DeviceInfo, type DeviceUpdateInput, type SpaceInfo } from "@ren/client"
 import { Seed } from "@ren/client/react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
@@ -27,7 +27,7 @@ import { useMe } from "../../lib/use-me.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { deviceStatus } from "./device-status.js"
 import { useRemoveDevice } from "./remove-device.js"
-import { systemName } from "./system.js"
+import { switches, systemName } from "./system.js"
 
 const route = getRouteApi("/_authed/_shell/settings/machines/$deviceId/")
 
@@ -134,7 +134,7 @@ function OwnDevice(props: { device: DeviceInfo }) {
   const [removing, setRemoving] = useState(false)
   const device = props.device
   const removed = removal(device)
-  const save = (change: { readonly name?: string; readonly spaceIds?: ReadonlyArray<string> }) =>
+  const save = (change: Omit<DeviceUpdateInput, "id">) =>
     update.mutateAsync(
       { id: device.id, ...change },
       { onError: (failure) => toast.error("Couldn’t save the device", { description: errorMessage(failure) }) },
@@ -153,6 +153,20 @@ function OwnDevice(props: { device: DeviceInfo }) {
         ]}
       </Rows>
       <SpacesSection device={device} saving={update.isPending} onSave={(spaceIds) => void save({ spaceIds })} />
+      <Section title="Chats on this device">
+        <Rows>
+          {switches.map((each) => (
+            <Row key={each.key} title={each.title} description={each.description}>
+              <Switch
+                aria-label={each.title}
+                checked={device[each.key]}
+                disabled={update.isPending}
+                onCheckedChange={(checked) => void save({ [each.key]: checked })}
+              />
+            </Row>
+          ))}
+        </Rows>
+      </Section>
       <Section title="Remove">
         <Rows>
           {[

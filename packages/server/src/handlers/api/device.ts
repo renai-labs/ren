@@ -30,9 +30,9 @@ export const DeviceHandler = HttpApiBuilder.group(Api, "device", (handlers) =>
       .handle("device.get", Primitive.get(devices.get))
       .handle("device.update", (request) =>
         Effect.gen(function* () {
-          const canAddSpaces = yield* isAtBrowser(auth)
+          const isInBrowser = yield* isAtBrowser(auth)
           return yield* devices.update(yield* Primitive.currentActor, request.params.id, request.payload, {
-            canAddSpaces,
+            isInBrowser,
           })
         }).pipe(Effect.catchTags(Primitive.failures)),
       )
@@ -56,11 +56,7 @@ export const DevicePairingHandler = HttpApiBuilder.group(Api, "devicePairing", (
       .handle("devicePairing.approve", (request) =>
         Effect.gen(function* () {
           yield* requireBrowser(auth)
-          return yield* pairings.approve(
-            yield* Primitive.currentActor,
-            request.params.id,
-            request.payload.organizationId,
-          )
+          return yield* pairings.approve(yield* Primitive.currentActor, request.params.id, request.payload)
         }).pipe(
           Effect.catchTags({
             "Primitive.NotFound": Primitive.notFound,

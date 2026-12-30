@@ -15,12 +15,12 @@ import { OAuthToken } from "./oauth-token.js"
 import { Primitive } from "./primitive.js"
 
 export interface Interface extends Primitive.Interface<typeof Device.definition> {
-  // oxlint-disable-next-line ren/no-comments -- Only the page shows what a space can do on the computer, so only a person there adds one.
+  // oxlint-disable-next-line ren/no-comments -- Only the page shows what the owner accepts, so only a person there adds a space or turns a switch on. An agent on the device can use the token of its owner.
   readonly update: (
     actor: Actor.Info,
     id: Device.ID,
     input: Device.UpdateInput,
-    options?: { readonly canAddSpaces: boolean },
+    options?: { readonly isInBrowser: boolean },
   ) => Effect.Effect<Device.Info, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid>
   readonly authenticate: (token: string) => Effect.Effect<Option.Option<Device.ID>>
   // oxlint-disable-next-line ren/no-comments -- The person at the computer says no to the connection: the same as a removal by the owner.
@@ -74,6 +74,29 @@ export const layer = Layer.effect(
       const row = (yield* DeviceQueries.select(transaction, actor).where(eq(device.id, id))).at(0)
       if (!row) return yield* notFound
       return DeviceQueries.toInfo(row)
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- A change without the page can only take rights away from others.
+    const refuseMore = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      current: typeof device.$inferSelect,
+      input: Device.UpdateInput,
+    ) {
+      const page = `Open ${app}/settings/machines/${current.id}`
+      if ((input.keepsCheckpoints && !current.keeps_checkpoints) || (input.letsAgentsMove && !current.lets_agents_move))
+        return yield* new Primitive.Forbidden({
+          message: `Only a person in the browser can turn this on for a device. ${page}`,
+        })
+      if (!input.spaceIds) return
+      const allowed = new Set(
+        (yield* transaction.select({ id: shared.space_id }).from(shared).where(eq(shared.device_id, current.id))).map(
+          (row) => row.id,
+        ),
+      )
+      if (input.spaceIds.some((spaceId) => !allowed.has(spaceId)))
+        return yield* new Primitive.Forbidden({
+          message: `Only a person in the browser can let a space use a device. ${page}`,
+        })
     })
 
     // oxlint-disable-next-line ren/no-comments -- The memberships stay locked until the list is saved, so an owner who leaves a space at the same time does not keep sharing with it.
@@ -143,26 +166,14 @@ export const layer = Layer.effect(
         actor: Actor.Info,
         id: Device.ID,
         input: Device.UpdateInput,
-        options?: { readonly canAddSpaces: boolean },
+        options?: { readonly isInBrowser: boolean },
       ) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const current = (yield* lock(transaction, actor, id, actions.update)).device
             if (current.removed_at) return yield* notFound
-            if (input.spaceIds) {
-              if (!options?.canAddSpaces) {
-                const allowed = new Set(
-                  (yield* transaction.select({ id: shared.space_id }).from(shared).where(eq(shared.device_id, id))).map(
-                    (row) => row.id,
-                  ),
-                )
-                if (input.spaceIds.some((spaceId) => !allowed.has(spaceId)))
-                  return yield* new Primitive.Forbidden({
-                    message: `Only a person in the browser can let a space use a device. Open ${app}/settings/machines/${id}`,
-                  })
-              }
-              yield* share(transaction, actor, id, input.spaceIds)
-            }
+            if (!options?.isInBrowser) yield* refuseMore(transaction, current, input)
+            if (input.spaceIds) yield* share(transaction, actor, id, input.spaceIds)
             yield* transaction
               .update(device)
               .set({

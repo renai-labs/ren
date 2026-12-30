@@ -79,16 +79,22 @@ const team = Effect.gen(function* () {
   return { organizationId, ada, grace, admin, personal, engineering }
 })
 
+const choices = (actor: Actor.Info) => ({
+  organizationId: actor.organizationId,
+  keepsCheckpoints: true,
+  letsAgentsMove: true,
+})
+
 const connect = Effect.fnUntraced(function* (owner: Actor.Info) {
   const pairings = yield* DevicePairing.Service
   const started = yield* pairings.start(laptop, home)
-  const device = yield* pairings.approve(owner, started.id, owner.organizationId)
+  const device = yield* pairings.approve(owner, started.id, choices(owner))
   const claimed = yield* pairings.claim(started.id, Redacted.make(started.secret))
   if (claimed.status !== "approved") return yield* Effect.die(new Error(`The pairing is ${claimed.status}`))
   return { device, claimed, token: Redacted.value(claimed.deviceToken), started }
 })
 
-const inBrowser = { canAddSpaces: true }
+const inBrowser = { isInBrowser: true }
 
 const visible = (actor: Actor.Info) =>
   Effect.flatMap(Device.Service, (devices) => devices.list(actor, page)).pipe(
@@ -123,7 +129,7 @@ describe("DevicePairing", () => {
         address: "203.0.113.7",
         expiresAt: started.expiresAt,
       })
-      const device = yield* pairings.approve(ada, request.id, ada.organizationId)
+      const device = yield* pairings.approve(ada, request.id, choices(ada))
       expect(device).toMatchObject({ ...laptop, ownerUserId: ada.userId, isOnline: false, chats: 0 })
       expect(device.spaceIds).toEqual([personal.id])
 
@@ -164,18 +170,18 @@ describe("DevicePairing", () => {
       const late = yield* pairings.start(laptop, home)
       yield* expire(late.id)
       expect(yield* tag(pairings.find(ada, late.code))).toBe("Primitive.NotFound")
-      expect(yield* tag(pairings.approve(ada, late.id, ada.organizationId))).toBe("Primitive.NotFound")
+      expect(yield* tag(pairings.approve(ada, late.id, choices(ada)))).toBe("Primitive.NotFound")
       expect(yield* pairings.claim(late.id, Redacted.make(late.secret))).toEqual({ status: "expired" })
 
       const used = yield* pairings.start(laptop, home)
-      yield* pairings.approve(ada, used.id, ada.organizationId)
+      yield* pairings.approve(ada, used.id, choices(ada))
       expect(yield* tag(pairings.find(grace, used.code))).toBe("Primitive.NotFound")
-      expect(yield* tag(pairings.approve(grace, used.id, grace.organizationId))).toBe("Primitive.Conflict")
+      expect(yield* tag(pairings.approve(grace, used.id, choices(grace)))).toBe("Primitive.Conflict")
       expect(yield* tag(pairings.deny(used.id))).toBe("Primitive.NotFound")
 
       const denied = yield* pairings.start(laptop, home)
       yield* pairings.deny(denied.id)
-      expect(yield* tag(pairings.approve(ada, denied.id, ada.organizationId))).toBe("Primitive.Conflict")
+      expect(yield* tag(pairings.approve(ada, denied.id, choices(ada)))).toBe("Primitive.Conflict")
       expect(yield* pairings.claim(denied.id, Redacted.make(denied.secret))).toEqual({ status: "denied" })
     }),
   )
@@ -187,7 +193,7 @@ describe("DevicePairing", () => {
       const { ada, grace } = yield* team
       const started = yield* pairings.start(laptop, home)
       const results = yield* Effect.all(
-        [ada, grace].map((actor) => Effect.result(pairings.approve(actor, started.id, actor.organizationId))),
+        [ada, grace].map((actor) => Effect.result(pairings.approve(actor, started.id, choices(actor)))),
         { concurrency: 2 },
       )
       expect(results.map((result) => result._tag).toSorted()).toEqual(["Failure", "Success"])
@@ -235,7 +241,7 @@ describe("DevicePairing", () => {
       })
       const agent = { ...ada, agent: { agentId, sessionId, spaceId: engineering.id, fence: null } }
       const started = yield* pairings.start(laptop, home)
-      expect(yield* tag(pairings.approve(agent, started.id, agent.organizationId))).toBe("Primitive.Forbidden")
+      expect(yield* tag(pairings.approve(agent, started.id, choices(agent)))).toBe("Primitive.Forbidden")
     }),
   )
 

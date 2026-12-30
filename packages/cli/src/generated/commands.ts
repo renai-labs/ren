@@ -802,8 +802,14 @@ export const DeviceUpdate = {
     Flag.withMetavar("list"),
     Flag.withDescription("All spaces that can use it. Separate values with commas."),
   ),
-  keepsCheckpoints: Flag.Boolean("keeps-checkpoints").pipe(Flag.optional),
-  letsAgentsMove: Flag.Boolean("lets-agents-move").pipe(Flag.optional),
+  keepsCheckpoints: Flag.Boolean("keeps-checkpoints").pipe(
+    Flag.optional,
+    Flag.withDescription("Only a person in the browser, who sees what Ren keeps, can turn it on."),
+  ),
+  letsAgentsMove: Flag.Boolean("lets-agents-move").pipe(
+    Flag.optional,
+    Flag.withDescription("Only a person in the browser can turn it on, so that no agent can."),
+  ),
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
