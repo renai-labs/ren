@@ -83,9 +83,15 @@ const pair = Effect.fn("DeviceConnect.pair")(function* (
       }).unref(),
     ).pipe(Effect.ignore)
   const claimed = yield* claim(client, pairing)
-  const device = { deviceId: claimed.deviceId, deviceToken: claimed.deviceToken, url: server.origin }
   const name = printable(claimed.deviceName)
   const organization = printable(claimed.organizationName)
+  const device = {
+    deviceId: claimed.deviceId,
+    deviceToken: claimed.deviceToken,
+    url: server.origin,
+    name,
+    organization,
+  }
   const previous = yield* Effect.gen(function* () {
     yield* output.diagnostic(
       `✓ Approved in the browser\n\n  Organization   ${organization}\n  Computer       ${name}\n  Signed in as   ${printable(claimed.approvedBy)}\n`,
@@ -103,6 +109,7 @@ const pair = Effect.fn("DeviceConnect.pair")(function* (
     { deviceId: claimed.deviceId, name, organization },
     `✓ ${name} was added to ${organization}\n\n  Spaces   Personal\n\nChange spaces: ${new URL("settings/machines", pairing.approveUrl).href}`,
   )
+  return device
 })
 
 export const connect = Effect.fn("DeviceConnect.connect")(function* (
@@ -123,9 +130,15 @@ export const connect = Effect.fn("DeviceConnect.connect")(function* (
   yield* DeviceProgramFile.refusePlain(server)
   yield* DeviceProgramFile.prepare
   yield* DeviceProgramFile.alone
+  yield* DeviceProgramFile.clean
   const computer = { os, arch }
   const known = Option.filter(yield* DeviceProgramFile.device, (found) => found.url === server.origin)
-  if (input.newCode || Option.isNone(known)) yield* pair(input, computer, client, server)
+  const device = Option.isSome(known) && !input.newCode ? known.value : yield* pair(input, computer, client, server)
+  if (Option.isSome(known) && !input.newCode && device.name && device.organization)
+    yield* output.diagnostic(
+      `  Organization   ${printable(device.organization)}\n  Computer       ${printable(device.name)}\n`,
+    )
   const root = Option.map(input.root, (folder) => resolve(folder))
-  yield* output.diagnostic(yield* DeviceRun.run({ client, computer, root }))
+  const asDevice = yield* connection.connect(Redacted.value(device.deviceToken))
+  yield* output.diagnostic(yield* DeviceRun.run({ client: asDevice, computer, root }))
 }, Effect.scoped)

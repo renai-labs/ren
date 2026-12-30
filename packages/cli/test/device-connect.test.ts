@@ -106,7 +106,13 @@ test("connects the computer after its person confirms, and only that user can re
   expect(result.screen).not.toContain("pairing-secret")
   expect(result.screen).not.toContain("rdt_new")
   expect(result.screen).toContain("This Ren has no program for this computer.")
-  expect(result.stored).toEqual({ deviceId, deviceToken: "rdt_new", url: server.url })
+  expect(result.stored).toEqual({
+    deviceId,
+    deviceToken: "rdt_new",
+    url: server.url,
+    name: "Ada’s MacBook",
+    organization: "Acme",
+  })
   expect((await stat(result.file.name ?? "")).mode & 0o777).toBe(0o600)
   expect(server.left).toEqual([])
   expect(server.started).toEqual([
@@ -206,10 +212,12 @@ test("other users of the computer cannot write where the program and the device 
   await inTerminal(ren(approved).url, { home, keys: "y\r" })
   const modes = await Promise.all([".ren", ".ren/bin"].map(async (folder) => (await stat(join(home, folder))).mode))
   expect(modes.map((mode) => mode & 0o777)).toEqual([0o700, 0o700])
-  await chmod(home, 0o777)
-  const refused = await inTerminal(ren(approved).url, { home, keys: "y\r" })
-  expect(refused.screen).toContain("Every user of this computer can write in")
-  expect(refused.screen).not.toContain("KTRW-2948")
+  for (const mode of [0o777, 0o770]) {
+    await chmod(home, mode)
+    const refused = await inTerminal(ren(approved).url, { home, keys: "y\r" })
+    expect(refused.screen).toContain("Other users of this computer can write in")
+    expect(refused.screen).not.toContain("KTRW-2948")
+  }
 })
 
 test("a program is not taken from a server without HTTPS on another computer", async () => {

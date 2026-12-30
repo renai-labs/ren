@@ -8,7 +8,7 @@ import { Bundles } from "../bundles.js"
 import { Primitive } from "../primitive.js"
 
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- The program for one kind of computer. Its checksum comes from here, over the connection to Ren, and its bytes from the storage: a file that somebody changed in the storage does not start.
+  // oxlint-disable-next-line ren/no-comments -- The program for one kind of computer. The checksum protects the file on its way and one file that changed in the storage. It is in current.json of the same storage, so whoever can write that file decides what computers run.
   readonly find: (computer: {
     readonly os: Device.Os
     readonly arch: Device.Arch
@@ -17,9 +17,9 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/DeviceProgram") {}
 
-const Current = Schema.fromJsonString(
-  Schema.Struct({ devicePrograms: Schema.optionalKey(Schema.Array(Bundle.DeviceProgram)) }),
-)
+const Current = Schema.fromJsonString(Schema.Struct({ devicePrograms: Schema.optionalKey(Schema.Array(Schema.Json)) }))
+
+const decode = Schema.decodeUnknownOption(Bundle.DeviceProgram)
 
 const missing = new Primitive.NotFound({ message: "This Ren has no program for this computer." })
 
@@ -36,7 +36,8 @@ export const layer = Layer.effect(
         .then((object) => object.Body?.transformToString() ?? ""),
     ).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Current)),
-      Effect.map((manifest) => manifest.devicePrograms ?? []),
+      // oxlint-disable-next-line ren/no-comments -- A newer deploy can name a kind of computer that this server does not know.
+      Effect.map((manifest) => (manifest.devicePrograms ?? []).flatMap((each) => Option.toArray(decode(each)))),
       Effect.timeout("15 seconds"),
       Effect.orDie,
       Effect.cachedWithTTL(Duration.seconds(5)),

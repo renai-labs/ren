@@ -44,16 +44,19 @@ const secure = async (path: string) => {
 export const prepare = Effect.tryPromise({
   try: async () => {
     const own = await lstat(await realpath(homedir()))
-    if (own.mode & 0o002)
-      throw new Error(`Every user of this computer can write in ${homedir()}. Run: chmod o-w ${homedir()}`)
+    if (own.mode & 0o022)
+      throw new Error(`Other users of this computer can write in ${homedir()}. Run: chmod go-w ${homedir()}`)
     await secure(home())
     await secure(bin())
-    // oxlint-disable-next-line ren/no-comments -- What a download that was cut off left behind.
-    for (const name of await readdir(bin()))
-      if (name.startsWith(prefix) && name.endsWith(partial)) await rm(join(bin(), name), { force: true })
   },
   catch: (cause) => failure(messageOf(cause)),
 })
+
+// oxlint-disable-next-line ren/no-comments -- What a download that was cut off left behind. Only with the lock: another `ren` can download now.
+export const clean = Effect.tryPromise(async () => {
+  for (const name of await readdir(bin()))
+    if (name.startsWith(prefix) && name.endsWith(partial)) await rm(join(bin(), name), { force: true })
+}).pipe(Effect.ignore)
 
 // oxlint-disable-next-line ren/no-comments -- The system frees the lock when this process ends, also when it is killed, so there is never an old lock to clean up.
 export const alone = Effect.acquireRelease(

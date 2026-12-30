@@ -9,10 +9,10 @@ import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, afterEach, expect, test } from "bun:test"
 import { ConfigProvider, Effect, Exit, Layer, Schema, Scope, Stream } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
-import { mkdir, mkdtemp, readdir, readFile, realpath, stat } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { DeviceRelayRoutes } from "../src/device-relay-routes.js"
@@ -124,25 +124,20 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
   })
 
 const until = async <A>(read: () => Promise<A | undefined> | A | undefined, what: string): Promise<A> => {
-  const deadline = Date.now() + 60_000
+  const deadline = Date.now() + 120_000
   while (Date.now() < deadline) {
     const found = await read()
     if (found) return found
     // ast-grep-ignore: no-test-sleep -- polls a real program in another process
     await Bun.sleep(100)
   }
-  throw new Error(`Waited a minute for: ${what}`)
+  throw new Error(`Waited two minutes for: ${what}`)
 }
 
-const signUp = async () => {
+const signUp = async (email: string) => {
   const cookie = sessionCookie(
     await fetch(
-      authRequest(
-        "/sign-up/email",
-        { email: "ada@program.dev", password: "correct horse battery staple", name: "Ada" },
-        "",
-        url,
-      ),
+      authRequest("/sign-up/email", { email, password: "correct horse battery staple", name: "Ada" }, "", url),
     ),
   )
   const me = await (await fetch(`${url}/me`, { headers: { cookie } })).json()
@@ -181,14 +176,17 @@ const processOf = async (home: string) => {
   return new TextDecoder().decode(found.stdout).trim().split("\n").filter(Boolean).map(Number)
 }
 
-test("a person connects a computer, a chat runs a command on it, and the program updates, comes back and never runs a broken version", async () => {
-  expect(running).toBe(true)
-  await Effect.runPromise(bucket.put(Bundle.manifestKey, JSON.stringify({ kept: { by: "another job" } })))
-  const first = await release(1, version("one"))
-  const home = await realpath(await mkdtemp(join(tmpdir(), "ren-laptop-")))
-  const person = await signUp()
-  const laptop = connect(home)
+const stops: Array<() => void> = []
 
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop()
+})
+
+const pair = async (email: string) => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "ren-laptop-")))
+  const person = await signUp(email)
+  const laptop = connect(home)
+  stops.push(() => laptop.child.kill("SIGKILL"))
   await laptop.sees("The code works for 10 minutes")
   const code = /[A-HJ-NP-Z]{4}-[2-9]{4}/u.exec(laptop.screen())?.[0]
   const waiting = await (await post("/device-pairings/find", { code }, { cookie: person.cookie, origin })).json()
@@ -201,10 +199,24 @@ test("a person connects a computer, a chat runs a command on it, and the program
   await laptop.sees("Is this right?")
   laptop.type("y\r")
   const connected = await laptop.sees("● Connected")
-  await laptop.sees("This device can go to sleep while Ren works")
-  const { deviceToken } = await Bun.file(join(home, ".ren", "device.json")).json()
   const device = async () =>
     (await (await fetch(`${url}/devices`, { headers: { cookie: person.cookie } })).json()).items.at(0)
+  const crash = async () => process.kill((await processOf(home)).at(0) ?? 0, "SIGKILL")
+  const proven = (version: string) =>
+    until(async () => {
+      const file = Bun.file(join(home, ".ren", "device-program.json"))
+      return ((await file.exists()) && (await file.json()).current.version === version) || undefined
+    }, `version ${version} to prove itself`)
+  return { home, laptop, connected, device, crash, proven }
+}
+
+test("a person connects a computer, a chat runs a command on it, and the program updates, comes back and never runs a broken version", async () => {
+  expect(running).toBe(true)
+  await Effect.runPromise(bucket.put(Bundle.manifestKey, JSON.stringify({ kept: { by: "another job" } })))
+  const first = await release(1, version("one"))
+  const { home, laptop, connected, device, crash, proven } = await pair("ada@program.dev")
+  await laptop.sees("This device can go to sleep while Ren works")
+  const { deviceToken } = await Bun.file(join(home, ".ren", "device.json")).json()
   expect(await device()).toMatchObject({ isOnline: true, executorVersion: first.version })
 
   const deviceId = String((await device()).id)
@@ -285,23 +297,19 @@ test("a person connects a computer, a chat runs a command on it, and the program
   expect(await readFile(report, "utf8")).toBe("finished\n")
   const back = await laptop.sees("● Connected", updated)
   expect((await device()).executorVersion).toBe(next.version)
-  expect(await programs(home)).toEqual([`ren-device-${next.version}`])
   expect(await command("echo still here")).toBe("still here\n")
+  expect(await programs(home)).toContain(`ren-device-${first.version}`)
+  await proven(next.version)
+  expect(await programs(home)).toEqual([`ren-device-${next.version}`])
 
-  const broken = await release(3, `process.stderr.write("cannot start\\n"); process.exit(3)`)
-  process.kill((await processOf(home)).at(0) ?? 0, "SIGKILL")
-  const crashed = await laptop.sees("Starting it again", back)
-  const refused = await laptop.sees("The new version did not start: cannot start", crashed)
-  await laptop.sees("● Connected", refused)
-  expect((await device()).executorVersion).toBe(next.version)
-  expect(await programs(home)).not.toContain(`ren-device-${broken.version}`)
+  await rm(join(home, ".ren", "bin", `ren-device-${next.version}`))
+  await crash()
+  const gone = await laptop.sees("gone or changed", back)
+  const whole = await laptop.sees("● Connected", gone)
+  expect(await programs(home)).toEqual([`ren-device-${next.version}`])
 
-  const unreadable = await release(4, `// ${"another version ".repeat(3)}`, "this is no program")
-  process.kill((await processOf(home)).at(0) ?? 0, "SIGKILL")
-  const stopped = await laptop.sees("Starting it again", refused)
-  const kept = await laptop.sees("The new version did not start", stopped)
-  await laptop.sees("● Connected", kept)
-  expect(await programs(home)).not.toContain(`ren-device-${unreadable.version}`)
+  laptop.type("\u001a")
+  await laptop.sees("Ctrl+Z cannot pause this", whole)
 
   const forever = join(chats, "forever")
   const alive = () => Bun.spawnSync(["pgrep", "-f", forever]).exitCode === 0
@@ -320,4 +328,28 @@ test("a person connects a computer, a chat runs a command on it, and the program
   await until(alive, "the command")
   later.child.kill("SIGKILL")
   await until(async () => !alive() && (await processOf(home)).length === 0, "the end of the program and its command")
+}, 400_000)
+
+test("a version that connects and then crashes, and a file that is no program, give way to the version before", async () => {
+  const good = await release(3, version("three"))
+  const { home, laptop, connected, device, crash, proven } = await pair("grace@program.dev")
+  await proven(good.version)
+
+  await release(4, `setTimeout(() => process.exit(9), 2000)\n${version("four")}`)
+  await crash()
+  const tried = await laptop.sees("Ren updates the program", connected)
+  const online = await laptop.sees("● Connected", tried)
+  const refused = await laptop.sees("The new version does not work", online)
+  const back = await laptop.sees("● Connected", refused)
+  expect((await device()).executorVersion).toBe(good.version)
+
+  await release(5, "// five", "this is no program")
+  await crash()
+  const unreadable = await laptop.sees("The new version does not work: This computer cannot run it", back)
+  await laptop.sees("● Connected", unreadable)
+  expect(await programs(home)).toContain(`ren-device-${good.version}`)
+
+  const repaired = await release(6, version("six"))
+  await crash()
+  await until(async () => (await device()).executorVersion === repaired.version || undefined, "the repaired version")
 }, 400_000)

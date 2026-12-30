@@ -47,7 +47,10 @@ export const DeviceProgram = Schema.Struct({
 export interface Manifest extends Schema.Schema.Type<typeof Manifest> {}
 export const Manifest = Schema.Struct({
   parts: Schema.Array(Info),
-  devicePrograms: Schema.optionalKey(Schema.Array(DeviceProgram)),
+  devicePrograms: Schema.optionalKey(Schema.Array(Schema.Json)).annotate({
+    description:
+      "Bundle.DeviceProgram, one for each kind of computer. Read each one alone: a newer Ren can know more kinds.",
+  }),
   bundles: Schema.optionalKey(Schema.Json).annotate({
     description:
       "The last manifest in the old form, unchanged. Only a server from before `parts` reads it, after a revert.",

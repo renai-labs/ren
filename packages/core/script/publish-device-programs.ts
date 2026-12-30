@@ -21,10 +21,7 @@ const Programs = Schema.Array(Bundle.DeviceProgram).check(
   ),
 )
 
-const Stored = Schema.Struct({
-  devicePrograms: Schema.optionalKey(Programs),
-  devicePublishRun: Schema.optionalKey(Run),
-})
+const Stored = Schema.Struct({ devicePublishRun: Schema.optionalKey(Run) })
 
 // oxlint-disable-next-line ren/no-comments -- Every key of current.json. The job for the machines writes the others.
 const Document = Schema.fromJsonString(Schema.JsonObject)
