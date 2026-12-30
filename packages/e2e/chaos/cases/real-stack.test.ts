@@ -248,7 +248,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(stack().issued() - before).toBeGreaterThanOrEqual(1)
     }, 600_000)
 
-    test("a brain that crashes during a command: the command stops within the orphan time, and a start without the hand keeps it", async () => {
+    test("a brain that crashes during a command: the command stops within the orphan time, and another start keeps its files", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
       await session.turn([ModelProvider.tool("shell", { command: "echo $$ > crash.pid; exec sleep 120" })])
@@ -257,7 +257,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       await stack().restartBrain()
       await stops(pid, 45_000)
       expect(Date.now() - crashedAt).toBeLessThan(35_000)
-      await session.start({ withoutHand: true })
+      await session.start()
       expect(await session.tool("shell", { command: "cat kept.txt; pwd" })).toBe(
         `kept\n/workspace/${session.sessionId}\n`,
       )

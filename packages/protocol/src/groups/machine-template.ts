@@ -17,9 +17,9 @@ export const MachineTemplateGroup = Primitive.group(MachineTemplate.definition, 
   Primitive.action(MachineTemplate.definition, "affectedSpaces"),
 ])
 
-export const MachineTemplatePreviewGroup = HttpApiGroup.make("machineTemplate")
+export const MachineTemplatePreviewGroup = HttpApiGroup.make("machineTemplatePreview")
   .add(
-    HttpApiEndpoint.post("machineTemplate.previewUpdate", "/machine-templates/:id/preview-update", {
+    HttpApiEndpoint.post("machineTemplatePreview.update", "/machine-templates/:id/preview-update", {
       params: { id: MachineTemplate.ID },
       payload: MachineTemplate.UpdateInput,
       success: MachineTemplate.UpdatePreview,
@@ -27,7 +27,7 @@ export const MachineTemplatePreviewGroup = HttpApiGroup.make("machineTemplate")
     })
       .annotateMerge(
         OpenApi.annotations({
-          identifier: "machineTemplate.previewUpdate",
+          identifier: "machineTemplatePreview.update",
           summary: "Preview a change of a machine",
           description:
             "Return how many running copies the change updates in place, and how many it replaces with the files on them. It changes nothing.",
@@ -38,4 +38,4 @@ export const MachineTemplatePreviewGroup = HttpApiGroup.make("machineTemplate")
   .middleware(ActiveOrganization)
   .middleware(Authentication)
   .annotate(Exposure, "sdk")
-  .annotateMerge(OpenApi.annotations({ title: "machineTemplate" }))
+  .annotateMerge(OpenApi.annotations({ title: "machineTemplatePreview" }))

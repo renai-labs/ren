@@ -5,6 +5,7 @@ import { MachineProvider } from "@ren/schema/machine-provider"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
 import { Effect, Schema, Struct } from "effect"
+import { SqlClient } from "effect/sql"
 import type { Actor } from "../src/actor.js"
 import { ChannelProvider } from "../src/channel-provider.js"
 import { InfraSpecs } from "../src/infra-specs.js"
@@ -154,6 +155,63 @@ describe("InfraSpecs machines", () => {
       yield* infra.apply(o.admin, { ...back, digest: reverted.digest })
       expect(yield* hand(o.admin, o.home.id)).toEqual({ placement: "colocated" })
       expect(yield* listed(o.admin)).toEqual([])
+    }),
+  )
+
+  it.live("deploy.yaml makes a device the default of a space only when its owner allowed the space", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const spaces = yield* Space.Service
+      const infra = yield* InfraSpecs.Service
+      const o = yield* InfraFixture.org
+      const ada = yield* Seed.user({ name: "Ada", email: "Ada@acme.com" })
+      yield* Seed.member(o.organizationId, ada.id, "member")
+      const owner = { organizationId: o.organizationId, userId: ada.id }
+      const deviceId = yield* Seed.device(owner, { name: "Mac mini", spaceIds: [], offlineSince: new Date() })
+      const bound = (device: string) => ({
+        ...folder(o, { home: { name: "Home", hand: { placement: "none" } } }, {}),
+        bindings: InfraFixture.bindings(o.organizationId.toLowerCase(), {
+          home: { hand: { device, owner: "ada@acme.com" } },
+        }),
+      })
+      const input = yield* InfraFixture.current(o.admin, bound("Mac mini"))
+      const at = "deploy.yaml/spaces/home/hand"
+      // oxlint-disable-next-line ren/no-comments -- The same words for a device that is not there and for one that is not shared, so nobody learns the names of a person's devices.
+      const problem = (device: string) => [
+        {
+          path: at,
+          message: `The space “home” can use no device “${device}” of ada@acme.com. They connect it with “ren device connect”, and allow the space in Settings → Machines.`,
+        },
+      ]
+      expect((yield* infra.plan(o.admin, bound("Mac Pro"))).problems).toEqual(problem("Mac Pro"))
+      const refused = yield* infra.plan(o.admin, input)
+      expect(refused.problems).toEqual(problem("Mac mini"))
+      expect((yield* infra.apply(o.admin, { ...input, digest: refused.digest }).pipe(Effect.flip))._tag).toBe(
+        "Primitive.Invalid",
+      )
+
+      yield* sql`insert into device_space (device_id, space_id) values (${deviceId}, ${o.home.id})`
+      const planned = yield* infra.plan(o.admin, input)
+      expect([planned.problems, InfraFixture.withoutValues(planned.changes)]).toEqual([
+        [],
+        [change("update", "space", "spaces/home", { fields: ["hand"] })],
+      ])
+      const applied = yield* infra.apply(o.admin, { ...input, digest: planned.digest })
+      expect((yield* spaces.get(o.admin, o.home.id)).defaultHand).toEqual({
+        placement: "device",
+        deviceId,
+      })
+      expect(yield* infra.plan(o.admin, { ...input, lock: applied.lock })).toMatchObject({ changes: [], problems: [] })
+      const pulled = yield* infra.pull(o.admin, {})
+      expect([pulled.bindings.spaces["home"]?.hand, pulled.spec.spaces["home"]?.hand]).toEqual([
+        { device: "Mac mini", owner: "ada@acme.com" },
+        undefined,
+      ])
+
+      yield* Seed.device(owner, { name: "Mac mini", spaceIds: [o.home.id] })
+      expect((yield* infra.plan(o.admin, input)).problems).toEqual([
+        { path: at, message: "ada@acme.com has 2 devices named “Mac mini”. Rename one of them." },
+      ])
     }),
   )
 

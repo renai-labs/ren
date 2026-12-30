@@ -276,140 +276,139 @@ const adaptGroupOrganizationJoinLink = (raw: RawClient["organization-join-link"]
   accept: EndpointOrganizationJoinLinkAccept(raw),
 })
 
-type EnvironmentTemplateListRequest = Parameters<RawClient["environment-template"]["environment-template.list"]>[0]
-type EnvironmentTemplateListInput = {
-  readonly page: EnvironmentTemplateListRequest["query"]["page"]
-  readonly pageSize: EnvironmentTemplateListRequest["query"]["pageSize"]
+type MachineTemplateListRequest = Parameters<RawClient["machine-template"]["machine-template.list"]>[0]
+type MachineTemplateListInput = {
+  readonly page: MachineTemplateListRequest["query"]["page"]
+  readonly pageSize: MachineTemplateListRequest["query"]["pageSize"]
 }
-const EndpointEnvironmentTemplateList =
-  (raw: RawClient["environment-template"]) => (input: EnvironmentTemplateListInput) =>
-    raw["environment-template.list"]({ query: { page: input["page"], pageSize: input["pageSize"] } }).pipe(
+const EndpointMachineTemplateList = (raw: RawClient["machine-template"]) => (input: MachineTemplateListInput) =>
+  raw["machine-template.list"]({ query: { page: input["page"], pageSize: input["pageSize"] } }).pipe(
+    Effect.mapError(mapClientError),
+  )
+
+type MachineTemplateGetRequest = Parameters<RawClient["machine-template"]["machine-template.get"]>[0]
+type MachineTemplateGetInput = { readonly idOrSlug: MachineTemplateGetRequest["params"]["idOrSlug"] }
+const EndpointMachineTemplateGet = (raw: RawClient["machine-template"]) => (input: MachineTemplateGetInput) =>
+  raw["machine-template.get"]({ params: { idOrSlug: input["idOrSlug"] } }).pipe(Effect.mapError(mapClientError))
+
+type MachineTemplateCreateRequest = Parameters<RawClient["machine-template"]["machine-template.create"]>[0]
+type MachineTemplateCreateInput = {
+  readonly name: MachineTemplateCreateRequest["payload"]["name"]
+  readonly description?: MachineTemplateCreateRequest["payload"]["description"]
+  readonly provider: MachineTemplateCreateRequest["payload"]["provider"]
+  readonly config: MachineTemplateCreateRequest["payload"]["config"]
+  readonly sessionsPerMachine?: MachineTemplateCreateRequest["payload"]["sessionsPerMachine"]
+  readonly sessionsPerEnvironment?: MachineTemplateCreateRequest["payload"]["sessionsPerEnvironment"]
+  readonly networking: MachineTemplateCreateRequest["payload"]["networking"]
+}
+const EndpointMachineTemplateCreate = (raw: RawClient["machine-template"]) => (input: MachineTemplateCreateInput) =>
+  raw["machine-template.create"]({
+    payload: {
+      name: input["name"],
+      description: input["description"],
+      provider: input["provider"],
+      config: input["config"],
+      sessionsPerMachine: input["sessionsPerMachine"],
+      sessionsPerEnvironment: input["sessionsPerEnvironment"],
+      networking: input["networking"],
+    },
+  }).pipe(Effect.mapError(mapClientError))
+
+type MachineTemplateUpdateRequest = Parameters<RawClient["machine-template"]["machine-template.update"]>[0]
+type MachineTemplateUpdateInput = {
+  readonly id: MachineTemplateUpdateRequest["params"]["id"]
+  readonly name?: MachineTemplateUpdateRequest["payload"]["name"]
+  readonly description?: MachineTemplateUpdateRequest["payload"]["description"]
+  readonly config?: MachineTemplateUpdateRequest["payload"]["config"]
+  readonly sessionsPerMachine?: MachineTemplateUpdateRequest["payload"]["sessionsPerMachine"]
+  readonly sessionsPerEnvironment?: MachineTemplateUpdateRequest["payload"]["sessionsPerEnvironment"]
+  readonly networking?: MachineTemplateUpdateRequest["payload"]["networking"]
+}
+const EndpointMachineTemplateUpdate = (raw: RawClient["machine-template"]) => (input: MachineTemplateUpdateInput) =>
+  raw["machine-template.update"]({
+    params: { id: input["id"] },
+    payload: {
+      name: input["name"],
+      description: input["description"],
+      config: input["config"],
+      sessionsPerMachine: input["sessionsPerMachine"],
+      sessionsPerEnvironment: input["sessionsPerEnvironment"],
+      networking: input["networking"],
+    },
+  }).pipe(Effect.mapError(mapClientError))
+
+type MachineTemplateArchiveRequest = Parameters<RawClient["machine-template"]["machine-template.archive"]>[0]
+type MachineTemplateArchiveInput = { readonly id: MachineTemplateArchiveRequest["params"]["id"] }
+const EndpointMachineTemplateArchive = (raw: RawClient["machine-template"]) => (input: MachineTemplateArchiveInput) =>
+  raw["machine-template.archive"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
+
+type MachineTemplateRetryBuildRequest = Parameters<RawClient["machine-template"]["machine-template.retryBuild"]>[0]
+type MachineTemplateRetryBuildInput = { readonly id: MachineTemplateRetryBuildRequest["params"]["id"] }
+const EndpointMachineTemplateRetryBuild =
+  (raw: RawClient["machine-template"]) => (input: MachineTemplateRetryBuildInput) =>
+    raw["machine-template.retryBuild"]({ params: { id: input["id"] }, payload: {} }).pipe(
       Effect.mapError(mapClientError),
     )
 
-type EnvironmentTemplateGetRequest = Parameters<RawClient["environment-template"]["environment-template.get"]>[0]
-type EnvironmentTemplateGetInput = { readonly idOrSlug: EnvironmentTemplateGetRequest["params"]["idOrSlug"] }
-const EndpointEnvironmentTemplateGet =
-  (raw: RawClient["environment-template"]) => (input: EnvironmentTemplateGetInput) =>
-    raw["environment-template.get"]({ params: { idOrSlug: input["idOrSlug"] } }).pipe(Effect.mapError(mapClientError))
-
-type EnvironmentTemplateCreateRequest = Parameters<RawClient["environment-template"]["environment-template.create"]>[0]
-type EnvironmentTemplateCreateInput = {
-  readonly name: EnvironmentTemplateCreateRequest["payload"]["name"]
-  readonly description?: EnvironmentTemplateCreateRequest["payload"]["description"]
-  readonly provider: EnvironmentTemplateCreateRequest["payload"]["provider"]
-  readonly config: EnvironmentTemplateCreateRequest["payload"]["config"]
-  readonly sessionsPerEnvironment: EnvironmentTemplateCreateRequest["payload"]["sessionsPerEnvironment"]
-  readonly networking: EnvironmentTemplateCreateRequest["payload"]["networking"]
-}
-const EndpointEnvironmentTemplateCreate =
-  (raw: RawClient["environment-template"]) => (input: EnvironmentTemplateCreateInput) =>
-    raw["environment-template.create"]({
-      payload: {
-        name: input["name"],
-        description: input["description"],
-        provider: input["provider"],
-        config: input["config"],
-        sessionsPerEnvironment: input["sessionsPerEnvironment"],
-        networking: input["networking"],
-      },
-    }).pipe(Effect.mapError(mapClientError))
-
-type EnvironmentTemplateUpdateRequest = Parameters<RawClient["environment-template"]["environment-template.update"]>[0]
-type EnvironmentTemplateUpdateInput = {
-  readonly id: EnvironmentTemplateUpdateRequest["params"]["id"]
-  readonly name?: EnvironmentTemplateUpdateRequest["payload"]["name"]
-  readonly description?: EnvironmentTemplateUpdateRequest["payload"]["description"]
-  readonly config?: EnvironmentTemplateUpdateRequest["payload"]["config"]
-  readonly sessionsPerEnvironment?: EnvironmentTemplateUpdateRequest["payload"]["sessionsPerEnvironment"]
-  readonly networking?: EnvironmentTemplateUpdateRequest["payload"]["networking"]
-}
-const EndpointEnvironmentTemplateUpdate =
-  (raw: RawClient["environment-template"]) => (input: EnvironmentTemplateUpdateInput) =>
-    raw["environment-template.update"]({
-      params: { id: input["id"] },
-      payload: {
-        name: input["name"],
-        description: input["description"],
-        config: input["config"],
-        sessionsPerEnvironment: input["sessionsPerEnvironment"],
-        networking: input["networking"],
-      },
-    }).pipe(Effect.mapError(mapClientError))
-
-type EnvironmentTemplateArchiveRequest = Parameters<
-  RawClient["environment-template"]["environment-template.archive"]
+type MachineTemplateAffectedSpacesRequest = Parameters<
+  RawClient["machine-template"]["machine-template.affectedSpaces"]
 >[0]
-type EnvironmentTemplateArchiveInput = { readonly id: EnvironmentTemplateArchiveRequest["params"]["id"] }
-const EndpointEnvironmentTemplateArchive =
-  (raw: RawClient["environment-template"]) => (input: EnvironmentTemplateArchiveInput) =>
-    raw["environment-template.archive"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
-
-type EnvironmentTemplateRetryBuildRequest = Parameters<
-  RawClient["environment-template"]["environment-template.retryBuild"]
->[0]
-type EnvironmentTemplateRetryBuildInput = { readonly id: EnvironmentTemplateRetryBuildRequest["params"]["id"] }
-const EndpointEnvironmentTemplateRetryBuild =
-  (raw: RawClient["environment-template"]) => (input: EnvironmentTemplateRetryBuildInput) =>
-    raw["environment-template.retryBuild"]({ params: { id: input["id"] }, payload: {} }).pipe(
+type MachineTemplateAffectedSpacesInput = { readonly id: MachineTemplateAffectedSpacesRequest["params"]["id"] }
+const EndpointMachineTemplateAffectedSpaces =
+  (raw: RawClient["machine-template"]) => (input: MachineTemplateAffectedSpacesInput) =>
+    raw["machine-template.affectedSpaces"]({ params: { id: input["id"] }, payload: {} }).pipe(
       Effect.mapError(mapClientError),
     )
 
-type EnvironmentTemplateAffectedSpacesRequest = Parameters<
-  RawClient["environment-template"]["environment-template.affectedSpaces"]
->[0]
-type EnvironmentTemplateAffectedSpacesInput = { readonly id: EnvironmentTemplateAffectedSpacesRequest["params"]["id"] }
-const EndpointEnvironmentTemplateAffectedSpaces =
-  (raw: RawClient["environment-template"]) => (input: EnvironmentTemplateAffectedSpacesInput) =>
-    raw["environment-template.affectedSpaces"]({ params: { id: input["id"] }, payload: {} }).pipe(
-      Effect.mapError(mapClientError),
-    )
-
-const adaptGroupEnvironmentTemplate = (raw: RawClient["environment-template"]) => ({
-  list: EndpointEnvironmentTemplateList(raw),
-  get: EndpointEnvironmentTemplateGet(raw),
-  create: EndpointEnvironmentTemplateCreate(raw),
-  update: EndpointEnvironmentTemplateUpdate(raw),
-  archive: EndpointEnvironmentTemplateArchive(raw),
-  retryBuild: EndpointEnvironmentTemplateRetryBuild(raw),
-  affectedSpaces: EndpointEnvironmentTemplateAffectedSpaces(raw),
+const adaptGroupMachineTemplate = (raw: RawClient["machine-template"]) => ({
+  list: EndpointMachineTemplateList(raw),
+  get: EndpointMachineTemplateGet(raw),
+  create: EndpointMachineTemplateCreate(raw),
+  update: EndpointMachineTemplateUpdate(raw),
+  archive: EndpointMachineTemplateArchive(raw),
+  retryBuild: EndpointMachineTemplateRetryBuild(raw),
+  affectedSpaces: EndpointMachineTemplateAffectedSpaces(raw),
 })
 
-type MachineTemplatePreviewUpdateRequest = Parameters<RawClient["machineTemplate"]["machineTemplate.previewUpdate"]>[0]
+type MachineTemplatePreviewUpdateRequest = Parameters<
+  RawClient["machineTemplatePreview"]["machineTemplatePreview.update"]
+>[0]
 type MachineTemplatePreviewUpdateInput = {
   readonly id: MachineTemplatePreviewUpdateRequest["params"]["id"]
   readonly name?: MachineTemplatePreviewUpdateRequest["payload"]["name"]
   readonly description?: MachineTemplatePreviewUpdateRequest["payload"]["description"]
   readonly config?: MachineTemplatePreviewUpdateRequest["payload"]["config"]
+  readonly sessionsPerMachine?: MachineTemplatePreviewUpdateRequest["payload"]["sessionsPerMachine"]
   readonly sessionsPerEnvironment?: MachineTemplatePreviewUpdateRequest["payload"]["sessionsPerEnvironment"]
   readonly networking?: MachineTemplatePreviewUpdateRequest["payload"]["networking"]
 }
 const EndpointMachineTemplatePreviewUpdate =
-  (raw: RawClient["machineTemplate"]) => (input: MachineTemplatePreviewUpdateInput) =>
-    raw["machineTemplate.previewUpdate"]({
+  (raw: RawClient["machineTemplatePreview"]) => (input: MachineTemplatePreviewUpdateInput) =>
+    raw["machineTemplatePreview.update"]({
       params: { id: input["id"] },
       payload: {
         name: input["name"],
         description: input["description"],
         config: input["config"],
+        sessionsPerMachine: input["sessionsPerMachine"],
         sessionsPerEnvironment: input["sessionsPerEnvironment"],
         networking: input["networking"],
       },
     }).pipe(Effect.mapError(mapClientError))
 
-const adaptGroupMachineTemplate = (raw: RawClient["machineTemplate"]) => ({
-  previewUpdate: EndpointMachineTemplatePreviewUpdate(raw),
+const adaptGroupMachineTemplatePreview = (raw: RawClient["machineTemplatePreview"]) => ({
+  update: EndpointMachineTemplatePreviewUpdate(raw),
 })
 
-const EndpointEnvironmentProviderList = (raw: RawClient["environmentProvider"]) => () =>
-  raw["environmentProvider.list"]({}).pipe(Effect.mapError(mapClientError))
+const EndpointMachineProviderList = (raw: RawClient["machineProvider"]) => () =>
+  raw["machineProvider.list"]({}).pipe(Effect.mapError(mapClientError))
 
-const EndpointEnvironmentProviderBrains = (raw: RawClient["environmentProvider"]) => () =>
-  raw["environmentProvider.brains"]({}).pipe(Effect.mapError(mapClientError))
+const EndpointMachineProviderBrains = (raw: RawClient["machineProvider"]) => () =>
+  raw["machineProvider.brains"]({}).pipe(Effect.mapError(mapClientError))
 
-const adaptGroupEnvironmentProvider = (raw: RawClient["environmentProvider"]) => ({
-  list: EndpointEnvironmentProviderList(raw),
-  brains: EndpointEnvironmentProviderBrains(raw),
+const adaptGroupMachineProvider = (raw: RawClient["machineProvider"]) => ({
+  list: EndpointMachineProviderList(raw),
+  brains: EndpointMachineProviderBrains(raw),
 })
 
 type SpaceSettingsGetRequest = Parameters<RawClient["space-settings"]["space-settings.get"]>[0]
@@ -1050,6 +1049,7 @@ type SessionCreateInput = {
   readonly agentId?: SessionCreateRequest["payload"]["agentId"]
   readonly defaultModels?: SessionCreateRequest["payload"]["defaultModels"]
   readonly model?: SessionCreateRequest["payload"]["model"]
+  readonly hand?: SessionCreateRequest["payload"]["hand"]
 }
 const EndpointSessionCreate = (raw: RawClient["session"]) => (input: SessionCreateInput) =>
   raw["session.create"]({
@@ -1060,6 +1060,7 @@ const EndpointSessionCreate = (raw: RawClient["session"]) => (input: SessionCrea
       agentId: input["agentId"],
       defaultModels: input["defaultModels"],
       model: input["model"],
+      hand: input["hand"],
     },
   }).pipe(Effect.mapError(mapClientError))
 
@@ -1131,6 +1132,11 @@ const EndpointChatModels = (raw: RawClient["chat"]) => (input: ChatModelsInput) 
     Effect.mapError(mapClientError),
   )
 
+type ChatHandsRequest = Parameters<RawClient["chat"]["chat.hands"]>[0]
+type ChatHandsInput = { readonly id: ChatHandsRequest["params"]["id"] }
+const EndpointChatHands = (raw: RawClient["chat"]) => (input: ChatHandsInput) =>
+  raw["chat.hands"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
+
 const adaptGroupChat = (raw: RawClient["chat"]) => ({
   access: EndpointChatAccess(raw),
   messages: EndpointChatMessages(raw),
@@ -1139,6 +1145,7 @@ const adaptGroupChat = (raw: RawClient["chat"]) => ({
   retryHand: EndpointChatRetryHand(raw),
   prepare: EndpointChatPrepare(raw),
   models: EndpointChatModels(raw),
+  hands: EndpointChatHands(raw),
 })
 
 type TaskListRequest = Parameters<RawClient["task"]["task.list"]>[0]
@@ -2554,9 +2561,9 @@ const adaptClient = (raw: RawClient) => ({
   "join-link": adaptGroupJoinLink(raw["join-link"]),
   "organization-invite-link": adaptGroupOrganizationInviteLink(raw["organization-invite-link"]),
   "organization-join-link": adaptGroupOrganizationJoinLink(raw["organization-join-link"]),
-  "environment-template": adaptGroupEnvironmentTemplate(raw["environment-template"]),
-  machineTemplate: adaptGroupMachineTemplate(raw["machineTemplate"]),
-  environmentProvider: adaptGroupEnvironmentProvider(raw["environmentProvider"]),
+  "machine-template": adaptGroupMachineTemplate(raw["machine-template"]),
+  machineTemplatePreview: adaptGroupMachineTemplatePreview(raw["machineTemplatePreview"]),
+  machineProvider: adaptGroupMachineProvider(raw["machineProvider"]),
   "space-settings": adaptGroupSpaceSettings(raw["space-settings"]),
   "organization-settings": adaptGroupOrganizationSettings(raw["organization-settings"]),
   memory: adaptGroupMemory(raw["memory"]),

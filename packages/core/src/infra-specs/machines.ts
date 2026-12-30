@@ -7,6 +7,7 @@ import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm"
 import { Effect, Equal, Option, Predicate } from "effect"
+import { HandChoices } from "../hand-choices.js"
 import { Machines } from "../machines.js"
 import { MachineTemplates } from "../machine-templates.js"
 import { InfraPlan } from "./plan.js"
@@ -68,7 +69,7 @@ export const load = Effect.fnUntraced(function* (
     .selectDistinct({ spaceId: chats.space_id, templateId: sql<string>`${hands.template_id}` })
     .from(hands)
     .innerJoin(chats, eq(chats.id, hands.session_id))
-    .where(and(eq(chats.organization_id, organizationId), isNotNull(hands.template_id)))
+    .where(and(eq(chats.organization_id, organizationId), isNotNull(hands.template_id), HandChoices.needsTemplate))
   const invalid = yield* Effect.forEach(Object.entries(declared), ([name, declaration]) =>
     Option.match(Machines.hand(registry, declaration.provider), {
       onNone: () => Effect.succeed([]),
@@ -171,7 +172,7 @@ export const make = Effect.gen(function* () {
                 description: declaration.description,
                 provider: declaration.provider,
                 config: declaration.config,
-                sessionsPerEnvironment: declaration.chatsPerMachine,
+                sessionsPerMachine: declaration.chatsPerMachine,
                 networking: declaration.networking,
               })
               ids.set(entry.name, created.id)
@@ -213,7 +214,7 @@ export const make = Effect.gen(function* () {
             ...(fields.includes("description") && { description: declaration.description ?? null }),
             ...(fields.includes("config") && { config: declaration.config }),
             ...(fields.includes("chatsPerMachine") && {
-              sessionsPerEnvironment: declaration.chatsPerMachine,
+              sessionsPerMachine: declaration.chatsPerMachine,
             }),
             ...(fields.includes("networking") && { networking: declaration.networking }),
           }),

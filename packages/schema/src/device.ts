@@ -1,6 +1,7 @@
 export * as Device from "./device.js"
 
 import { Auth } from "./auth.js"
+import { DeviceIdentity } from "./device/identity.js"
 import { Identifier } from "./identifier.js"
 import { Pagination } from "./pagination.js"
 import { Primitive } from "./primitive.js"
@@ -8,8 +9,8 @@ import { Space } from "./space.js"
 import { Schema } from "effect"
 import { Machine } from "./machine.js"
 
-export const ID = Identifier.make("dev", "Device.ID")
-export type ID = typeof ID.Type
+export const ID = DeviceIdentity.ID
+export type ID = DeviceIdentity.ID
 
 export const PairingID = Identifier.make("dpr", "Device.PairingID")
 export type PairingID = typeof PairingID.Type

@@ -1,17 +1,12 @@
 export * as MachineForm from "./machine-form.js"
 
-import type {
-  EnvironmentProviderInfo,
-  EnvironmentTemplateInfo,
-  EnvironmentTemplateNetworking,
-  JsonValue,
-} from "@ren/client"
+import type { MachineProviderInfo, MachineTemplateInfo, MachineTemplateNetworking, JsonValue } from "@ren/client"
 
 export type Config = { [key: string]: JsonValue }
 
 export type Node = { readonly [key: string]: JsonValue }
 
-export const unrestricted: EnvironmentTemplateNetworking = { type: "unrestricted" }
+export const unrestricted: MachineTemplateNetworking = { type: "unrestricted" }
 
 export const isNode = (value: JsonValue | undefined): value is Node =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -20,27 +15,27 @@ export interface Draft {
   readonly name: string
   readonly provider: string
   readonly config: Config
-  readonly sessionsPerEnvironment: number
-  readonly networking: EnvironmentTemplateNetworking
+  readonly sessionsPerMachine: number
+  readonly networking: MachineTemplateNetworking
 }
 
 export const draftOf = (
-  template: EnvironmentTemplateInfo | undefined,
-  providers: ReadonlyArray<EnvironmentProviderInfo>,
+  template: MachineTemplateInfo | undefined,
+  providers: ReadonlyArray<MachineProviderInfo>,
 ): Draft => {
   if (!template)
     return {
       name: "",
       provider: providers.at(0)?.id ?? "",
       config: {},
-      sessionsPerEnvironment: 8,
+      sessionsPerMachine: 8,
       networking: unrestricted,
     }
   return {
     name: template.name,
     provider: template.provider,
     config: isNode(template.config) ? { ...template.config } : {},
-    sessionsPerEnvironment: template.sessionsPerEnvironment,
+    sessionsPerMachine: template.sessionsPerMachine,
     networking: template.networking,
   }
 }
@@ -56,7 +51,7 @@ const cleanedValue = (value: JsonValue): JsonValue => {
 export const cleaned = (config: Config): Config =>
   Object.fromEntries(Object.entries(config).map((entry) => [entry[0], cleanedValue(entry[1])]))
 
-export const cleanedNetworking = (networking: EnvironmentTemplateNetworking): EnvironmentTemplateNetworking =>
+export const cleanedNetworking = (networking: MachineTemplateNetworking): MachineTemplateNetworking =>
   networking.type === "limited"
     ? { ...networking, allowedHosts: networking.allowedHosts.map((host) => host.trim()).filter(Boolean) }
     : networking

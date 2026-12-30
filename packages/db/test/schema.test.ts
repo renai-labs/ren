@@ -394,6 +394,41 @@ test("the notes migration never waits with the brains locked while a chat is cre
   )
 }, 20_000)
 
+test("a chat keeps its template, and after a revert each other chat gets the one that the older server gives it", async () => {
+  await Migration.before("chat_hand", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const statements = [
+        `insert into organization (id, name, slug, created_at) values ('org_1', 'One', 'one', now())`,
+        `insert into "user" (id, name, email, email_verified, created_at, updated_at)
+          values ('usr_1', 'Ada', 'ada@acme.com', true, now(), now())`,
+        `insert into space (id, organization_id, slug, name) values ('spc_1', 'org_1', 'one', 'One')`,
+        `insert into machine_template (id, organization_id, name, provider, config, sessions_per_machine) values
+          ('tpl_1', 'org_1', 'Node', 'test', '{}', 8), ('tpl_2', 'org_1', 'Python', 'test', '{}', 8)`,
+        `insert into brain (id, organization_id, space_id, scope) values ('brn_1', 'org_1', 'spc_1', 'space')`,
+        `insert into agent_session (id, root_id, organization_id, space_id, brain_id, created_by, harness) values
+          ('ses_a', 'ses_a', 'org_1', 'spc_1', 'brn_1', 'usr_1', 'opencode'),
+          ('ses_b', 'ses_b', 'org_1', 'spc_1', 'brn_1', 'usr_1', 'opencode')`,
+        `insert into session_hand (id, session_id, template_id, target)
+          values ('shd_a', 'ses_a', 'tpl_1', '{"machineTemplateId":"tpl_1"}')`,
+      ]
+      yield* Effect.forEach(statements, (statement) => sql.unsafe(statement))
+      yield* run
+      yield* sql`insert into session_hand (id, session_id, placement) values ('shd_b', 'ses_b', 'colocated')`
+      const hands = sql`select placement, template_id from session_hand order by session_id`
+      expect(yield* hands).toEqual([
+        { placement: "remote", template_id: "tpl_1" },
+        { placement: "colocated", template_id: null },
+      ])
+      yield* sql`update session_hand set target = '{"machineTemplateId":"tpl_2"}' where session_id = 'ses_b'`
+      expect(yield* hands).toEqual([
+        { placement: "remote", template_id: "tpl_1" },
+        { placement: "remote", template_id: "tpl_2" },
+      ])
+    }),
+  )
+}, 20_000)
+
 test.each(["agent_session", "machine"])(
   "the notes migration takes %s for the migrations after it, or waits with nothing locked",
   async (table) => {

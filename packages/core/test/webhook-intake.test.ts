@@ -159,6 +159,8 @@ describe("WebhookWorker", () => {
         expect(yield* post(created.url, first)).toEqual({ status: 200 })
         expect(yield* post(created.url, signup("jane@acme.com", "pageview"))).toEqual({ status: 200 })
         yield* settled(created.id, 3)
+        // oxlint-disable-next-line ren/no-comments -- A brain that does not know the chat yet gets the next message with another start.
+        yield* ChannelFixture.accepted(1)
         expect(yield* post(created.url, signup("jane@acme.com"))).toEqual({ status: 202 })
         const rows = yield* settled(created.id, 4)
         const sessionId = rows.at(0)?.session_id ?? null

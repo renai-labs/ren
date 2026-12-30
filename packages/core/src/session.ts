@@ -40,6 +40,7 @@ import { Brains } from "./brains.js"
 import { Models } from "./models.js"
 import { Primitive } from "./primitive.js"
 import { PullRequest } from "./pull-request.js"
+import { SessionHands } from "./session-hands.js"
 import { SessionRunner } from "./session/runner.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
@@ -88,6 +89,10 @@ export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "cr
     actor: Actor.Info,
     id: Session.ID,
   ) => Effect.Effect<ReadonlyArray<PullRequestSchema.Info>, Primitive.NotFound>
+  readonly hands: (
+    actor: Actor.Info,
+    spaceId: Space.ID,
+  ) => Effect.Effect<ReadonlyArray<SessionHand.Offer>, Primitive.NotFound>
   readonly prepare: (actor: Actor.Info, spaceId: Space.ID) => Effect.Effect<void, Primitive.NotFound>
   readonly retry: (
     actor: Actor.Info,
@@ -203,6 +208,7 @@ export const layer = Layer.effect(
     const codecs = yield* TranscriptCodec.Registry
     const pulls = yield* PullRequest.Service
     const billing = yield* Billing.Service
+    const hands = yield* SessionHands.Service
     const historyAdmitted = yield* Semaphore.make(historyReads + historyWaiting)
     const historyReading = yield* Semaphore.make(historyReads)
     const historyMemory = yield* Semaphore.make(historyMemoryBytes)
@@ -434,6 +440,12 @@ export const layer = Layer.effect(
       }),
       create: Effect.fn("Session.create")(function* (actor: Actor.Info, input: Session.CreateInput) {
         yield* visibleSpace(actor, input.spaceId)
+        if (input.hand && actor.agent)
+          return yield* new Primitive.Invalid({
+            message:
+              "Only a person picks the device of a chat. Without `hand`, the chat gets the default of its space.",
+            field: "hand",
+          })
         const model = input.model
         if (
           model &&
@@ -445,7 +457,7 @@ export const layer = Layer.effect(
           )
         )
           return yield* modelNotFound
-        const start: Omit<Session.StartInput, "hand"> = {
+        const start: Session.StartInput = {
           sessionId: input.id,
           harness: "opencode",
           interactive: true,
@@ -465,43 +477,42 @@ export const layer = Layer.effect(
             },
           }),
         }
-        yield* sessions
-          .create(
-            { organizationId: actor.organizationId, spaceId: input.spaceId, createdBy: actor.userId, origin: "chat" },
-            start,
-            input.agentId ? { agentId: input.agentId } : {},
-          )
-          .pipe(
-            Effect.catchTag("SessionRunner.AlreadyExists", () =>
-              Effect.gen(function* () {
-                const existing = yield* sessions
-                  .get(input.id)
-                  .pipe(Effect.mapError(() => new Primitive.Conflict({ message: "This session ID is unavailable." })))
-                if (
-                  existing.organizationId !== actor.organizationId ||
-                  existing.createdBy !== actor.userId ||
-                  existing.spaceId !== input.spaceId
-                )
-                  return yield* new Primitive.Conflict({ message: "A session with this ID already exists." })
-                const stored = yield* Schema.decodeUnknownEffect(Session.StartInput)(
-                  (yield* read(actor, input.id)).session.start_input ?? { sessionId: input.id, harness: "opencode" },
-                ).pipe(Effect.orDie)
-                return yield* brain.start(
-                  { ...start, hand: stored.hand },
-                  {
-                    organizationId: actor.organizationId,
-                    spaceId: input.spaceId,
-                    brainId: existing.brainId,
-                  },
-                )
-              }),
-            ),
-            Effect.catchTags({
-              BrainRejectedError: Effect.die,
-              "SessionRunner.NotFound": Effect.die,
-              "SessionRunner.AgentNotFound": (error) => Effect.fail(new Primitive.NotFound({ message: error.message })),
+        const owner = {
+          organizationId: actor.organizationId,
+          spaceId: input.spaceId,
+          createdBy: actor.userId,
+          origin: "chat" as const,
+        }
+        const options = input.agentId ? { agentId: input.agentId } : {}
+        yield* (
+          input.hand
+            ? sessions.createOn(owner, start, { ...options, hand: input.hand })
+            : sessions.create(owner, start, options)
+        ).pipe(
+          Effect.catchTag("SessionRunner.AlreadyExists", () =>
+            Effect.gen(function* () {
+              const existing = yield* sessions
+                .get(input.id)
+                .pipe(Effect.mapError(() => new Primitive.Conflict({ message: "This session ID is unavailable." })))
+              if (
+                existing.organizationId !== actor.organizationId ||
+                existing.createdBy !== actor.userId ||
+                existing.spaceId !== input.spaceId
+              )
+                return yield* new Primitive.Conflict({ message: "A session with this ID already exists." })
+              return yield* brain.start(start, {
+                organizationId: actor.organizationId,
+                spaceId: input.spaceId,
+                brainId: existing.brainId,
+              })
             }),
-          )
+          ),
+          Effect.catchTags({
+            BrainRejectedError: Effect.die,
+            "SessionRunner.NotFound": Effect.die,
+            "SessionRunner.AgentNotFound": (error) => Effect.fail(new Primitive.NotFound({ message: error.message })),
+          }),
+        )
         return toInfo(yield* read(actor, input.id))
       }),
       archive: Effect.fn("Session.archive")(function* (actor: Actor.Info, id: Session.ID) {
@@ -652,6 +663,10 @@ export const layer = Layer.effect(
           found.links.filter((link) => link.kind === "github_pr").map((link) => link.url),
         )
       }),
+      hands: Effect.fn("Session.hands")(function* (actor: Actor.Info, spaceId: Space.ID) {
+        yield* visibleSpace(actor, spaceId)
+        return yield* hands.offers(actor, spaceId)
+      }),
       prepare: Effect.fn("Session.prepare")(function* (actor: Actor.Info, spaceId: Space.ID) {
         yield* visibleSpace(actor, spaceId)
         yield* brain.prepare(spaceId)
@@ -722,4 +737,4 @@ export const layer = Layer.effect(
       }),
     })
   }),
-)
+).pipe(Layer.provide(SessionHands.layer))

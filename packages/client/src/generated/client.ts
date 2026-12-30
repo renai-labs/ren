@@ -49,24 +49,24 @@ import type {
   OrganizationJoinLinkPreviewOutput,
   OrganizationJoinLinkAcceptInput,
   OrganizationJoinLinkAcceptOutput,
-  EnvironmentTemplateListInput,
-  EnvironmentTemplateListOutput,
-  EnvironmentTemplateGetInput,
-  EnvironmentTemplateGetOutput,
-  EnvironmentTemplateCreateInput,
-  EnvironmentTemplateCreateOutput,
-  EnvironmentTemplateUpdateInput,
-  EnvironmentTemplateUpdateOutput,
-  EnvironmentTemplateArchiveInput,
-  EnvironmentTemplateArchiveOutput,
-  EnvironmentTemplateRetryBuildInput,
-  EnvironmentTemplateRetryBuildOutput,
-  EnvironmentTemplateAffectedSpacesInput,
-  EnvironmentTemplateAffectedSpacesOutput,
+  MachineTemplateListInput,
+  MachineTemplateListOutput,
+  MachineTemplateGetInput,
+  MachineTemplateGetOutput,
+  MachineTemplateCreateInput,
+  MachineTemplateCreateOutput,
+  MachineTemplateUpdateInput,
+  MachineTemplateUpdateOutput,
+  MachineTemplateArchiveInput,
+  MachineTemplateArchiveOutput,
+  MachineTemplateRetryBuildInput,
+  MachineTemplateRetryBuildOutput,
+  MachineTemplateAffectedSpacesInput,
+  MachineTemplateAffectedSpacesOutput,
   MachineTemplatePreviewUpdateInput,
   MachineTemplatePreviewUpdateOutput,
-  EnvironmentProviderListOutput,
-  EnvironmentProviderBrainsOutput,
+  MachineProviderListOutput,
+  MachineProviderBrainsOutput,
   SpaceSettingsGetInput,
   SpaceSettingsGetOutput,
   SpaceSettingsUpdateInput,
@@ -181,6 +181,8 @@ import type {
   ChatPrepareOutput,
   ChatModelsInput,
   ChatModelsOutput,
+  ChatHandsInput,
+  ChatHandsOutput,
   TaskListInput,
   TaskListOutput,
   TaskGetInput,
@@ -823,12 +825,12 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
     },
-    "environment-template": {
-      list: (input: EnvironmentTemplateListInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateListOutput>(
+    "machine-template": {
+      list: (input: MachineTemplateListInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplateListOutput>(
           {
             method: "GET",
-            path: `/environment-templates`,
+            path: `/machine-templates`,
             query: { page: input["page"], pageSize: input["pageSize"] },
             successStatus: 200,
             declaredStatuses: [401, 403],
@@ -836,27 +838,28 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: EnvironmentTemplateGetInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateGetOutput>(
+      get: (input: MachineTemplateGetInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplateGetOutput>(
           {
             method: "GET",
-            path: `/environment-templates/${encodeURIComponent(input.idOrSlug)}`,
+            path: `/machine-templates/${encodeURIComponent(input.idOrSlug)}`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404],
             empty: false,
           },
           requestOptions,
         ),
-      create: (input: EnvironmentTemplateCreateInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateCreateOutput>(
+      create: (input: MachineTemplateCreateInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplateCreateOutput>(
           {
             method: "POST",
-            path: `/environment-templates`,
+            path: `/machine-templates`,
             body: {
               name: input["name"],
               description: input["description"],
               provider: input["provider"],
               config: input["config"],
+              sessionsPerMachine: input["sessionsPerMachine"],
               sessionsPerEnvironment: input["sessionsPerEnvironment"],
               networking: input["networking"],
             },
@@ -866,15 +869,16 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: EnvironmentTemplateUpdateInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateUpdateOutput>(
+      update: (input: MachineTemplateUpdateInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplateUpdateOutput>(
           {
             method: "PATCH",
-            path: `/environment-templates/${encodeURIComponent(input.id)}`,
+            path: `/machine-templates/${encodeURIComponent(input.id)}`,
             body: {
               name: input["name"],
               description: input["description"],
               config: input["config"],
+              sessionsPerMachine: input["sessionsPerMachine"],
               sessionsPerEnvironment: input["sessionsPerEnvironment"],
               networking: input["networking"],
             },
@@ -884,22 +888,22 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: EnvironmentTemplateArchiveInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateArchiveOutput>(
+      archive: (input: MachineTemplateArchiveInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplateArchiveOutput>(
           {
             method: "DELETE",
-            path: `/environment-templates/${encodeURIComponent(input.id)}`,
+            path: `/machine-templates/${encodeURIComponent(input.id)}`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],
             empty: false,
           },
           requestOptions,
         ),
-      retryBuild: (input: EnvironmentTemplateRetryBuildInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateRetryBuildOutput>(
+      retryBuild: (input: MachineTemplateRetryBuildInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplateRetryBuildOutput>(
           {
             method: "POST",
-            path: `/environment-templates/${encodeURIComponent(input.id)}/retryBuild`,
+            path: `/machine-templates/${encodeURIComponent(input.id)}/retryBuild`,
             body: {},
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],
@@ -907,11 +911,11 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      affectedSpaces: (input: EnvironmentTemplateAffectedSpacesInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateAffectedSpacesOutput>(
+      affectedSpaces: (input: MachineTemplateAffectedSpacesInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplateAffectedSpacesOutput>(
           {
             method: "POST",
-            path: `/environment-templates/${encodeURIComponent(input.id)}/affectedSpaces`,
+            path: `/machine-templates/${encodeURIComponent(input.id)}/affectedSpaces`,
             body: {},
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],
@@ -920,8 +924,8 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
     },
-    machineTemplate: {
-      previewUpdate: (input: MachineTemplatePreviewUpdateInput, requestOptions?: RequestOptions) =>
+    machineTemplatePreview: {
+      update: (input: MachineTemplatePreviewUpdateInput, requestOptions?: RequestOptions) =>
         request<MachineTemplatePreviewUpdateOutput>(
           {
             method: "POST",
@@ -930,6 +934,7 @@ export function make(options: ClientOptions) {
               name: input["name"],
               description: input["description"],
               config: input["config"],
+              sessionsPerMachine: input["sessionsPerMachine"],
               sessionsPerEnvironment: input["sessionsPerEnvironment"],
               networking: input["networking"],
             },
@@ -940,20 +945,14 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
     },
-    environmentProvider: {
+    machineProvider: {
       list: (requestOptions?: RequestOptions) =>
-        request<EnvironmentProviderListOutput>(
-          {
-            method: "GET",
-            path: `/environment-providers`,
-            successStatus: 200,
-            declaredStatuses: [401, 403],
-            empty: false,
-          },
+        request<MachineProviderListOutput>(
+          { method: "GET", path: `/machine-providers`, successStatus: 200, declaredStatuses: [401, 403], empty: false },
           requestOptions,
         ),
       brains: (requestOptions?: RequestOptions) =>
-        request<EnvironmentProviderBrainsOutput>(
+        request<MachineProviderBrainsOutput>(
           { method: "GET", path: `/brain-providers`, successStatus: 200, declaredStatuses: [401, 403], empty: false },
           requestOptions,
         ),
@@ -1665,6 +1664,7 @@ export function make(options: ClientOptions) {
               agentId: input["agentId"],
               defaultModels: input["defaultModels"],
               model: input["model"],
+              hand: input["hand"],
             },
             successStatus: 200,
             declaredStatuses: [400, 401, 403, 404, 409, 503],
@@ -1760,6 +1760,17 @@ export function make(options: ClientOptions) {
             method: "GET",
             path: `/sessions/${encodeURIComponent(input.id)}/models`,
             query: { spaceId: input["spaceId"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      hands: (input: ChatHandsInput, requestOptions?: RequestOptions) =>
+        request<ChatHandsOutput>(
+          {
+            method: "GET",
+            path: `/spaces/${encodeURIComponent(input.id)}/hands`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404],
             empty: false,

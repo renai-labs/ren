@@ -1,7 +1,7 @@
 export * as SessionHand from "./session-hand.js"
 
 import { Schema } from "effect"
-import { Device } from "./device.js"
+import { DeviceIdentity } from "./device/identity.js"
 import { Identifier } from "./identifier.js"
 import { MachineTemplate } from "./machine-template.js"
 import { SessionFiles } from "./session-files.js"
@@ -13,7 +13,7 @@ export const Choice = Schema.Union([
   Schema.Struct({ placement: Schema.Literal("colocated") }),
   Schema.Struct({ placement: Schema.Literal("remote"), machineTemplateId: MachineTemplate.ID }),
   Schema.Struct({ placement: Schema.Literal("standard") }),
-  Schema.Struct({ placement: Schema.Literal("device"), deviceId: Device.ID }),
+  Schema.Struct({ placement: Schema.Literal("device"), deviceId: DeviceIdentity.ID }),
   Schema.Struct({ placement: Schema.Literal("none") }),
 ]).annotate({
   identifier: "SessionHand.Choice",
@@ -25,6 +25,12 @@ export const Step = Schema.Literals(["check", "prepare", "stop", "pack", "unpack
   identifier: "SessionHand.Step",
 })
 export type Step = typeof Step.Type
+
+export const Files = Schema.Literals(["move", "checkpoint", "leave"]).annotate({
+  identifier: "SessionHand.Files",
+  description: "`move`: the unpushed work moves. `checkpoint`: the last copy moves. `leave`: nothing moves.",
+})
+export type Files = typeof Files.Type
 
 export interface Move extends Schema.Schema.Type<typeof Move> {}
 export const Move = Schema.Struct({
@@ -79,9 +85,36 @@ export const Info = Schema.Struct({
   }),
   folder: Schema.NullOr(Schema.String),
   state: Status,
+  replacedName: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description:
+      "The device type that this chat used until an admin removed it. The chat got `hand` then, and the files on the old device are gone.",
+  }),
   move: Schema.NullOr(Move),
   failedMove: Schema.NullOr(FailedMove),
   checkpoint: Schema.NullOr(Checkpoint).annotate({
     description: "Null for a hand that is no device, and when the owner turned copies off.",
   }),
 }).annotate({ identifier: "SessionHand.Info" })
+
+export interface Offer extends Schema.Schema.Type<typeof Offer> {}
+export const Offer = Schema.Struct({
+  hand: Choice,
+  group: Schema.Literals(["cloud", "own", "shared", "none"]),
+  name: Schema.String,
+  ownerName: Schema.NullOr(Schema.String),
+  isDefault: Schema.Boolean,
+  isOnline: Schema.Boolean,
+  offlineSince: Schema.NullOr(Schema.DateTimeUtc),
+  sessionsPerMachine: Schema.NullOr(Schema.Int).annotate({ description: "Null for a hand with no limit." }),
+}).annotate({ identifier: "SessionHand.Offer", description: "One row of the device menu." })
+
+export const Offers = Schema.Array(Offer).annotate({ identifier: "SessionHand.Offers" })
+
+export interface SetInput extends Schema.Schema.Type<typeof SetInput> {}
+export const SetInput = Schema.Struct({
+  hand: Choice,
+  files: Schema.optional(Files).annotate({
+    description: "Without it: `move`, or `checkpoint` when the old device is offline and has one.",
+  }),
+  whenDeviceIsBack: Schema.optional(Schema.Boolean),
+}).annotate({ identifier: "SessionHand.SetInput" })

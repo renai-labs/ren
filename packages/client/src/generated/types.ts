@@ -16,9 +16,11 @@ export type PrimitiveSlug = string
 
 export type BrainScope = "session" | "space"
 
-export type EnvironmentProviderID = string
+export type MachineProviderID = string
 
-export type EnvironmentTemplateID = string
+export type MachineTemplateID = string
+
+export type DeviceID = string
 
 export type SpaceShutdownReport = { finishedAt: string; problems: Array<string> }
 
@@ -44,9 +46,9 @@ export type OrganizationInviteLinkState = "pending" | "expired" | "revoked" | "i
 
 export type HostNamePattern = string
 
-export type EnvironmentTemplateBuildStatus = "queued" | "building" | "ready" | "failed"
+export type MachineTemplateBuildStatus = "queued" | "building" | "ready" | "failed"
 
-export type EnvironmentTemplateAffectedSpaces = { spaces: Array<{ id: string; name: string }> }
+export type MachineTemplateAffectedSpaces = { spaces: Array<{ id: string; name: string }> }
 
 export type MachineTemplateUpdatePreview = { updated: number; replaced: number; files: "deleted" | "moved" }
 
@@ -263,8 +265,6 @@ export type SessionMessageTokenUsage = {
   reasoning: number
   cache: { read: number; write: number }
 }
-
-export type DeviceID = string
 
 export type SessionHandStatus =
   | { status: "ready" }
@@ -584,6 +584,8 @@ export type InfraProfileDeclaration = { name: string; allSpaces?: boolean }
 
 export type ChannelTarget = { kind: "slack"; channelId: string } | { kind: "github"; repository: string }
 
+export type InfraBoundHand = { device: string; owner: string }
+
 export type MemoryFiles = { [x: string]: string }
 
 export type InfraSpaceHand =
@@ -666,13 +668,21 @@ export type AppProfileSkipped = { kind: "mcps" | "skills" | "env"; slug: string;
 export type AppListingCategories = { [x: PrimitiveSlug]: Array<PrimitiveSlug> }
 
 export type SpaceBrainMachine = {
-  provider: EnvironmentProviderID | null
-  environmentTemplateId: EnvironmentTemplateID | null
+  provider: MachineProviderID | null
+  machineTemplateId: MachineTemplateID | null
+  environmentTemplateId: MachineTemplateID | null
 }
 
 export type SpaceHand =
   | { placement: "colocated" }
-  | { placement: "remote"; environmentTemplateId: EnvironmentTemplateID }
+  | { placement: "remote"; machineTemplateId: MachineTemplateID; environmentTemplateId: MachineTemplateID }
+  | { placement: "none" }
+
+export type SessionHandChoice =
+  | { placement: "colocated" }
+  | { placement: "remote"; machineTemplateId: MachineTemplateID }
+  | { placement: "standard" }
+  | { placement: "device"; deviceId: DeviceID }
   | { placement: "none" }
 
 export type SpaceCompute = { isPending: boolean; shutdown: "running" | null; lastShutdown: SpaceShutdownReport | null }
@@ -739,12 +749,12 @@ export type OrganizationInviteLinkPreview = {
   spaces: Array<{ id: SpaceID; name: string }>
 }
 
-export type EnvironmentTemplateNetworking =
+export type MachineTemplateNetworking =
   | { type: "unrestricted" }
   | { type: "limited"; allowPackageManagers: boolean; allowMcpServers: boolean; allowedHosts: Array<HostNamePattern> }
 
-export type EnvironmentProviderInfo = {
-  id: EnvironmentProviderID
+export type MachineProviderInfo = {
+  id: MachineProviderID
   title: string
   description: string
   configSchema: JsonValue
@@ -867,10 +877,10 @@ export type SessionStartingAccess = {
   status: "starting"
   phase: string
   since?: string
-  changingTo?: EnvironmentProviderID
+  changingTo?: MachineProviderID
 }
 
-export type InfraSpaceBrain = { provider?: EnvironmentProviderID; machine?: string; environment?: never }
+export type InfraSpaceBrain = { provider?: MachineProviderID; machine?: string; environment?: never }
 
 export type SessionMessageAgentSwitched = {
   id: SessionMessageID
@@ -987,13 +997,6 @@ export type SessionMessageCompactionCompleted = {
   cost?: number
   tokens?: SessionMessageTokenUsage
 }
-
-export type SessionHandChoice =
-  | { placement: "colocated" }
-  | { placement: "remote"; machineTemplateId: EnvironmentTemplateID }
-  | { placement: "standard" }
-  | { placement: "device"; deviceId: DeviceID }
-  | { placement: "none" }
 
 export type SessionModelChoice = {
   id: string
@@ -1359,6 +1362,7 @@ export type AuthSignInProviders = { items: Array<AuthSignInProvider> }
 export type InfraPulledBindings = {
   channels?: { [x: PrimitiveSlug]: ChannelTarget }
   profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
+  hand?: InfraBoundHand
 }
 
 export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
@@ -1446,6 +1450,37 @@ export type TemplateListing = {
   image?: string
 }
 
+export type SessionHandMove = {
+  id: SessionFilesMoveID
+  to: SessionHandChoice
+  name: string
+  folder: string | null
+  step: SessionHandStep
+  isWaitingForDevice: boolean
+  canCancel: boolean
+}
+
+export type SessionHandFailedMove = {
+  id: SessionFilesMoveID
+  to: SessionHandChoice
+  name: string
+  step: SessionHandStep
+  reason: string
+  canLeaveFiles: boolean
+  at: string
+}
+
+export type SessionHandOffer = {
+  hand: SessionHandChoice
+  group: "cloud" | "own" | "shared" | "none"
+  name: string
+  ownerName: string | null
+  isDefault: boolean
+  isOnline: boolean
+  offlineSince: string | null
+  sessionsPerMachine: number | null
+}
+
 export type FactoryEntry = { agentId: string; maxRuns?: number; finish?: true; to?: Array<FactoryEdge> }
 
 export type SpaceMemberInfo = SpaceMemberActive | SpaceMemberPending
@@ -1454,16 +1489,17 @@ export type SpaceJoinRequestPage = { items: Array<SpaceJoinRequestInfo>; page: n
 
 export type OrganizationInviteLinkList = { items: Array<OrganizationInviteLinkInfo> }
 
-export type EnvironmentTemplateInfo = {
-  id: EnvironmentTemplateID
+export type MachineTemplateInfo = {
+  id: MachineTemplateID
   organizationId: AuthOrganizationID
   name: string
   description: string | null
-  provider: EnvironmentProviderID
+  provider: MachineProviderID
   config: JsonValue
+  sessionsPerMachine: number
   sessionsPerEnvironment: number
-  networking: EnvironmentTemplateNetworking
-  buildStatus: EnvironmentTemplateBuildStatus
+  networking: MachineTemplateNetworking
+  buildStatus: MachineTemplateBuildStatus
   image: string | null
   buildError: string | null
   createdAt: string
@@ -1473,14 +1509,14 @@ export type EnvironmentTemplateInfo = {
 
 export type InfraMachineDeclaration = {
   description?: string
-  provider: EnvironmentProviderID
+  provider: MachineProviderID
   config: JsonValue
-  networking?: EnvironmentTemplateNetworking
+  networking?: MachineTemplateNetworking
   chatsPerMachine?: number
   sessionsPerEnvironment?: never
 }
 
-export type EnvironmentProviderInfos = Array<EnvironmentProviderInfo>
+export type MachineProviderInfos = Array<MachineProviderInfo>
 
 export type PermissionRuleList = Array<PermissionRule>
 
@@ -1655,26 +1691,6 @@ export type SessionMessageIdle = {
   type: "idle"
   outcome: "succeeded" | "failed" | "interrupted"
   error?: SessionErrorInfo
-}
-
-export type SessionHandMove = {
-  id: SessionFilesMoveID
-  to: SessionHandChoice
-  name: string
-  folder: string | null
-  step: SessionHandStep
-  isWaitingForDevice: boolean
-  canCancel: boolean
-}
-
-export type SessionHandFailedMove = {
-  id: SessionFilesMoveID
-  to: SessionHandChoice
-  name: string
-  step: SessionHandStep
-  reason: string
-  canLeaveFiles: boolean
-  at: string
 }
 
 export type SessionModelChoices = { models: Array<SessionModelChoice>; default?: SessionModelRef }
@@ -1898,16 +1914,24 @@ export type TemplateDetail = {
   apps: Array<TemplateUsedApp>
 }
 
+export type SessionHandInfo = {
+  hand: SessionHandChoice
+  name: string
+  folder: string | null
+  state: SessionHandStatus
+  replacedName?: string | null
+  move: SessionHandMove | null
+  failedMove: SessionHandFailedMove | null
+  checkpoint: SessionHandCheckpoint | null
+}
+
+export type SessionHandOffers = Array<SessionHandOffer>
+
 export type FactoryInfo = { maxHandoffs?: number; agents: Array<FactoryEntry> }
 
 export type SpaceMemberPage = { items: Array<SpaceMemberInfo>; page: number; pageSize: number; total: number }
 
-export type EnvironmentTemplatePage = {
-  items: Array<EnvironmentTemplateInfo>
-  page: number
-  pageSize: number
-  total: number
-}
+export type MachineTemplatePage = { items: Array<MachineTemplateInfo>; page: number; pageSize: number; total: number }
 
 export type SettingsInfo = {
   instructions?: string
@@ -2024,16 +2048,6 @@ export type SessionMessageCompaction =
   | SessionMessageCompactionCompleted
   | SessionMessageCompactionFailed
 
-export type SessionHandInfo = {
-  hand: SessionHandChoice
-  name: string
-  folder: string | null
-  state: SessionHandStatus
-  move: SessionHandMove | null
-  failedMove: SessionHandFailedMove | null
-  checkpoint: SessionHandCheckpoint | null
-}
-
 export type TaskPage = { items: Array<TaskInfo>; page: number; pageSize: number; total: number }
 
 export type TaskEventInfo = {
@@ -2097,6 +2111,8 @@ export type SpaceInfo = {
   brainScope: BrainScope
   brain: SpaceBrainMachine
   hand: SpaceHand
+  defaultHand: SessionHandChoice
+  isDefaultDeviceGone: boolean
   compute: SpaceCompute
   memberCount: number
   membershipId: SpaceMembershipID | null
@@ -2440,12 +2456,21 @@ export type SpaceUpdateInput = {
     readonly description?: string | null | null
     readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly brain?: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | null
+      readonly environmentTemplateId?: string | null | null
+    } | null
     readonly hand?:
       | (
-          | { readonly placement: "colocated" }
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
         )
       | null
   }["factory"]
@@ -2468,12 +2493,21 @@ export type SpaceUpdateInput = {
     readonly description?: string | null | null
     readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly brain?: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | null
+      readonly environmentTemplateId?: string | null | null
+    } | null
     readonly hand?:
       | (
-          | { readonly placement: "colocated" }
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
         )
       | null
   }["name"]
@@ -2496,12 +2530,21 @@ export type SpaceUpdateInput = {
     readonly description?: string | null | null
     readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly brain?: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | null
+      readonly environmentTemplateId?: string | null | null
+    } | null
     readonly hand?:
       | (
-          | { readonly placement: "colocated" }
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
         )
       | null
   }["description"]
@@ -2524,12 +2567,21 @@ export type SpaceUpdateInput = {
     readonly description?: string | null | null
     readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly brain?: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | null
+      readonly environmentTemplateId?: string | null | null
+    } | null
     readonly hand?:
       | (
-          | { readonly placement: "colocated" }
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
         )
       | null
   }["icon"]
@@ -2552,12 +2604,21 @@ export type SpaceUpdateInput = {
     readonly description?: string | null | null
     readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly brain?: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | null
+      readonly environmentTemplateId?: string | null | null
+    } | null
     readonly hand?:
       | (
-          | { readonly placement: "colocated" }
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
         )
       | null
   }["brainScope"]
@@ -2580,12 +2641,21 @@ export type SpaceUpdateInput = {
     readonly description?: string | null | null
     readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly brain?: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | null
+      readonly environmentTemplateId?: string | null | null
+    } | null
     readonly hand?:
       | (
-          | { readonly placement: "colocated" }
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
         )
       | null
   }["brain"]
@@ -2608,12 +2678,21 @@ export type SpaceUpdateInput = {
     readonly description?: string | null | null
     readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly brain?: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | null
+      readonly environmentTemplateId?: string | null | null
+    } | null
     readonly hand?:
       | (
-          | { readonly placement: "colocated" }
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
         )
       | null
   }["hand"]
@@ -2766,24 +2845,25 @@ export type OrganizationJoinLinkAcceptInput = { readonly token: { readonly token
 
 export type OrganizationJoinLinkAcceptOutput = OrganizationInviteLinkJoined
 
-export type EnvironmentTemplateListInput = {
+export type MachineTemplateListInput = {
   readonly page: { readonly page: number; readonly pageSize: number }["page"]
   readonly pageSize: { readonly page: number; readonly pageSize: number }["pageSize"]
 }
 
-export type EnvironmentTemplateListOutput = EnvironmentTemplatePage
+export type MachineTemplateListOutput = MachineTemplatePage
 
-export type EnvironmentTemplateGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+export type MachineTemplateGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
 
-export type EnvironmentTemplateGetOutput = EnvironmentTemplateInfo
+export type MachineTemplateGetOutput = MachineTemplateInfo
 
-export type EnvironmentTemplateCreateInput = {
+export type MachineTemplateCreateInput = {
   readonly name: {
     readonly name: string
     readonly description?: string | null
     readonly provider: string
     readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
+    readonly sessionsPerMachine?: number | null
+    readonly sessionsPerEnvironment?: number | null
     readonly networking?:
       | { readonly type: "unrestricted" }
       | {
@@ -2798,7 +2878,8 @@ export type EnvironmentTemplateCreateInput = {
     readonly description?: string | null
     readonly provider: string
     readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
+    readonly sessionsPerMachine?: number | null
+    readonly sessionsPerEnvironment?: number | null
     readonly networking?:
       | { readonly type: "unrestricted" }
       | {
@@ -2813,7 +2894,8 @@ export type EnvironmentTemplateCreateInput = {
     readonly description?: string | null
     readonly provider: string
     readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
+    readonly sessionsPerMachine?: number | null
+    readonly sessionsPerEnvironment?: number | null
     readonly networking?:
       | { readonly type: "unrestricted" }
       | {
@@ -2828,7 +2910,8 @@ export type EnvironmentTemplateCreateInput = {
     readonly description?: string | null
     readonly provider: string
     readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
+    readonly sessionsPerMachine?: number | null
+    readonly sessionsPerEnvironment?: number | null
     readonly networking?:
       | { readonly type: "unrestricted" }
       | {
@@ -2838,12 +2921,29 @@ export type EnvironmentTemplateCreateInput = {
           readonly allowedHosts: ReadonlyArray<string>
         }
   }["config"]
-  readonly sessionsPerEnvironment: {
+  readonly sessionsPerMachine?: {
     readonly name: string
     readonly description?: string | null
     readonly provider: string
     readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
+    readonly sessionsPerMachine?: number | null
+    readonly sessionsPerEnvironment?: number | null
+    readonly networking?:
+      | { readonly type: "unrestricted" }
+      | {
+          readonly type: "limited"
+          readonly allowPackageManagers: boolean
+          readonly allowMcpServers: boolean
+          readonly allowedHosts: ReadonlyArray<string>
+        }
+  }["sessionsPerMachine"]
+  readonly sessionsPerEnvironment?: {
+    readonly name: string
+    readonly description?: string | null
+    readonly provider: string
+    readonly config: JsonValue
+    readonly sessionsPerMachine?: number | null
+    readonly sessionsPerEnvironment?: number | null
     readonly networking?:
       | { readonly type: "unrestricted" }
       | {
@@ -2858,7 +2958,8 @@ export type EnvironmentTemplateCreateInput = {
     readonly description?: string | null
     readonly provider: string
     readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
+    readonly sessionsPerMachine?: number | null
+    readonly sessionsPerEnvironment?: number | null
     readonly networking?:
       | { readonly type: "unrestricted" }
       | {
@@ -2870,14 +2971,15 @@ export type EnvironmentTemplateCreateInput = {
   }["networking"]
 }
 
-export type EnvironmentTemplateCreateOutput = EnvironmentTemplateInfo
+export type MachineTemplateCreateOutput = MachineTemplateInfo
 
-export type EnvironmentTemplateUpdateInput = {
+export type MachineTemplateUpdateInput = {
   readonly id: { readonly id: string }["id"]
   readonly name?: {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -2895,6 +2997,7 @@ export type EnvironmentTemplateUpdateInput = {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -2912,6 +3015,7 @@ export type EnvironmentTemplateUpdateInput = {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -2925,10 +3029,29 @@ export type EnvironmentTemplateUpdateInput = {
         )
       | undefined
   }["config"]
+  readonly sessionsPerMachine?: {
+    readonly name?: string | undefined
+    readonly description?: string | null | undefined
+    readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
+    readonly sessionsPerEnvironment?: number | undefined
+    readonly networking?:
+      | (
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+        )
+      | undefined
+  }["sessionsPerMachine"]
   readonly sessionsPerEnvironment?: {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -2946,6 +3069,7 @@ export type EnvironmentTemplateUpdateInput = {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -2961,19 +3085,19 @@ export type EnvironmentTemplateUpdateInput = {
   }["networking"]
 }
 
-export type EnvironmentTemplateUpdateOutput = EnvironmentTemplateInfo
+export type MachineTemplateUpdateOutput = MachineTemplateInfo
 
-export type EnvironmentTemplateArchiveInput = { readonly id: { readonly id: string }["id"] }
+export type MachineTemplateArchiveInput = { readonly id: { readonly id: string }["id"] }
 
-export type EnvironmentTemplateArchiveOutput = EnvironmentTemplateInfo
+export type MachineTemplateArchiveOutput = MachineTemplateInfo
 
-export type EnvironmentTemplateRetryBuildInput = { readonly id: { readonly id: string }["id"] }
+export type MachineTemplateRetryBuildInput = { readonly id: { readonly id: string }["id"] }
 
-export type EnvironmentTemplateRetryBuildOutput = EnvironmentTemplateInfo
+export type MachineTemplateRetryBuildOutput = MachineTemplateInfo
 
-export type EnvironmentTemplateAffectedSpacesInput = { readonly id: { readonly id: string }["id"] }
+export type MachineTemplateAffectedSpacesInput = { readonly id: { readonly id: string }["id"] }
 
-export type EnvironmentTemplateAffectedSpacesOutput = EnvironmentTemplateAffectedSpaces
+export type MachineTemplateAffectedSpacesOutput = MachineTemplateAffectedSpaces
 
 export type MachineTemplatePreviewUpdateInput = {
   readonly id: { readonly id: string }["id"]
@@ -2981,6 +3105,7 @@ export type MachineTemplatePreviewUpdateInput = {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -2998,6 +3123,7 @@ export type MachineTemplatePreviewUpdateInput = {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -3015,6 +3141,7 @@ export type MachineTemplatePreviewUpdateInput = {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -3028,10 +3155,29 @@ export type MachineTemplatePreviewUpdateInput = {
         )
       | undefined
   }["config"]
+  readonly sessionsPerMachine?: {
+    readonly name?: string | undefined
+    readonly description?: string | null | undefined
+    readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
+    readonly sessionsPerEnvironment?: number | undefined
+    readonly networking?:
+      | (
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+        )
+      | undefined
+  }["sessionsPerMachine"]
   readonly sessionsPerEnvironment?: {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -3049,6 +3195,7 @@ export type MachineTemplatePreviewUpdateInput = {
     readonly name?: string | undefined
     readonly description?: string | null | undefined
     readonly config?: JsonValue | undefined
+    readonly sessionsPerMachine?: number | undefined
     readonly sessionsPerEnvironment?: number | undefined
     readonly networking?:
       | (
@@ -3066,9 +3213,9 @@ export type MachineTemplatePreviewUpdateInput = {
 
 export type MachineTemplatePreviewUpdateOutput = MachineTemplateUpdatePreview
 
-export type EnvironmentProviderListOutput = EnvironmentProviderInfos
+export type MachineProviderListOutput = MachineProviderInfos
 
-export type EnvironmentProviderBrainsOutput = EnvironmentProviderInfos
+export type MachineProviderBrainsOutput = MachineProviderInfos
 
 export type SpaceSettingsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
 
@@ -8043,6 +8190,15 @@ export type SessionCreateInput = {
       readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | null
   }["id"]
   readonly spaceId: {
     readonly id: string
@@ -8062,6 +8218,15 @@ export type SessionCreateInput = {
       readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | null
   }["spaceId"]
   readonly message?: {
     readonly id: string
@@ -8081,6 +8246,15 @@ export type SessionCreateInput = {
       readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | null
   }["message"]
   readonly agentId?: {
     readonly id: string
@@ -8100,6 +8274,15 @@ export type SessionCreateInput = {
       readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | null
   }["agentId"]
   readonly defaultModels?: {
     readonly id: string
@@ -8119,6 +8302,15 @@ export type SessionCreateInput = {
       readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | null
   }["defaultModels"]
   readonly model?: {
     readonly id: string
@@ -8138,7 +8330,44 @@ export type SessionCreateInput = {
       readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | null
   }["model"]
+  readonly hand?: {
+    readonly id: string
+    readonly spaceId: string
+    readonly message?: {
+      readonly id: string
+      readonly text: string
+      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
+    } | null
+    readonly agentId?: string | null
+    readonly defaultModels?: {
+      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+      readonly decisions?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+      readonly realtime?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+    } | null
+    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | null
+  }["hand"]
 }
 
 export type SessionCreateOutput = SessionInfo
@@ -8193,6 +8422,10 @@ export type ChatModelsInput = {
 }
 
 export type ChatModelsOutput = SessionModelChoices
+
+export type ChatHandsInput = { readonly id: { readonly id: string }["id"] }
+
+export type ChatHandsOutput = SessionHandOffers
 
 export type TaskListInput = {
   readonly spaceId?: {
@@ -11281,6 +11514,7 @@ export type InfraPullInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     } | null
@@ -11698,6 +11932,7 @@ export type InfraPullInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     } | null
@@ -12115,6 +12350,7 @@ export type InfraPullInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     } | null
@@ -12537,6 +12773,7 @@ export type InfraPlanInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }
@@ -12954,6 +13191,7 @@ export type InfraPlanInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }
@@ -13371,6 +13609,7 @@ export type InfraPlanInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }
@@ -13793,6 +14032,7 @@ export type InfraApplyInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }
@@ -14212,6 +14452,7 @@ export type InfraApplyInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }
@@ -14631,6 +14872,7 @@ export type InfraApplyInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }
@@ -15050,6 +15292,7 @@ export type InfraApplyInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }
@@ -15469,6 +15712,7 @@ export type InfraApplyInput = {
               | { readonly kind: "github"; readonly repository: string }
           }
           readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
+          readonly hand?: { readonly device: string; readonly owner: string }
         }
       }
     }

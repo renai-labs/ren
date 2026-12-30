@@ -31,7 +31,7 @@ export interface Source {
         readonly description?: string
         readonly brainScope?: Infra.SpaceDeclaration["brainScope"]
         readonly brain?: Infra.SpaceBrain
-        readonly hand?: Infra.SpaceHand
+        readonly hand?: Infra.SpaceHand | Infra.BoundHand
         readonly settings: Settings.Info
         readonly factory?: Infra.FactoryDeclaration
         readonly agents: Readonly<Record<string, Agent.Declaration>>

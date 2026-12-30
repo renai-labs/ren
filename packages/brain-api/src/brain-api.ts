@@ -16,7 +16,7 @@ import {
 export const brainTokenHeader = "ren-host-token"
 
 export const StartBody = Session.StartInput.mapFields((fields) => ({
-  ...Struct.omit(fields, ["hand"]),
+  ...fields,
   directory: Schema.optionalKey(
     Hand.Directory.annotate({
       description: "The session’s directory on its hand. Only a session with a hand has one.",

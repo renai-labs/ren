@@ -14,6 +14,7 @@ import { ScheduleOrigin } from "./schedule-origin.js"
 import { WebhookOrigin } from "./webhook-origin.js"
 import { TaskAssignment } from "./task-assignment.js"
 import { SessionCapabilities } from "./session/capabilities.js"
+import { SessionHand } from "./session-hand.js"
 import { SessionMessage } from "./session/message.js"
 import { SessionModel } from "./session/model.js"
 import { ModelTypes } from "./model-types.js"
@@ -158,9 +159,6 @@ export const StartInput = Schema.Struct({
   model: Schema.optionalKey(Model),
   defaultModels: Schema.optionalKey(ModelTypes.Defaults),
   interactive: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
-  hand: Space.Hand.pipe(Schema.withDecodingDefaultKey(Effect.succeed(Space.defaultHand))).annotate({
-    description: "The space’s hand when the chat was created. Chats saved before it have the brain’s own machine.",
-  }),
   initialMessage: Schema.optionalKey(
     SendInput.mapFields(Struct.omit(["sessionId", "delivery"])).annotate({
       identifier: "Session.InitialMessage",
@@ -286,6 +284,10 @@ export const CreateInput = Schema.Struct({
   model: Schema.optional(SessionModel.Ref).annotate({
     description:
       "The model and variant the session starts with, from `chat.models`. Without it the session’s settings give the model.",
+  }),
+  hand: Schema.optional(SessionHand.Choice).annotate({
+    description:
+      "The hand of the chat. Today Ren takes only the default of the space, which the chat also gets without it.",
   }),
 }).annotate({ identifier: "Session.CreateInput" })
 

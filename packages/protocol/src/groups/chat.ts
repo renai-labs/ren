@@ -127,6 +127,22 @@ export const ChatGroup = HttpApiGroup.make("chat")
       }),
     ),
   )
+  .add(
+    HttpApiEndpoint.get("chat.hands", "/spaces/:id/hands", {
+      params: { id: Space.ID },
+      success: SessionHand.Offers,
+      error: NotFoundError,
+    })
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "chat.hands",
+          summary: "List the hands of a space’s chats",
+          description:
+            "Return where a chat of the space can run its file and shell tools, for the caller: the space’s own device, the machine templates of the organization, and each device whose owner allows the space. The default of the space is one of them.",
+        }),
+      )
+      .annotate(Mcp.Hidden, "The app reads it for the device menu."),
+  )
   .middleware(ActiveOrganization)
   .middleware(Authentication)
   .annotate(Exposure, "sdk")

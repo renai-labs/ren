@@ -23,6 +23,7 @@ import {
 import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
+import { HandChoices } from "./hand-choices.js"
 import { MachineProvider } from "./machine-provider.js"
 import { MachineRows } from "./machine-rows.js"
 import { Setting } from "./setting.js"
@@ -40,7 +41,7 @@ export interface Interface extends Primitive.Interface<typeof MachineTemplate.de
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/MachineTemplates") {}
 
-const notFound = new Primitive.NotFound({ message: "Environment template not found." })
+const notFound = new Primitive.NotFound({ message: "Machine template not found." })
 
 const table = Database.Schema.machine_template
 const machines = Database.Schema.machine
@@ -106,6 +107,7 @@ const toInfo = (row: typeof table.$inferSelect): MachineTemplate.Info => ({
   description: row.description,
   provider: row.provider,
   config: row.config,
+  sessionsPerMachine: row.sessions_per_machine,
   sessionsPerEnvironment: row.sessions_per_machine,
   networking: row.networking,
   buildStatus: row.build_status,
@@ -127,7 +129,7 @@ const spacesOf = (transaction: Database.Transaction, id: MachineTemplate.ID) =>
           eq(Database.Schema.space.brain_template_id, id),
           eq(Database.Schema.space.hand_template_id, id),
           sql`exists (select 1 from ${machines} where ${machines.kind} = 'brain' and ${machines.space_id} = ${Database.Schema.space.id} and ${machines.image_template}->>'machineTemplateId' = ${id})`,
-          sql`exists (select 1 from ${hands} join ${chats} on ${chats.id} = ${hands.session_id} where ${chats.space_id} = ${Database.Schema.space.id} and ${hands.template_id} = ${id})`,
+          sql`exists (select 1 from ${hands} join ${chats} on ${chats.id} = ${hands.session_id} where ${chats.space_id} = ${Database.Schema.space.id} and ${hands.template_id} = ${id} and ${HandChoices.needsTemplate})`,
         ),
         isNull(Database.Schema.space.archived_at),
       ),
@@ -152,7 +154,7 @@ export const layer = Layer.effect(
       const found = Machines.hand(registry, provider)
       if (Option.isNone(found))
         return yield* new Primitive.Invalid({
-          message: `Ren has no environment provider ${provider}.`,
+          message: `Ren has no machine provider ${provider}.`,
           field: "provider",
         })
       return yield* found.value
@@ -416,7 +418,7 @@ export const layer = Layer.effect(
       create: Effect.fn("MachineTemplates.create")(function* (actor: Actor.Info, input: MachineTemplate.CreateInput) {
         if (!isAllowed(actor, actions.create))
           return yield* new Primitive.Forbidden({
-            message: "Only organization admins can create environment templates.",
+            message: "Only organization admins can create machine templates.",
           })
         const config = yield* checkConfig(input.provider, input.config)
         yield* checkNetworking(input.provider, input.networking)
@@ -430,7 +432,8 @@ export const layer = Layer.effect(
             description: input.description ?? null,
             provider: input.provider,
             config,
-            sessions_per_machine: input.sessionsPerEnvironment,
+            sessions_per_machine:
+              input.sessionsPerMachine ?? input.sessionsPerEnvironment ?? MachineTemplate.defaultSessionsPerMachine,
             networking: input.networking,
             build_status: isBuilt ? "queued" : "ready",
           })
@@ -450,7 +453,7 @@ export const layer = Layer.effect(
             const found = yield* findForUpdate(transaction, actor, id)
             if (!found || found.archived_at) return yield* notFound
             if (!isAllowed(actor, actions.update))
-              return yield* new Primitive.Forbidden({ message: "You cannot edit this environment template." })
+              return yield* new Primitive.Forbidden({ message: "You cannot edit this machine template." })
             const config = Predicate.isUndefined(input.config)
               ? undefined
               : yield* checkConfig(found.provider, input.config)
@@ -466,7 +469,7 @@ export const layer = Layer.effect(
                 name: input.name,
                 description: input.description,
                 config,
-                sessions_per_machine: input.sessionsPerEnvironment,
+                sessions_per_machine: input.sessionsPerMachine ?? input.sessionsPerEnvironment,
                 networking: input.networking,
                 ...(isRebuilt && { build_status: "queued" as const, config_version: found.config_version + 1 }),
                 updated_at: sql`now()`,
@@ -545,12 +548,12 @@ export const layer = Layer.effect(
             if (!found) return yield* notFound
             if (found.archived_at) return { info: toInfo(found), isNew: false }
             if (!isAllowed(actor, actions.archive))
-              return yield* new Primitive.Forbidden({ message: "You cannot archive this environment template." })
+              return yield* new Primitive.Forbidden({ message: "You cannot archive this machine template." })
             // oxlint-disable-next-line ren/no-comments -- A space never holds a brain or hand machine that cannot run. A space update reads the template with a share lock, so the two wait for each other.
             const spacesUsing = yield* spacesOf(transaction, id)
             if (spacesUsing.length > 0)
               return yield* new Primitive.Conflict({
-                message: `Spaces use this environment template: ${spacesUsing.map((space) => space.name).join(", ")}. Pick another brain or hand for them first.`,
+                message: `Spaces use this machine template: ${spacesUsing.map((space) => space.name).join(", ")}. Pick another brain or default for them, or shut them down first.`,
               })
             const updated = yield* transaction
               .update(table)

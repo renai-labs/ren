@@ -19,7 +19,6 @@ import { ChannelInstall } from "@ren/schema/channel-install"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Space } from "@ren/schema/space"
 import { Signature } from "@ren/schema/signature"
 import { eq, sql } from "drizzle-orm"
 import {
@@ -52,6 +51,7 @@ import { Credentials } from "../src/credentials.js"
 import { EgressControl } from "../src/egress-control.js"
 import { Envelope } from "../src/envelope.js"
 import { OAuthFetch } from "../src/oauth-fetch.js"
+import { HandChoices } from "../src/hand-choices.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { Models } from "../src/models.js"
@@ -335,7 +335,7 @@ describe("BrainHost pull", () => {
     () =>
       Effect.gen(function* () {
         const subject = yield* seeded
-        const device = yield* Seed.device(subject.owner, {
+        const device = yield* Seed.laptop(subject.owner, {
           url: "http://laptop.test",
           root: "/Users/ada/.ren/chats",
           spaceIds: [subject.owner.spaceId],
@@ -538,7 +538,7 @@ describe("BrainHost pull", () => {
     }),
   )
 
-  it.live("a pull tells each chat the hand its brain applied, not the space's newer setting", () =>
+  it.live("a new default of the space changes only the chats that start after it", () =>
     Effect.gen(function* () {
       const subject = yield* seeded
       const database = yield* Database.Service
@@ -550,25 +550,83 @@ describe("BrainHost pull", () => {
         spaceId: subject.owner.spaceId,
         generation: 1,
       }
-      const hasHand = Effect.map(brain.pull(caller, { version: "test", keyIds: [], sessions: [] }), (reply) => {
-        const chat = reply.chats.find((each) => each.id === subject.sessionId)
-        return [chat?.hasHand, chat?.hand?.placement]
-      })
-      const before = yield* hasHand
+      const hasHand = (sessionId: Session.ID) =>
+        Effect.map(
+          brain.pull(caller, { version: "test", keyIds: [], sessions: [] }),
+          (reply) => reply.chats.find((chat) => chat.id === sessionId)?.hasHand,
+        )
+      const before = yield* hasHand(subject.sessionId)
       yield* database.db
         .update(Database.Schema.space)
         .set({ hand_placement: "none" })
         .where(eq(Database.Schema.space.id, subject.owner.spaceId))
-      const pending = yield* hasHand
+      const later = yield* Seed.session({ ...subject.owner, brainId })
+      expect([before, yield* hasHand(subject.sessionId), yield* hasHand(later)]).toEqual([true, true, false])
+    }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
+  )
+
+  it.live(
+    "a pull has another revision after a chat got another hand, so that an older brain drops its connections",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* seeded
+        const brain = yield* Brains.Service
+        const database = yield* Database.Service
+        const owner = { organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId }
+        const revision = Effect.map(
+          brain.pull(
+            { brainId: Brain.ofSession(subject.sessionId), ...owner, generation: 1 },
+            { version: "test", keyIds: [], sessions: [] },
+          ),
+          (reply) => reply.computeRevision,
+        )
+        const before = yield* revision
+        expect(yield* revision).toBe(before)
+        const machineTemplateId = yield* Seed.machineTemplate(owner.organizationId)
+        const other = {
+          placement: "remote",
+          machineTemplateId: yield* Seed.machineTemplate(owner.organizationId),
+        } as const
+        const picked = { placement: "remote", machineTemplateId } as const
+        // oxlint-disable-next-line ren/no-comments -- The changes are much faster than a second, and each one must show.
+        const revisions = yield* Effect.forEach([picked, other, picked], (hand) =>
+          Effect.andThen(
+            database.transaction((transaction) =>
+              transaction
+                .delete(Database.Schema.session_hand)
+                .where(eq(Database.Schema.session_hand.session_id, subject.sessionId))
+                .pipe(Effect.andThen(HandChoices.give(transaction, [subject.sessionId], hand))),
+            ),
+            revision,
+          ),
+        )
+        expect(new Set([before, ...revisions]).size).toBe(4)
+      }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
+  )
+
+  it.live("a chat that an older Ren started keeps the hand that its brain used, not the default of the space", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const brain = yield* Brains.Service
+      const brainId = Brain.ofSession(subject.sessionId)
+      const owner = { organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId }
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      const version = Struct.assign(Seed.version(template), { image: "image-before" })
       yield* database.db
         .update(Database.Schema.brain)
-        .set({ hand: { placement: "none" } })
+        .set({ hand: { placement: "remote", version } })
         .where(eq(Database.Schema.brain.id, brainId))
-      expect([before, pending, yield* hasHand]).toEqual([
-        [true, "colocated"],
-        [true, "colocated"],
-        [false, "none"],
-      ])
+      yield* brain.pull({ brainId, ...owner, generation: 1 }, { version: "test", keyIds: [], sessions: [] })
+      expect(
+        yield* database.db
+          .select({
+            placement: Database.Schema.session_hand.placement,
+            target: Database.Schema.session_hand.target,
+          })
+          .from(Database.Schema.session_hand)
+          .where(eq(Database.Schema.session_hand.session_id, subject.sessionId)),
+      ).toEqual([{ placement: "remote", target: Machine.versionOf(version) }])
     }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
@@ -742,25 +800,14 @@ describe("BrainHost pull", () => {
       const creator = yield* Seed.user()
       const brainId = Brain.ID.create()
       const owner = { organizationId, spaceId, createdBy: creator.id, brainId }
-      const hands = yield* Hands.Service
-      const versions = yield* Effect.forEach(["mounting", "unmountable", "direct"], (provider) =>
-        Effect.map(Seed.machineTemplate(organizationId, { provider }), Seed.version),
-      )
-      const bound = yield* Effect.forEach(versions, (version) =>
+      const bound = yield* Effect.forEach(["mounting", "unmountable", "direct"], (provider) =>
         Effect.gen(function* () {
           const sessionId = yield* Seed.session(owner)
-          yield* hands.bind({ sessionId, organizationId, spaceId }, version)
+          yield* Seed.bind({ sessionId }, yield* Seed.machineTemplate(organizationId, { provider }))
           return sessionId
         }),
       )
       const without = yield* Seed.session(owner)
-      const version = versions[0]
-      if (!version) return yield* Effect.die(new Error("no template was made"))
-      const database = yield* Database.Service
-      yield* database.db
-        .update(Database.Schema.brain)
-        .set({ hand: { placement: "remote", version } })
-        .where(eq(Database.Schema.brain.id, brainId))
       const brain = yield* Brains.Service
       const reply = yield* brain.pull(
         { brainId, organizationId, spaceId, generation: 1 },
@@ -970,11 +1017,11 @@ describe("BrainHost hands", () => {
     )
     return context
   })
-  // oxlint-disable-next-line ren/no-comments -- The space names the hand, as Space.update would set it; a Cloudflare brain applies it at each start.
+  // oxlint-disable-next-line ren/no-comments -- The space names the hand, as Space.update would set it. The chat gets it at its first start.
   const startOn = (
     context: Effect.Success<ReturnType<typeof hostWith>>,
     subject: Effect.Success<typeof seeded>,
-    hand: Space.Hand,
+    hand: SessionHand.Choice,
   ) =>
     Effect.gen(function* () {
       const database = yield* Database.Service
@@ -987,7 +1034,7 @@ describe("BrainHost hands", () => {
         .update(Database.Schema.space)
         .set({
           hand_placement: hand.placement,
-          hand_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
+          hand_template_id: hand.placement === "remote" ? hand.machineTemplateId : null,
         })
         .where(eq(Database.Schema.space.id, subject.owner.spaceId))
       const input = {
@@ -999,7 +1046,6 @@ describe("BrainHost hands", () => {
           prompt: { text: "hello" },
           sender: { userId: subject.owner.createdBy },
         },
-        hand,
       } satisfies Session.StartInput
       const placement = { organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId, brainId }
       yield* database.db
@@ -1011,15 +1057,13 @@ describe("BrainHost hands", () => {
       return { input, placement }
     })
 
-  const remote = (environmentTemplateId: MachineTemplate.ID) =>
-    ({ placement: "remote", environmentTemplateId }) as const
+  const remote = (machineTemplateId: MachineTemplate.ID) => ({ placement: "remote", machineTemplateId }) as const
 
   it.live("both hand token forms require the generation that authenticated, even if it changes during assignment", () =>
     Effect.gen(function* () {
       const keys = yield* Signature.generate("env")
       const context = yield* hostWith((yield* recordingBrain()).url, keys)
       const brain = Context.get(context, Brains.Service)
-      const sql = yield* SqlClient.SqlClient
       yield* Effect.forEach(
         ["environment", "hand"] as const,
         Effect.fnUntraced(function* (typ) {
@@ -1028,11 +1072,7 @@ describe("BrainHost hands", () => {
           const template = yield* Seed.machineTemplate(subject.owner.organizationId)
           const caller = { ...subject.owner, brainId, generation: 6 }
           yield* Seed.updateMachine(brainId, { generation: caller.generation })
-          yield* sql`update brain set hand = ${JSON.stringify({ placement: "remote", version: Seed.version(template) })} where id = ${brainId}`
-          yield* Context.get(context, Hands.Service).bind(
-            { ...subject.owner, sessionId: subject.sessionId },
-            Seed.version(template),
-          )
+          yield* Seed.bind(subject, template)
           const machineId = yield* Seed.hand(subject.owner.spaceId, template, {
             ...(typ === "environment" && { old_id: Hand.ID.create() }),
             url: "http://localhost",
@@ -1074,85 +1114,22 @@ describe("BrainHost hands", () => {
     }),
   )
 
-  it.effect(
-    "a start retries after cleanup holds the template through every bind attempt",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient
-        const recording = yield* recordingBrain()
-        const subject = yield* seeded
-        const template = yield* Seed.machineTemplate(subject.owner.organizationId)
-        const pauses = yield* Queue.unbounded<number>()
-        const clock = yield* TestClock.testClockWith((testClock) =>
-          Effect.succeed<Clock.Clock>({
-            ...testClock,
-            sleep: (duration) =>
-              Queue.offer(pauses, Duration.toMillis(duration)).pipe(Effect.andThen(testClock.sleep(duration))),
-          }),
-        )
-        const context = yield* hostWith(recording.url).pipe(Effect.provideService(Clock.Clock, clock))
-        const rejected: Array<Session.ID> = []
-        yield* Context.get(context, Brains.Service).onStartRejected((id) =>
-          Effect.sync(() => {
-            rejected.push(id)
-          }),
-        )
-        const blocked = (count: number) =>
-          sql<{ waiting: number }>`select count(*)::int as waiting from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`.pipe(
-            Effect.repeat({ until: (rows) => rows.at(0)?.waiting === count }),
-          )
-        // oxlint-disable-next-line ren/no-comments -- Queue cleanup behind the settings transaction so it gets the template before bind.
-        yield* sql`create function pause_settings() returns trigger language plpgsql as $$
-        begin perform pg_advisory_xact_lock(19); return null; end $$`
-        yield* sql`create trigger pause_settings after insert on session_hand for each row execute function pause_settings()`
-        const held = yield* Latch.make()
-        const resume = yield* Latch.make()
-        const release = yield* Latch.make()
-        const gate = yield* sql
-          .withTransaction(
-            sql`select pg_advisory_xact_lock(19)`.pipe(Effect.andThen(held.open), Effect.andThen(resume.await)),
-          )
-          .pipe(Effect.forkChild)
-        yield* held.await
-        const start = yield* startOn(context, subject, remote(template)).pipe(
-          Effect.provideService(Clock.Clock, clock),
-          Effect.ensuring(release.open),
-          Effect.forkChild,
-        )
-        yield* blocked(1)
-        const cleanup = yield* sql
-          .withTransaction(
-            sql`select 1 from machine_template where id = ${template} for update`.pipe(Effect.andThen(release.await)),
-          )
-          .pipe(Effect.forkChild)
-        yield* blocked(2)
-        yield* resume.open
-        yield* Fiber.join(gate)
-        const advance = yield* Queue.take(pauses).pipe(
-          Effect.flatMap((millis) =>
-            Effect.gen(function* () {
-              if (millis >= 30_000) return
-              if (millis >= 1000) {
-                yield* release.open
-                yield* Fiber.join(cleanup)
-              }
-              yield* TestClock.adjust(millis)
-            }),
-          ),
-          Effect.forever,
-          Effect.forkChild,
-        )
-        yield* Fiber.join(start)
-        yield* Fiber.interrupt(advance)
-        yield* Fiber.join(cleanup)
-        expect(rejected).toEqual([])
-        expect(recording.starts).toHaveLength(1)
-        expect(
-          yield* sql`select started_at is not null as started from agent_session where id = ${subject.sessionId}`,
-        ).toEqual([{ started: true }])
-      }),
-    12_000,
+  it.live("a new chat on a device starts there, also in a space whose default is a machine of a template", () =>
+    Effect.gen(function* () {
+      const recording = yield* recordingBrain()
+      const context = yield* hostWith(recording.url)
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const deviceId = yield* Seed.device(
+        { organizationId: subject.owner.organizationId, userId: subject.owner.createdBy },
+        { name: "Ada’s MacBook", spaceIds: [subject.owner.spaceId] },
+      )
+      yield* database.transaction((transaction) =>
+        HandChoices.give(transaction, [subject.sessionId], { placement: "device", deviceId }),
+      )
+      yield* startOn(context, subject, remote(yield* Seed.machineTemplate(subject.owner.organizationId)))
+      expect(recording.starts.map((input) => input.directory)).toEqual([`/Users/ada/.ren/chats/${subject.sessionId}`])
+    }),
   )
 
   it.live("a chat that its brain refused shows the reason, and each Retry tries one more time", () =>
@@ -1263,25 +1240,6 @@ describe("BrainHost hands", () => {
   )
 
   it.live(
-    "a Cloudflare brain applies its space's hand at each start: a chat moves to the template the space names now",
-    () =>
-      Effect.gen(function* () {
-        const recording = yield* recordingBrain()
-        const context = yield* hostWith(recording.url)
-        const subject = yield* seeded
-        const database = yield* Database.Service
-        const second = yield* Seed.machineTemplate(subject.owner.organizationId)
-        yield* startOn(context, subject, remote(yield* Seed.machineTemplate(subject.owner.organizationId)))
-        yield* startOn(context, subject, remote(second))
-        const bound = yield* database.db
-          .select({ template: Database.Schema.session_hand.template_id })
-          .from(Database.Schema.session_hand)
-          .where(eq(Database.Schema.session_hand.session_id, subject.sessionId))
-        expect([recording.starts.length, bound]).toEqual([2, [{ template: second }]])
-      }),
-  )
-
-  it.live(
     "a shutdown run stops each brain of the space, destroys its hands, and reports what it could not confirm",
     () =>
       Effect.gen(function* () {
@@ -1298,8 +1256,8 @@ describe("BrainHost hands", () => {
           organizationId: subject.owner.organizationId,
           spaceId: subject.owner.spaceId,
         }
-        yield* hands.bind(chat, Seed.version(template))
-        yield* hands.access(chat, { _tag: "Remote" })
+        yield* Seed.bind(chat, template)
+        yield* hands.access(chat, Seed.noOwnHand)
         yield* database.db
           .update(Database.Schema.space)
           .set({ shutdown_state: "running", shutdown_epoch: 1 })

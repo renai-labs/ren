@@ -11,11 +11,12 @@ import { Device } from "@ren/schema/device"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
-import { SessionHand } from "@ren/schema/session-hand"
 import type { Skill } from "@ren/schema/skill"
 import { Space } from "@ren/schema/space"
 import { and, eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
+import { HandChoices } from "../../src/hand-choices.js"
+import { Hands } from "../../src/hands.js"
 import { RenSettings } from "../../src/settings/ren.js"
 
 export const appInput = (ownerSpaceId: Space.ID, slug: string, configuration: Partial<App.Declaration> = {}) =>
@@ -218,7 +219,6 @@ export const session = Effect.fnUntraced(function* (
       sessionId: id,
       harness: "opencode",
       interactive: true,
-      hand: Space.defaultHand,
       ...start,
     }),
     started_at: null,
@@ -277,6 +277,57 @@ export const version = (environmentTemplateId: MachineTemplate.ID): Machine.OldV
   system: null,
 })
 
+// oxlint-disable-next-line ren/no-comments -- Gives the chat a hand on a machine of the template, at the seeded version unless the test names another.
+export const bind = Effect.fnUntraced(function* (
+  chat: { readonly sessionId: Session.ID },
+  machineTemplateId: MachineTemplate.ID,
+  target: Machine.Version = Machine.versionOf(version(machineTemplateId)),
+) {
+  const database = yield* Database.Service
+  yield* database.transaction((transaction) =>
+    HandChoices.give(transaction, [chat.sessionId], { placement: "remote", machineTemplateId }, { version: target }),
+  )
+})
+
+export const noOwnHand = Effect.fail(
+  new Hands.NotFound({ reason: "noHand", message: "The brain has no machine of its own" }),
+)
+
+const devices = Database.Schema.device
+
+// oxlint-disable-next-line ren/no-comments -- A device of the person that the named spaces can use.
+export const device = Effect.fnUntraced(function* (
+  owner: { readonly organizationId: Auth.OrganizationID; readonly userId: Auth.UserID },
+  options: { readonly name: string; readonly spaceIds: ReadonlyArray<Space.ID>; readonly offlineSince?: Date },
+) {
+  const database = yield* Database.Service
+  const machineId = Machine.ID.create()
+  const id = Device.ID.create()
+  yield* database.db.insert(Database.Schema.machine).values({
+    id: machineId,
+    kind: "hand",
+    provider: "device",
+    organization_id: owner.organizationId,
+    phase: options.offlineSince ? "offline" : "ready",
+    offline_since: options.offlineSince ?? null,
+  })
+  yield* database.db.insert(devices).values({
+    id,
+    organization_id: owner.organizationId,
+    owner_user_id: owner.userId,
+    machine_id: machineId,
+    name: options.name,
+    os: "macos",
+    arch: "arm64",
+    root: "/Users/ada/.ren/chats",
+  })
+  if (options.spaceIds.length > 0)
+    yield* database.db
+      .insert(Database.Schema.device_space)
+      .values(options.spaceIds.map((spaceId) => ({ device_id: id, space_id: spaceId })))
+  return id
+})
+
 // oxlint-disable-next-line ren/no-comments -- A machine of the template for the chats of a space.
 export const hand = Effect.fnUntraced(function* (
   spaceId: Space.ID,
@@ -304,7 +355,7 @@ export const hand = Effect.fnUntraced(function* (
 })
 
 // oxlint-disable-next-line ren/no-comments -- A person's own computer, online, that lets the spaces use it. An executor on this machine stands in for it at `url`.
-export const device = Effect.fnUntraced(function* (
+export const laptop = Effect.fnUntraced(function* (
   owner: { readonly organizationId: Auth.OrganizationID; readonly createdBy: Auth.UserID },
   input: {
     readonly url: string
@@ -344,9 +395,17 @@ export const device = Effect.fnUntraced(function* (
 
 export const onDevice = Effect.fnUntraced(function* (sessionId: Session.ID, machineId: Machine.ID) {
   const database = yield* Database.Service
-  yield* database.db
-    .insert(Database.Schema.session_hand)
-    .values({ id: SessionHand.ID.create(), session_id: sessionId, machine_id: machineId })
+  const found = (yield* database.db
+    .select({ id: devices.id })
+    .from(devices)
+    .where(eq(devices.machine_id, machineId))).at(0)
+  if (!found) return yield* Effect.die(new Error(`Machine ${machineId} is no device`))
+  yield* database.transaction((transaction) =>
+    transaction
+      .delete(Database.Schema.session_hand)
+      .where(eq(Database.Schema.session_hand.session_id, sessionId))
+      .pipe(Effect.andThen(HandChoices.give(transaction, [sessionId], { placement: "device", deviceId: found.id }))),
+  )
 })
 
 export const machineTemplate = Effect.fnUntraced(function* (

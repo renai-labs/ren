@@ -1890,10 +1890,10 @@
         "summary": "Join an organization with its invite link"
       }
     },
-    "/environment-templates": {
+    "/machine-templates": {
       "get": {
-        "tags": ["environment-template"],
-        "operationId": "environment-template.list",
+        "tags": ["machine-template"],
+        "operationId": "machine-template.list",
         "parameters": [
           {
             "name": "page",
@@ -1924,11 +1924,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentTemplate.Page",
+            "description": "MachineTemplate.Page",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Page"
+                  "$ref": "#/components/schemas/MachineTemplate.Page"
                 }
               }
             }
@@ -1954,12 +1954,12 @@
             }
           }
         },
-        "description": "Return one page of the environment-templates that the caller can see.",
-        "summary": "List environment-templates"
+        "description": "Return one page of the machine-templates that the caller can see.",
+        "summary": "List machine-templates"
       },
       "post": {
-        "tags": ["environment-template"],
-        "operationId": "environment-template.create",
+        "tags": ["machine-template"],
+        "operationId": "machine-template.create",
         "parameters": [],
         "security": [
           {
@@ -1971,11 +1971,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentTemplate.Info",
+            "description": "MachineTemplate.Info",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Info"
+                  "$ref": "#/components/schemas/MachineTemplate.Info"
                 }
               }
             }
@@ -2041,13 +2041,13 @@
             }
           }
         },
-        "description": "Create one environment-template.",
-        "summary": "Create environment-template",
+        "description": "Create one machine-template.",
+        "summary": "Create machine-template",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnvironmentTemplate.CreateInput"
+                "$ref": "#/components/schemas/MachineTemplate.CreateInput"
               }
             }
           },
@@ -2055,17 +2055,17 @@
         }
       }
     },
-    "/environment-templates/{idOrSlug}": {
+    "/machine-templates/{idOrSlug}": {
       "get": {
-        "tags": ["environment-template"],
-        "operationId": "environment-template.get",
+        "tags": ["machine-template"],
+        "operationId": "machine-template.get",
         "parameters": [
           {
             "name": "idOrSlug",
             "in": "path",
             "schema": {
               "type": "string",
-              "description": "The environment-template’s ID."
+              "description": "The machine-template’s ID."
             },
             "required": true
           }
@@ -2080,11 +2080,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentTemplate.Info",
+            "description": "MachineTemplate.Info",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Info"
+                  "$ref": "#/components/schemas/MachineTemplate.Info"
                 }
               }
             }
@@ -2120,20 +2120,20 @@
             }
           }
         },
-        "description": "Return one environment-template by ID.",
-        "summary": "Get environment-template"
+        "description": "Return one machine-template by ID.",
+        "summary": "Get machine-template"
       }
     },
-    "/environment-templates/{id}": {
+    "/machine-templates/{id}": {
       "patch": {
-        "tags": ["environment-template"],
-        "operationId": "environment-template.update",
+        "tags": ["machine-template"],
+        "operationId": "machine-template.update",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "schema": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+              "$ref": "#/components/schemas/MachineTemplate.ID"
             },
             "required": true
           }
@@ -2148,11 +2148,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentTemplate.Info",
+            "description": "MachineTemplate.Info",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Info"
+                  "$ref": "#/components/schemas/MachineTemplate.Info"
                 }
               }
             }
@@ -2208,13 +2208,13 @@
             }
           }
         },
-        "description": "Change one environment-template.",
-        "summary": "Update environment-template",
+        "description": "Change one machine-template.",
+        "summary": "Update machine-template",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnvironmentTemplate.UpdateInput"
+                "$ref": "#/components/schemas/MachineTemplate.UpdateInput"
               }
             }
           },
@@ -2222,14 +2222,14 @@
         }
       },
       "delete": {
-        "tags": ["environment-template"],
-        "operationId": "environment-template.archive",
+        "tags": ["machine-template"],
+        "operationId": "machine-template.archive",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "schema": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+              "$ref": "#/components/schemas/MachineTemplate.ID"
             },
             "required": true
           }
@@ -2244,11 +2244,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentTemplate.Info",
+            "description": "MachineTemplate.Info",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Info"
+                  "$ref": "#/components/schemas/MachineTemplate.Info"
                 }
               }
             }
@@ -2294,20 +2294,20 @@
             }
           }
         },
-        "description": "Archive one environment-template and return it. Archiving an archived environment-template returns it unchanged.",
-        "summary": "Archive environment-template"
+        "description": "Archive one machine-template and return it. Archiving an archived machine-template returns it unchanged.",
+        "summary": "Archive machine-template"
       }
     },
-    "/environment-templates/{id}/retryBuild": {
+    "/machine-templates/{id}/retryBuild": {
       "post": {
-        "tags": ["environment-template"],
-        "operationId": "environment-template.retryBuild",
+        "tags": ["machine-template"],
+        "operationId": "machine-template.retryBuild",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "schema": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+              "$ref": "#/components/schemas/MachineTemplate.ID"
             },
             "required": true
           }
@@ -2322,11 +2322,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentTemplate.Info",
+            "description": "MachineTemplate.Info",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Info"
+                  "$ref": "#/components/schemas/MachineTemplate.Info"
                 }
               }
             }
@@ -2372,13 +2372,13 @@
             }
           }
         },
-        "description": "Run the retryBuild action on one environment-template.",
-        "summary": "retryBuild environment-template",
+        "description": "Run the retryBuild action on one machine-template.",
+        "summary": "retryBuild machine-template",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnvironmentTemplate.RetryBuildInput"
+                "$ref": "#/components/schemas/MachineTemplate.RetryBuildInput"
               }
             }
           },
@@ -2386,16 +2386,16 @@
         }
       }
     },
-    "/environment-templates/{id}/affectedSpaces": {
+    "/machine-templates/{id}/affectedSpaces": {
       "post": {
-        "tags": ["environment-template"],
-        "operationId": "environment-template.affectedSpaces",
+        "tags": ["machine-template"],
+        "operationId": "machine-template.affectedSpaces",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "schema": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+              "$ref": "#/components/schemas/MachineTemplate.ID"
             },
             "required": true
           }
@@ -2414,7 +2414,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.AffectedSpaces"
+                  "$ref": "#/components/schemas/MachineTemplate.AffectedSpaces"
                 }
               }
             }
@@ -2460,13 +2460,13 @@
             }
           }
         },
-        "description": "Run the affectedSpaces action on one environment-template.",
-        "summary": "affectedSpaces environment-template",
+        "description": "Run the affectedSpaces action on one machine-template.",
+        "summary": "affectedSpaces machine-template",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnvironmentTemplate.AffectedSpacesInput"
+                "$ref": "#/components/schemas/MachineTemplate.AffectedSpacesInput"
               }
             }
           },
@@ -2476,14 +2476,14 @@
     },
     "/machine-templates/{id}/preview-update": {
       "post": {
-        "tags": ["machineTemplate"],
-        "operationId": "machineTemplate.previewUpdate",
+        "tags": ["machineTemplatePreview"],
+        "operationId": "machineTemplatePreview.update",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "schema": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+              "$ref": "#/components/schemas/MachineTemplate.ID"
             },
             "required": true
           }
@@ -2554,7 +2554,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EnvironmentTemplate.UpdateInput"
+                "$ref": "#/components/schemas/MachineTemplate.UpdateInput"
               }
             }
           },
@@ -2562,10 +2562,10 @@
         }
       }
     },
-    "/environment-providers": {
+    "/machine-providers": {
       "get": {
-        "tags": ["environmentProvider"],
-        "operationId": "environmentProvider.list",
+        "tags": ["machineProvider"],
+        "operationId": "machineProvider.list",
         "parameters": [],
         "security": [
           {
@@ -2577,11 +2577,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentProvider.Infos",
+            "description": "MachineProvider.Infos",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentProvider.Infos"
+                  "$ref": "#/components/schemas/MachineProvider.Infos"
                 }
               }
             }
@@ -2607,14 +2607,14 @@
             }
           }
         },
-        "description": "Return the environment providers this deployment has, each with a JSON Schema of the config that an environment template of that provider takes.",
-        "summary": "List environment providers"
+        "description": "Return the machine providers this deployment has, each with a JSON Schema of the config that a machine template of that provider takes.",
+        "summary": "List machine providers"
       }
     },
     "/brain-providers": {
       "get": {
-        "tags": ["environmentProvider"],
-        "operationId": "environmentProvider.brains",
+        "tags": ["machineProvider"],
+        "operationId": "machineProvider.brains",
         "parameters": [],
         "security": [
           {
@@ -2626,11 +2626,11 @@
         ],
         "responses": {
           "200": {
-            "description": "EnvironmentProvider.Infos",
+            "description": "MachineProvider.Infos",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnvironmentProvider.Infos"
+                  "$ref": "#/components/schemas/MachineProvider.Infos"
                 }
               }
             }
@@ -7469,6 +7469,74 @@
         },
         "description": "Return the models and variants a session with this ID may start with, before it exists, and its default. Pass one as `model` to `session.create`. Once the session runs, `model.list` in the Chat API lists them.",
         "summary": "List models for a new session"
+      }
+    },
+    "/spaces/{id}/hands": {
+      "get": {
+        "tags": ["chat"],
+        "operationId": "chat.hands",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Space.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SessionHand.Offers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionHand.Offers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return where a chat of the space can run its file and shell tools, for the caller: the space’s own device, the machine templates of the organization, and each device whose owner allows the space. The default of the space is one of them.",
+        "summary": "List the hands of a space’s chats"
       }
     },
     "/tasks": {
@@ -21603,434 +21671,6 @@
         "required": ["path", "size"],
         "additionalProperties": false
       },
-      "EnvironmentProvider.ID": {
-        "type": "string",
-        "minLength": 1
-      },
-      "EnvironmentProvider.ID_1": {
-        "type": "string",
-        "minLength": 1,
-        "description": "The brain of the space changes to this provider."
-      },
-      "EnvironmentProvider.ID_2": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Without it, the deployment’s brain provider."
-      },
-      "EnvironmentProvider.Info": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID"
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "configSchema": {
-            "description": "A JSON Schema document (draft 2020-12) of the provider’s config."
-          },
-          "canLimitHosts": {
-            "type": "boolean",
-            "description": "Its machines can keep to a list of hosts."
-          },
-          "canColocate": {
-            "type": "boolean",
-            "description": "Its machines can run a brain and its tools on one machine: its templates can be co-located hands."
-          },
-          "life": {
-            "type": "string",
-            "enum": ["Managed", "OnDemand", "Connected"],
-            "description": "Managed: Ren makes and destroys its machines. OnDemand: its platform starts them. Connected: a person does."
-          },
-          "brain": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MachineProvider.BrainKind"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null: its machines cannot run a brain."
-          },
-          "isHand": {
-            "type": "boolean",
-            "description": "Its machines can be a separate hand."
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "description",
-          "configSchema",
-          "canLimitHosts",
-          "canColocate",
-          "life",
-          "brain",
-          "isHand"
-        ],
-        "additionalProperties": false
-      },
-      "EnvironmentProvider.Infos": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/EnvironmentProvider.Info"
-        }
-      },
-      "EnvironmentTemplate.AffectedSpaces": {
-        "type": "object",
-        "properties": {
-          "spaces": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "description": "The space’s id."
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": ["id", "name"],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": ["spaces"],
-        "additionalProperties": false,
-        "description": "The live spaces whose settings name the machine, or whose brains or chats still run on it. A shutdown of each applies a change of the machine now."
-      },
-      "EnvironmentTemplate.AffectedSpacesInput": {
-        "not": {
-          "type": "null"
-        }
-      },
-      "EnvironmentTemplate.BuildStatus": {
-        "type": "string",
-        "enum": ["queued", "building", "ready", "failed"],
-        "description": "The state of the latest build of the image. A provider that builds no image is ready at once."
-      },
-      "EnvironmentTemplate.CreateInput": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "provider": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID"
-          },
-          "config": {
-            "description": "The settings of the provider. Its schema is in the provider list."
-          },
-          "sessionsPerEnvironment": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
-          "networking": {
-            "$ref": "#/components/schemas/EnvironmentTemplate.Networking_1"
-          }
-        },
-        "required": ["name", "provider", "config"],
-        "additionalProperties": false
-      },
-      "EnvironmentTemplate.ID": {
-        "type": "string",
-        "pattern": "^tpl_"
-      },
-      "EnvironmentTemplate.Info": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/EnvironmentTemplate.ID"
-          },
-          "organizationId": {
-            "$ref": "#/components/schemas/Auth.OrganizationID"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "provider": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID"
-          },
-          "config": {},
-          "sessionsPerEnvironment": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "networking": {
-            "$ref": "#/components/schemas/EnvironmentTemplate.Networking"
-          },
-          "buildStatus": {
-            "$ref": "#/components/schemas/EnvironmentTemplate.BuildStatus"
-          },
-          "image": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The last image that built. Machines use it while a later build runs or after it fails."
-          },
-          "buildError": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why the latest build failed."
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          },
-          "archivedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "organizationId",
-          "name",
-          "description",
-          "provider",
-          "config",
-          "sessionsPerEnvironment",
-          "networking",
-          "buildStatus",
-          "image",
-          "buildError",
-          "createdAt",
-          "updatedAt",
-          "archivedAt"
-        ],
-        "additionalProperties": false
-      },
-      "EnvironmentTemplate.Networking": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["unrestricted"]
-              }
-            },
-            "required": ["type"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["limited"]
-              },
-              "allowPackageManagers": {
-                "type": "boolean",
-                "description": "Allow the hosts of npm, PyPI, the Debian and Ubuntu mirrors and the Go module proxy."
-              },
-              "allowMcpServers": {
-                "type": "boolean",
-                "description": "Allow the hosts of the MCP servers of the space."
-              },
-              "allowedHosts": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/HostName.Pattern"
-                },
-                "maxItems": 100
-              }
-            },
-            "required": ["type", "allowPackageManagers", "allowMcpServers", "allowedHosts"],
-            "additionalProperties": false
-          }
-        ],
-        "description": "Where a machine of the template can connect. A limited machine always reaches the hosts of the credentials of its space."
-      },
-      "EnvironmentTemplate.Networking_1": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["unrestricted"]
-              }
-            },
-            "required": ["type"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["limited"]
-              },
-              "allowPackageManagers": {
-                "type": "boolean",
-                "description": "Allow the hosts of npm, PyPI, the Debian and Ubuntu mirrors and the Go module proxy."
-              },
-              "allowMcpServers": {
-                "type": "boolean",
-                "description": "Allow the hosts of the MCP servers of the space."
-              },
-              "allowedHosts": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/HostName.Pattern"
-                },
-                "maxItems": 100
-              }
-            },
-            "required": ["type", "allowPackageManagers", "allowMcpServers", "allowedHosts"],
-            "additionalProperties": false
-          }
-        ],
-        "description": "Where a machine of the template can connect. A limited machine always reaches the hosts of the credentials of its space."
-      },
-      "EnvironmentTemplate.Page": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.Info"
-            }
-          },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": ["items", "page", "pageSize", "total"],
-        "additionalProperties": false
-      },
-      "EnvironmentTemplate.RetryBuildInput": {
-        "not": {
-          "type": "null"
-        }
-      },
-      "EnvironmentTemplate.UpdateInput": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-                "minLength": 1,
-                "maxLength": 256
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "config": {
-            "anyOf": [
-              {
-                "description": "A changed config queues a build. A machine gets the new image when it wakes."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sessionsPerEnvironment": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 100
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "networking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EnvironmentTemplate.Networking"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "Factory.Edge": {
         "type": "object",
         "properties": {
@@ -22590,6 +22230,23 @@
         "required": ["organization"],
         "additionalProperties": false
       },
+      "Infra.BoundHand": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "owner": {
+            "type": "string"
+          }
+        },
+        "required": ["device", "owner"],
+        "additionalProperties": false,
+        "description": "The `hand` of a space in deploy.yaml. It wins over the `hand` in space.yaml."
+      },
       "Infra.Change": {
         "type": "object",
         "properties": {
@@ -22894,13 +22551,13 @@
             "type": "string"
           },
           "provider": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID"
+            "$ref": "#/components/schemas/MachineProvider.ID"
           },
           "config": {
             "description": "The settings of the provider. Its schema is in the provider list."
           },
           "networking": {
-            "$ref": "#/components/schemas/EnvironmentTemplate.Networking_1"
+            "$ref": "#/components/schemas/MachineTemplate.Networking_1"
           },
           "chatsPerMachine": {
             "type": "integer",
@@ -23242,6 +22899,9 @@
                 "$ref": "#/components/schemas/AppProfile.Slug"
               }
             }
+          },
+          "hand": {
+            "$ref": "#/components/schemas/Infra.BoundHand"
           }
         },
         "additionalProperties": false
@@ -23405,6 +23065,9 @@
                 "$ref": "#/components/schemas/AppProfile.Slug"
               }
             }
+          },
+          "hand": {
+            "$ref": "#/components/schemas/Infra.BoundHand"
           }
         },
         "additionalProperties": false
@@ -23413,7 +23076,7 @@
         "type": "object",
         "properties": {
           "provider": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID_2"
+            "$ref": "#/components/schemas/MachineProvider.ID_2"
           },
           "machine": {
             "type": "string",
@@ -24544,6 +24207,484 @@
         "type": "string",
         "enum": ["HasOwnHand", "NeedsHand"],
         "description": "HasOwnHand: a machine that runs a brain can run its tools too. NeedsHand: the brain needs a separate hand."
+      },
+      "MachineProvider.ID": {
+        "type": "string",
+        "minLength": 1
+      },
+      "MachineProvider.ID_1": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The brain of the space changes to this provider."
+      },
+      "MachineProvider.ID_2": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Without it, the deployment’s brain provider."
+      },
+      "MachineProvider.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MachineProvider.ID"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "configSchema": {
+            "description": "A JSON Schema document (draft 2020-12) of the provider’s config."
+          },
+          "canLimitHosts": {
+            "type": "boolean",
+            "description": "Its machines can keep to a list of hosts."
+          },
+          "canColocate": {
+            "type": "boolean",
+            "description": "Its machines can run a brain and its tools on one machine: its templates can be co-located hands."
+          },
+          "life": {
+            "type": "string",
+            "enum": ["Managed", "OnDemand", "Connected"],
+            "description": "Managed: Ren makes and destroys its machines. OnDemand: its platform starts them. Connected: a person does."
+          },
+          "brain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineProvider.BrainKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: its machines cannot run a brain."
+          },
+          "isHand": {
+            "type": "boolean",
+            "description": "Its machines can be a separate hand."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "configSchema",
+          "canLimitHosts",
+          "canColocate",
+          "life",
+          "brain",
+          "isHand"
+        ],
+        "additionalProperties": false
+      },
+      "MachineProvider.Infos": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MachineProvider.Info"
+        }
+      },
+      "MachineTemplate.AffectedSpaces": {
+        "type": "object",
+        "properties": {
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The space’s id."
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["spaces"],
+        "additionalProperties": false,
+        "description": "The live spaces whose settings name the machine, or whose brains or chats still run on it. A shutdown of each applies a change of the machine now."
+      },
+      "MachineTemplate.AffectedSpacesInput": {
+        "not": {
+          "type": "null"
+        }
+      },
+      "MachineTemplate.BuildStatus": {
+        "type": "string",
+        "enum": ["queued", "building", "ready", "failed"],
+        "description": "The state of the latest build of the image. A provider that builds no image is ready at once."
+      },
+      "MachineTemplate.CreateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/MachineProvider.ID"
+          },
+          "config": {
+            "description": "The settings of the provider. Its schema is in the provider list."
+          },
+          "sessionsPerMachine": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionsPerEnvironment": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The old name of `sessionsPerMachine`, which wins."
+          },
+          "networking": {
+            "$ref": "#/components/schemas/MachineTemplate.Networking_1"
+          }
+        },
+        "required": ["name", "provider", "config"],
+        "additionalProperties": false
+      },
+      "MachineTemplate.ID": {
+        "type": "string",
+        "pattern": "^tpl_"
+      },
+      "MachineTemplate.ID_1": {
+        "type": "string",
+        "pattern": "^tpl_",
+        "description": "The old name of `machineTemplateId`."
+      },
+      "MachineTemplate.ID_2": {
+        "type": "string",
+        "pattern": "^tpl_",
+        "description": "The old name of `machineTemplateId`."
+      },
+      "MachineTemplate.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MachineTemplate.ID"
+          },
+          "organizationId": {
+            "$ref": "#/components/schemas/Auth.OrganizationID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/MachineProvider.ID"
+          },
+          "config": {},
+          "sessionsPerMachine": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "sessionsPerEnvironment": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The old name of `sessionsPerMachine`."
+          },
+          "networking": {
+            "$ref": "#/components/schemas/MachineTemplate.Networking"
+          },
+          "buildStatus": {
+            "$ref": "#/components/schemas/MachineTemplate.BuildStatus"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last image that built. Machines use it while a later build runs or after it fails."
+          },
+          "buildError": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the latest build failed."
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "name",
+          "description",
+          "provider",
+          "config",
+          "sessionsPerMachine",
+          "sessionsPerEnvironment",
+          "networking",
+          "buildStatus",
+          "image",
+          "buildError",
+          "createdAt",
+          "updatedAt",
+          "archivedAt"
+        ],
+        "additionalProperties": false
+      },
+      "MachineTemplate.Networking": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["unrestricted"]
+              }
+            },
+            "required": ["type"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["limited"]
+              },
+              "allowPackageManagers": {
+                "type": "boolean",
+                "description": "Allow the hosts of npm, PyPI, the Debian and Ubuntu mirrors and the Go module proxy."
+              },
+              "allowMcpServers": {
+                "type": "boolean",
+                "description": "Allow the hosts of the MCP servers of the space."
+              },
+              "allowedHosts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HostName.Pattern"
+                },
+                "maxItems": 100
+              }
+            },
+            "required": ["type", "allowPackageManagers", "allowMcpServers", "allowedHosts"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Where a machine of the template can connect. A limited machine always reaches the hosts of the credentials of its space."
+      },
+      "MachineTemplate.Networking_1": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["unrestricted"]
+              }
+            },
+            "required": ["type"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["limited"]
+              },
+              "allowPackageManagers": {
+                "type": "boolean",
+                "description": "Allow the hosts of npm, PyPI, the Debian and Ubuntu mirrors and the Go module proxy."
+              },
+              "allowMcpServers": {
+                "type": "boolean",
+                "description": "Allow the hosts of the MCP servers of the space."
+              },
+              "allowedHosts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HostName.Pattern"
+                },
+                "maxItems": 100
+              }
+            },
+            "required": ["type", "allowPackageManagers", "allowMcpServers", "allowedHosts"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Where a machine of the template can connect. A limited machine always reaches the hosts of the credentials of its space."
+      },
+      "MachineTemplate.Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineTemplate.Info"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["items", "page", "pageSize", "total"],
+        "additionalProperties": false
+      },
+      "MachineTemplate.RetryBuildInput": {
+        "not": {
+          "type": "null"
+        }
+      },
+      "MachineTemplate.UpdateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "config": {
+            "anyOf": [
+              {
+                "description": "A changed config queues a build. A machine gets the new image when it wakes."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionsPerMachine": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionsPerEnvironment": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The old name of `sessionsPerMachine`, which wins."
+          },
+          "networking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineTemplate.Networking"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "MachineTemplate.UpdatePreview": {
         "type": "object",
@@ -28634,6 +28775,17 @@
               }
             ],
             "description": "The model and variant the session starts with, from `chat.models`. Without it the session’s settings give the model."
+          },
+          "hand": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionHand.Choice_1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hand of the chat. Today Ren takes only the default of the space, which the chat also gets without it."
           }
         },
         "required": ["id", "spaceId"],
@@ -28897,7 +29049,7 @@
             "type": "string"
           },
           "changingTo": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID_1"
+            "$ref": "#/components/schemas/MachineProvider.ID_1"
           }
         },
         "required": ["status", "phase"],
@@ -29091,7 +29243,73 @@
                 "enum": ["remote"]
               },
               "machineTemplateId": {
-                "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+                "$ref": "#/components/schemas/MachineTemplate.ID"
+              }
+            },
+            "required": ["placement", "machineTemplateId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["standard"]
+              }
+            },
+            "required": ["placement"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["device"]
+              },
+              "deviceId": {
+                "$ref": "#/components/schemas/Device.ID"
+              }
+            },
+            "required": ["placement", "deviceId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["none"]
+              }
+            },
+            "required": ["placement"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "The hand of a new chat for which nobody picks one."
+      },
+      "SessionHand.Choice_1": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["colocated"]
+              }
+            },
+            "required": ["placement"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["remote"]
+              },
+              "machineTemplateId": {
+                "$ref": "#/components/schemas/MachineTemplate.ID"
               }
             },
             "required": ["placement", "machineTemplateId"],
@@ -29143,7 +29361,7 @@
             "$ref": "#/components/schemas/SessionFiles.MoveID"
           },
           "to": {
-            "$ref": "#/components/schemas/SessionHand.Choice"
+            "$ref": "#/components/schemas/SessionHand.Choice_1"
           },
           "name": {
             "type": "string"
@@ -29169,7 +29387,7 @@
         "type": "object",
         "properties": {
           "hand": {
-            "$ref": "#/components/schemas/SessionHand.Choice"
+            "$ref": "#/components/schemas/SessionHand.Choice_1"
           },
           "name": {
             "type": "string",
@@ -29187,6 +29405,17 @@
           },
           "state": {
             "$ref": "#/components/schemas/SessionHand.Status"
+          },
+          "replacedName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device type that this chat used until an admin removed it. The chat got `hand` then, and the files on the old device are gone."
           },
           "move": {
             "anyOf": [
@@ -29230,7 +29459,7 @@
             "$ref": "#/components/schemas/SessionFiles.MoveID"
           },
           "to": {
-            "$ref": "#/components/schemas/SessionHand.Choice"
+            "$ref": "#/components/schemas/SessionHand.Choice_1"
           },
           "name": {
             "type": "string"
@@ -29258,6 +29487,78 @@
         },
         "required": ["id", "to", "name", "folder", "step", "isWaitingForDevice", "canCancel"],
         "additionalProperties": false
+      },
+      "SessionHand.Offer": {
+        "type": "object",
+        "properties": {
+          "hand": {
+            "$ref": "#/components/schemas/SessionHand.Choice_1"
+          },
+          "group": {
+            "type": "string",
+            "enum": ["cloud", "own", "shared", "none"]
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isOnline": {
+            "type": "boolean"
+          },
+          "offlineSince": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionsPerMachine": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a hand with no limit."
+          }
+        },
+        "required": [
+          "hand",
+          "group",
+          "name",
+          "ownerName",
+          "isDefault",
+          "isOnline",
+          "offlineSince",
+          "sessionsPerMachine"
+        ],
+        "additionalProperties": false,
+        "description": "One row of the device menu."
+      },
+      "SessionHand.Offers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SessionHand.Offer"
+        }
       },
       "SessionHand.Status": {
         "anyOf": [
@@ -31035,7 +31336,7 @@
           "provider": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EnvironmentProvider.ID"
+                "$ref": "#/components/schemas/MachineProvider.ID"
               },
               {
                 "type": "null"
@@ -31043,28 +31344,94 @@
             ],
             "description": "The brain provider of the space’s brains. Null when the deployment runs brains on Cloudflare."
           },
-          "environmentTemplateId": {
+          "machineTemplateId": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+                "$ref": "#/components/schemas/MachineTemplate.ID"
               },
               {
                 "type": "null"
               }
             ],
             "description": "A built template of the brain provider: the image, size and host list of the brain’s machine. Null: Ren’s system image."
+          },
+          "environmentTemplateId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineTemplate.ID"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The old name of `machineTemplateId`."
           }
         },
-        "required": ["provider", "environmentTemplateId"],
+        "required": ["provider", "machineTemplateId", "environmentTemplateId"],
         "additionalProperties": false,
         "description": "The machine of the space’s brains. A change reaches a brain when it wakes."
+      },
+      "Space.BrainMachineInput": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineProvider.ID"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The brain provider of the space’s brains. Null when the deployment runs brains on Cloudflare."
+          },
+          "machineTemplateId": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MachineTemplate.ID"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A built template of the brain provider: the image, size and host list of the brain’s machine. Null: Ren’s system image."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environmentTemplateId": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MachineTemplate.ID"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A built template of the brain provider: the image, size and host list of the brain’s machine. Null: Ren’s system image."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The old name of `machineTemplateId`."
+          }
+        },
+        "required": ["provider"],
+        "additionalProperties": false
       },
       "Space.Compute": {
         "type": "object",
         "properties": {
           "isPending": {
             "type": "boolean",
-            "description": "A brain of the space still runs an older brain or hand setting, or an older image of its template. It applies the new one when it wakes, or at a shutdown."
+            "description": "A brain of the space still runs an older brain setting, or an older image of its template. It applies the new one when it wakes, or at a shutdown."
           },
           "shutdown": {
             "anyOf": [
@@ -31146,11 +31513,14 @@
                 "type": "string",
                 "enum": ["remote"]
               },
+              "machineTemplateId": {
+                "$ref": "#/components/schemas/MachineTemplate.ID"
+              },
               "environmentTemplateId": {
-                "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+                "$ref": "#/components/schemas/MachineTemplate.ID_1"
               }
             },
-            "required": ["placement", "environmentTemplateId"],
+            "required": ["placement", "machineTemplateId", "environmentTemplateId"],
             "additionalProperties": false
           },
           {
@@ -31165,7 +31535,29 @@
             "additionalProperties": false
           }
         ],
-        "description": "Where the space’s chats run file and shell tools: on the brain’s own machine, on machines of a template that chats share, or nowhere. A change reaches a brain when it wakes; a chat started with none gets tools then."
+        "description": "The old form of `defaultHand`, for a client that knows only these three placements. Another one reads as `colocated`."
+      },
+      "Space.HandInput": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SessionHand.Choice_1"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["remote"]
+              },
+              "environmentTemplateId": {
+                "$ref": "#/components/schemas/MachineTemplate.ID_2"
+              }
+            },
+            "required": ["placement", "environmentTemplateId"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Where new chats of the space run file and shell tools. A chat that exists keeps its hand."
       },
       "Space.ID": {
         "type": "string",
@@ -31260,6 +31652,13 @@
           "hand": {
             "$ref": "#/components/schemas/Space.Hand"
           },
+          "defaultHand": {
+            "$ref": "#/components/schemas/SessionHand.Choice"
+          },
+          "isDefaultDeviceGone": {
+            "type": "boolean",
+            "description": "The default was a device that its owner removed, or that the space can no longer use. Until someone picks another default, new chats get `defaultHand`."
+          },
           "compute": {
             "$ref": "#/components/schemas/Space.Compute"
           },
@@ -31341,6 +31740,8 @@
           "brainScope",
           "brain",
           "hand",
+          "defaultHand",
+          "isDefaultDeviceGone",
           "compute",
           "memberCount",
           "membershipId",
@@ -31487,7 +31888,7 @@
           "brain": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Space.BrainMachine"
+                "$ref": "#/components/schemas/Space.BrainMachineInput"
               },
               {
                 "type": "null"
@@ -31497,7 +31898,7 @@
           "hand": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Space.Hand"
+                "$ref": "#/components/schemas/Space.HandInput"
               },
               {
                 "type": "null"
@@ -35581,13 +35982,13 @@
       "name": "organization-join-link"
     },
     {
-      "name": "environment-template"
+      "name": "machine-template"
     },
     {
-      "name": "machineTemplate"
+      "name": "machineTemplatePreview"
     },
     {
-      "name": "environmentProvider"
+      "name": "machineProvider"
     },
     {
       "name": "space-settings"

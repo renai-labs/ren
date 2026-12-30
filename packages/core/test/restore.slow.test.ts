@@ -158,7 +158,7 @@ const opened = Effect.fnUntraced(function* (
 })
 
 it.live(
-  "a chat that had no tools gets a workspace and its tools at its restore on a brain that applied a hand, with its history",
+  "a chat that had no hand gets a workspace and its tools at its restore after it got one, with its history",
   () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
@@ -169,13 +169,9 @@ it.live(
       const history = yield* chat.read
       yield* chat.synced
       yield* database.db
-        .update(Database.Schema.space)
-        .set({ hand_placement: "colocated" })
-        .where(eq(Database.Schema.space.id, chat.owner.spaceId))
-      yield* database.db
-        .update(Database.Schema.brain)
-        .set({ hand: { placement: "colocated" } })
-        .where(eq(Database.Schema.brain.id, chat.brainId))
+        .update(Database.Schema.session_hand)
+        .set({ placement: "colocated" })
+        .where(eq(Database.Schema.session_hand.session_id, chat.sessionId))
       yield* Host.forgetHarness(chat.brainId)
       expect(yield* chat.read).toEqual(history)
       const next = stub.script()
@@ -377,9 +373,8 @@ it.live(
         ).then(() => HarnessDb.deleteBrainKeys(home, ["ren:settings-layers", "ren:chats", "ren:chat-settings"])),
       )
       yield* chat.idle
-      const reply = stub.script({
-        tool: { name: "read", input: { path: join(chat.home, "workspace", "ses_other", "f.txt") } },
-      })
+      // oxlint-disable-next-line ren/no-comments -- Not a folder of this test: on some machines the tests run below a package cache, which the file tools can reach.
+      const reply = stub.script({ tool: { name: "read", input: { path: "/etc/hostname" } } })
       const prompt = {
         method: "POST",
         body: JSON.stringify({ id: SessionMessage.ID.create(), text: reply.marker, delivery: "steer" }),

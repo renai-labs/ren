@@ -1522,33 +1522,32 @@ export const CredentialRemove = (input: Command.Command.Config.Infer<typeof Comm
     (client, request) => client["credential"]["remove"]({ ...request.params, ...request.payload }),
   )
 
-export const EnvironmentTemplateList = (input: Command.Command.Config.Infer<typeof Commands.EnvironmentTemplateList>) =>
+export const MachineTemplateList = (input: Command.Command.Config.Infer<typeof Commands.MachineTemplateList>) =>
   Operation.run(
-    ClientApi.groups["environment-template"].endpoints["environment-template.list"],
+    ClientApi.groups["machine-template"].endpoints["machine-template.list"],
     {
       query: { page: input["page"], pageSize: input["pageSize"] },
       labels: { page: "--page", pageSize: "--page-size" },
     },
-    (client, request) => client["environment-template"]["list"]({ ...request.query }),
+    (client, request) => client["machine-template"]["list"]({ ...request.query }),
   )
 
-export const EnvironmentTemplateGet = (input: Command.Command.Config.Infer<typeof Commands.EnvironmentTemplateGet>) =>
+export const MachineTemplateGet = (input: Command.Command.Config.Infer<typeof Commands.MachineTemplateGet>) =>
   Operation.run(
-    ClientApi.groups["environment-template"].endpoints["environment-template.get"],
+    ClientApi.groups["machine-template"].endpoints["machine-template.get"],
     { params: { idOrSlug: input["idOrSlug"] }, labels: { idOrSlug: "<template>" } },
-    (client, request) => client["environment-template"]["get"]({ ...request.params }),
+    (client, request) => client["machine-template"]["get"]({ ...request.params }),
   )
 
-export const EnvironmentTemplateCreate = (
-  input: Command.Command.Config.Infer<typeof Commands.EnvironmentTemplateCreate>,
-) =>
+export const MachineTemplateCreate = (input: Command.Command.Config.Infer<typeof Commands.MachineTemplateCreate>) =>
   Operation.run(
-    ClientApi.groups["environment-template"].endpoints["environment-template.create"],
+    ClientApi.groups["machine-template"].endpoints["machine-template.create"],
     {
       payload: {
         name: input["name"],
         description: input["description"],
         provider: input["provider"],
+        sessionsPerMachine: input["sessionsPerMachine"],
         sessionsPerEnvironment: input["sessionsPerEnvironment"],
       },
       input: input["input"],
@@ -1556,22 +1555,22 @@ export const EnvironmentTemplateCreate = (
         name: "--name",
         description: "--description",
         provider: "--provider",
+        sessionsPerMachine: "--sessions-per-machine",
         sessionsPerEnvironment: "--sessions-per-environment",
       },
     },
-    (client, request) => client["environment-template"]["create"]({ ...request.payload }),
+    (client, request) => client["machine-template"]["create"]({ ...request.payload }),
   )
 
-export const EnvironmentTemplateUpdate = (
-  input: Command.Command.Config.Infer<typeof Commands.EnvironmentTemplateUpdate>,
-) =>
+export const MachineTemplateUpdate = (input: Command.Command.Config.Infer<typeof Commands.MachineTemplateUpdate>) =>
   Operation.run(
-    ClientApi.groups["environment-template"].endpoints["environment-template.update"],
+    ClientApi.groups["machine-template"].endpoints["machine-template.update"],
     {
       params: { id: input["id"] },
       payload: {
         name: input["name"],
         description: input["description"],
+        sessionsPerMachine: input["sessionsPerMachine"],
         sessionsPerEnvironment: input["sessionsPerEnvironment"],
       },
       input: input["input"],
@@ -1579,64 +1578,63 @@ export const EnvironmentTemplateUpdate = (
         id: "<template>",
         name: "--name",
         description: "--description",
+        sessionsPerMachine: "--sessions-per-machine",
         sessionsPerEnvironment: "--sessions-per-environment",
       },
       lookups: {
         id: (client, value) =>
-          client["environment-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+          client["machine-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
       },
     },
-    (client, request) => client["environment-template"]["update"]({ ...request.params, ...request.payload }),
+    (client, request) => client["machine-template"]["update"]({ ...request.params, ...request.payload }),
   )
 
-export const EnvironmentTemplateArchive = (
-  input: Command.Command.Config.Infer<typeof Commands.EnvironmentTemplateArchive>,
-) =>
+export const MachineTemplateArchive = (input: Command.Command.Config.Infer<typeof Commands.MachineTemplateArchive>) =>
   Operation.run(
-    ClientApi.groups["environment-template"].endpoints["environment-template.archive"],
+    ClientApi.groups["machine-template"].endpoints["machine-template.archive"],
     {
       params: { id: input["id"] },
       labels: { id: "<template>" },
       lookups: {
         id: (client, value) =>
-          client["environment-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+          client["machine-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
       },
     },
-    (client, request) => client["environment-template"]["archive"]({ ...request.params }),
+    (client, request) => client["machine-template"]["archive"]({ ...request.params }),
   )
 
-export const EnvironmentTemplateRetryBuild = (
-  input: Command.Command.Config.Infer<typeof Commands.EnvironmentTemplateRetryBuild>,
+export const MachineTemplateRetryBuild = (
+  input: Command.Command.Config.Infer<typeof Commands.MachineTemplateRetryBuild>,
 ) =>
   Operation.run(
-    ClientApi.groups["environment-template"].endpoints["environment-template.retryBuild"],
-    {
-      params: { id: input["id"] },
-      input: input["input"],
-      labels: { id: "<template>" },
-      lookups: {
-        id: (client, value) =>
-          client["environment-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
-      },
-    },
-    (client, request) => client["environment-template"]["retryBuild"]({ ...request.params, ...request.payload }),
-  )
-
-export const EnvironmentTemplateAffectedSpaces = (
-  input: Command.Command.Config.Infer<typeof Commands.EnvironmentTemplateAffectedSpaces>,
-) =>
-  Operation.run(
-    ClientApi.groups["environment-template"].endpoints["environment-template.affectedSpaces"],
+    ClientApi.groups["machine-template"].endpoints["machine-template.retryBuild"],
     {
       params: { id: input["id"] },
       input: input["input"],
       labels: { id: "<template>" },
       lookups: {
         id: (client, value) =>
-          client["environment-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+          client["machine-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
       },
     },
-    (client, request) => client["environment-template"]["affectedSpaces"]({ ...request.params, ...request.payload }),
+    (client, request) => client["machine-template"]["retryBuild"]({ ...request.params, ...request.payload }),
+  )
+
+export const MachineTemplateAffectedSpaces = (
+  input: Command.Command.Config.Infer<typeof Commands.MachineTemplateAffectedSpaces>,
+) =>
+  Operation.run(
+    ClientApi.groups["machine-template"].endpoints["machine-template.affectedSpaces"],
+    {
+      params: { id: input["id"] },
+      input: input["input"],
+      labels: { id: "<template>" },
+      lookups: {
+        id: (client, value) =>
+          client["machine-template"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["machine-template"]["affectedSpaces"]({ ...request.params, ...request.payload }),
   )
 
 export const OauthAppList = (input: Command.Command.Config.Infer<typeof Commands.OauthAppList>) =>
@@ -2146,18 +2144,14 @@ export const McpInspect = (input: Command.Command.Config.Infer<typeof Commands.M
     (client, request) => client["mcp-inspect"]["mcp"]["inspect"]({ ...request.payload }),
   )
 
-export const EnvironmentProviderList = () =>
-  Operation.run(
-    ClientApi.groups["environmentProvider"].endpoints["environmentProvider.list"],
-    { labels: {} },
-    (client) => client["environmentProvider"]["list"](),
+export const MachineProviderList = () =>
+  Operation.run(ClientApi.groups["machineProvider"].endpoints["machineProvider.list"], { labels: {} }, (client) =>
+    client["machineProvider"]["list"](),
   )
 
-export const EnvironmentProviderBrains = () =>
-  Operation.run(
-    ClientApi.groups["environmentProvider"].endpoints["environmentProvider.brains"],
-    { labels: {} },
-    (client) => client["environmentProvider"]["brains"](),
+export const MachineProviderBrains = () =>
+  Operation.run(ClientApi.groups["machineProvider"].endpoints["machineProvider.brains"], { labels: {} }, (client) =>
+    client["machineProvider"]["brains"](),
   )
 
 export const ChannelProviderList = () =>
