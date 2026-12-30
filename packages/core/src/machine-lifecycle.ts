@@ -504,6 +504,22 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       "its machine is gone",
     ).pipe(Effect.asVoid)
 
+  const statusOf = Effect.fnUntraced(function* (row: R) {
+    return row.binding ? yield* (yield* providerOf(row)).life.status(row.binding) : ("gone" as const)
+  })
+
+  const paused = (row: R) =>
+    transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at })).pipe(
+      Effect.asVoid,
+    )
+
+  // oxlint-disable-next-line ren/no-comments -- A call that failed does not say whether the machine runs. True when its provider paused it: it has all its files, and only a resume wakes it.
+  const isPaused = (row: R) =>
+    statusOf(row).pipe(
+      Effect.map((status) => status === "paused"),
+      Effect.orElseSucceed(() => false),
+    )
+
   const keepAlive = Effect.fnUntraced(function* (row: R, window: Duration.Duration) {
     if (!row.binding) return
     const at = yield* now
@@ -536,7 +552,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const windowMs = Math.max(turnMs, backgroundMs)
     if (windowMs <= 0) return
     yield* keepAlive(row, Duration.millis(windowMs)).pipe(
-      Effect.catch((error) => Effect.logWarning("keepAlive failed", error)),
+      Effect.catch((error) =>
+        Effect.logWarning("keepAlive failed", error).pipe(
+          Effect.andThen(isPaused(row)),
+          Effect.flatMap((found) => (found ? Effect.andThen(paused(row), start(row.id)) : Effect.void)),
+        ),
+      ),
     )
   })
 
@@ -578,6 +599,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* Effect.logWarning(
       `${noun} ${row.id} failed (${row.failures + 1}/${MachineState.limitsMs.tries}): ${error.message}`,
     )
+    if ((row.phase === "updating" || row.phase === "waking") && (yield* isPaused(row))) return yield* paused(row)
     const changed = yield* failed(row, error.message)
     if (Option.exists(changed, (found) => found.state.failures > 0 && found.state.phase !== "failed"))
       yield* Effect.sleep(Duration.seconds(2 ** row.failures))
@@ -688,6 +710,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* Effect.logWarning(
       `${noun} ${row.id} did not answer (${row.failures + 1}/${MachineState.limitsMs.tries}): ${reason}`,
     )
+    // oxlint-disable-next-line ren/no-comments -- A machine that booted has files, and a silent one is replaced. So its provider must say first that it runs: one that is paused only sleeps, and without a status nobody knows.
+    if (row.phase !== "booting" && (yield* statusOf(row)) === "paused") return yield* paused(row)
     yield* transition(
       row,
       (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
@@ -915,10 +939,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const run = row.stopping ? endStop : steps[row.phase]
     if (!run) return Effect.void
     return run(row).pipe(
+      Effect.catchIf(Schema.is(Unreachable), (error) => noAnswer(row, error.message)),
       Effect.catchIf(Schema.is(MachineProvider.Failed), (error) => providerFailed(row, error)),
       Effect.catchIf(Schema.is(MachineProvider.Capacity), (error) => noRoom(row, error)),
       Effect.catchIf(Schema.is(MachineProvider.Gone), () => loseGone(row)),
-      Effect.catchIf(Schema.is(Unreachable), (error) => noAnswer(row, error.message)),
       Effect.catchIf(Schema.is(MachineEgress.ForwardUnavailable), (error) => failed(row, error.message)),
       Effect.catchIf(Schema.is(CredentialCallers.Retired), () => Effect.void),
       Effect.asVoid,
@@ -1015,6 +1039,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const message = sample
       ? `${noun} ${row.id} does not answer, and its machine stopped at ${DateTime.formatIso(sample.at)} with ${Math.round(sample.memory * 100)}% of its memory and ${Math.round(sample.disk * 100)}% of its disk in use; Ren replaces it`
       : `${noun} ${row.id} does not answer, and its machine reports no samples; Ren replaces it`
+    // oxlint-disable-next-line ren/no-comments -- It can have paused since its status was read, and a paused machine has no new samples.
+    if (yield* isPaused(row)) return yield* Effect.andThen(paused(row), start(row.id))
     const reason = reasonOf(sample)
     yield* logged(Effect.logError(message, Cause.fail(new Frozen({ message, reason }))))
     yield* lose(
@@ -1063,7 +1089,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       return
     }
     if (status.value === "paused") {
-      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at }))
+      yield* paused(row)
       yield* start(id)
       return
     }
@@ -1105,15 +1131,24 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     at: Date,
   ): Effect.fn.Return<Machines.Access<Target>> {
     yield* update(row, { last_active_at: at })
-    const isAlive = yield* keepAlive(row, timing.idle).pipe(
-      Effect.as(true),
+    return yield* keepAlive(row, timing.idle).pipe(
+      Effect.as({ _tag: "Ready", target } as const),
       Effect.catchTag("MachineProvider.Gone", () =>
-        loseGone(row).pipe(Effect.andThen(start(row.id)), Effect.as(false)),
+        loseGone(row).pipe(
+          Effect.andThen(start(row.id)),
+          Effect.as({ _tag: "Starting", phase: "replacing", since: at } as const),
+        ),
       ),
-      Effect.catch((error) => Effect.logWarning("keepAlive failed", error).pipe(Effect.as(true))),
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          yield* Effect.logWarning("keepAlive failed", error)
+          if (!(yield* isPaused(row))) return { _tag: "Ready", target } as const
+          yield* paused(row)
+          yield* start(row.id)
+          return { _tag: "Starting", phase: "resuming", since: at } as const
+        }),
+      ),
     )
-    if (!isAlive) return { _tag: "Starting", phase: "replacing", since: at } as const
-    return { _tag: "Ready", target } as const
   })
 
   const access = Effect.fn(`${name}.access`)(function* (id: Id): Effect.fn.Return<Machines.Access<Target>> {

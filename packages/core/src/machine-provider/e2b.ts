@@ -308,6 +308,22 @@ export const provider = Effect.gen(function* () {
       .join("\n")
     yield* upload(binding, accessToken, envFile, `${content}\n`)
   })
+  const status = Effect.fn("E2BSandbox.status")(function* (binding: Binding) {
+    const response = yield* send("info", HttpClientRequest.get(`/sandboxes/${binding.sandboxId}`))
+    if (response.status === 404) return "gone" as const
+    const text = yield* strict("info", response)
+    const detail = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Detail))(text).pipe(
+      Effect.mapError(failed("info")),
+    )
+    return detail.state === "paused" ? ("paused" as const) : ("running" as const)
+  })
+  // oxlint-disable-next-line ren/no-comments -- E2B answers 404 to a timeout and to a network update of a paused sandbox too, which has all its files. Only its details tell the two apart.
+  const missing = Effect.fnUntraced(function* (operation: string, binding: Binding) {
+    if ((yield* status(binding)) === "gone") return yield* gone(binding)
+    return yield* new MachineProvider.Failed({
+      message: `E2B ${operation}: sandbox ${binding.sandboxId} does not run now`,
+    })
+  })
   // oxlint-disable-next-line ren/no-comments -- Every connect sends the current host list. E2B refuses a network update of a paused sandbox, so it comes after connect.
   const updateNetwork = Effect.fn("E2BSandbox.updateNetwork")(function* (
     binding: Binding,
@@ -321,7 +337,7 @@ export const provider = Effect.gen(function* () {
         HttpClientRequest.bodyJsonUnsafe(rules.value),
       ),
     )
-    if (response.status === 404) return yield* gone(binding)
+    if (response.status === 404) return yield* missing("network", binding)
     yield* strict("network", response)
   })
 
@@ -447,15 +463,7 @@ export const provider = Effect.gen(function* () {
         if (response.status === 404) return
         yield* strict("kill", response)
       }),
-      status: Effect.fn("E2BSandbox.status")(function* (binding) {
-        const response = yield* send("info", HttpClientRequest.get(`/sandboxes/${binding.sandboxId}`))
-        if (response.status === 404) return "gone" as const
-        const text = yield* strict("info", response)
-        const detail = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Detail))(text).pipe(
-          Effect.mapError(failed("info")),
-        )
-        return detail.state === "paused" ? ("paused" as const) : ("running" as const)
-      }),
+      status,
       list: list({}, "running,paused").pipe(
         Effect.map((sandboxes) =>
           sandboxes.flatMap((sandbox) => {
@@ -616,7 +624,7 @@ export const provider = Effect.gen(function* () {
           HttpClientRequest.bodyJsonUnsafe({ timeout: Math.ceil(Duration.toSeconds(duration)) }),
         ),
       )
-      if (response.status === 404) return yield* gone(binding)
+      if (response.status === 404) return yield* missing("timeout", binding)
       yield* strict("timeout", response)
     }),
     samples: Effect.fn("E2BSandbox.samples")(function* (binding) {
