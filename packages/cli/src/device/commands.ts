@@ -8,6 +8,14 @@ export const connectOptions = {
     Flag.withDescription("Print the approval URL only"),
     Flag.withDefault(false),
   ),
+  newCode: Flag.Boolean("new-code").pipe(
+    Flag.withDescription("Connect with a new code, for example to another organization"),
+    Flag.withDefault(false),
+  ),
+  root: Flag.String("root").pipe(
+    Flag.withDescription("Folder where each chat gets a folder of its own (default: ~/.ren/chats)"),
+    Flag.optional,
+  ),
 }
 
 export const deviceSubcommands = [

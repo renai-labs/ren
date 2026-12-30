@@ -1,18 +1,19 @@
 export * as DeviceConnect from "./connect.js"
 
 import { Device } from "@ren/schema/device"
-import { DeviceProcess } from "@ren/schema/device-process"
-import { DateTime, Effect, FileSystem, Option, Path, Redacted, Schedule, Schema } from "effect"
+import type { DeviceProcess } from "@ren/schema/device-process"
+import { DateTime, Effect, Option, Redacted, Schedule, Schema } from "effect"
 import type { Command } from "effect/cli"
 import { HttpClient, HttpClientRequest } from "effect/http"
-import { homedir, hostname } from "node:os"
+import { hostname } from "node:os"
+import { resolve } from "node:path"
 import { Connection } from "../services/connection.js"
 import { Output } from "../services/output.js"
 import type { DeviceCommands } from "./commands.js"
+import { DeviceProgramFile } from "./program.js"
+import { DeviceRun } from "./run.js"
 
 const systems: Readonly<Record<string, Device.Os>> = { darwin: "macos", linux: "linux" }
-
-const Stored = Schema.fromJsonString(DeviceProcess.StoredDevice)
 
 const Connected = Schema.Struct({ deviceId: Device.ID, name: Schema.String, organization: Schema.String })
 
@@ -41,19 +42,6 @@ const leave = Effect.fn("DeviceConnect.leave")(function* (stored: DeviceProcess.
   )
 })
 
-const store = Effect.fn("DeviceConnect.store")(function* (device: DeviceProcess.StoredDevice) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const directory = path.join(homedir(), ".ren")
-  const file = path.join(directory, "device.json")
-  const previous = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeEffect(Stored)), Effect.option)
-  yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
-  const temporary = `${file}.${process.pid}`
-  yield* fs.writeFileString(temporary, yield* Schema.encodeEffect(Stored)(device), { mode: 0o600 })
-  yield* fs.rename(temporary, file)
-  return previous
-})
-
 const claim = Effect.fn("DeviceConnect.claim")(function* (client: Connection.Client, pairing: Device.Pairing) {
   const secret = Redacted.make(pairing.secret)
   const claimed = yield* client.devicePairingStart.claim({ id: pairing.id, secret }).pipe(
@@ -71,26 +59,18 @@ const claim = Effect.fn("DeviceConnect.claim")(function* (client: Connection.Cli
   return yield* expired
 })
 
-export const connect = Effect.fn("DeviceConnect.connect")(function* (
-  input: Command.Command.Config.Infer<typeof DeviceCommands.connectOptions>,
+const pair = Effect.fn("DeviceConnect.pair")(function* (
+  input: { readonly noBrowser: boolean },
+  computer: { readonly os: Device.Os; readonly arch: Device.Arch },
+  client: Connection.Client,
+  server: URL,
 ) {
-  const connection = yield* Connection.Service
   const output = yield* Output.Service
-  if (process.getuid?.() === 0)
-    return yield* new Output.Failure({
-      message: "Don’t run this as root.\nChats would get full control of this computer. Run it again without sudo.",
-    })
   if (!output.interactive || !process.stderr.isTTY)
     return yield* new Output.Failure({
       message: "Run ren device connect in a terminal: a person has to compare the code and confirm.",
     })
-  const os = systems[process.platform]
-  const arch = Option.getOrUndefined(Schema.decodeUnknownOption(Device.Arch)(process.arch))
-  if (!os || !arch)
-    return yield* new Output.Failure({ message: "Ren connects computers with macOS or Linux, on arm64 or x64." })
-  const server = yield* connection.server
-  const client = yield* connection.connect()
-  const pairing = yield* client.devicePairingStart.start({ name: yield* nameOf(os), os, arch })
+  const pairing = yield* client.devicePairingStart.start({ name: yield* nameOf(computer.os), ...computer })
   yield* output.diagnostic(
     `To connect this computer, check this code in your browser:\n\n    ${pairing.code}\n\n${input.noBrowser ? `Open ${pairing.approveUrl}` : `Opened ${pairing.approveUrl.split("#").at(0)}`}\nThe code works for 10 minutes. Waiting…\n`,
   )
@@ -112,7 +92,9 @@ export const connect = Effect.fn("DeviceConnect.connect")(function* (
     )
     if (!(yield* output.agree("Is this right?")))
       return yield* new Output.Failure({ message: "This computer is not connected." })
-    return yield* store(device)
+    const before = yield* DeviceProgramFile.device
+    yield* DeviceProgramFile.store(device)
+    return before
   }).pipe(Effect.onError(() => Effect.ignore(leave(device))))
   // oxlint-disable-next-line ren/no-comments -- One computer is one device: the new connection replaces the one before.
   if (Option.isSome(previous)) yield* Effect.ignore(leave(previous.value))
@@ -122,3 +104,28 @@ export const connect = Effect.fn("DeviceConnect.connect")(function* (
     `✓ ${name} was added to ${organization}\n\n  Spaces   Personal\n\nChange spaces: ${new URL("settings/machines", pairing.approveUrl).href}`,
   )
 })
+
+export const connect = Effect.fn("DeviceConnect.connect")(function* (
+  input: Command.Command.Config.Infer<typeof DeviceCommands.connectOptions>,
+) {
+  const connection = yield* Connection.Service
+  const output = yield* Output.Service
+  if (process.getuid?.() === 0)
+    return yield* new Output.Failure({
+      message: "Don’t run this as root.\nChats would get full control of this computer. Run it again without sudo.",
+    })
+  const os = systems[process.platform]
+  const arch = Option.getOrUndefined(Schema.decodeUnknownOption(Device.Arch)(process.arch))
+  if (!os || !arch)
+    return yield* new Output.Failure({ message: "Ren connects computers with macOS or Linux, on arm64 or x64." })
+  const server = yield* connection.server
+  const client = yield* connection.connect()
+  yield* DeviceProgramFile.refusePlain(server)
+  yield* DeviceProgramFile.prepare
+  yield* DeviceProgramFile.alone
+  const computer = { os, arch }
+  const known = Option.filter(yield* DeviceProgramFile.device, (found) => found.url === server.origin)
+  if (input.newCode || Option.isNone(known)) yield* pair(input, computer, client, server)
+  const root = Option.map(input.root, (folder) => resolve(folder))
+  yield* output.diagnostic(yield* DeviceRun.run({ client, computer, root }))
+}, Effect.scoped)
