@@ -12,6 +12,7 @@ export interface Interface {
   readonly update: (
     bundles: ReadonlyArray<Bundle.Download>,
     steps: ReadonlyArray<Packages.Step>,
+    image?: string,
   ) => Effect.Effect<void, BrainRejectedError>
 }
 
@@ -32,7 +33,7 @@ export const layerProcess = (options: {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const updates = yield* Semaphore.make(1)
       return Service.of({
-        update: Effect.fn("CodeUpdate.update")(function* (bundles, steps) {
+        update: Effect.fn("CodeUpdate.update")(function* (bundles, steps, image) {
           const run = Effect.fnUntraced(function* (command: string, args: ReadonlyArray<string>, failed: string) {
             const ran = yield* Effect.gen(function* () {
               const child = yield* spawner.spawn(
@@ -68,7 +69,11 @@ export const layerProcess = (options: {
             [
               options.script,
               "update",
-              Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({ parts: bundles, steps }),
+              Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+                parts: bundles,
+                steps,
+                ...(image && { image }),
+              }),
             ],
             "The update failed",
           )
