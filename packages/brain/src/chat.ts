@@ -17,6 +17,7 @@ import { Base64Url } from "effect/encoding"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Brain } from "./brain.js"
+import { ClaudeState } from "./claude-state.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
@@ -397,6 +398,23 @@ const submit = Effect.fnUntraced(function* <A, E>(
   )
 })
 
+const claudeState = Effect.serviceOption(ClaudeState.Service)
+
+const retryClaude = Effect.flatMap(
+  claudeState,
+  Option.match({ onNone: () => Effect.void, onSome: (claude) => claude.retry }),
+)
+
+const live = Effect.gen(function* () {
+  const sync = yield* Sync.Service
+  const claude = yield* claudeState
+  return {
+    unsavedSince: Option.getOrNull(yield* sync.unsavedSince),
+    claude: Option.isSome(claude) ? Option.getOrNull(yield* claude.value.failure) : null,
+    files: [],
+  }
+})
+
 const handlers = Layer.mergeAll(
   HttpApiBuilder.group(ChatApi, "event", (group) =>
     Effect.map(Effect.context<Services>(), (context) =>
@@ -430,8 +448,16 @@ const handlers = Layer.mergeAll(
           run((harness) =>
             Effect.gen(function* () {
               yield* harness.chat.get(request.params.sessionID).pipe(notFound)
-              const sync = yield* Sync.Service
-              return { unsavedSince: Option.getOrNull(yield* sync.unsavedSince), claude: null, files: [] }
+              return yield* live
+            }),
+          ),
+        )
+        .handle("session.retryClaude", (request) =>
+          run((harness) =>
+            Effect.gen(function* () {
+              yield* harness.chat.get(request.params.sessionID).pipe(notFound)
+              yield* retryClaude
+              return yield* live
             }),
           ),
         )
@@ -562,6 +588,8 @@ const handlers = Layer.mergeAll(
                       Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 })),
                   }),
                 )
+              // oxlint-disable-next-line ren/no-comments -- A step that waits for Claude to start goes on with the new model at once.
+              yield* retryClaude
             }),
           ),
         )

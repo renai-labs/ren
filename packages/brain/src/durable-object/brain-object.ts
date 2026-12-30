@@ -14,6 +14,10 @@ export class BrainObject extends DurableObject {
     return (await this.brain).fetch(request)
   }
 
+  async modelRequest(request: Request, generation: number) {
+    return (await this.brain).modelRequest(request, generation)
+  }
+
   override async alarm() {
     return (await this.brain).alarm()
   }

@@ -3,10 +3,11 @@ export * as DurableObjectOpenCode from "./open-code.js"
 import { Workspace } from "@opencode/core/workspace"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { ServerWorkerd } from "@opencode/server/workerd"
-import { Layer, Option } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { HttpServer } from "effect/http"
 import manifest from "../../package.json"
 import { EgressFetch } from "../egress-fetch.js"
+import { ClaudeContainer } from "../harness/opencode/claude-container.js"
 import { OpenCodeHarness } from "../harness/opencode/harness.js"
 import { OpenCodeServer } from "../harness/opencode/server.js"
 import { RenWorkspaceDriver } from "../harness/opencode/workspace-driver.js"
@@ -19,7 +20,11 @@ const keysNote =
 const backgroundNote =
   "A command in the background ends soon after your reply, also when it is not finished, and you get no result. Wait for its result before you reply. When the person asks for something that must run on after the reply, such as a server, tell them first that it stops then."
 
-export const layer = (storage: DurableObjectStorage, fetch: EgressFetch.Fetch) =>
+const layerWith = (
+  storage: DurableObjectStorage,
+  fetch: EgressFetch.Fetch,
+  claude: Option.Option<ClaudeContainer.Interface>,
+) =>
   OpenCodeHarness.layerWith((endpoints, refreshKey, connections, config, settings, apps, channels, ren, options) => {
     const serverOptions = {
       storage,
@@ -56,6 +61,10 @@ export const layer = (storage: DurableObjectStorage, fetch: EgressFetch.Fetch) =
         turns: options.turns,
         confinement: options.confinement,
         directoryOf: (sessionId) => `/workspace/${sessionId}`,
+        ...(Option.isSome(claude) && { claude: claude.value.host }),
       },
     )
   })
+
+export const layer = (storage: DurableObjectStorage, fetch: EgressFetch.Fetch) =>
+  Layer.unwrap(Effect.map(Effect.serviceOption(ClaudeContainer.Service), (claude) => layerWith(storage, fetch, claude)))

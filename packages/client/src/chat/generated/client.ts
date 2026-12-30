@@ -9,6 +9,8 @@ import type {
   SessionMessageOutput,
   SessionLiveInput,
   SessionLiveOutput,
+  SessionRetryClaudeInput,
+  SessionRetryClaudeOutput,
   SessionChildrenInput,
   SessionChildrenOutput,
   SessionInboxListInput,
@@ -274,6 +276,17 @@ export function make(options: ClientOptions) {
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/live`,
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      retryClaude: (input: SessionRetryClaudeInput, requestOptions?: RequestOptions) =>
+        request<SessionRetryClaudeOutput>(
+          {
+            method: "POST",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/live/retry`,
             successStatus: 200,
             declaredStatuses: [403, 404, 503],
             empty: false,

@@ -1,20 +1,17 @@
-import { expect } from "bun:test"
-import { Session } from "@opencode/client/effect"
-import { createEmbeddedRoutes } from "@opencode/server/routes"
+import { expect, setDefaultTimeout } from "bun:test"
 import { testEffect } from "@ren/executor/testing"
 import { Auth } from "@ren/schema/auth"
 import type { Models } from "@ren/schema/models"
-// ast-grep-ignore: no-import-alias -- OpenCode's Session is imported too, and both are values
-import { Session as RenSession } from "@ren/schema/session"
 import { Usage } from "@ren/schema/usage"
-import { Effect, Layer, Option } from "effect"
-import { HttpServer } from "effect/http"
-import { mkdir, mkdtemp, realpath } from "node:fs/promises"
+import { Effect, Layer } from "effect"
+import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
-import { OpenCodeServer } from "../src/harness/opencode/server.js"
+import { ClaudeChat } from "./lib/claude-chat.js"
 import { Shared } from "./lib/shared.js"
+
+// oxlint-disable-next-line ren/no-comments -- Some of these start the real `claude`, which takes seconds when other files do the same.
+setDefaultTimeout(30_000)
 
 const it = testEffect(Layer.empty)
 
@@ -84,44 +81,8 @@ const endpoints = (): ReadonlyArray<Models.Endpoint> => [
   },
 ]
 
-const chatOn = Effect.fnUntraced(function* (endpointId: string, modelId: string) {
-  const listed = endpoints()
-  const directory = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-claude-"))))
-  const server = yield* OpenCodeServer.make(
-    (replacements) =>
-      createEmbeddedRoutes(
-        {
-          database: { path: ":memory:" },
-          config: { directory, project: false, content: Shared.vars(stub.url).OPENCODE_CONFIG },
-          models: { fetch: false },
-          fs: { filewatcher: false, fff: false },
-        },
-        replacements,
-      ).pipe(Layer.provide(HttpServer.layerServices)),
-    listed,
-    () => Effect.succeedNone,
-    Option.none(),
-    {
-      saved: Option.none(),
-      directoryOf: (sessionId) => join(directory, sessionId),
-      makeDirectory: (path) => Effect.promise(() => mkdir(path, { recursive: true })),
-    },
-  )
-  const harness = yield* OpenCodeHarness.make(server, listed)
-  const sessionId = RenSession.ID.create()
-  yield* harness.start({ sessionId, harness: "opencode", interactive: true })
-  yield* harness.setModel(sessionId, Option.some({ endpointId, modelId }))
-  const send = (marker: string) =>
-    harness.send({
-      sessionId,
-      messageId: RenSession.MessageID.create(),
-      prompt: { text: marker },
-      delivery: "steer",
-      sender: { userId: `usr_${ada}`, memberId: ada },
-    })
-  const idle = server.client.experimental.session.wait({ sessionID: Session.ID.make(sessionId) }).pipe(Effect.orDie)
-  return { sessionId, send, idle, harness, server }
-})
+const chatOn = (endpointId: string, modelId: string) =>
+  ClaudeChat.open({ endpoints: endpoints(), endpointId, modelId, ada })
 
 it.live(
   "a Claude model runs on `claude` through the inference service, under Ren's card, with Ren's key as its login and the usage headers that stay the same for the chat",

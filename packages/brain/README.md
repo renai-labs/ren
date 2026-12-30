@@ -96,6 +96,19 @@ A Stop succeeds only when Ren has the end of the turn, so a new machine does not
 
 Ren continues a chat when its sleeping device is back. A person can press Stop while the chat waits, when no turn runs. This Stop holds in the same way, and Ren's note then starts nothing until a person writes.
 
+## Claude models on Cloudflare
+
+A Claude subscription model needs the program `claude`, which a Durable Object cannot start. So each brain can start a container of its own (`harness/opencode/claude-container.ts`). It runs only `claude`; OpenCode stays in the object, and every tool runs on the hand of the chat.
+
+- The container starts with the first step of such a model, and stops 30 seconds after its last process. OpenCode ends a process 5 minutes after the last turn that used it.
+- It has no internet and no key. `claude` gets a placeholder and one address, `model.ren.internal`. The brain answers it, puts the key in and sends the request on (`durable-object/claude-requests.ts`).
+- When the object starts again, it ends the processes that are left in the container and keeps the files of the history. A container of an older generation is destroyed. One that cannot be destroyed is never used.
+- At most 8 processes run. The chat itself always has a place. A subagent waits for one, and takes that of a process that only waits for a tool.
+- A container that does not start is tried 9 more times in about half an hour. The turn waits, and `session.live` tells the app why and until when. `session.retryClaude` and a change of the model end the wait: OpenCode then takes the step up again, with the model that the chat has by then. A deployment without the image fails the turn at once. If `claude` or its container ends during an answer, OpenCode takes the step up again.
+- The image is `cloudflare/claude/Dockerfile`. After an update of the Claude Agent SDK, copy the version and the checksum from `bun.lock`; a test compares them. A deploy pushes the image before it uploads the worker, so a failed image changes nothing.
+
+`BRAIN_RUNTIME=wrangler REN_SLOW=1 bun test test/claude-object.slow.test.ts` runs all of it in Wrangler, and needs Docker.
+
 ## Machines
 
 The image has only Linux and tools. Everything that Ren writes, and every npm package, is a download, in five parts (`@ren/schema/bundle`):

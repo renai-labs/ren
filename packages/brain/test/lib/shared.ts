@@ -21,7 +21,11 @@ export class Service extends Context.Service<Service, Runtime>()("@ren/brain/tes
 export const kind = (): Runtime["kind"] => (process.env.BRAIN_RUNTIME === "wrangler" ? "wrangler" : "bun")
 
 export const make = async (
-  options: { readonly vars?: Readonly<Record<string, string>>; readonly worker?: string } = {},
+  options: {
+    readonly vars?: Readonly<Record<string, string>>
+    readonly worker?: string
+    readonly containers?: boolean
+  } = {},
 ): Promise<Runtime> => {
   const runtime = options.worker ? "wrangler" : kind()
   const ren = FakeRen.start()
@@ -41,7 +45,7 @@ export const make = async (
       },
     }
   }
-  const instance = await Wrangler.make(env, options.worker)
+  const instance = await Wrangler.make(env, options.worker, { containers: options.containers ?? false })
   return {
     ...instance,
     kind: runtime,

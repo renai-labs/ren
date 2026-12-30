@@ -28,7 +28,7 @@ export const runtime = { package: Provider.aisdk(ClaudeProvider.PACKAGE), canoni
 // oxlint-disable-next-line ren/no-comments -- OpenCode restarts `claude` when its connection changes, so only headers that stay the same for the whole chat go here.
 const chatHeaders = [Usage.headers.rootSession, Usage.headers.session, Usage.headers.agent, Models.personHeader]
 
-const executable = () => {
+export const executable = () => {
   const sdk = dirname(dirname(fileURLToPath(import.meta.resolve("@anthropic-ai/claude-agent-sdk"))))
   const platforms =
     process.platform === "linux"
@@ -63,6 +63,31 @@ const io: ClaudeIO.Interface = {
   },
 }
 
+// oxlint-disable-next-line ren/no-comments -- The message of the error for a `claude` that ended by itself during an answer.
+export const stopped = "Claude stopped during its answer."
+
+// oxlint-disable-next-line ren/no-comments -- The message of the error for a step that waited for the start of `claude` until a person asked for another try or changed the model.
+export const askedAgain = "Claude starts again."
+
+const retryAfterMs = 1000
+
+export interface Host {
+  readonly io: ClaudeIO.Interface
+  // oxlint-disable-next-line ren/no-comments -- Where `claude` starts. It has no tools of its own there: OpenCode runs every tool on the hand of the chat.
+  readonly directory: string
+  readonly prepare: Effect.Effect<void>
+  readonly connection: (
+    endpointId: string,
+    options: Record<string, unknown>,
+    headers: Record<string, string | undefined>,
+  ) => Record<string, string>
+  // oxlint-disable-next-line ren/no-comments -- Runs around each model step of a chat.
+  readonly run: (
+    request: ClaudeSessions.Request,
+    step: (request: ClaudeSessions.Request) => Effect.Effect<void, Error>,
+  ) => Effect.Effect<void, Error>
+}
+
 interface Listed {
   readonly providerID: string
   readonly id: string
@@ -86,7 +111,7 @@ const widen =
         )
       : hook(name, callback, options)
 
-const connectionOf = (options: Record<string, unknown>, headers: Record<string, string | undefined> = {}) => {
+export const connectionOf = (options: Record<string, unknown>, headers: Record<string, string | undefined> = {}) => {
   const key = Predicate.isString(options.apiKey) ? options.apiKey : undefined
   const keyHeader = Predicate.isString(options.keyHeader) ? options.keyHeader : undefined
   const own = Predicate.isObject(options.headers) ? options.headers : {}
@@ -112,7 +137,18 @@ const connectionOf = (options: Record<string, unknown>, headers: Record<string, 
   }
 }
 
-export const make = () => {
+const machine = (): Host => {
+  const directory = join(homedir(), ".ren-claude")
+  return {
+    io,
+    directory,
+    prepare: Effect.promise(() => mkdir(directory, { recursive: true })).pipe(Effect.asVoid),
+    connection: (_endpointId, options, headers) => connectionOf(options, headers),
+    run: (request, step) => step(request),
+  }
+}
+
+export const make = (host = machine()) => {
   const registry = ClaudeSessions.registry()
   return Plugin.define({
     id: "ren.claude",
@@ -125,9 +161,8 @@ export const make = () => {
             if (model.package === runtime.package) claude.add(`${model.providerID}/${model.id}`)
         })
         const onClaude = (model: Listed) => claude.has(`${model.providerID}/${model.id}`)
-        const directory = join(homedir(), ".ren-claude")
-        yield* Effect.promise(() => mkdir(directory, { recursive: true }))
-        const status = yield* ClaudeStatus.make(io, () => Effect.succeed({}))
+        yield* host.prepare
+        const status = yield* ClaudeStatus.make(host.io, () => Effect.succeed({}))
         const storage: SessionRecord.Storage = {
           get: context.storage.get,
           set: (key, record) =>
@@ -144,7 +179,7 @@ export const make = () => {
           remove: context.storage.remove,
           scan: context.storage.scan,
         }
-        const sessions = yield* registry.attach({ io, status, storage, directory })
+        const sessions = yield* registry.attach({ io: host.io, status, storage, directory: host.directory })
         yield* context.event
           .subscribe({
             types: [
@@ -172,15 +207,21 @@ export const make = () => {
         )
         const run = Effect.runPromiseWith(yield* Effect.context())
         const dependencies = {
-          run: (request: ClaudeSessions.Request, signal: AbortSignal) => run(sessions.run(request), { signal }),
+          run: (request: ClaudeSessions.Request, signal: AbortSignal) =>
+            run(host.run(request, sessions.run), { signal }),
         }
         yield* context.aisdk.hook("sdk", (event) =>
           Effect.sync(() => {
             if (event.package !== ClaudeProvider.PACKAGE) return
             const options = event.options
+            const endpointId = event.model.providerID
             event.sdk = {
               languageModel: (modelID: string) => {
-                const fixed = new ClaudeAgentLanguageModel.Model(modelID, dependencies, connectionOf(options))
+                const fixed = new ClaudeAgentLanguageModel.Model(
+                  modelID,
+                  dependencies,
+                  host.connection(endpointId, options, {}),
+                )
                 return {
                   specificationVersion: fixed.specificationVersion,
                   provider: fixed.provider,
@@ -191,7 +232,7 @@ export const make = () => {
                     new ClaudeAgentLanguageModel.Model(
                       modelID,
                       dependencies,
-                      connectionOf(options, call.headers ?? {}),
+                      host.connection(endpointId, options, call.headers ?? {}),
                     ).doStream(call),
                 }
               },
@@ -208,6 +249,13 @@ export const make = () => {
             Config.Service,
             Config.Service.of({ entries: () => Effect.succeed([]), changes: () => Stream.empty }),
           ),
+        )
+        // oxlint-disable-next-line ren/no-comments -- OpenCode never repeats a step of a Claude model, because `claude` repeats its own requests. It cannot when it is gone itself. OpenCode still ends the turn after 10 tries.
+        yield* context.session.hook("retry", (event) =>
+          Effect.sync(() => {
+            if (event.error.message === stopped) event.decision = { retry: true, delay: retryAfterMs }
+            if (event.error.message === askedAgain) event.decision = { retry: true, delay: 0 }
+          }),
         )
         yield* ClaudeInstructions.register(widened)
       }),
