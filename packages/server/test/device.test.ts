@@ -1,11 +1,23 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { Signature } from "@ren/schema/signature"
+import { Effect, Schema } from "effect"
 import { call, makeApp, origin, sessionCookie, signUp } from "./lib/app.js"
 import { accessToken, makeMcpApp, organizationOf } from "./lib/mcp.js"
+
+const key = await Effect.runPromise(Signature.generate("hands"))
 
 const logs: Array<string> = []
 
 // oxlint-disable-next-line ren/no-comments -- The address of the app ends with a slash, as people write it in a setting. A browser sends its origin without one.
-const app = makeMcpApp({ config: { DEVICE_RELAY: "server", TRUSTED_ORIGINS: `${origin}/` }, logs })
+const app = makeMcpApp({
+  config: {
+    DEVICE_RELAY: "server",
+    TRUSTED_ORIGINS: `${origin}/`,
+    REN_URL: "http://127.0.0.1:9",
+    HAND_KEYS: Schema.encodeSync(Signature.PrivateKeys)([key.privateKey]),
+  },
+  logs,
+})
 
 const withoutRelay = makeApp()
 

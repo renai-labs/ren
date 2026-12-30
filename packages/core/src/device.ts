@@ -8,6 +8,7 @@ import { Config, Context, Effect, Layer, Option } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { Deployment } from "./deployment.js"
+import { DeviceLine } from "./device/line.js"
 import { DevicePolicy } from "./device/policy.js"
 import { DeviceQueries } from "./device/queries.js"
 import { DeviceRemoval } from "./device/removal.js"
@@ -43,6 +44,7 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const access = yield* Access.Service
     const relay = yield* Deployment.deviceRelay
+    const line = yield* DeviceLine.Service
     const app = (yield* Config.String("APP_URL").pipe(Effect.orDie)).replace(/\/$/u, "")
 
     const visibleTo = (actor: Actor.Info) =>
@@ -70,8 +72,8 @@ export const layer = Layer.effect(
       return yield* new Primitive.Forbidden({ message: "Only the owner can change this device." })
     })
 
-    const find = Effect.fnUntraced(function* (transaction: Database.Transaction, actor: Actor.Info, id: Device.ID) {
-      const row = (yield* DeviceQueries.select(transaction, actor).where(eq(device.id, id))).at(0)
+    const find = Effect.fnUntraced(function* (actor: Actor.Info, id: Device.ID) {
+      const row = (yield* DeviceQueries.select(database.db, actor).where(eq(device.id, id)).pipe(Effect.orDie)).at(0)
       if (!row) return yield* notFound
       return DeviceQueries.toInfo(row)
     })
@@ -168,7 +170,7 @@ export const layer = Layer.effect(
         input: Device.UpdateInput,
         options?: { readonly isInBrowser: boolean },
       ) {
-        return yield* database.transaction((transaction) =>
+        yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const current = (yield* lock(transaction, actor, id, actions.update)).device
             if (current.removed_at) return yield* notFound
@@ -182,18 +184,20 @@ export const layer = Layer.effect(
                 lets_agents_move: input.letsAgentsMove ?? current.lets_agents_move,
               })
               .where(eq(device.id, id))
-            return yield* find(transaction, actor, id)
           }),
         )
+        yield* line.catchUp(id)
+        return yield* find(actor, id)
       }),
       archive: Effect.fn("Device.archive")(function* (actor: Actor.Info, id: Device.ID) {
-        return yield* database.transaction((transaction) =>
+        yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             yield* lock(transaction, actor, id, actions.archive)
             yield* DeviceRemoval.remove(transaction, eq(device.id, id))
-            return yield* find(transaction, actor, id)
           }),
         )
+        yield* line.catchUp(id)
+        return yield* find(actor, id)
       }),
       authenticate: Effect.fn("Device.authenticate")(function* (token: string) {
         const rows = yield* database.db
@@ -213,6 +217,7 @@ export const layer = Layer.effect(
       }),
       leave: Effect.fn("Device.leave")(function* (id: Device.ID) {
         yield* database.transaction((transaction) => DeviceRemoval.remove(transaction, eq(device.id, id)))
+        yield* line.catchUp(id)
       }),
     })
   }),
