@@ -136,6 +136,7 @@ import { BrainTokenHandler } from "./handlers/ren-api/token.js"
 import { SessionHandler } from "./handlers/api/session.js"
 import { OrganizationInviteLinkHandler, OrganizationJoinLinkHandler } from "./handlers/api/organization-invite-link.js"
 import { SpaceHandler } from "./handlers/api/space.js"
+import { SpaceBrainHandler } from "./handlers/api/space-brain.js"
 import { SpaceJoinRequestHandler } from "./handlers/api/space-join-request.js"
 import { SpaceMemberHandler } from "./handlers/api/space-member.js"
 import { JoinLinkHandler, SpaceInviteLinkHandler } from "./handlers/api/space-invite-link.js"
@@ -223,6 +224,7 @@ export const layer = Layer.mergeAll(
         MeHandler,
         InvitationHandler,
         SpaceHandler,
+        SpaceBrainHandler,
         SpaceMemberHandler,
         SpaceJoinRequestHandler,
         SpaceInviteLinkHandler,

@@ -101,7 +101,7 @@ export const layer = Layer.effect(
       // oxlint-disable-next-line ren/no-comments -- One transaction, so a chat that is not created leaves no brain and no machine.
       const brainId = yield* database.transaction((transaction) =>
         Effect.gen(function* () {
-          const assigned = yield* registry.assign({ ...owner, sessionId: input.sessionId })
+          const assigned = yield* registry.assign(transaction, { ...owner, sessionId: input.sessionId })
           if (
             options.agentId &&
             (yield* transaction

@@ -517,6 +517,9 @@ export const Consequence = Schema.Union([
     to: Schema.String,
     chats: Schema.Int,
     working: Schema.Int,
+    withFiles: Schema.optionalKey(Schema.Int).annotate({
+      description: "Chats with files on the brain’s machine. While there is one, apply does not start the switch.",
+    }),
   }),
   Schema.Struct({ type: Schema.Literal("filesMove"), chats: Schema.Int, to: Schema.String }),
   Schema.Struct({

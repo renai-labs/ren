@@ -142,7 +142,7 @@ export const stack = <E, R>(options: StackOptions<E, R>) =>
     Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
     Layer.provide(Settings.layer),
     Layer.provide(options.models),
-    Layer.provide(options.hands),
+    Layer.provideMerge(options.hands),
     Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(
@@ -272,13 +272,20 @@ const serveSynced = (port: number) =>
     }),
   )
 
+const destroyAll = (life: MachineProvider.Managed<Schema.Json, Schema.Json>) =>
+  life.list.pipe(
+    Effect.flatMap((all) => Effect.forEach(all, (each) => life.destroy(each.binding).pipe(Effect.ignore))),
+    Effect.ignore,
+  )
+
 export const destroyBrains = Layer.effectDiscard(
   Effect.gen(function* () {
-    const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+    const registry = yield* Machines.Registry
     yield* Effect.addFinalizer(() =>
-      provider.life.list.pipe(
-        Effect.flatMap((all) => Effect.forEach(all, (each) => provider.life.destroy(each.binding).pipe(Effect.ignore))),
-        Effect.ignore,
+      Effect.forEach(
+        Machines.brains(registry),
+        (provider) => (provider.life._tag === "Managed" ? destroyAll(provider.life) : Effect.void),
+        { discard: true },
       ),
     )
   }),
@@ -296,11 +303,18 @@ export const layerServing = <E, R, A, AE, AR>(
   hands: Layer.Layer<Hands.Service, E, R>,
   services: Layer.Layer<A, AE, AR>,
   around?: RenApiTest.Around,
-  options: { readonly synced?: boolean; readonly credentialEnv?: Layer.Layer<CredentialEnv.Service> } = {},
+  options: {
+    readonly synced?: boolean
+    readonly credentialEnv?: Layer.Layer<CredentialEnv.Service>
+    // oxlint-disable-next-line ren/no-comments -- The brain providers, each with its machines under root. The local one by default.
+    readonly sandbox?: (root: string) => StackOptions<never, never>["sandbox"]
+  } = {},
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const found = yield* freePort
+      const home = yield* root
+      const sandbox = options.sandbox?.(home)
       return Layer.mergeAll(
         options.synced ? serveSynced(found) : serve(found, around),
         Layer.effectDiscard(Seed.ren()),
@@ -309,11 +323,12 @@ export const layerServing = <E, R, A, AE, AR>(
         Layer.provideMerge(
           stack({
             port: found,
-            root: yield* root,
+            root: home,
             config,
             models,
             hands,
             ...(options.credentialEnv && { credentialEnv: options.credentialEnv }),
+            ...(sandbox && { sandbox }),
           }),
         ),
       )

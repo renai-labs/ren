@@ -65,7 +65,7 @@ export const checkTemplate = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   organizationId: Auth.OrganizationID,
   id: MachineTemplate.ID,
-  field: "brain" | "hand",
+  field: "brain" | "hand" | "ownHandTo",
 ) {
   const template = (yield* transaction
     .select({ provider: templates.provider, image: templates.image, buildStatus: templates.build_status })

@@ -16,6 +16,10 @@ import type {
   SpaceArchiveOutput,
   SpaceShutdownInput,
   SpaceShutdownOutput,
+  SpaceBrainPreviewInput,
+  SpaceBrainPreviewOutput,
+  SpaceBrainChangeInput,
+  SpaceBrainChangeOutput,
   SpaceMemberListInput,
   SpaceMemberListOutput,
   SpaceMemberCreateInput,
@@ -633,6 +637,31 @@ export function make(options: ClientOptions) {
             body: {},
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    "space-brain": {
+      preview: (input: SpaceBrainPreviewInput, requestOptions?: RequestOptions) =>
+        request<SpaceBrainPreviewOutput>(
+          {
+            method: "GET",
+            path: `/spaces/${encodeURIComponent(input.id)}/brain/preview`,
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      change: (input: SpaceBrainChangeInput, requestOptions?: RequestOptions) =>
+        request<SpaceBrainChangeOutput>(
+          {
+            method: "POST",
+            path: `/spaces/${encodeURIComponent(input.id)}/brain`,
+            body: { brain: input["brain"], ownHandTo: input["ownHandTo"], hand: input["hand"], files: input["files"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
             empty: false,
           },
           requestOptions,

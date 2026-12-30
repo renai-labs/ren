@@ -24,11 +24,20 @@ export type DeviceID = string
 
 export type SpaceShutdownReport = { finishedAt: string; problems: Array<string> }
 
+export type SpaceBrainChangeReport = {
+  finishedAt: string
+  isChanged: boolean
+  chatsNotCopied: number
+  problems: Array<string>
+}
+
 export type SpaceMembershipID = string
 
 export type FactoryStartMode = "new" | "continue"
 
 export type SpaceJoinRequestID = string
+
+export type SpaceBrainChangePreview = { working: number; keepHand: number; onOwnHand: number; withoutHand: number }
 
 export type SpaceAssignmentID = string
 
@@ -640,7 +649,7 @@ export type InfraKind =
 export type InfraValue = { field: string; ren?: string; folder?: string }
 
 export type InfraConsequence =
-  | { type: "brainSwitches"; from: string; to: string; chats: number; working: number }
+  | { type: "brainSwitches"; from: string; to: string; chats: number; working: number; withFiles?: number }
   | { type: "filesMove"; chats: number; to: string }
   | { type: "machinesReplaced"; machines: number; files: "deleted" | "moved" }
   | { type: "machinesUpdated"; machines: number }
@@ -696,6 +705,8 @@ export type AppProfileSkipped = { kind: "mcps" | "skills" | "env"; slug: string;
 
 export type AppListingCategories = { [x: PrimitiveSlug]: Array<PrimitiveSlug> }
 
+export type SpaceBrainChange = { to: MachineProviderID; step: "files" | "stop" | "switch"; startedAt: string }
+
 export type SpaceBrainMachine = {
   provider: MachineProviderID | null
   machineTemplateId: MachineTemplateID | null
@@ -725,8 +736,6 @@ export type DeviceClaimed =
       organizationName: string
       approvedBy: string
     }
-
-export type SpaceCompute = { isPending: boolean; shutdown: "running" | null; lastShutdown: SpaceShutdownReport | null }
 
 export type SpaceMemberActive = {
   id: SpaceMembershipID
@@ -1548,6 +1557,14 @@ export type TemplateListing = {
   examplePrompts?: Array<string>
   worksWith?: { [x: PrimitiveSlug]: string }
   image?: string
+}
+
+export type SpaceCompute = {
+  isPending: boolean
+  shutdown: "running" | null
+  lastShutdown: SpaceShutdownReport | null
+  brainChange: SpaceBrainChange | null
+  lastBrainChange: SpaceBrainChangeReport | null
 }
 
 export type SessionHandMove = {
@@ -2856,6 +2873,132 @@ export type SpaceArchiveOutput = SpaceInfo
 export type SpaceShutdownInput = { readonly id: { readonly id: string }["id"] }
 
 export type SpaceShutdownOutput = SpaceInfo
+
+export type SpaceBrainPreviewInput = { readonly id: { readonly id: string }["id"] }
+
+export type SpaceBrainPreviewOutput = SpaceBrainChangePreview
+
+export type SpaceBrainChangeInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly brain: {
+    readonly brain: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | undefined
+      readonly environmentTemplateId?: string | null | undefined
+    }
+    readonly ownHandTo?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | undefined
+    readonly hand?:
+      | (
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
+          | { readonly placement: "remote"; readonly environmentTemplateId: string }
+        )
+      | undefined
+    readonly files?: "move" | "leave" | undefined
+  }["brain"]
+  readonly ownHandTo?: {
+    readonly brain: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | undefined
+      readonly environmentTemplateId?: string | null | undefined
+    }
+    readonly ownHandTo?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | undefined
+    readonly hand?:
+      | (
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
+          | { readonly placement: "remote"; readonly environmentTemplateId: string }
+        )
+      | undefined
+    readonly files?: "move" | "leave" | undefined
+  }["ownHandTo"]
+  readonly hand?: {
+    readonly brain: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | undefined
+      readonly environmentTemplateId?: string | null | undefined
+    }
+    readonly ownHandTo?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | undefined
+    readonly hand?:
+      | (
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
+          | { readonly placement: "remote"; readonly environmentTemplateId: string }
+        )
+      | undefined
+    readonly files?: "move" | "leave" | undefined
+  }["hand"]
+  readonly files?: {
+    readonly brain: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | undefined
+      readonly environmentTemplateId?: string | null | undefined
+    }
+    readonly ownHandTo?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | undefined
+    readonly hand?:
+      | (
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
+          | { readonly placement: "remote"; readonly environmentTemplateId: string }
+        )
+      | undefined
+    readonly files?: "move" | "leave" | undefined
+  }["files"]
+}
+
+export type SpaceBrainChangeOutput = SpaceInfo
 
 export type SpaceMemberListInput = {
   readonly spaceId?: {

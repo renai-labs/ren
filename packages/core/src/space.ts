@@ -4,7 +4,9 @@ import { Database } from "@ren/db/database"
 import { Agent } from "@ren/schema/agent"
 import { Factory } from "@ren/schema/factory"
 import { FactoryCheck } from "@ren/schema/factory-check"
+import { MachineProvider } from "@ren/schema/machine-provider"
 import { Space } from "@ren/schema/space"
+import { SpaceChanges } from "@ren/schema/space-changes"
 import { SpaceMember } from "@ren/schema/space-member"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm"
@@ -27,11 +29,20 @@ import { StandardHand } from "./standard-hand.js"
 import { TaskFactory } from "./task/factory.js"
 
 export interface Interface extends Primitive.Interface<typeof Space.definition> {
+  readonly changeBrain: (
+    actor: Actor.Info,
+    id: Space.ID,
+    input: SpaceChanges.ChangeBrainInput,
+  ) => Effect.Effect<Space.Info, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid>
   readonly changeSlug: (
     actor: Actor.Info,
     id: Space.ID,
     slug: string,
   ) => Effect.Effect<Space.Info, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict>
+  readonly previewBrain: (
+    actor: Actor.Info,
+    id: Space.ID,
+  ) => Effect.Effect<SpaceChanges.BrainChangePreview, Primitive.NotFound | Primitive.Forbidden>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Space") {}
@@ -146,6 +157,70 @@ const checkMachines = Effect.fnUntraced(function* (
     })
 })
 
+const hasChats = (transaction: Database.Transaction, id: Space.ID) =>
+  transaction
+    .select({ id: Database.Schema.agent_session.id })
+    .from(Database.Schema.agent_session)
+    .where(eq(Database.Schema.agent_session.space_id, id))
+    .limit(1)
+    .pipe(Effect.map((rows) => rows.length > 0))
+
+// oxlint-disable-next-line ren/no-comments -- A save of the settings never moves chats to another provider: only changeBrain stops the old brains first.
+const checkSameProvider = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  space: typeof Database.Schema.space.$inferSelect,
+  wanted: SpaceQueries.BrainMachine,
+  current: SpaceQueries.BrainMachine,
+) {
+  if (space.brain_change_state)
+    return yield* new Primitive.Conflict({
+      message: "The brain of this space is changing. Save again when that has finished.",
+    })
+  if (wanted.provider !== current.provider && (yield* hasChats(transaction, space.id)))
+    return yield* new Primitive.Invalid({
+      message: "This space already has chats. Change where its brain runs with space-brain.change, which moves them.",
+      field: "brain",
+    })
+})
+
+const brainChangeOf = (space: typeof Database.Schema.space.$inferSelect): Space.BrainChange | null => {
+  const to = space.brain_change_input?.brain.provider
+  if (!space.brain_change_state || !space.brain_change_step || !space.brain_change_started_at || !to) return null
+  return {
+    to: MachineProvider.ID.make(to),
+    step: space.brain_change_step,
+    startedAt: DateTime.fromDateUnsafe(space.brain_change_started_at),
+  }
+}
+
+// oxlint-disable-next-line ren/no-comments -- The hand that a changed space gives the chats of its brains' machines. A brain that needs a hand gives them Ren's standard machine when nobody picks another one.
+const checkOwnHand = Effect.fnUntraced(function* (
+  registry: Machines.Registry["Service"],
+  transaction: Database.Transaction,
+  actor: Actor.Info,
+  input: SpaceChanges.ChangeBrainInput,
+  space: typeof Database.Schema.space.$inferSelect,
+) {
+  yield* checkBrain(registry, transaction, actor, SpaceQueries.brainMachineOf(input.brain))
+  const kind = StandardHand.brainKindOf(registry, input.brain.provider)
+  const wanted = input.ownHandTo
+  if (
+    wanted &&
+    (wanted.placement === "device" ||
+      Option.exists(kind, (found) => !MachineProvider.handChoices(found).includes(wanted.placement)))
+  )
+    return yield* new Primitive.Invalid({
+      message: "Pick Ren’s standard machine or a machine of a template for the chats that use the brain’s machine.",
+      field: "ownHandTo",
+    })
+  // oxlint-disable-next-line ren/no-comments -- What the space stored, not how it reads now: chats without tools lose none.
+  const needsOne = wanted?.placement ?? (space.hand_placement === "colocated" ? "colocated" : undefined)
+  if (needsOne && StandardHand.placementFor(kind, needsOne) === "standard" && !StandardHand.isAvailable(registry))
+    return yield* new Primitive.Invalid({ message: StandardHand.missing, field: "ownHandTo" })
+  if (wanted?.placement === "remote")
+    yield* HandChoices.checkTemplate(transaction, actor.organizationId, wanted.machineTemplateId, "ownHandTo")
+})
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -208,6 +283,11 @@ export const layer = Layer.effect(
             lastShutdown: row.space.shutdown_report && {
               finishedAt: DateTime.makeUnsafe(row.space.shutdown_report.finishedAt),
               problems: row.space.shutdown_report.problems,
+            },
+            brainChange: brainChangeOf(row.space),
+            lastBrainChange: row.space.brain_change_report && {
+              ...row.space.brain_change_report,
+              finishedAt: DateTime.makeUnsafe(row.space.brain_change_report.finishedAt),
             },
           },
           memberCount: row.memberCount,
@@ -347,6 +427,13 @@ export const layer = Layer.effect(
             if (!access.isAllowed({ actor, action: actions.update, resource: visible.resource })) {
               return yield* new Primitive.Forbidden({ message: "You cannot edit this space." })
             }
+            if (input.brain)
+              yield* checkSameProvider(
+                transaction,
+                visible.row.space,
+                SpaceQueries.brainMachineOf(input.brain),
+                SpaceQueries.brainMachine(visible.row.space, deploymentProvider),
+              )
             const machines = yield* changedMachines(transaction, actor, visible.row, input)
             if (input.factory) {
               const problem = FactoryCheck.problems(input.factory).at(0)
@@ -412,6 +499,72 @@ export const layer = Layer.effect(
           }),
         )
       }),
+      previewBrain: Effect.fn("Space.previewBrain")(function* (actor: Actor.Info, id: Space.ID) {
+        return yield* database.transaction((transaction) =>
+          Effect.gen(function* () {
+            const visible = yield* findVisible(transaction, actor, id)
+            if (!visible || visible.row.space.archived_at) return yield* notFound
+            if (!access.isAllowed({ actor, action: actions.update, resource: visible.resource }))
+              return yield* new Primitive.Forbidden({ message: "You cannot edit this space." })
+            const previews = yield* SpaceQueries.brainChangePreviews(transaction, [id])
+            return previews.get(id) ?? (yield* notFound)
+          }),
+        )
+      }),
+      // oxlint-disable-next-line ren/no-comments -- Marks the space for a change of its brain under the next epoch; the API then starts its run (SpaceBrain.start). A request during a change replaces it: the last one wins.
+      changeBrain: Effect.fn("Space.changeBrain")(function* (
+        actor: Actor.Info,
+        id: Space.ID,
+        input: SpaceChanges.ChangeBrainInput,
+      ) {
+        const encoded = yield* Schema.encodeEffect(SpaceChanges.ChangeBrainInput)(input).pipe(Effect.orDie)
+        return yield* database.transaction((transaction) =>
+          Effect.gen(function* () {
+            const visible = yield* findVisible(transaction, actor, id)
+            if (!visible || visible.row.space.archived_at) return yield* notFound
+            if (!access.isAllowed({ actor, action: actions.update, resource: visible.resource }))
+              return yield* new Primitive.Forbidden({ message: "You cannot edit this space." })
+            const space = visible.row.space
+            if (space.shutdown_state)
+              return yield* new Primitive.Conflict({
+                message: "This space is shutting down. Change its brain when that has finished.",
+              })
+            if (!input.brain.provider)
+              return yield* new Primitive.Invalid({ message: "Pick where the brain runs.", field: "brain" })
+            const current = SpaceQueries.brainMachine(space, deploymentProvider)
+            const brain = SpaceQueries.brainMachineOf(input.brain)
+            if (input.hand)
+              yield* checkMachines(registry, transaction, actor, id, {
+                brain,
+                hand: Space.choiceOf(input.hand),
+                isHandPicked: true,
+              })
+            else yield* checkOwnHand(registry, transaction, actor, input, space)
+            if (space.brain_change_state || current.provider !== brain.provider)
+              yield* transaction
+                .update(Database.Schema.space)
+                .set({
+                  brain_change_state: "running",
+                  brain_change_epoch: sql`${Database.Schema.space.brain_change_epoch} + 1`,
+                  brain_change_step: "files",
+                  brain_change_input: encoded,
+                  brain_change_started_at: sql`now()`,
+                  updated_at: sql`now()`,
+                })
+                .where(eq(Database.Schema.space.id, id))
+            else if (current.machineTemplateId !== brain.machineTemplateId)
+              yield* transaction
+                .update(Database.Schema.space)
+                .set({
+                  ...SpaceQueries.brainColumns(brain),
+                  compute_revision: sql`${Database.Schema.space.compute_revision} + 1`,
+                  updated_at: sql`now()`,
+                })
+                .where(eq(Database.Schema.space.id, id))
+            return yield* find(transaction, actor, eq(Database.Schema.space.id, id))
+          }),
+        )
+      }),
       // oxlint-disable-next-line ren/no-comments -- Marks the space for a shutdown under the next epoch; the API then starts its run (SpaceShutdown.start). Anyone who can edit the space can shut it down. A second request while one runs changes nothing.
       shutdown: Effect.fn("Space.shutdown")(function* (actor: Actor.Info, id: Space.ID) {
         return yield* database.transaction((transaction) =>
@@ -420,6 +573,10 @@ export const layer = Layer.effect(
             if (!visible || visible.row.space.archived_at) return yield* notFound
             if (!access.isAllowed({ actor, action: actions.update, resource: visible.resource }))
               return yield* new Primitive.Forbidden({ message: "You cannot shut down this space." })
+            if (visible.row.space.brain_change_state)
+              return yield* new Primitive.Conflict({
+                message: "The brain of this space is changing. Shut it down when that has finished.",
+              })
             if (!visible.row.space.shutdown_state)
               yield* transaction
                 .update(Database.Schema.space)

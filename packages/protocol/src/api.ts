@@ -42,6 +42,7 @@ import { WebhookGroup, WebhookRequestGroup } from "./groups/webhook.js"
 import { OrganizationInviteLinkGroup, OrganizationJoinLinkGroup } from "./groups/organization-invite-link.js"
 import { SessionGroup } from "./groups/session.js"
 import { SpaceGroup } from "./groups/space.js"
+import { SpaceBrainGroup } from "./groups/space-brain.js"
 import { SpaceJoinRequestGroup } from "./groups/space-join-request.js"
 import { JoinLinkGroup, SpaceInviteLinkGroup } from "./groups/space-invite-link.js"
 import { SpaceMemberGroup } from "./groups/space-member.js"
@@ -57,6 +58,7 @@ export const Api = HttpApi.make("server")
   .add(MeGroup)
   .add(InvitationGroup)
   .add(SpaceGroup)
+  .add(SpaceBrainGroup)
   .add(SpaceMemberGroup)
   .add(SpaceJoinRequestGroup)
   .add(SpaceInviteLinkGroup)

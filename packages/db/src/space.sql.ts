@@ -6,6 +6,7 @@ import type { MachineProvider } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Factory } from "@ren/schema/factory"
 import type { Space } from "@ren/schema/space"
+import type { SpaceChanges } from "@ren/schema/space-changes"
 import type { SpaceInviteLink } from "@ren/schema/space-invite-link"
 import type { SpaceJoinRequest } from "@ren/schema/space-join-request"
 import { defineRelationsPart, isNull, sql } from "drizzle-orm"
@@ -54,6 +55,19 @@ export const space = pgTable(
     shutdown_epoch: integer().notNull().default(0),
     // oxlint-disable-next-line ren/no-comments -- The last shutdown's Space.ShutdownReport, with its time as an ISO string.
     shutdown_report: jsonb().$type<{ readonly finishedAt: string; readonly problems: ReadonlyArray<string> }>(),
+    // oxlint-disable-next-line ren/no-comments -- "running" while the space changes to another brain provider. Each request takes the next epoch, the key of its durable run, so the last request wins.
+    brain_change_state: text().$type<"running">(),
+    brain_change_epoch: integer().notNull().default(0),
+    brain_change_step: text().$type<Space.BrainChange["step"]>(),
+    brain_change_input: jsonb().$type<typeof SpaceChanges.ChangeBrainInput.Encoded>(),
+    brain_change_started_at: timestamp(),
+    // oxlint-disable-next-line ren/no-comments -- The last change's Space.BrainChangeReport, with its time as an ISO string.
+    brain_change_report: jsonb().$type<{
+      readonly finishedAt: string
+      readonly isChanged: boolean
+      readonly chatsNotCopied: number
+      readonly problems: ReadonlyArray<string>
+    }>(),
     created_at: timestamp().defaultNow().notNull(),
     updated_at: timestamp().defaultNow().notNull(),
     archived_at: timestamp(),
