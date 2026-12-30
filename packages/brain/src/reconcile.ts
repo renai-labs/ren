@@ -122,7 +122,9 @@ export const layer = Layer.effect(
                     !(yield* holds.stopped).has(session.id) &&
                     !(yield* settings.chats).some((chat) => chat.id === session.id && chat.archived)
                   const next = work(session, { parkAfterMs: info.vars.PARK_AFTER_MS, mayRun })
-                  if (next._tag === "Stop") yield* session.interrupt
+                  // oxlint-disable-next-line ren/no-comments -- A stop ends the turns itself, because it must name the chats that it cut off. After it, the brain is retired.
+                  const isStopping = Option.isSome(yield* fence.closed) && !(yield* fence.isRetired)
+                  if (next._tag === "Stop" && !isStopping) yield* session.interrupt
                   if (next._tag === "Queued") yield* session.resend(next.item.id)
                   return next
                 }),
