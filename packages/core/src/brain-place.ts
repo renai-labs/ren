@@ -13,7 +13,8 @@ const chats = Database.Schema.agent_session
 
 type Registry = Pick<Machines.Providers, "providers" | "defaultBrain">
 
-const onDemandIds = (registry: Registry) =>
+// oxlint-disable-next-line ren/no-comments -- The platforms of this deployment that start brains themselves.
+export const onDemandIds = (registry: Registry) =>
   Machines.brains(registry)
     .filter(Machines.isOnDemand)
     .map((provider) => provider.id)

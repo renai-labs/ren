@@ -538,6 +538,31 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("a change to the provider that a space has already brings back a brain that names Cloudflare", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const [onMachine] = subject.chats
+      const away = yield* Seed.session(subject.owner)
+      const brain = Brain.ofSession(away)
+      yield* Seed.updateMachine(brain, { provider: cloudflare })
+      yield* send(ren, onMachine)
+      yield* send(ren, away)
+      expect(sendsOf(world, away)).toMatchObject([{ host: cloudflare, brain }])
+      yield* change(ren, subject, to(alpha))
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({ isChanged: true, problems: [] })
+      expect(world.calls).toContainEqual({ host: cloudflare, brain, generation: 2, call: "erase" })
+      expect(yield* database.db.$count(tables.machine, eq(tables.machine.provider, cloudflare))).toBe(0)
+      yield* send(ren, away)
+      expect(sendsOf(world, away).at(-1)).toMatchObject({ host: alpha })
+      const epoch = (yield* spaceOf(subject)).brain_change_epoch
+      yield* change(ren, subject, to(alpha))
+      expect((yield* spaceOf(subject)).brain_change_epoch).toBe(epoch)
+    }),
+  )
+
   it.live("a server without the new provider leaves the change to one that has it", () =>
     Effect.gen(function* () {
       const world = yield* hosts
