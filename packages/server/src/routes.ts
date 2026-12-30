@@ -27,6 +27,7 @@ import { MachineTemplates } from "@ren/core/machine-templates"
 import { Device } from "@ren/core/device"
 import { DeviceRelay } from "@ren/core/device-relay"
 import { DeviceLine } from "@ren/core/device/line"
+import { DeviceWaiting } from "@ren/core/device/waiting"
 import { DeviceDrive } from "@ren/core/device/drive"
 import { DevicePairing } from "@ren/core/device/pairing"
 import { DeviceProgram } from "@ren/core/device/program"
@@ -413,6 +414,7 @@ export const layer = Layer.mergeAll(
   ),
   DeviceRelayRoutes.layer,
   DeviceLine.layerCatchUp,
+  DeviceWaiting.layer.pipe(Layer.provide(DeviceDrive.layer)),
   Cors,
 ).pipe(
   Layer.provide(DeviceLine.layer),

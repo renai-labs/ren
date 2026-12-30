@@ -9,7 +9,21 @@ import { Identifier } from "@ren/schema/identifier"
 import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
-import { Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schedule, Schema } from "effect"
+import {
+  Clock,
+  Config,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  PubSub,
+  Redacted,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect"
 import { DeviceRelay } from "../device-relay.js"
 import { Signer } from "../signer.js"
 import { DeviceRemoval } from "./removal.js"
@@ -39,6 +53,8 @@ export interface Interface {
   ) => Effect.Effect<void, ReportRefused>
   // oxlint-disable-next-line ren/no-comments -- For the start of this server: a line in the memory of a server is gone then. A relay outside of Ren keeps its lines, also one that Ren does not use any more: the device moves when no command runs there.
   readonly forgetLines: Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Each device whose line opened, as this server hears it.
+  readonly online: Stream.Stream<Device.ID>
   // oxlint-disable-next-line ren/no-comments -- Tells the relay what a removal changed. A relay that does not answer is told again later.
   readonly catchUp: (id: Device.ID) => Effect.Effect<void>
 }
@@ -85,6 +101,7 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const relay = yield* DeviceRelay.Service
     const signer = yield* Signer.Service
+    const online = yield* PubSub.unbounded<Device.ID>()
     const minimum = yield* Config.String("MINIMUM_EXECUTOR").pipe(Config.withDefault("0.0.0"))
 
     const refusals = Effect.fnUntraced(function* (client: Pick<Database.Transaction, "select">, id: Device.ID) {
@@ -138,6 +155,7 @@ export const layer = Layer.effect(
 
     return Service.of({
       catchUp,
+      online: Stream.fromPubSub(online),
       connect: Effect.fn("DeviceLine.connect")(function* (id: Device.ID, input: DeviceApi.ConnectInput) {
         if (Option.isNone(relay)) return yield* new NoRelay({ message: "This Ren connects no devices." })
         if (isBelow(input.executorVersion, minimum))
@@ -227,6 +245,7 @@ export const layer = Layer.effect(
               .where(and(eq(machine.id, row.machine_id), sql`${machine.phase} <> ${phase}`))
           }),
         )
+        if (report.isOnline) yield* PubSub.publish(online, id)
       }),
       forgetLines: database
         .transaction((transaction) =>
