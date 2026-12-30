@@ -48,6 +48,27 @@ download() {
     test -z "$(find "$part" -type l -print -quit)" && touch "$part/.ready" && mv "$part" "$starters/$1"
 }
 
+# A hand goes back one time to the parts from before the starter that failed, and keeps its files.
+# A brain does not: Ren replaces its machine, and the chats load from Ren.
+restore() {
+  [ -n "${REN_HAND:-}" ] || return 1
+  STATE="$state" FAILED="$1" bun -e '
+    const { mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } = require("node:fs")
+    const state = process.env.STATE
+    const current = name => { try { return readFileSync(`${state}/current/${name}`, "utf8").trim() } catch { return "" } }
+    const previous = JSON.parse(current("previous") || "{}")
+    const starter = current("starter.version")
+    if (starter !== process.env.FAILED || !previous.executor || previous.starter === starter) process.exit(1)
+    const folder = mkdtempSync(`${state}/generations/release-`)
+    for (const [kind, version] of Object.entries(previous)) writeFileSync(`${folder}/${kind}.version`, version)
+    writeFileSync(`${folder}/previous`, "{}")
+    writeFileSync(`${state}/executor.failed`, `${current("executor.version")}-${starter}`)
+    rmSync(`${state}/current.next`, { force: true })
+    symlinkSync(`generations/${folder.split("/").pop()}`, `${state}/current.next`)
+    renameSync(`${state}/current.next`, `${state}/current`)
+  ' 2>/dev/null
+}
+
 fallback="$state/starter.fallback"
 # On first boot only the image's verified copy is present. Pin it before any download.
 if [ ! -f "$fallback" ] && [ ! -L "$state/current" ]; then
@@ -104,6 +125,6 @@ while :; do
     actual=$(cd "$starters/$version" && sha256sum start.js iron-proxy) || fail 'Cannot verify the fallback starter' starter
     [ "$actual" = "$(tail -n +2 "$fallback")" ] || fail 'The fallback starter or forwarder changed' starter
   fi
-  bun "$starters/$version/start.js" || fail 'Machine startup failed; see the starter error above'
+  bun "$starters/$version/start.js" || restore "$version" || fail 'Machine startup failed; see the starter error above'
   export REN_BUNDLES='[]'
 done
