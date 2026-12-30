@@ -22,6 +22,7 @@ import { Onboarding } from "./onboarding.js"
 import { Primitive } from "./primitive.js"
 import { SpacePolicy } from "./space/policy.js"
 import { SpaceQueries } from "./space/queries.js"
+import { StandardHand } from "./standard-hand.js"
 import { TaskFactory } from "./task/factory.js"
 
 export interface Interface extends Primitive.Interface<typeof Space.definition> {
@@ -130,7 +131,7 @@ const checkMachines = Effect.fnUntraced(function* (
   const provider = yield* checkBrain(registry, transaction, actor, machines.brain)
   const hand = machines.hand
   if (Option.isSome(provider))
-    yield* HandChoices.checkPlacement(HandChoices.kindOf(registry, machines.brain.provider), hand.placement)
+    yield* HandChoices.checkPlacement(StandardHand.brainKindOf(registry, machines.brain.provider), hand.placement)
   if (hand.placement === "remote")
     yield* HandChoices.checkTemplate(transaction, actor.organizationId, hand.machineTemplateId, "hand")
   if (hand.placement === "device" && Option.isNone(yield* HandChoices.deviceIn(transaction, spaceId, hand.deviceId)))
@@ -168,7 +169,7 @@ export const layer = Layer.effect(
     const defaultHandOf = (row: Row) =>
       SpaceQueries.defaultHand(
         { ...row.space, isDefaultDeviceGone: row.isDefaultDeviceGone },
-        HandChoices.kindOf(registry, row.space.brain_provider),
+        StandardHand.brainKindOf(registry, row.space.brain_provider),
       )
 
     // oxlint-disable-next-line ren/no-comments -- private-spaces rule 7: no `read`, list entry only. A shared space shows its description to every member of the organization; its factory needs `read`.

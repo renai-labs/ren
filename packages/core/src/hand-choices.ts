@@ -10,9 +10,10 @@ import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm"
 import { Effect, Option } from "effect"
-import { Machines } from "./machines.js"
+import type { Machines } from "./machines.js"
 import { Primitive } from "./primitive.js"
 import { SpaceQueries } from "./space/queries.js"
+import { StandardHand } from "./standard-hand.js"
 
 // oxlint-disable-next-line ren/no-comments -- Whether the chat's template must stay. A chat without a machine of it has no files there: after an archive it gets the default of its space.
 export const needsTemplate = isNotNull(Database.Schema.session_hand.machine_id)
@@ -22,18 +23,6 @@ const templates = Database.Schema.machine_template
 const devices = Database.Schema.device
 const machines = Database.Schema.machine
 const hands = Database.Schema.session_hand
-
-// oxlint-disable-next-line ren/no-comments -- A Ren with its brains on Cloudflare registers no provider: those brains run no program.
-export const kindOf = (
-  registry: Machines.Registry["Service"],
-  provider: MachineProvider.ID | null,
-): MachineProvider.BrainKind =>
-  Option.exists(
-    provider ? Machines.brain(registry, provider) : registry.defaultBrain,
-    (found) => found.brain._tag === "HasOwnHand",
-  )
-    ? "HasOwnHand"
-    : "NeedsHand"
 
 export const spaceOf = Effect.fnUntraced(function* (transaction: Database.Transaction, spaceId: Space.ID) {
   const space = (yield* transaction
@@ -123,15 +112,24 @@ const placements: Readonly<Record<MachineProvider.Placement, string>> = {
   none: "no device",
 }
 
-export const checkPlacement = (kind: MachineProvider.BrainKind, placement: MachineProvider.Placement) =>
-  placement !== "standard" && MachineProvider.handChoices(kind).includes(placement)
-    ? Effect.void
-    : Effect.fail(
-        new Primitive.Invalid({
-          message: `The brain of this space cannot use ${placements[placement]}.`,
-          field: "hand",
-        }),
-      )
+export const checkPlacement = (
+  kind: Option.Option<MachineProvider.BrainKind>,
+  placement: MachineProvider.Placement,
+) => {
+  if (
+    placement !== "standard" &&
+    Option.exists(kind, (found) => MachineProvider.handChoices(found).includes(placement))
+  )
+    return Effect.void
+  return Effect.fail(
+    new Primitive.Invalid({
+      message: Option.isNone(kind)
+        ? "This Ren does not know the brain provider of the space, so its device cannot change now."
+        : `The brain of this space cannot use ${placements[placement]}.`,
+      field: "hand",
+    }),
+  )
+}
 
 export const defaultOf = Effect.fnUntraced(function* (
   registry: Machines.Registry["Service"],
@@ -139,7 +137,7 @@ export const defaultOf = Effect.fnUntraced(function* (
   spaceId: Space.ID,
 ) {
   const space = yield* spaceOf(transaction, spaceId)
-  return SpaceQueries.defaultHand(space, kindOf(registry, space.provider))
+  return SpaceQueries.defaultHand(space, StandardHand.brainKindOf(registry, space.provider))
 })
 
 // oxlint-disable-next-line ren/no-comments -- Gives each chat the hand, unless it has one.
