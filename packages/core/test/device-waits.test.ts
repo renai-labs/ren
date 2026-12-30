@@ -266,7 +266,7 @@ describe("a chat whose laptop went to sleep", () => {
       expect(yield* waiting).toBe(true)
       yield* sweep(after("26 hours"))
       expect(yield* waiting).toBe(false)
-      expect(yield* chat.notes).toEqual([{ ...isBack, continues: false }])
+      expect(yield* chat.notes).toEqual([{ ...isBack(chat.messageId()), continues: false }])
     }),
   )
 

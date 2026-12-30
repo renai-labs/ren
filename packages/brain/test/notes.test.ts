@@ -230,6 +230,33 @@ it.live("a laptop that is back starts a chat whose turn ended by itself, but not
   }),
 )
 
+it.live("a stop while a chat waits for its laptop holds back the start, until a person writes again", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const isBack = (text: string) => noteFor(brain, text, { continues: true, deviceName: "Studio" })
+    const prompt = Effect.fnUntraced(function* () {
+      const script = Shared.stub().script()
+      yield* brain.driver.prompt(brain.id, script.marker)
+      yield* brain.driver.wait(brain.id)
+    })
+    yield* prompt()
+    yield* brain.chat.session["session.interrupt"]({ params: { sessionID: brain.id }, query: {} })
+    const first = Shared.stub().script()
+    const note = isBack(first.marker)
+    yield* brain.offer([note])
+    yield* added(brain)
+    yield* brain.driver.wait(brain.id)
+    expect(first.calls).toHaveLength(0)
+    expect(yield* places(brain, note)).toEqual({ inbox: 1, history: 0 })
+    yield* prompt()
+    const second = Shared.stub().script()
+    yield* brain.offer([isBack(second.marker)])
+    yield* Effect.promise(() => second.called())
+    yield* brain.driver.wait(brain.id)
+  }),
+)
+
 it.live("a brain that is closing leaves a note for the next process, because a save would end the note", () =>
   Effect.gen(function* () {
     const brain = yield* BrainTest.make()
