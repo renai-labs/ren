@@ -16,6 +16,7 @@
     { "path": "../brain-api/tsconfig.src.json" },
     { "path": "../opencode-transcript/tsconfig.src.json" },
     { "path": "../protocol/tsconfig.src.json" },
+    { "path": "../relay/tsconfig.src.json" },
     { "path": "../schema/tsconfig.src.json" },
     { "path": "../telemetry/tsconfig.src.json" },
     { "path": "../util/tsconfig.src.json" }
