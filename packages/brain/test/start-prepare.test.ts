@@ -511,6 +511,37 @@ describe("start.sh", () => {
     expect(await Bun.file(join(home, "workspace/unsaved")).text()).toBe("work")
   }, 20_000)
 
+  test("a hand that ran the image's starter does not start again a newer starter that crashed, and takes the next update", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const image = await starter("e0")
+    const folder = join(home, ".ren/code/starter", image.version)
+    await mkdir(folder, { recursive: true })
+    await Bun.$`tar -xzf ${join(work, "starter-e0.tar.gz")} -C ${folder}`.quiet()
+    await Bun.write(join(folder, ".ready"), "")
+    const files = { "packages/executor/src/main.ts": reporting("executor", "REN_EXECUTOR_VERSION") }
+    const old = await bundle("executor", "f3", files)
+    const next = await bundle("executor", "f4", files)
+    const crashed = await bundle("starter", "f5", {
+      "start.js": `await fetch(process.env.REPORTS + "/starter", { method: "POST", body: "f5" }); process.exit(1)`,
+    })
+    const good = await starter("fa")
+    await booted(home, [dependencies, old], "hand")
+    await startsOf(home, "executor", 1)
+    await Bun.write(
+      join(home, ".ren/brain.env"),
+      `REN_HAND=1\nREPORTS=${server.url.origin}/reports/${basename(home)}\nREN_BUNDLES='${encoded([crashed, dependencies, next])}'\n`,
+    )
+    expect((await startsOf(home, "executor", 2)).at(1)?.value).toBe(old.tree)
+    await MachineStart.prepare(home, [good, dependencies, next])
+    expect(await Bun.file(join(home, ".ren/current/previous")).json()).toEqual({
+      dependencies: dependencies.tree,
+      executor: old.tree,
+    })
+    expect(await Bun.file(join(home, ".ren/executor.failed")).exists()).toBe(false)
+    expect((await startsOf(home, "executor", 3)).at(2)?.value).toBe(`${next.tree}-${good.version}`)
+    expect(await reported(home, "starter", 4)).toEqual(["e0", "f5", "e0", "fa"])
+  }, 20_000)
+
   test("a hand returns to the verified image starter and forwarder after two releases", async () => {
     const home = await mkdtemp(join(work, "home-"))
     const seed = await starter("c8")
