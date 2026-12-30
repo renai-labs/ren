@@ -1,6 +1,7 @@
 export * as Bundle from "./bundle.js"
 
 import { Schema } from "effect"
+import { Device } from "./device.js"
 
 // oxlint-disable-next-line ren/no-comments -- What a machine downloads: start.js and the forwarder, the npm packages, the claude program, and the brain's and the executor's own sources.
 export const Kind = Schema.Literals(["starter", "dependencies", "claude", "brain", "executor"]).annotate({
@@ -20,18 +21,33 @@ export const Version = Schema.String.check(Schema.isPattern(/^[0-9a-f]{16}$/)).a
   description: "The hash of the bundle’s files.",
 })
 
+const Sha256 = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
+
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   kind: Kind,
   version: Version,
-  sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).annotate({
+  sha256: Sha256.annotate({
     description: "The SHA-256 of the archive, which a machine checks before it unpacks it.",
   }),
 }).annotate({ identifier: "Bundle.Info" })
 
+export interface DeviceProgram extends Schema.Schema.Type<typeof DeviceProgram> {}
+export const DeviceProgram = Schema.Struct({
+  os: Device.Os,
+  arch: Device.Arch,
+  version: Version,
+  sha256: Sha256,
+  sizeBytes: Schema.Int,
+}).annotate({
+  identifier: "Bundle.DeviceProgram",
+  description: "The executor as one file that a person’s computer runs.",
+})
+
 export interface Manifest extends Schema.Schema.Type<typeof Manifest> {}
 export const Manifest = Schema.Struct({
   parts: Schema.Array(Info),
+  devicePrograms: Schema.optionalKey(Schema.Array(DeviceProgram)),
   bundles: Schema.optionalKey(Schema.Json).annotate({
     description:
       "The last manifest in the old form, unchanged. Only a server from before `parts` reads it, after a revert.",
@@ -72,6 +88,9 @@ export const restarts: Readonly<Record<Kind, ReadonlyArray<"brain" | "executor">
 
 // oxlint-disable-next-line ren/no-comments -- Where the deploy stores an archive, under the bucket's bundles/ folder.
 export const keyOf = (info: Pick<Info, "kind" | "version">) => `${info.kind}/${info.version}.tar.gz`
+
+export const deviceKeyOf = (program: Pick<DeviceProgram, "os" | "arch" | "version">) =>
+  `device/${program.os}-${program.arch}/${program.version}`
 
 export const manifestKey = "current.json"
 

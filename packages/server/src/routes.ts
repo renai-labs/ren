@@ -28,6 +28,7 @@ import { Device } from "@ren/core/device"
 import { DeviceRelay } from "@ren/core/device-relay"
 import { DeviceLine } from "@ren/core/device/line"
 import { DevicePairing } from "@ren/core/device/pairing"
+import { DeviceProgram } from "@ren/core/device/program"
 import { Feedback } from "@ren/core/feedback"
 import { Health } from "@ren/core/health"
 import { InfraSpecs } from "@ren/core/infra-specs"
@@ -290,6 +291,7 @@ export const layer = Layer.mergeAll(
         MachineTemplates.layer,
         Device.layer,
         DevicePairing.layer,
+        DeviceProgram.layer,
         Memory.layer,
         FileSystem.layer.pipe(Layer.provide(Memory.layer)),
         Icons.layer,

@@ -1,5 +1,6 @@
 import { Device } from "@ren/core/device"
 import { DevicePairing } from "@ren/core/device/pairing"
+import { DeviceProgram } from "@ren/core/device/program"
 import { ForbiddenError, TooManyRequestsError } from "@ren/protocol/errors"
 import { CurrentSession } from "@ren/protocol/middleware/authentication"
 import { Effect } from "effect"
@@ -77,6 +78,7 @@ export const DevicePairingHandler = HttpApiBuilder.group(Api, "devicePairing", (
 export const DevicePairingStartHandler = HttpApiBuilder.group(Api, "devicePairingStart", (handlers) =>
   Effect.gen(function* () {
     const pairings = yield* DevicePairing.Service
+    const programs = yield* DeviceProgram.Service
     const auth = yield* Auth.Service
     return handlers
       .handle("devicePairingStart.start", (request) =>
@@ -89,6 +91,9 @@ export const DevicePairingStartHandler = HttpApiBuilder.group(Api, "devicePairin
         pairings
           .claim(request.params.id, request.payload.secret)
           .pipe(Effect.catchTags({ "Primitive.NotFound": Primitive.notFound, "DevicePairing.Limited": limited })),
+      )
+      .handle("devicePairingStart.program", (request) =>
+        programs.find(request.query).pipe(Effect.catchTag("Primitive.NotFound", Primitive.notFound)),
       )
   }),
 )
