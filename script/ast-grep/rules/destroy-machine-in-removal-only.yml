@@ -1,0 +1,23 @@
+id: destroy-machine-in-removal-only
+language: Tsx
+message: A machine has files that exist nowhere else. Destroy it through MachineRemoval.destroy, which decides whether something still needs it.
+severity: error
+files:
+  - packages/core/src/**
+  - packages/server/src/**
+ignores:
+  - packages/core/src/machine-removal.ts
+  - packages/core/src/machine-provider.ts
+rule:
+  any:
+    - kind: member_expression
+      regex: "\\blife\\s*\\??\\.destroy$"
+    - kind: variable_declarator
+      all:
+        - has:
+            field: name
+            kind: object_pattern
+            regex: "\\bdestroy\\b"
+        - has:
+            field: value
+            regex: "\\blife\\b"

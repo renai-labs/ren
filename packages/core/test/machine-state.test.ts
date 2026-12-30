@@ -10,6 +10,7 @@ const initial = {
   attempt: 0,
   isBound: false,
   hasPrevious: false,
+  takesWorkBack: false,
   keepsWork: false,
   stopping: null,
   stoppingSince: null,
@@ -153,6 +154,9 @@ test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first,
         expect(state.generation).toBe(from.generation + 1)
         expect(state.stopping).toBeNull()
       }
+      // oxlint-disable-next-line ren/no-comments -- Else the old machine of a replace would run and cost money, and nobody would know it.
+      if (from.hasPrevious && !state.hasPrevious && result.actions.length > 0)
+        expect(result.actions).toContainEqual({ _tag: "DropPrevious" })
       if (state === from) return
       const normalized = normalize(state, at)
       const key = JSON.stringify(normalized)

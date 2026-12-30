@@ -9,7 +9,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
-import { DateTime, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Tracer } from "effect"
+import { DateTime, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Struct, Tracer } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -492,6 +492,43 @@ describe("brain runs", () => {
       1,
       "t1",
     ])
+    await runtime.dispose()
+  })
+
+  test("a replaced brain takes the files of its chats along from its old machine, which then goes", async () => {
+    const { brainId, sessionId } = await runs.seeded()
+    // oxlint-disable-next-line ren/no-comments -- As at a real provider, the address that the brain uses for its own machine means nothing to Ren.
+    const local = Effect.map(Host.local({ root: runs.root, systemImage: "t2" }), (provider) => {
+      const brain = provider.brain
+      if (brain?._tag !== "HasOwnHand") return provider
+      const ownHand = (binding: Schema.Json) => Struct.assign(brain.ownHand(binding), { url: "http://127.0.0.1:9" })
+      return Struct.assign(provider, { brain: { _tag: "HasOwnHand" as const, ownHand } })
+    })
+    const runtime = await runs.ren({ sandbox: Machines.layer([local]) })
+    await runtime.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(brainId)))
+    await runs.reaches(brainId, "ready")
+    const folderOf = (generation: number) => join(runs.root, `${brainId}-${generation}`, "workspace", sessionId)
+    await Bun.write(join(folderOf(1), "notes.md"), "the plan")
+    await runs.update(brainId, { image: "t1", keep_alive_until: new Date(Date.now() - 1000) })
+    await runtime.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.access(brainId)))
+    await runs.reaches(brainId, "ready", { generation: 2 })
+    await Effect.runPromise(
+      Effect.promise(() => runs.row(brainId)).pipe(
+        Effect.repeat({ until: (row) => !row.previous, schedule: Schedule.spaced("100 millis") }),
+        Effect.timeout("60 seconds"),
+      ),
+    )
+    expect(await Bun.file(join(folderOf(2), "notes.md")).text()).toBe("the plan")
+    expect(await Bun.file(join(folderOf(1), "notes.md")).exists()).toBe(false)
+    const notes = await runs.database.runPromise(
+      Database.Service.use((database) =>
+        database.db
+          .select({ note: Database.Schema.session_note.note })
+          .from(Database.Schema.session_note)
+          .where(eq(Database.Schema.session_note.session_id, sessionId)),
+      ),
+    )
+    expect(notes).toEqual([{ note: { type: "handReplaced", work: "moved" } }])
     await runtime.dispose()
   })
 

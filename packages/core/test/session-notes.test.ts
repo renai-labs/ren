@@ -2,11 +2,13 @@ import { describe, expect } from "bun:test"
 import type { CallingBrain } from "@ren/brain-api/ren-api"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionNote } from "@ren/schema/session-note"
 import { asc, eq } from "drizzle-orm"
 import { Effect, Layer, Schema, Struct } from "effect"
+import { PendingWork } from "../src/pending-work.js"
 import { SessionNotes } from "../src/session-notes.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { SessionSync } from "../src/session-sync.js"
@@ -121,6 +123,47 @@ describe("SessionNotes", () => {
       ])
       yield* interrupt(caller, "interrupted")
       expect((yield* notesOf(rootId)).map((row) => row.note)).toEqual([{ ...replaced, turn: asked[1] }])
+    }),
+  )
+
+  it.live("a cut-off chat goes on when its files are on the new machine, and reads first that they moved", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const { rootId, caller } = yield* tree()
+      const machineId = Machine.ofBrain(caller.brainId)
+      const previous = {
+        provider: "test",
+        binding: {},
+        generation: 1,
+        hasOldId: false,
+        epoch: 0,
+        triedMs: 0,
+        beatAt: null,
+        moving: [],
+        held: [],
+        until: null,
+      }
+      yield* saved(caller, rootId, { isBusy: true })
+      yield* add(rootId, replaced, { continues: true })
+      yield* database.transaction((transaction) =>
+        PendingWork.follow(transaction, { machineId, brainId: caller.brainId }, null, { previous }),
+      )
+      expect((yield* notesOf(rootId)).map((row) => row.note)).toEqual([{ ...replaced, isFilesLost: false }])
+      expect(yield* SessionNotes.waiting(database.db, caller)).toEqual([])
+      yield* database.transaction((transaction) =>
+        Effect.flatMap(PendingWork.waiting(transaction, machineId), (rows) =>
+          PendingWork.settle(
+            transaction,
+            machineId,
+            rows.map((row) => row.handId),
+            { work: "moved" },
+          ),
+        ),
+      )
+      expect((yield* SessionNotes.waiting(database.db, caller)).map((row) => [row.note, row.continues])).toEqual([
+        [{ type: "handReplaced", work: "moved" }, false],
+        [{ ...replaced, isFilesLost: false }, true],
+      ])
     }),
   )
 

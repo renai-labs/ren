@@ -90,6 +90,8 @@ export interface Row<Id extends string> {
   readonly stopping: MachineState.StopReason | null
   readonly stopping_since: Date | null
   readonly keeps_work: boolean
+  readonly previous: Machine.Previous | null
+  readonly kept: ReadonlyArray<Machine.Previous>
   readonly lost_at: Date | null
   readonly failures: number
   readonly failure: string | null
@@ -147,6 +149,7 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   readonly workload: (row: R) => Workload.Info
   // oxlint-disable-next-line ren/no-comments -- The provider of the row's machine: the one that made it, or for a new machine the one its owner chose.
   readonly providerOf: (row: R) => Effect.Effect<MachineProvider.Provider>
+  readonly providerNamed: (id: string) => Effect.Effect<MachineProvider.Provider>
   readonly bootWithin: Duration.Duration
   readonly wakeWithin: Duration.Duration
   readonly find: (id: Id) => Effect.Effect<Option.Option<R>>
@@ -162,6 +165,15 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   readonly staysStopped?: (row: R) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Whether work waits for the machine after Ren lost it, such as a chat to continue. Then the next one starts at once.
   readonly isNeeded: (id: Id) => Effect.Effect<boolean>
+  // oxlint-disable-next-line ren/no-comments -- Whether a chat can have files on the machine. Then a planned replace keeps the old machine until the chats' unpushed work is on the new one.
+  readonly hasWork: (id: Id) => Effect.Effect<boolean>
+  // oxlint-disable-next-line ren/no-comments -- Starts the durable run that moves that work, once for each generation.
+  readonly moveWork: (row: R, previous: Machine.Previous) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Destroys a machine if nothing needs it. Only through this: a machine has files that exist nowhere else.
+  readonly remove: (
+    life: MachineProvider.Managed<Schema.Json, Schema.Json>,
+    machine: Workload.Info & { readonly binding: Schema.Json; readonly owner: Owned<Id> },
+  ) => Effect.Effect<unknown, MachineProvider.Failed>
   // oxlint-disable-next-line ren/no-comments -- Starts the durable run for the row's run epoch, which calls `run`.
   readonly start: (row: R) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Whether the run of the row's run epoch ended, so `start` begins nothing for it any more.
@@ -287,7 +299,8 @@ const stateOf = (row: Row<string>, kind: Machine.Kind): MachineState.State => ({
   generation: row.generation,
   attempt: row.attempt,
   isBound: Predicate.isNotNull(row.binding),
-  hasPrevious: false,
+  hasPrevious: Boolean(row.previous),
+  takesWorkBack: row.kept.some((machine) => machine.moving.length > 0),
   keepsWork: row.keeps_work,
   stopping: row.stopping,
   stoppingSince: millisOf(row.stopping_since),
@@ -301,7 +314,7 @@ const stateOf = (row: Row<string>, kind: Machine.Kind): MachineState.State => ({
 })
 
 // oxlint-disable-next-line ren/no-comments -- A new generation is a new machine: it is made by the provider that its owner has now, and has no old id.
-const valuesOf = (before: Row<string>, state: MachineState.State, kind: Machine.Kind) => ({
+const valuesOf = (before: Row<string>, state: MachineState.State, kind: Machine.Kind, provider: string) => ({
   phase: state.phase,
   phase_since: new Date(state.phaseSince),
   attempt: state.attempt,
@@ -317,6 +330,23 @@ const valuesOf = (before: Row<string>, state: MachineState.State, kind: Machine.
   retry_at: dateOf(state.retryAt),
   lost_at: dateOf(state.lostAt),
   ...(!state.isBound && { binding: null, url: null }),
+  ...(!state.hasPrevious && { previous: null }),
+  ...(state.hasPrevious &&
+    !before.previous &&
+    before.binding && {
+      previous: {
+        provider,
+        binding: before.binding,
+        generation: before.generation,
+        hasOldId: Boolean(before.old_id),
+        epoch: 0,
+        triedMs: 0,
+        beatAt: null,
+        moving: [],
+        held: [],
+        until: null,
+      },
+    }),
   ...(state.generation !== before.generation && { old_id: null, ...(kind === "brain" && { provider: null }) }),
 })
 
@@ -436,7 +466,22 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
             ? [each.binding]
             : [],
         )
-    yield* Effect.forEach(bindings, life.destroy, { discard: true })
+    yield* Effect.forEach(
+      bindings,
+      (binding) => definition.remove(life, { ...workload, generation, binding, owner: row }),
+      {
+        discard: true,
+      },
+    )
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- The daily cleanup destroys a machine that this one could not.
+  const dropPrevious = Effect.fnUntraced(function* (row: R) {
+    if (!row.previous) return
+    const provider = yield* definition.providerNamed(row.previous.provider)
+    if (provider.life._tag !== "Managed") return
+    const { generation, binding } = row.previous
+    yield* definition.remove(provider.life, { ...definition.workload(row), generation, binding, owner: row })
   })
 
   // oxlint-disable-next-line ren/no-comments -- The actions outside Postgres, after the commit. Each can run twice, and the daily cleanup does a destroy that got lost. The run itself does the steps that lead to the next phase, because the stored phase names them.
@@ -446,8 +491,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         return egress.retire({ ...definition.workload(row), generation: action.generation }).pipe(Effect.as([]))
       if (action._tag === "Report")
         return report(row, new Failed({ message: `${noun} ${row.id} failed: ${action.reason}` })).pipe(Effect.as([]))
-      if (action._tag !== "Destroy") return Effect.succeed([])
-      return destroy(row, action.generation).pipe(
+      if (action._tag === "MoveWork" && row.previous) return definition.moveWork(row, row.previous).pipe(Effect.as([]))
+      if (action._tag !== "Destroy" && action._tag !== "DropPrevious") return Effect.succeed([])
+      return (action._tag === "Destroy" ? destroy(row, action.generation) : dropPrevious(row)).pipe(
         Effect.as([]),
         Effect.catchCause((cause) =>
           Effect.logWarning(`Destroying the machine of ${noun.toLowerCase()} ${row.id} failed`, cause).pipe(
@@ -468,6 +514,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const before = yield* definition.change(
       owned,
       Effect.fnUntraced(function* (row) {
+        const provider = yield* definition.providerOf(row)
         const state = stateOf(row, definition.kind)
         const decision = decide(state, Math.max(at, state.phaseSince + 1))
         const next =
@@ -485,7 +532,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
           values: isStale
             ? {}
             : {
-                ...valuesOf(row, next.state, definition.kind),
+                ...valuesOf(row, next.state, definition.kind, provider.id),
                 run_epoch: decided.runEpoch,
                 ...options.values,
               },
@@ -507,7 +554,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   // oxlint-disable-next-line ren/no-comments -- Only this step raises the generation of a replace, and only once, because it leaves the phase.
   const leaveReplacing = (owned: Owned<Id>) =>
-    commit(owned, (state, at) => MachineState.enterReplacing(state, at, { movesWork: false }))
+    Effect.flatMap(definition.hasWork(owned.id), (movesWork) =>
+      commit(owned, (state, at) => MachineState.enterReplacing(state, at, { movesWork })),
+    )
 
   // oxlint-disable-next-line ren/no-comments -- Never leaves a machine in `replacing`: not one that was there before the event, and not one that the event brought there.
   const transition = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, options: CommitOptions<Id> = {}) {
@@ -794,7 +843,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
     // oxlint-disable-next-line ren/no-comments -- Ren gave up this generation during the create, so nothing else knows the machine that it made.
     if (!Option.exists(changed, (found) => found.state.generation === row.generation))
-      yield* provider.life.destroy(created.binding)
+      yield* definition.remove(provider.life, { ...definition.workload(row), binding: created.binding, owner: row })
   })
 
   // oxlint-disable-next-line ren/no-comments -- The machine works again. Its provider keeps it for the idle time before Ren calls it ready, so a machine that is already gone counts as a failed start, and one that paused resumes again. Without its answer, the machine keeps the time that it has.

@@ -148,6 +148,11 @@ export const wake = Effect.fnUntraced(function* (runDocker: Cli, containerId: st
   if (woken.exitCode !== 0) return yield* new MachineProvider.Failed({ message: woken.stderr })
 })
 
+export const stop = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
+  const stopped = yield* runDocker(["stop", containerId])
+  if (stopped.exitCode !== 0) return yield* new MachineProvider.Failed({ message: stopped.stderr })
+})
+
 export const destroy = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
   const removed = yield* runDocker(["rm", "--force", containerId])
   if (removed.exitCode !== 0 && !isMissing(removed.stderr))
@@ -212,6 +217,7 @@ export const provider = Effect.gen(function* () {
     canMount: false,
     hand: { root: config.root, hosts: [] },
     hasOwnCode: true,
+    rest: (binding) => stop(runDocker, binding.containerId),
     config: Machine,
     binding: Binding,
     ended: (binding, since) => ended(runDocker, binding.containerId, since),

@@ -57,6 +57,10 @@ export const machine = pgTable(
       >()
       .notNull()
       .default([]),
+    // oxlint-disable-next-line ren/no-comments -- The machine of the generation before, while the unpushed work of its chats moves to this one.
+    previous: jsonb().$type<Machine.Previous>(),
+    // oxlint-disable-next-line ren/no-comments -- Earlier machines that keep the work that could not move, each until its own date.
+    kept: jsonb().$type<ReadonlyArray<Machine.Previous>>().notNull().default([]),
     keep_alive_until: timestamp(),
     last_active_at: timestamp(),
     last_progress_at: timestamp(),

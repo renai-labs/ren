@@ -169,6 +169,16 @@ const subjectIn = Effect.fnUntraced(function* (organizationId: Auth.Organization
   return yield* Seed.subject(organizationId, yield* Seed.team(organizationId))
 })
 
+// oxlint-disable-next-line ren/no-comments -- These executors have no files, so the test ends the move of the work, as WorkMoves does.
+const afterReplace = <A, E, R>(access: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    expect(yield* Effect.flip(access)).toMatchObject({ _tag: "Hands.Starting" })
+    yield* sql`update session_hand set is_work_pending = false`
+    yield* sql`update machine set previous = null`
+    return yield* access
+  })
+
 const contended = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* sql<{ observed: boolean }>`select exists(select 1 from pg_stat_activity where datname = current_database()
@@ -1493,7 +1503,7 @@ describe("Hands", () => {
         yield* builds(template, { image: "image-2", label: "two" })
         const awake = yield* accessAll
         yield* sleeps
-        const woke = yield* accessAll
+        const woke = yield* afterReplace(accessAll)
         expect([awake, woke].map((each) => each.map((access) => access.generation))).toEqual([
           [1, 1],
           [2, 2],
@@ -1559,7 +1569,7 @@ describe("Hands", () => {
           )
           expect(yield* found).toHaveLength(2)
           yield* sleeps
-          yield* accessAll
+          yield* change.label === "other" ? afterReplace(accessAll) : accessAll
           expect(yield* found).toEqual(both(versionOf(change.image, change.label)))
         }
       }),
@@ -1588,7 +1598,7 @@ describe("Hands", () => {
         .update(Database.Schema.machine_template)
         .set({ config: { label: "other" } })
         .where(eq(Database.Schema.machine_template.id, template))
-      expect([...before, yield* wake, yield* wake]).toEqual([1, 1, 2, 2])
+      expect([...before, yield* afterReplace(wake), yield* wake]).toEqual([1, 1, 2, 2])
     }),
   )
 

@@ -26,7 +26,21 @@ export const Info = Schema.Union([
     reason: Schema.Literals(["machineLostTwice", "tooManyTries"]),
   }),
   Schema.Struct({ type: Schema.Literal("deviceIsBack"), name: Schema.String, ...Turn.fields }),
-  Schema.Struct({ type: Schema.Literal("handReplaced"), work: Schema.Literals(["moved", "lost"]) }),
+  Schema.Struct({
+    type: Schema.Literal("handReplaced"),
+    work: Schema.Literals(["moved", "lost", "kept"]).annotate({
+      description: "`kept`: it could not move, and the old device has it for 7 more days.",
+    }),
+    because: Schema.optionalKey(
+      Schema.Literals(["tooLarge", "noSpace", "sameName", "oldCode", "noAnswer", "repository", "failed"]),
+    ),
+    renamedFolder: Schema.optionalKey(Schema.String).annotate({
+      description: "Where the folder is that the chat had on the new device before its work arrived.",
+    }),
+    from: Schema.optionalKey(Schema.String).annotate({
+      description: "The device that the chat had left before, with files on it. Without it: the chat’s own device.",
+    }),
+  }),
   Schema.Struct({
     type: Schema.Literal("handChanged"),
     name: Schema.String,
@@ -73,6 +87,28 @@ const replacedText = (note: Extract<Info, { readonly type: "brainReplaced" }>) =
       : []),
     checkFirst,
   ].join(" ")
+
+const reasons = {
+  tooLarge: "it is more than 500 MB",
+  noSpace: "the new device has no space for it",
+  sameName: "two of its files have one name on the new device",
+  oldCode: "the old device has older code",
+  noAnswer: "a device did not answer in time",
+  repository: "a repository could not be downloaded",
+  failed: "it could not be copied",
+} as const
+
+const replacedHandText = (note: Extract<Info, { readonly type: "handReplaced" }>) => {
+  if (note.work === "lost") return "This chat has a new device. Files from the old one are gone."
+  if (note.work === "kept")
+    return `This chat has a new device. Your unpushed work did not move, because ${reasons[note.because ?? "failed"]}. The old device keeps it for 7 days, and a person can try again while this chat is idle.`
+  return [
+    "This chat has a new device. Your unpushed work moved with it. Ignored files, installed packages and running commands did not.",
+    ...(note.renamedFolder
+      ? [`The folder that this chat had there is now ${JSON.stringify(note.renamedFolder)}.`]
+      : []),
+  ].join(" ")
+}
 
 const namesInText = 30
 
@@ -121,11 +157,12 @@ export const describe = (note: Info): { readonly text: string; readonly descript
       text: `${note.name} is online again. A command that failed when it went offline may have run, completely or in part. ${checkFirst}`,
       description: `${note.name} is online again`,
     }
+  if (note.type === "handReplaced" && note.from) {
+    const text = `The files that this chat left on ${quoted(note.from)} are gone.`
+    return { text, description: text }
+  }
   if (note.type === "handReplaced") {
-    const text =
-      note.work === "moved"
-        ? "This chat has a new device. Your unpushed work moved with it. Ignored files, installed packages and running commands did not."
-        : "This chat has a new device. Files from the old one are gone."
+    const text = replacedHandText(note)
     return { text, description: text }
   }
   if (note.type === "handChanged")

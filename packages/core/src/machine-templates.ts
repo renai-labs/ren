@@ -25,6 +25,7 @@ import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { HandChoices } from "./hand-choices.js"
 import { MachineProvider } from "./machine-provider.js"
+import { MachineRemoval } from "./machine-removal.js"
 import { MachineRows } from "./machine-rows.js"
 import { Setting } from "./setting.js"
 import { Primitive } from "./primitive.js"
@@ -368,43 +369,39 @@ export const layer = Layer.effect(
       provider: MachineProvider.ID,
       machineTemplateId: MachineTemplate.ID,
     ) {
-      const bound = yield* database.db
-        .select({ id: machines.id, binding: machines.binding })
+      const found = yield* database.db
+        .select({ id: machines.id })
         .from(machines)
         .where(and(eq(machines.kind, "hand"), eq(machines.template_id, machineTemplateId), isNotNull(machines.binding)))
         .pipe(Effect.orDie)
-      yield* Option.match(Machines.hand(registry, provider), {
-        onNone: () => Effect.void,
-        onSome: ({ life }) =>
-          Effect.forEach(
-            bound.flatMap((machine) =>
-              Predicate.isNotNull(machine.binding) ? [{ id: machine.id, binding: machine.binding }] : [],
-            ),
-            (machine) =>
-              (life._tag === "Managed" ? life.destroy(machine.binding) : Effect.void).pipe(
-                // oxlint-disable-next-line ren/no-comments -- The clean-up can have deleted the row meanwhile, and a brain of another space can have a new one with its ID.
-                Effect.andThen(
-                  database.db
-                    .delete(machines)
-                    .where(
-                      and(
-                        eq(machines.id, machine.id),
-                        eq(machines.kind, "hand"),
-                        eq(machines.template_id, machineTemplateId),
-                      ),
-                    )
-                    .pipe(Effect.orDie),
-                ),
-                Effect.catch((error) =>
-                  Effect.logWarning(
-                    `Could not destroy machine ${machine.id} of machine template ${machineTemplateId}`,
-                    error,
-                  ),
+      const life = Option.getOrUndefined(Machines.hand(registry, provider))?.life
+      if (life?._tag !== "Managed") return
+      yield* Effect.forEach(
+        found,
+        (machine) =>
+          database
+            .transaction((transaction) => MachineRemoval.forget(transaction, machine.id))
+            .pipe(
+              Effect.orDie,
+              Effect.flatMap((row) =>
+                row?.binding
+                  ? MachineRemoval.destroy(database, life, {
+                      kind: "hand",
+                      id: MachineRows.workloadId(row),
+                      generation: row.generation,
+                      binding: row.binding,
+                    })
+                  : Effect.succeed(false),
+              ),
+              Effect.catch((error) =>
+                Effect.logWarning(
+                  `Could not destroy machine ${machine.id} of machine template ${machineTemplateId}`,
+                  error,
                 ),
               ),
-            { concurrency: 4, discard: true },
-          ),
-      })
+            ),
+        { concurrency: 4, discard: true },
+      )
     })
 
     return Service.of({
