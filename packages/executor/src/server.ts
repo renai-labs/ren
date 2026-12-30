@@ -93,6 +93,23 @@ export const withoutHttpSpans = Layer.succeed(HttpMiddleware.TracerDisabledWhen)
 const authorizationOf = (request: { readonly headers: Headers.Headers }) =>
   Option.getOrUndefined(Headers.get(request.headers, "authorization"))
 
+export const asCaller = <A, E, R>(
+  executor: Executor.Interface,
+  claims: HandToken.Accepted,
+  call: Effect.Effect<A, E, R>,
+) => {
+  // oxlint-disable-next-line ren/no-comments -- Only a server from before `iat` leaves it out: such a token is older than every refusal.
+  const caller = { brain: claims.brain, iat: claims.iat ?? 0 }
+  // oxlint-disable-next-line ren/no-comments -- The check is inside the running call: a refusal that comes after it stops the call, and one that came before it is seen here.
+  return executor.running(
+    caller,
+    Effect.gen(function* () {
+      if (!(yield* executor.accepts(claims))) return yield* unauthorized
+      return yield* Effect.provideService(call, HandApi.Caller, caller)
+    }),
+  )
+}
+
 const rpcAuthentication = Layer.effect(
   HandApi.Authentication,
   Effect.gen(function* () {
@@ -101,15 +118,7 @@ const rpcAuthentication = Layer.effect(
     return (next, request) =>
       Effect.flatMap(check.brain(authorizationOf(request)).pipe(Effect.mapError(() => unauthorized)), (claims) => {
         if (Option.isNone(claims)) return Effect.fail(unauthorized)
-        // oxlint-disable-next-line ren/no-comments -- Only a server from before `iat` leaves it out: such a token is older than every refusal.
-        const caller = { brain: claims.value.brain, iat: claims.value.iat ?? 0 }
-        // oxlint-disable-next-line ren/no-comments -- The check is inside the running call: a refusal that comes after it stops the call, and one that came before it is seen here.
-        return executor.running(
-          caller,
-          Effect.flatMap(executor.accepts(claims.value), (isAccepted) =>
-            isAccepted ? Effect.provideService(next, HandApi.Caller, caller) : Effect.fail(unauthorized),
-          ),
-        )
+        return asCaller(executor, claims.value, next)
       })
   }),
 )
@@ -130,54 +139,50 @@ const renAuthentication = Layer.effect(
   }),
 )
 
-const operations = HandApi.Rpcs.toLayer(
-  Effect.gen(function* () {
-    const executor = yield* Executor.Service
-    return HandApi.Rpcs.of({
-      "executor.hello": () => Effect.succeed(executor.hello),
-      "executor.refuseBrain": (input) => executor.refuse(input),
-      "executor.update": (input) => executor.update(input),
-      "process.spawn": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.spawn(caller, input)),
-      "process.output": (input) =>
-        Stream.unwrap(
-          Effect.flatMap(HandApi.Caller, (caller) =>
-            executor.output(caller.brain, input.id, input.cursor, input.window),
-          ),
-        ),
-      "process.write": (input) =>
-        Effect.flatMap(HandApi.Caller, (caller) =>
-          executor.writeStdin(caller.brain, input.id, { data: input.data, end: input.end }),
-        ),
-      "process.heartbeat": (input) =>
-        Effect.flatMap(HandApi.Caller, (caller) => executor.heartbeat(caller.brain, input.id)),
-      "process.kill": (input) =>
-        Effect.flatMap(HandApi.Caller, (caller) =>
-          executor.kill(caller.brain, input.id, input.signal, input.forceKillAfterMs),
-        ),
-      "files.read": (input) => executor.read(input.path, input.range),
-      "files.write": (input) => executor.write(input.path, input.bytes),
-      "files.stat": (input) => executor.stat(input.path),
-      "files.list": (input) => executor.list(input.path),
-      "files.remove": (input) => executor.remove(input.path),
-      "files.move": (input) => executor.move(input.from, input.to),
-      "files.copy": (input) => executor.copy(input.from, input.to),
-      "files.mkdir": (input) => executor.mkdir(input.path),
-      "files.unpack": (input) => executor.unpack(input),
-      "files.pack": (input) => executor.pack(input),
-      "drives.mount": (input) => executor.mount(input),
-      "drives.refresh": (input) => executor.refresh(input),
-      "drives.uploaded": (input) => executor.uploaded(input),
-      "setup.run": (input) => executor.setup(input.entries),
-    })
-  }),
-)
+export const operations = Effect.gen(function* () {
+  const executor = yield* Executor.Service
+  return HandApi.Rpcs.of({
+    "executor.hello": () => Effect.succeed(executor.hello),
+    "executor.refuseBrain": (input) => executor.refuse(input),
+    "executor.update": (input) => executor.update(input),
+    "process.spawn": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.spawn(caller, input)),
+    "process.output": (input) =>
+      Stream.unwrap(
+        Effect.flatMap(HandApi.Caller, (caller) => executor.output(caller.brain, input.id, input.cursor, input.window)),
+      ),
+    "process.write": (input) =>
+      Effect.flatMap(HandApi.Caller, (caller) =>
+        executor.writeStdin(caller.brain, input.id, { data: input.data, end: input.end }),
+      ),
+    "process.heartbeat": (input) =>
+      Effect.flatMap(HandApi.Caller, (caller) => executor.heartbeat(caller.brain, input.id)),
+    "process.kill": (input) =>
+      Effect.flatMap(HandApi.Caller, (caller) =>
+        executor.kill(caller.brain, input.id, input.signal, input.forceKillAfterMs),
+      ),
+    "files.read": (input) => executor.read(input.path, input.range),
+    "files.write": (input) => executor.write(input.path, input.bytes),
+    "files.stat": (input) => executor.stat(input.path),
+    "files.list": (input) => executor.list(input.path),
+    "files.remove": (input) => executor.remove(input.path),
+    "files.move": (input) => executor.move(input.from, input.to),
+    "files.copy": (input) => executor.copy(input.from, input.to),
+    "files.mkdir": (input) => executor.mkdir(input.path),
+    "files.unpack": (input) => executor.unpack(input),
+    "files.pack": (input) => executor.pack(input),
+    "drives.mount": (input) => executor.mount(input),
+    "drives.refresh": (input) => executor.refresh(input),
+    "drives.uploaded": (input) => executor.uploaded(input),
+    "setup.run": (input) => executor.setup(input.entries),
+  })
+})
 
 export const layer = RpcServer.layerHttp({
   group: HandApi.Rpcs,
   path: HandClient.path,
   protocol: "http",
 }).pipe(
-  Layer.provide(operations),
+  Layer.provide(HandApi.Rpcs.toLayer(operations)),
   Layer.provide([rpcAuthentication, renAuthentication]),
   Layer.provide(httpAuthentication),
   Layer.provide(traceParent),
