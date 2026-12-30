@@ -5,7 +5,7 @@ import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { mkdtemp, readdir, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -193,7 +193,7 @@ it.live("a person's own device gets no app setup, and no drive mount although it
       Effect.map(Executor.Service, (executor) =>
         Executor.Service.of({
           ...executor,
-          hello: { ...executor.hello, mount: true },
+          hello: Struct.assign(executor.hello, { mount: true }),
           mount: (input) => Effect.sync(() => void mounted.push(input.path)),
         }),
       ),
