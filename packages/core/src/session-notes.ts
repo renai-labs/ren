@@ -7,7 +7,7 @@ import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionNote } from "@ren/schema/session-note"
-import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { DateTime, Effect, Option, Schema } from "effect"
 import { OpenCodeStore } from "./session/opencode-store.js"
@@ -140,6 +140,42 @@ export const dropContinuing = (transaction: Database.Transaction, brainId: Brain
     .where(and(notes.continues, inArray(notes.session_id, ofBrain(transaction, brainId))))
     .returning({ sessionId: notes.session_id, senderId: notes.sender_id })
 
+// oxlint-disable-next-line ren/no-comments -- The brain that stopped names the chats whose turn it cut off. These continue, and a chat that finished its turn does not.
+export const continueOnly = Effect.fn("SessionNotes.continueOnly")(function* (
+  transaction: Database.Transaction,
+  brainId: Brain.ID,
+  sessionIds: ReadonlyArray<Session.ID>,
+) {
+  yield* transaction
+    .delete(notes)
+    .where(
+      and(
+        notes.continues,
+        inArray(notes.session_id, ofBrain(transaction, brainId)),
+        notInArray(notes.session_id, [...sessionIds]),
+      ),
+    )
+  const cutOff = yield* transaction
+    .select({ id: chats.id, createdBy: chats.created_by, losesFiles, turn })
+    .from(chats)
+    .innerJoin(brains, eq(brains.id, chats.brain_id))
+    .where(and(eq(chats.brain_id, brainId), isNull(chats.parent_id), inArray(chats.id, [...sessionIds])))
+  yield* write(
+    transaction,
+    cutOff.map((chat) => ({
+      sessionId: chat.id,
+      senderId: chat.createdBy,
+      continues: true,
+      note: {
+        type: "brainReplaced",
+        stoppedSubagents: [],
+        isFilesLost: chat.losesFiles,
+        ...(chat.turn && { turn: chat.turn }),
+      },
+    })),
+  )
+})
+
 // oxlint-disable-next-line ren/no-comments -- A chat whose note from the first loss still waits was cut off by both losses. Its new turn can be what stops the machine, so it must not start a third time.
 const stopTurns = Effect.fnUntraced(function* (transaction: Database.Transaction, brainId: Brain.ID) {
   const busy = yield* busyOf(transaction, brainId)
@@ -179,9 +215,14 @@ export const isContinuing = (brainId: AnyPgColumn): SQL =>
 
 const decode = Schema.decodeUnknownOption(SessionNote.Info)
 
-// oxlint-disable-next-line ren/no-comments -- Only for the generation that asks, and only once Ren stopped replacing it: the old brain would take a note that is for the next one. The generation is read with the notes, because the caller was checked before.
+// oxlint-disable-next-line ren/no-comments -- Only for the generation that asks, and only while Ren neither stops nor replaces it: the old brain would take a note that is for the next one. The generation is read with the notes, because the caller was checked before.
 const forCaller = (caller: Pick<CallingBrain["Service"], "brainId" | "generation">) =>
-  and(eq(brains.id, caller.brainId), eq(machines.generation, caller.generation), ne(machines.phase, "replacing"))
+  and(
+    eq(brains.id, caller.brainId),
+    eq(machines.generation, caller.generation),
+    ne(machines.phase, "replacing"),
+    isNull(machines.stopping),
+  )
 
 export const waiting = Effect.fn("SessionNotes.waiting")(function* (
   db: Database.Interface["db"],

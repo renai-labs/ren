@@ -172,6 +172,24 @@ export const enterReplacing = (state: State, at: number, options: { readonly mov
   }
 }
 
+// oxlint-disable-next-line ren/no-comments -- Nothing uses the machine: its generation ends, and the next work makes a new one. A stop that runs, or a newer generation, wins.
+export const release = (state: State, event: { readonly generation: number; readonly at: number }): Next =>
+  state.stopping || state.generation !== event.generation || state.phase === "stopped"
+    ? unchanged(state)
+    : {
+        state: enterPhase(state, "creating", event.at, {
+          ...healthy,
+          generation: state.generation + 1,
+          isBound: false,
+          keepsWork: false,
+          keepAliveUntil: null,
+        }),
+        actions: [
+          { _tag: "RetireLogin", generation: state.generation },
+          { _tag: "Destroy", generation: state.generation },
+        ],
+      }
+
 const rank: Readonly<Record<StopReason, number>> = { replace: 0, move: 1, shutdown: 2 }
 
 const askToStop = (state: State, reason: StopReason, at: number): Next => ({
@@ -241,7 +259,7 @@ const startFailed = (state: State, at: number, reason: string): Next => {
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- The machine sleeps with its files, and only its provider failed. Ren keeps it and tries again.
+// oxlint-disable-next-line ren/no-comments -- Only the provider failed, and the machine still has its files. Ren keeps it and tries again. A machine that woke and does not answer is replaced.
 const resumeFailed = (state: State, at: number, reason: string): Next =>
   state.failures + 1 < limitsMs.tries
     ? {
@@ -307,7 +325,15 @@ const starting = (state: State, event: Event): Next => {
 }
 
 const afterFailure = (state: State, event: Event): Next =>
-  retry(state, event) ? startAgain(state, event.at, { failures: 0, failure: null, retryAt: null }) : unchanged(state)
+  retry(state, event)
+    ? startAgain(state, event.at, {
+        failures: 0,
+        failure: null,
+        retryAt: null,
+        // oxlint-disable-next-line ren/no-comments -- After a person's retry the waits start from the shortest again.
+        ...(event._tag === "RetryAsked" && { retries: 0 }),
+      })
+    : unchanged(state)
 
 const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
   creating: starting,
@@ -341,6 +367,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
       return state.kind === "brain" ? askToStop(state, "replace", at) : replacing(state, at, { keepsWork: true })
     }
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
+    if (event._tag === "NoAnswer") return replacing(state, at)
     return lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   waking: (state, event) => {
