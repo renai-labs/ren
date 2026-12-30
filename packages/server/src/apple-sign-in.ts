@@ -207,7 +207,6 @@ export const make = Effect.fnUntraced(function* (db: AuthDatabase.Interface["db"
                   .set({ accessToken: null, refreshToken: null, idToken: null })
                   .where(and(eq(account.id, linked.id), lt(account.updatedAt, until)))
                 await tx.delete(session).where(and(eq(session.userId, linked.userId), lt(session.createdAt, until)))
-                // oxlint-disable-next-line ren/no-comments -- A refreshed token is a new row; authTime keeps the sign-in it came from.
                 await tx
                   .delete(refreshToken)
                   .where(and(eq(refreshToken.userId, linked.userId), lt(refreshToken.authTime, until)))

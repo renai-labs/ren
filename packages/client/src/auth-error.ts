@@ -50,7 +50,6 @@ export function describe(error: {
   return { code: "UNKNOWN", message: detail ?? unavailable }
 }
 
-// oxlint-disable-next-line ren/no-comments -- A provider sign-in that fails returns with its code in the URL. Only a known code gets its own message: anyone can write a link with other text in it.
 export const describeRedirect = (code: string) => {
   const known = code.toUpperCase()
   return isKnown(known) ? messages[known] : "Couldn’t sign in. Try again or use another sign-in method."
