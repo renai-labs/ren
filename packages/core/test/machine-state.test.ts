@@ -134,6 +134,11 @@ test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first,
         const once = MachineState.next(state, event)
         const twice = MachineState.next(once.state, event)
         if (!Bun.deepEquals(once.state, twice.state)) throw new Error(JSON.stringify({ state, event, once, twice }))
+        // oxlint-disable-next-line ren/no-comments -- An error of the provider says nothing about a machine that Ren has: its files must survive it.
+        if (event._tag === "Failed" && ["resuming", "updating"].includes(state.phase) && !state.stopping)
+          expect(once.state).toMatchObject({ generation: state.generation, isBound: state.isBound })
+        if (event._tag === "Failed" && ["resuming", "updating"].includes(state.phase) && !state.stopping)
+          expect(once.state.phase).not.toBe("replacing")
         add(state, once, event.at)
       }
       if (state.phase === "replacing") {
@@ -298,6 +303,15 @@ test("a provider that fails while a machine wakes keeps the machine, and a later
   expect(again.actions).toEqual([{ _tag: "Resume" }])
   const gone = MachineState.next(asleep, { _tag: "Gone", generation: 1, attempt: asleep.attempt, at: 1 })
   expect(gone.state).toMatchObject({ phase: "replacing" })
+})
+
+test("a provider that fails during an update keeps the brain, and only a silent brain is replaced", () => {
+  const updating = { ...initial, phase: "updating", isBound: true, failures: 2 } as const
+  const event = { generation: 1, attempt: updating.attempt, at: 5, reason: "429" } as const
+  const failed = MachineState.next(updating, { _tag: "Failed", ...event })
+  expect(failed.state).toMatchObject({ phase: "failed", generation: 1, isBound: true, retryAt: 600_005 })
+  expect(failed.actions).toEqual([{ _tag: "Report", reason: "429" }, { _tag: "TellChats" }])
+  expect(MachineState.next(updating, { _tag: "NoAnswer", ...event }).state.phase).toBe("replacing")
 })
 
 test("a second loss within thirty minutes fails the turn instead of continuing it again", () => {
