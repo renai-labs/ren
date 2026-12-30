@@ -3367,28 +3367,28 @@ export type DeviceGetOutput = DeviceInfo
 export type DeviceUpdateInput = {
   readonly id: { readonly id: string }["id"]
   readonly name?: {
-    readonly name?: string | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly keepsCheckpoints?: boolean | undefined
-    readonly letsAgentsMove?: boolean | undefined
+    readonly name?: string | null
+    readonly spaceIds?: ReadonlyArray<string> | null
+    readonly keepsCheckpoints?: boolean | null
+    readonly letsAgentsMove?: boolean | null
   }["name"]
   readonly spaceIds?: {
-    readonly name?: string | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly keepsCheckpoints?: boolean | undefined
-    readonly letsAgentsMove?: boolean | undefined
+    readonly name?: string | null
+    readonly spaceIds?: ReadonlyArray<string> | null
+    readonly keepsCheckpoints?: boolean | null
+    readonly letsAgentsMove?: boolean | null
   }["spaceIds"]
   readonly keepsCheckpoints?: {
-    readonly name?: string | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly keepsCheckpoints?: boolean | undefined
-    readonly letsAgentsMove?: boolean | undefined
+    readonly name?: string | null
+    readonly spaceIds?: ReadonlyArray<string> | null
+    readonly keepsCheckpoints?: boolean | null
+    readonly letsAgentsMove?: boolean | null
   }["keepsCheckpoints"]
   readonly letsAgentsMove?: {
-    readonly name?: string | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly keepsCheckpoints?: boolean | undefined
-    readonly letsAgentsMove?: boolean | undefined
+    readonly name?: string | null
+    readonly spaceIds?: ReadonlyArray<string> | null
+    readonly keepsCheckpoints?: boolean | null
+    readonly letsAgentsMove?: boolean | null
   }["letsAgentsMove"]
 }
 
@@ -3404,7 +3404,8 @@ export type DevicePairingFindOutput = DevicePairingRequest
 
 export type DevicePairingApproveInput = {
   readonly id: { readonly id: string }["id"]
-  readonly isOwnComputer: { readonly isOwnComputer: true }["isOwnComputer"]
+  readonly isOwnComputer: { readonly isOwnComputer: true; readonly organizationId: string }["isOwnComputer"]
+  readonly organizationId: { readonly isOwnComputer: true; readonly organizationId: string }["organizationId"]
 }
 
 export type DevicePairingApproveOutput = DeviceInfo

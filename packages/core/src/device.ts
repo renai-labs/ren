@@ -4,7 +4,7 @@ import { Database } from "@ren/db/database"
 import { Device } from "@ren/schema/device"
 import type { Space } from "@ren/schema/space"
 import { and, asc, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm"
-import { Context, Effect, Layer, Option } from "effect"
+import { Config, Context, Effect, Layer, Option } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { Deployment } from "./deployment.js"
@@ -15,6 +15,13 @@ import { OAuthToken } from "./oauth-token.js"
 import { Primitive } from "./primitive.js"
 
 export interface Interface extends Primitive.Interface<typeof Device.definition> {
+  // oxlint-disable-next-line ren/no-comments -- Only the page shows what a space can do on the computer, so only a person there adds one.
+  readonly update: (
+    actor: Actor.Info,
+    id: Device.ID,
+    input: Device.UpdateInput,
+    options?: { readonly canAddSpaces: boolean },
+  ) => Effect.Effect<Device.Info, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid>
   readonly authenticate: (token: string) => Effect.Effect<Option.Option<Device.ID>>
   // oxlint-disable-next-line ren/no-comments -- The person at the computer says no to the connection: the same as a removal by the owner.
   readonly leave: (id: Device.ID) => Effect.Effect<void>
@@ -36,6 +43,7 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const access = yield* Access.Service
     const relay = yield* Deployment.deviceRelay
+    const app = (yield* Config.String("APP_URL").pipe(Effect.orDie)).replace(/\/$/u, "")
 
     const visibleTo = (actor: Actor.Info) =>
       DeviceQueries.inOrganization(
@@ -131,12 +139,30 @@ export const layer = Layer.effect(
         if (!row) return yield* notFound
         return DeviceQueries.toInfo(row)
       }),
-      update: Effect.fn("Device.update")(function* (actor: Actor.Info, id: Device.ID, input: Device.UpdateInput) {
+      update: Effect.fn("Device.update")(function* (
+        actor: Actor.Info,
+        id: Device.ID,
+        input: Device.UpdateInput,
+        options?: { readonly canAddSpaces: boolean },
+      ) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const current = (yield* lock(transaction, actor, id, actions.update)).device
             if (current.removed_at) return yield* notFound
-            if (input.spaceIds) yield* share(transaction, actor, id, input.spaceIds)
+            if (input.spaceIds) {
+              if (!options?.canAddSpaces) {
+                const allowed = new Set(
+                  (yield* transaction.select({ id: shared.space_id }).from(shared).where(eq(shared.device_id, id))).map(
+                    (row) => row.id,
+                  ),
+                )
+                if (input.spaceIds.some((spaceId) => !allowed.has(spaceId)))
+                  return yield* new Primitive.Forbidden({
+                    message: `Only a person in the browser can let a space use a device. Open ${app}/settings/machines/${id}`,
+                  })
+              }
+              yield* share(transaction, actor, id, input.spaceIds)
+            }
             yield* transaction
               .update(device)
               .set({
@@ -162,6 +188,14 @@ export const layer = Layer.effect(
         const rows = yield* database.db
           .select({ id: device.id })
           .from(device)
+          // oxlint-disable-next-line ren/no-comments -- A server from before devices removes a person from the organization without their devices.
+          .innerJoin(
+            Database.Schema.member,
+            and(
+              eq(Database.Schema.member.userId, device.owner_user_id),
+              eq(Database.Schema.member.organizationId, device.organization_id),
+            ),
+          )
           .where(and(eq(device.token_hash, OAuthToken.sha256(token, "hex")), isNull(device.removed_at)))
           .pipe(Effect.orDie)
         return Option.map(Option.fromNullishOr(rows.at(0)), (row) => row.id)

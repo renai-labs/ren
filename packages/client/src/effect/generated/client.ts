@@ -467,11 +467,12 @@ type DevicePairingApproveRequest = Parameters<RawClient["devicePairing"]["device
 type DevicePairingApproveInput = {
   readonly id: DevicePairingApproveRequest["params"]["id"]
   readonly isOwnComputer: DevicePairingApproveRequest["payload"]["isOwnComputer"]
+  readonly organizationId: DevicePairingApproveRequest["payload"]["organizationId"]
 }
 const EndpointDevicePairingApprove = (raw: RawClient["devicePairing"]) => (input: DevicePairingApproveInput) =>
   raw["devicePairing.approve"]({
     params: { id: input["id"] },
-    payload: { isOwnComputer: input["isOwnComputer"] },
+    payload: { isOwnComputer: input["isOwnComputer"], organizationId: input["organizationId"] },
   }).pipe(Effect.mapError(mapClientError))
 
 type DevicePairingDenyRequest = Parameters<RawClient["devicePairing"]["devicePairing.deny"]>[0]

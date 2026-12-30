@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { call, makeApp, sessionCookie, signUp } from "./lib/app.js"
-import { accessToken, makeMcpApp } from "./lib/mcp.js"
+import { call, makeApp, origin, sessionCookie, signUp } from "./lib/app.js"
+import { accessToken, makeMcpApp, organizationOf } from "./lib/mcp.js"
 
 const logs: Array<string> = []
 
@@ -24,7 +24,13 @@ const start = async (address: string) =>
 
 const leave = (token: string) => app.handler(json("/device/leave", {}, { authorization: `Bearer ${token}` }))
 
-const isOwnComputer = { isOwnComputer: true }
+const tick = async (cookie: string) => ({
+  isOwnComputer: true,
+  organizationId: await organizationOf(app, cookie),
+})
+
+const inBrowser = (cookie: string, path: string, body: unknown = {}) =>
+  app.handler(json(path, body, { cookie, origin }))
 
 describe("device pairing", () => {
   test("a person sees which computer asks and from where, and connects it only with the tick", async () => {
@@ -34,12 +40,13 @@ describe("device pairing", () => {
     expect(await found.json()).toMatchObject({ ...laptop, id: pairing.id, address: "203.0.113.20" })
 
     const approve = `/device-pairings/${pairing.id}/approve`
-    expect((await call(app, ada, "POST", approve, {})).status).toBe(400)
-    expect((await call(app, ada, "POST", approve, { isOwnComputer: false })).status).toBe(400)
+    const ticked = await tick(ada)
+    expect((await inBrowser(ada, approve, { ...ticked, isOwnComputer: undefined })).status).toBe(400)
+    expect((await inBrowser(ada, approve, { ...ticked, isOwnComputer: false })).status).toBe(400)
     const claim = () => app.handler(json(`/device-pairings/${pairing.id}/claim`, { secret: pairing.secret }))
     expect(await (await claim()).json()).toEqual({ status: "waiting" })
 
-    expect((await call(app, ada, "POST", approve, isOwnComputer)).status).toBe(200)
+    expect((await inBrowser(ada, approve, ticked)).status).toBe(200)
     const claimed = await (await claim()).json()
     expect(claimed).toMatchObject({ status: "approved", deviceName: laptop.name, approvedBy: "Ada (ada@device.dev)" })
     expect((await (await call(app, ada, "GET", "/devices")).json()).items).toHaveLength(1)
@@ -54,20 +61,85 @@ describe("device pairing", () => {
     const pairing = await start("203.0.113.21")
     const approve = `/device-pairings/${pairing.id}/approve`
     expect((await app.handler(json("/device-pairings/find", { code: pairing.code }))).status).toBe(401)
-    expect((await app.handler(json(approve, isOwnComputer))).status).toBe(401)
+    const ticked = await tick(grace.cookie)
+    expect((await app.handler(json(approve, ticked))).status).toBe(401)
     const authorization = `Bearer ${grace.token}`
     expect((await app.handler(new Request("http://localhost:4000/me", { headers: { authorization } }))).status).toBe(
       200,
     )
-    expect((await app.handler(json(approve, isOwnComputer, { authorization }))).status).toBe(403)
-    expect((await call(app, grace.cookie, "POST", approve, isOwnComputer)).status).toBe(200)
+    expect((await app.handler(json(approve, ticked, { authorization, origin }))).status).toBe(403)
+    expect((await inBrowser(grace.cookie, approve, ticked)).status).toBe(200)
+  })
+
+  test("a page of another origin cannot approve or deny with the person's cookie, also without a preflight", async () => {
+    const owner = sessionCookie(await signUp(app, "mary@device.dev", "Mary"))
+    const pairing = await start("203.0.113.24")
+    const ticked = await tick(owner)
+    const send = (action: string, headers: Record<string, string>) =>
+      app.handler(
+        new Request(`http://localhost:4000/device-pairings/${pairing.id}/${action}`, {
+          method: "POST",
+          headers: { cookie: owner, ...headers },
+          body: new TextEncoder().encode(JSON.stringify(ticked)),
+        }),
+      )
+    const foreign = ["http://localhost:9999", "https://sibling.example", "null"].map((each) => ({ origin: each }))
+    for (const headers of [...foreign, {}]) {
+      expect((await send("approve", headers)).status).toBe(403)
+      expect((await send("deny", headers)).status).toBe(403)
+    }
+    const claim = json(`/device-pairings/${pairing.id}/claim`, { secret: pairing.secret })
+    expect(await (await app.handler(claim)).json()).toEqual({ status: "waiting" })
+    expect((await send("approve", { origin, "content-type": "application/json" })).status).toBe(200)
+  })
+
+  test("an approval is for the organization that the page showed", async () => {
+    const owner = sessionCookie(await signUp(app, "joan@device.dev", "Joan"))
+    const other = await organizationOf(app, sessionCookie(await signUp(app, "other@device.dev", "Other")))
+    const pairing = await start("203.0.113.25")
+    const approve = `/device-pairings/${pairing.id}/approve`
+    const ticked = await tick(owner)
+    expect((await inBrowser(owner, approve, { ...ticked, organizationId: other })).status).toBe(409)
+    expect((await inBrowser(owner, approve, ticked)).status).toBe(200)
+  })
+
+  test("an access token takes a space away from a device but cannot add one", async () => {
+    const owner = await accessToken(app, "dorothy@device.dev")
+    const pairing = await start("203.0.113.26")
+    const approved = await inBrowser(owner.cookie, `/device-pairings/${pairing.id}/approve`, await tick(owner.cookie))
+    const device = await approved.json()
+    const team = await (await call(app, owner.cookie, "POST", "/spaces", { name: "Team" })).json()
+    const update = (headers: Record<string, string>, spaceIds: ReadonlyArray<string>) =>
+      app.handler(
+        new Request(`http://localhost:4000/devices/${device.id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify({ spaceIds }),
+        }),
+      )
+    const authorization = `Bearer ${owner.token}`
+    const shared = [...device.spaceIds, team.id]
+    const refused = await update({ authorization }, shared)
+    expect(refused.status).toBe(403)
+    expect((await refused.json()).message).toContain(`/settings/machines/${device.id}`)
+    expect((await update({ cookie: owner.cookie, origin: "http://localhost:9999" }, shared)).status).toBe(403)
+    expect((await update({ cookie: owner.cookie, origin }, shared)).status).toBe(200)
+    const removed = await update({ authorization }, [team.id])
+    expect((await removed.json()).spaceIds).toEqual([team.id])
+  })
+
+  test("a computer cannot ask with a name that hides or imitates text", async () => {
+    for (const name of ["Ada\u202Eevil", "Ada\nApproved", "x".repeat(65)]) {
+      const asked = json("/device-pairings", { ...laptop, name }, { "x-forwarded-for": "203.0.113.27" })
+      expect((await app.handler(asked)).status).toBe(400)
+    }
   })
 
   test("no log has a code, a secret or a device token", async () => {
     const owner = sessionCookie(await signUp(app, "katherine@device.dev", "Katherine"))
     const pairing = await start("203.0.113.22")
     await call(app, owner, "POST", "/device-pairings/find", { code: pairing.code })
-    await call(app, owner, "POST", `/device-pairings/${pairing.id}/approve`, isOwnComputer)
+    await inBrowser(owner, `/device-pairings/${pairing.id}/approve`, await tick(owner))
     const claimed = await (
       await app.handler(json(`/device-pairings/${pairing.id}/claim`, { secret: pairing.secret }))
     ).json()

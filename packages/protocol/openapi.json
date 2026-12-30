@@ -3219,7 +3219,7 @@
             }
           }
         },
-        "description": "End a pairing that waits. Its terminal stops.",
+        "description": "End a pairing that waits. Its terminal stops. Needs a session in the browser.",
         "summary": "Deny a device pairing"
       }
     },
@@ -20606,6 +20606,11 @@
         "type": "string",
         "pattern": "^org_"
       },
+      "Auth.OrganizationID_1": {
+        "type": "string",
+        "pattern": "^org_",
+        "description": "The organization that the page showed. Ren refuses the call when another one is active now."
+      },
       "Auth.SignInProvider": {
         "type": "string",
         "enum": ["google", "apple", "github", "slack"]
@@ -22707,9 +22712,12 @@
             "type": "boolean",
             "enum": [true],
             "description": "The tick “This code is on a computer that I am setting up right now”. Ren refuses the call without it."
+          },
+          "organizationId": {
+            "$ref": "#/components/schemas/Auth.OrganizationID_1"
           }
         },
-        "required": ["isOwnComputer"],
+        "required": ["isOwnComputer", "organizationId"],
         "additionalProperties": false
       },
       "Device.Arch": {
@@ -22909,6 +22917,12 @@
         ],
         "additionalProperties": false
       },
+      "Device.Name": {
+        "type": "string",
+        "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+        "minLength": 1,
+        "maxLength": 64
+      },
       "Device.Os": {
         "type": "string",
         "enum": ["macos", "linux"]
@@ -23013,10 +23027,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-            "minLength": 1,
-            "maxLength": 256
+            "$ref": "#/components/schemas/Device.Name"
           },
           "os": {
             "$ref": "#/components/schemas/Device.Os"
@@ -23034,10 +23045,7 @@
           "name": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-                "minLength": 1,
-                "maxLength": 256
+                "$ref": "#/components/schemas/Device.Name"
               },
               {
                 "type": "null"
@@ -23056,7 +23064,7 @@
                 "type": "null"
               }
             ],
-            "description": "All spaces that can use it. It replaces the list."
+            "description": "All spaces that can use it. It replaces the list. Only a person in the browser, who sees the warning, can add a space."
           },
           "keepsCheckpoints": {
             "anyOf": [

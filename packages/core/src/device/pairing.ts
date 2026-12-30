@@ -1,9 +1,10 @@
 export * as DevicePairing from "./pairing.js"
 
 import { Database } from "@ren/db/database"
+import type { Auth } from "@ren/schema/auth"
 import { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
-import { and, count, eq, gt, isNull, sql } from "drizzle-orm"
+import { and, eq, gt, isNull } from "drizzle-orm"
 import { Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { RateLimiter } from "effect/persistence"
 import { Access } from "../access.js"
@@ -33,6 +34,7 @@ export interface Interface {
   readonly approve: (
     actor: Actor.Info,
     id: Device.PairingID,
+    organizationId: Auth.OrganizationID,
   ) => Effect.Effect<Device.Info, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict>
   readonly deny: (id: Device.PairingID) => Effect.Effect<void, Primitive.NotFound>
 }
@@ -103,21 +105,8 @@ export const layer = Layer.effect(
           return yield* new Primitive.NotFound({ message: "This Ren does not connect devices." })
         const now = yield* Clock.currentTimeMillis
         const expiresAt = later(now, lifetime)
-        const recent = yield* database.db
-          .select({ total: count() })
-          .from(pairing)
-          .where(
-            and(
-              gt(pairing.expires_at, later(now, Duration.subtract(lifetime, window))),
-              sql`${pairing.address} is not distinct from ${Option.getOrNull(address)}`,
-            ),
-          )
-          .pipe(Effect.orDie)
-        if ((recent.at(0)?.total ?? 0) >= triesPerWindow)
-          return yield* new Limited({
-            message: "Too many new codes from this network. Wait a minute, then try again.",
-            retryAfterMs: Duration.toMillis(window),
-          })
+        // oxlint-disable-next-line ren/no-comments -- Without an address there is no one to count for: one limit for all of them would let a stranger stop everybody.
+        if (Option.isSome(address)) yield* countTry(`start:${address.value}`)
         const secret = random()
         // oxlint-disable-next-line ren/no-comments -- Two computers never wait with one code: a code that another one waits with is drawn again.
         const inserted = yield* Effect.suspend(() =>
@@ -201,9 +190,13 @@ export const layer = Layer.effect(
         if (!row) return yield* invalid
         return toRequest(row)
       }),
-      approve: Effect.fn("DevicePairing.approve")(function* (actor, id) {
+      approve: Effect.fn("DevicePairing.approve")(function* (actor, id, organizationId) {
         if (!access.isAllowed({ actor, action: DevicePolicy.actions.connect, resource: DevicePolicy.resource(actor) }))
           return yield* new Primitive.Forbidden({ message: "Only a person can connect a device." })
+        if (organizationId !== actor.organizationId)
+          return yield* new Primitive.Conflict({
+            message: "You are in another organization now. Reload the page, then check it again.",
+          })
         const now = yield* Clock.currentTimeMillis
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {

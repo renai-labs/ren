@@ -50,6 +50,18 @@ resource "aws_cloudfront_function" "app" {
   code    = file("${path.module}/app-function.js")
 }
 
+# A page of another site must not lay itself over the app, such as over the approval of a device.
+resource "aws_cloudfront_response_headers_policy" "app" {
+  name = "${var.name}-app"
+
+  security_headers_config {
+    content_security_policy {
+      content_security_policy = "frame-ancestors 'self'"
+      override                = true
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "app" {
   enabled         = true
   is_ipv6_enabled = true
@@ -71,7 +83,8 @@ resource "aws_cloudfront_distribution" "app" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
     # Managed-CachingOptimized. The deploy sets no-cache on index.html and a year on hashed assets.
-    cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+    cache_policy_id            = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.app.id
 
     function_association {
       event_type   = "viewer-request"

@@ -26,11 +26,12 @@ const expired = new Output.Failure({
 })
 
 const nameOf = (os: Device.Os) =>
-  os === "macos"
+  (os === "macos"
     ? Effect.promise(() => Bun.$`scutil --get ComputerName`.nothrow().quiet().text()).pipe(
         Effect.map((name) => printable(name).trim() || hostname()),
       )
     : Effect.sync(hostname)
+  ).pipe(Effect.map((name) => name.slice(0, Device.maximumNameLength).trim()))
 
 const leave = Effect.fn("DeviceConnect.leave")(function* (stored: DeviceProcess.StoredDevice) {
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
