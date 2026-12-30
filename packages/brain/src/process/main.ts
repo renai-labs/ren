@@ -10,6 +10,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Layer,
   ManagedRuntime,
   Metric,
@@ -106,6 +107,7 @@ const info = Layer.succeed(
   Brain.Info,
   Brain.Info.of({
     nextAlarm: Effect.succeedNone,
+    keepsHarnessOpen: true,
     brainId,
     generation: vars.REN_BRAIN_GENERATION,
     version: vars.REN_BRAIN_VERSION ?? manifest.version,
@@ -149,8 +151,8 @@ const gate = { open: false }
 
 const runtime = ManagedRuntime.make(
   Layer.mergeAll(BrainRoutes.layer, Chat.layer).pipe(
-    Layer.provideMerge(Reconcile.layer),
     Layer.provideMerge(Restore.layer),
+    Layer.provideMerge(Reconcile.layer),
     Layer.provideMerge(
       CodeUpdate.layerProcess({
         home,
@@ -186,10 +188,12 @@ const boot = Effect.gen(function* () {
   const harness = yield* Harness.Service
   const scheduler = yield* Scheduler.Service
   const fence = yield* Fence.Service
-  const scope = yield* Scope.make()
+  const activity = yield* Brain.Activity
+  const scope = activity.boot
   const opened = yield* harness.get.pipe(Scope.provide(scope))
   const health = yield* MachineHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
-  yield* scheduler.job("health", health.pipe(Effect.as(Duration.millis(vars.PULL_INTERVAL_MS))))
+  if (!vars.REN_HAND_PLACEMENT)
+    yield* scheduler.job("health", health.pipe(Effect.as(Duration.millis(vars.PULL_INTERVAL_MS))))
   yield* Jobs.start.pipe(Scope.provide(scope))
   gate.open = true
   yield* Effect.logInfo(`Brain ${brainId} generation ${vars.REN_BRAIN_GENERATION} is ready on port ${port}`)
@@ -238,13 +242,25 @@ const handle = (request: Request): Promise<Response> => {
 
 const server = Bun.serve({ port, hostname: "0.0.0.0", idleTimeout: 0, fetch: handle })
 
-process.on("SIGTERM", () => {
+process.once("SIGTERM", () => {
   gate.open = false
   void runtime
     .runPromise(
       Effect.gen(function* () {
         const sync = yield* Sync.Service
-        const drained = yield* sync.flush.pipe(
+        const drained = yield* Effect.gen(function* () {
+          const fence = yield* Fence.Service
+          const activity = yield* Brain.Activity
+          const harness = yield* Harness.Service
+          const stopJobs = yield* ProcessScheduler.Stop
+          yield* fence.close("The brain is restarting. Send the message again in a moment.")
+          yield* stopJobs
+          yield* Scope.close(activity.boot, Exit.void)
+          if (server.pendingRequests > 0) return false
+          yield* harness.close
+          if ((yield* harness.state).isOpen) return false
+          return yield* sync.flush
+        }).pipe(
           Effect.timeout("8 seconds"),
           Effect.orElseSucceed(() => false),
         )

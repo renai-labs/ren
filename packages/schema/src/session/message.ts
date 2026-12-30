@@ -186,6 +186,10 @@ export const SyntheticMetadata = Schema.Struct({
   state: Schema.optionalKey(Schema.String),
   exit: Schema.optionalKey(Schema.Number),
   timeout: Schema.optionalKey(Schema.Boolean),
+  note: Schema.optionalKey(Schema.Json).annotate({
+    description:
+      "A SessionNote.Info when `source` is `ren.note`. Read it with a decode that can fail: then show the message’s `description`.",
+  }),
 }).annotate({ identifier: "SessionMessage.SyntheticMetadata" })
 
 export interface Synthetic extends Schema.Schema.Type<typeof Synthetic> {}

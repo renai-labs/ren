@@ -184,8 +184,11 @@ export interface Instance {
     model: Option.Option<Session.Model>,
   ) => Effect.Effect<void, BrainRejectedError | SessionNotStartedError | SyncUnavailableError>
   readonly sessions: Effect.Effect<ReadonlyArray<SessionState>>
+  readonly needsRecovery: boolean
   // oxlint-disable-next-line ren/no-comments -- Starts the turns that were cut off again, each at most 10 times. It does not wait for them.
   readonly continueTurns: Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- One element for each change of a chat that the harness stored.
+  readonly changes: Stream.Stream<unknown>
   readonly onTurn: (hooks: {
     readonly started: (sessionId: string) => Effect.Effect<void>
     readonly ended: (sessionId: string) => Effect.Effect<void>

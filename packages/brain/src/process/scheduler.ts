@@ -1,14 +1,15 @@
 export * as ProcessScheduler from "./scheduler.js"
 
-import { Effect, Layer, Queue } from "effect"
+import { Context, Effect, Exit, Layer, Queue, Scope } from "effect"
 import { Scheduler } from "../scheduler.js"
 
-export const layer = Layer.effect(
-  Scheduler.Service,
+export class Stop extends Context.Service<Stop, Effect.Effect<void>>()("@ren/brain/ProcessScheduler/Stop") {}
+
+export const layer = Layer.effectContext(
   Effect.gen(function* () {
-    const scope = yield* Effect.scope
+    const scope = yield* Scope.fork(yield* Effect.scope)
     const triggers = new Map<Scheduler.Job, Queue.Queue<void>>()
-    return Scheduler.Service.of({
+    const scheduler = Scheduler.Service.of({
       job: Effect.fnUntraced(function* (name, run) {
         const triggered = yield* Queue.sliding<void>(1)
         triggers.set(name, triggered)
@@ -28,5 +29,6 @@ export const layer = Layer.effect(
         return triggered ? Effect.asVoid(Queue.offer(triggered, undefined)) : Effect.void
       },
     })
+    return Context.make(Scheduler.Service, scheduler).pipe(Context.add(Stop, Scope.close(scope, Exit.void)))
   }),
 )

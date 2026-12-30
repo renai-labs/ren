@@ -31,7 +31,9 @@ export const layer = Layer.effect(
       if (!(yield* hotReload.ensureChat(chat)))
         return yield* new Unavailable({ message: "Ren did not give the chat’s settings" })
     })
-    const context = yield* Effect.context<Brain.Info | Brain.Activity | Harness.Service | Scheduler.Service>()
+    const context = yield* Effect.context<
+      Brain.Info | Brain.Activity | Harness.Service | Scheduler.Service | Brain.CheckUp
+    >()
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,

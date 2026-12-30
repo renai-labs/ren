@@ -32,6 +32,7 @@ type Services =
   | CodeUpdate.Service
   | Fence.Service
   | Scheduler.Service
+  | Brain.CheckUp
 
 const prefix = "/ren"
 

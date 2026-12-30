@@ -1,10 +1,15 @@
 export * as OpenCodeExecution from "./execution.js"
 
+import { Bus } from "@opencode/core/bus"
 import { Location } from "@opencode/core/location"
+import { Plugin } from "@opencode/core/plugin"
+import { SessionContext } from "@opencode/core/session/context"
 import { SessionRunner } from "@opencode/core/session/runner/index"
 import { SessionRunnerLLM } from "@opencode/core/session/runner/llm"
+import { SessionStore } from "@opencode/core/session/store"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Deferred, Effect, Layer } from "effect"
+import { CutOffTurns } from "./cut-off-turns.js"
 
 export const make = (): {
   readonly get: (location: { readonly directory: string; readonly workspaceID?: string | undefined }) => Boundary
@@ -39,15 +44,28 @@ export const make = (): {
       LayerNode.make({
         service: SessionRunner.Service,
         tag: SessionRunnerLLM.node.tag,
-        deps: [SessionRunnerLLM.node.mapLayer((layer) => layer), Location.node],
+        deps: [
+          SessionRunnerLLM.node.mapLayer((layer) => layer),
+          Location.node,
+          Plugin.node,
+          SessionContext.node,
+          SessionStore.node,
+          Bus.node,
+        ],
         layer: Layer.effect(
           SessionRunner.Service,
           Effect.gen(function* () {
             const runner = yield* SessionRunner.Service
             const location = yield* Location.Service
             const boundary = get(location)
+            const askAgain = CutOffTurns.askAgain({
+              activated: (yield* Plugin.Service).awaitActivation,
+              context: yield* SessionContext.Service,
+              store: yield* SessionStore.Service,
+              bus: yield* Bus.Service,
+            })
             return SessionRunner.Service.of({
-              drain: (input) => boundary.run(runner.drain(input)),
+              drain: (input) => boundary.run(Effect.andThen(askAgain(input), runner.drain(input))),
             })
           }),
         ),

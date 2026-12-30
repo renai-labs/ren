@@ -1,10 +1,11 @@
 export * as Reconcile from "./reconcile.js"
 
-import { Context, Duration, Effect, Layer, Option, Ref } from "effect"
+import { Duration, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
 import { Brain } from "./brain.js"
 import { ChatSettings } from "./chat-settings.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
+import { HotReload } from "./hot-reload.js"
 import { Scheduler } from "./scheduler.js"
 
 export interface Item {
@@ -23,7 +24,7 @@ export type Work =
   | { readonly _tag: "Running" }
   | { readonly _tag: "Stop" }
   | { readonly _tag: "Queued"; readonly item: Item }
-  | { readonly _tag: "CutOff" }
+  | { readonly _tag: "Unfinished" }
   | { readonly _tag: "Idle" }
 
 export const work = (snapshot: Snapshot, options: { readonly parkAfterMs: number; readonly mayRun: boolean }): Work => {
@@ -31,68 +32,85 @@ export const work = (snapshot: Snapshot, options: { readonly parkAfterMs: number
   if (snapshot.active) return { _tag: (snapshot.questionAgeMs ?? 0) >= options.parkAfterMs ? "Stop" : "Running" }
   const item = snapshot.inbox.find((candidate) => candidate.type === "user")
   if (item) return { _tag: "Queued", item }
-  return { _tag: snapshot.unfinished ? "CutOff" : "Idle" }
+  return { _tag: snapshot.unfinished ? "Unfinished" : "Idle" }
 }
 
-export class Service extends Context.Service<Service, { readonly checkUp: Effect.Effect<Scheduler.Next> }>()(
-  "@ren/brain/Reconcile",
-) {}
-
 export const layer = Layer.effect(
-  Service,
+  Brain.CheckUp,
   Effect.gen(function* () {
     const info = yield* Brain.Info
     const activity = yield* Brain.Activity
     const harness = yield* Harness.Service
     const settings = yield* ChatSettings.Service
     const fence = yield* Fence.Service
+    const reload = yield* HotReload.Service
     const scheduler = yield* Scheduler.Service
     const interval = Duration.millis(info.vars.ALARM_INTERVAL_MS)
 
-    const repair = Effect.fn("Reconcile.repair")(function* (opened: Harness.Instance) {
-      const archived = new Set((yield* settings.chats).filter((chat) => chat.archived).map((chat) => String(chat.id)))
-      const isClosed = Option.isSome(yield* fence.closed)
-      const found = (yield* opened.sessions).map((session) => ({
-        session,
-        work: work(session, {
-          parkAfterMs: info.vars.PARK_AFTER_MS,
-          mayRun: !isClosed && !archived.has(session.id),
+    const recovered = new WeakSet<Harness.Instance>()
+    const recover = Effect.fn("Reconcile.recover")(function* (opened: Harness.Instance) {
+      if (Option.isSome(yield* fence.closed) || !(yield* reload.pull)) return
+      yield* fence.dispatch(
+        Effect.gen(function* () {
+          if (Option.isSome(yield* fence.closed)) return
+          yield* opened.continueTurns
+          recovered.add(opened)
+          yield* Ref.set(activity.dirty, true)
         }),
-      }))
-      yield* Effect.forEach(
-        found,
-        (each) => {
-          if (each.work._tag === "Stop") return each.session.interrupt
-          if (each.work._tag === "Queued") return each.session.resend(each.work.item.id)
-          return Effect.void
-        },
-        { discard: true },
       )
-      if (found.some((each) => each.work._tag === "CutOff")) yield* opened.continueTurns
-      return found.every((each) => each.work._tag === "Idle")
+    })
+    const open = Effect.gen(function* () {
+      const opened = yield* harness.get
+      if (opened.needsRecovery && !recovered.has(opened))
+        yield* activity.configuring.withPermit(
+          Effect.suspend(() => (recovered.has(opened) ? Effect.void : recover(opened))),
+        )
+      return opened
     })
 
-    return Service.of({
+    return Brain.CheckUp.of({
+      open,
       checkUp: Effect.gen(function* () {
         const before = yield* Ref.getAndUpdate(activity.usage, (usage) => ({ ...usage, checkUp: "timed" as const }))
         if (before.checkUp === "asked") return interval
         const isIdle = yield* Effect.scoped(
           Effect.gen(function* () {
-            // oxlint-disable-next-line ren/no-comments -- To open the harness continues the turns that were cut off, which a brain that Ren closed must not do.
-            const opened = Option.isSome(yield* fence.closed)
-              ? yield* harness.getIfOpen
-              : Option.some(yield* harness.get)
-            return Option.isNone(opened) || (yield* repair(opened.value))
+            const opened = Option.isSome(yield* fence.closed) ? yield* harness.getIfOpen : Option.some(yield* open)
+            if (Option.isNone(opened)) return true
+            const instance = opened.value
+            if (instance.needsRecovery && !recovered.has(instance) && Option.isNone(yield* fence.closed)) return false
+            const sessions = yield* instance.sessions
+            const found = yield* Effect.forEach(sessions, (session) =>
+              fence.dispatch(
+                Effect.gen(function* () {
+                  const mayRun =
+                    Option.isNone(yield* fence.closed) &&
+                    !(yield* settings.chats).some((chat) => chat.id === session.id && chat.archived)
+                  const next = work(session, { parkAfterMs: info.vars.PARK_AFTER_MS, mayRun })
+                  if (next._tag === "Stop") yield* session.interrupt
+                  if (next._tag === "Queued") yield* session.resend(next.item.id)
+                  return next
+                }),
+              ),
+            )
+            if (found.some((each) => each._tag === "Unfinished")) yield* recover(instance)
+            const retired = yield* fence.isRetired
+            return found.every((each) => each._tag === "Idle" || (retired && each._tag === "Stop"))
           }),
         )
-        yield* scheduler.trigger("save")
+        const retired = yield* fence.isRetired
+        if (retired) yield* Scope.close(activity.boot, Exit.void)
+        else if (yield* Ref.get(activity.dirty)) yield* scheduler.trigger("save")
         const isDone = yield* Ref.modify(activity.usage, (usage) =>
           isIdle && usage.open === 0 && usage.requests === before.requests
             ? [true, { ...usage, checkUp: "none" as const }]
             : [false, usage],
         )
         if (!isDone) return interval
+        if (info.keepsHarnessOpen && !retired) return Scheduler.whenTriggered
         yield* harness.close
+        if ((yield* harness.state).isOpen) return interval
+        if (retired) return Scheduler.whenTriggered
         yield* scheduler.trigger("pull")
         return Scheduler.whenTriggered
       }).pipe(Effect.withSpan("Reconcile.checkUp")),

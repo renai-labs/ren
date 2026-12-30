@@ -55,8 +55,8 @@ const base = (storage: DurableObjectStorage, name: string | undefined, env: unkn
 export class BrainObject extends DurableObject {
   readonly runtime = ManagedRuntime.make(
     Layer.mergeAll(BrainRoutes.layer, Chat.layer, Layer.effectDiscard(Jobs.start)).pipe(
-      Layer.provideMerge(Reconcile.layer),
       Layer.provideMerge(Restore.layer),
+      Layer.provideMerge(Reconcile.layer),
       Layer.provideMerge(CodeUpdate.layerNone),
       Layer.provideMerge(HotReload.layer),
       Layer.provideMerge(
