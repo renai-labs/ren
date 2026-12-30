@@ -520,7 +520,7 @@ export const provider = Effect.gen(function* () {
           case "starter":
             return Option.some({
               reason: "The machine could not install its starter. Check storage and the archive checksum.",
-              isRelease: true,
+              isRelease: false,
             })
           case "downloads":
             return Option.some({
