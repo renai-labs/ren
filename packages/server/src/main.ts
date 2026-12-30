@@ -156,10 +156,9 @@ const host = Layer.unwrap(
             ),
           ),
           Layer.merge(MachineUsage.layer.pipe(Layer.provide(Usage.layer))),
-          Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))),
         ),
   ),
-)
+).pipe(Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))))
 
 const artifactProvider = Layer.unwrap(
   Effect.map(

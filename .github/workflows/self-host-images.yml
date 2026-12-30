@@ -55,7 +55,7 @@ jobs:
           VITE_REN_VERSION="$GITHUB_SHA" bun run --cwd ../packages/app build
           # Compose requires these variables even to build; the values are unused.
           export POSTGRES_PASSWORD=- DRIVE_ACCESS_KEY_ID=- DRIVE_SECRET_ACCESS_KEY=- LITELLM_MASTER_KEY=- \
-            BETTER_AUTH_SECRET=- ENVELOPE_KEYS=- BRAIN_KEYS=- ENVIRONMENT_KEYS=-
+            BETTER_AUTH_SECRET=- ENVELOPE_KEYS=- BRAIN_KEYS=- HAND_KEYS=-
           docker build --file ../packages/server/Dockerfile --build-arg "REN_VERSION=$VERSION" --tag "$REN_IMAGES/ren-server-base:$REN_VERSION" ..
           docker compose -f docker-compose.yml -f docker-compose.build.yml build
 

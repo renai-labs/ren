@@ -766,12 +766,15 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- Deletes each hand machine where `where` holds, under its template's lock as an assign takes it, so a chat that takes a reservation meanwhile keeps its machine. Then destroys it with its files. Returns what it could not destroy; the daily cleanup tries again.
     const remove = Effect.fnUntraced(function* (where: SQL | undefined) {
       const found = yield* database.db
-        .select({ id: table.id, templateId: templates.id })
+        .select({ id: table.id, templateId: templates.id, provider: table.provider, binding: table.binding })
         .from(table)
         .innerJoin(templates, eq(templates.id, table.template_id))
         .where(and(isHand, where))
         .pipe(Effect.orDie)
-      const removed = yield* Effect.forEach(found, (machine) =>
+      // oxlint-disable-next-line ren/no-comments -- The row is all that Ren knows of such a machine, so it stays until the provider is back.
+      const kept = found.filter((machine) => machine.binding && Option.isNone(handOf(machine.provider)))
+      const removable = found.filter((machine) => !kept.includes(machine))
+      const removed = yield* Effect.forEach(removable, (machine) =>
         MachineRows.transaction(database, (transaction) =>
           Effect.gen(function* () {
             yield* transaction
@@ -792,7 +795,7 @@ export const layer = Layer.effect(
           }),
         ),
       )
-      return yield* Effect.forEach(
+      const problems = yield* Effect.forEach(
         removed.flat(),
         Effect.fnUntraced(function* (machine) {
           yield* machineEgress.retire({
@@ -807,7 +810,14 @@ export const layer = Layer.effect(
             Effect.catch((error) => Effect.succeed([`Hand machine ${machine.id} was not destroyed: ${error.message}`])),
           )
         }),
-      ).pipe(Effect.map((problems) => problems.flat()))
+      )
+      return [
+        ...kept.map(
+          (machine) =>
+            `Hand machine ${machine.id} was kept, because this Ren does not register its provider ${machine.provider}`,
+        ),
+        ...problems.flat(),
+      ]
     })
 
     // oxlint-disable-next-line ren/no-comments -- An access waits up to startingAfter for the machine's run that it started, then reads the machine again.
