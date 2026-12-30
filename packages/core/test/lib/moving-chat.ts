@@ -12,7 +12,7 @@ import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { and, eq, sql } from "drizzle-orm"
-import { ConfigProvider, Effect, Exit, Layer, Option, Ref, Schedule, Schema, Scope } from "effect"
+import { ConfigProvider, type Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema, Scope } from "effect"
 import { FetchHttpClient } from "effect/http"
 import BunSqlite from "bun:sqlite"
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
@@ -244,6 +244,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
   ).pipe(Layer.provide(BrainHost.layerCloudflare))
 
   const layer = Layer.fresh(SessionMoves.layer).pipe(
+    Layer.provide(Layer.succeed(SessionMoves.OfflineWait, "2 seconds")),
     Layer.provideMerge(SpaceCompute.layer),
     Layer.provideMerge(brainHost),
     Layer.provideMerge(
@@ -346,10 +347,14 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     folder: start.directory,
     laptop: {
       ...laptop,
-      // oxlint-disable-next-line ren/no-comments -- It sleeps from this call on: this one is lost on the way, and Ren hears that the line closed.
-      sleepsAt: (call: Call, nth = 1) =>
+      // oxlint-disable-next-line ren/no-comments -- It sleeps from this call on: this one is lost on the way, and Ren hears that the line closed. `backAfter`: the line was only away for a moment.
+      sleepsAt: (call: Call, nth = 1, backAfter?: Duration.Input) =>
         door.meet(call, nth, async () => {
           await Effect.runPromise(laptopPhase("offline"))
+          if (backAfter)
+            await Effect.runPromise(
+              laptopPhase("ready").pipe(Effect.delay(backAfter), Effect.forkDetach, Effect.asVoid),
+            )
           return Response.json(
             {
               _tag: "RelayRefusal",
