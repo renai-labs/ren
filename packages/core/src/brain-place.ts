@@ -2,7 +2,7 @@ export * as BrainPlace from "./brain-place.js"
 
 import { Database } from "@ren/db/database"
 import type { Brain } from "@ren/schema/brain"
-import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { Effect, Option } from "effect"
 import { Machines } from "./machines.js"
 
@@ -13,19 +13,19 @@ const chats = Database.Schema.agent_session
 
 type Registry = Pick<Machines.Providers, "providers" | "defaultBrain">
 
-// oxlint-disable-next-line ren/no-comments -- Where a brain runs: on the provider of its machine while it has one, else on the one of its space, else on the first of the deployment.
-export const providerOf = (
-  row: { readonly binding: unknown; readonly provider: string | null; readonly spaceProvider: string | null },
-  registry: Registry,
-) =>
-  (row.binding ? row.provider : null) ??
-  row.spaceProvider ??
-  Option.getOrNull(Option.map(registry.defaultBrain, (found) => found.id))
-
 const onDemandIds = (registry: Registry) =>
   Machines.brains(registry)
     .filter(Machines.isOnDemand)
     .map((provider) => provider.id)
+
+// oxlint-disable-next-line ren/no-comments -- Where a brain runs: on the provider of its machine while it has one, else on the one of its space, else on the first of the deployment. A platform that starts brains itself gives no machine, so a brain that names one stays there: only a change of its space moves it.
+export const providerOf = (
+  row: { readonly binding: unknown; readonly provider: string | null; readonly spaceProvider: string | null },
+  registry: Registry,
+) =>
+  (row.binding || onDemandIds(registry).some((id) => id === row.provider) ? row.provider : null) ??
+  row.spaceProvider ??
+  Option.getOrNull(Option.map(registry.defaultBrain, (found) => found.id))
 
 // oxlint-disable-next-line ren/no-comments -- The brains whose platform starts them, for a query that reads their machines. The same rule as providerOf.
 export const isOnDemand = (registry: Registry) => {
@@ -33,7 +33,7 @@ export const isOnDemand = (registry: Registry) => {
   const first = Option.getOrNull(Option.map(registry.defaultBrain, (found) => found.id))
   return ids.length === 0
     ? sql`false`
-    : sql`(${isNull(machines.binding)} and ${inArray(sql`coalesce((select ${spaces.brain_provider} from ${spaces} where ${eq(spaces.id, machines.space_id)}), ${first})`, ids)})`
+    : sql`(${isNull(machines.binding)} and (coalesce(${inArray(machines.provider, ids)}, false) or ${inArray(sql`coalesce((select ${spaces.brain_provider} from ${spaces} where ${eq(spaces.id, machines.space_id)}), ${first})`, ids)}))`
 }
 
 export const find = Effect.fnUntraced(function* (registry: Registry, brainId: Brain.ID) {
@@ -54,20 +54,32 @@ export const settle = Effect.gen(function* () {
   const database = yield* Database.Service
   const registry = yield* Machines.Registry
   const first = Option.getOrNull(registry.defaultBrain)
-  if (!first || onDemandIds(registry).length === 0) return
-  // oxlint-disable-next-line ren/no-comments -- An older Ren did not name the platform of a brain. A brain that had a machine kept its image or its code.
+  const platform = onDemandIds(registry).at(0)
+  if (!first || !platform) return
+  // oxlint-disable-next-line ren/no-comments -- An older Ren did not name the platform of a brain. A brain that had a machine kept its image or its code. Where the deployment's first provider makes machines now, a brain counts as one of the platform if its chat started and no machine was ever active for it: each start on a machine sets `last_active_at`.
   yield* database.db
     .update(machines)
-    .set({
-      provider: sql`coalesce((select ${spaces.brain_provider} from ${spaces} where ${eq(spaces.id, machines.space_id)}), ${first.id})`,
-    })
+    .set({ provider: platform })
     .where(
       and(
         eq(machines.kind, "brain"),
         isNull(machines.provider),
         isNull(machines.image),
         isNull(machines.bundles),
-        isOnDemand(registry),
+        or(
+          isOnDemand(registry),
+          and(
+            isNull(machines.binding),
+            isNull(machines.last_active_at),
+            exists(
+              database.db
+                .select({ id: chats.id })
+                .from(chats)
+                .innerJoin(brains, eq(brains.id, chats.brain_id))
+                .where(and(eq(brains.machine_id, machines.id), isNotNull(chats.started_at))),
+            ),
+          ),
+        ),
       ),
     )
     .pipe(Effect.orDie)
