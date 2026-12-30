@@ -27,8 +27,8 @@ const hands = Database.Schema.session_hand
 const isWorkPending = sql`exists (select 1 from ${hands}
   where ${hands.session_id} = ${chats.id} and ${hands.state} = 'current' and ${hands.is_work_pending})`
 
-// oxlint-disable-next-line ren/no-comments -- The chats of a brain that runs its own hand have their files on the machine that is replaced. When their work moves, a note of its own says so.
-const losesFiles = sql<boolean>`(coalesce(${brains.hand} ->> 'placement', 'colocated') = 'colocated' and not ${isWorkPending})`
+// oxlint-disable-next-line ren/no-comments -- The chats that work on the brain's own machine have their files on the machine that is replaced. When their work moves, a note of its own says so. A chat that an older Ren started has no hand of its own yet: it uses the one that its brain applied.
+const losesFiles = sql<boolean>`(coalesce((select ${hands.placement} from ${hands} where ${hands.session_id} = ${chats.id} and ${hands.state} = 'current'), ${brains.hand} ->> 'placement', 'colocated') = 'colocated' and not ${isWorkPending})`
 
 const messages = Database.Schema.opencode_message
 
