@@ -1,4 +1,58 @@
-import { expect, test } from "bun:test"
+import { afterAll, expect, test } from "bun:test"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { Stage } from "../e2b/stage.js"
+import { BundleBuild } from "../machine/bundle.js"
+
+const work = await mkdtemp(join(tmpdir(), "ren-stage-"))
+
+afterAll(() => rm(work, { recursive: true, force: true }))
+
+const setup = { tools: "full", size: { cpuCount: 2, memoryMB: 2048 } } as const
+
+// oxlint-disable-next-line ren/no-comments -- A copy of what decides the image and of what a machine downloads, with one text changed in one of its files.
+const versionWith = async (name: string, file: string, change: (text: string) => string) => {
+  const repository = join(work, name)
+  await Bun.$`mkdir -p ${join(repository, "packages/brain")} ${join(repository, "repos/iron-proxy/internal")}`.quiet()
+  await Promise.all(
+    ["package.json", "bun.lock", "packages/brain/machine", "packages/brain/e2b", "repos/iron-proxy/internal/ren"].map(
+      (path) => Bun.$`cp -R ${join(BundleBuild.root, path)} ${dirname(join(repository, path))}`.quiet(),
+    ),
+  )
+  const before = await Bun.file(join(repository, file)).text()
+  const after = change(before)
+  expect(after).not.toBe(before)
+  await Bun.write(join(repository, file), after)
+  return (await Stage.imageOf(repository, setup)).version
+}
+
+const commented = (text: string) => `${text}\n# changed\n`
+
+test.each([
+  ["an npm package", "package.json", (text: string) => text.replace(/("@opencode\/core": )"[^"]+"/u, '$1"99.0.0"')],
+  ["the lockfile", "bun.lock", (text: string) => text.replaceAll("@opencode/core@", "@opencode/core@99.")],
+  ["start.ts", "packages/brain/machine/start.ts", (text: string) => `${text}\n// changed\n`],
+  ["the forwarder", "repos/iron-proxy/internal/ren/forward.go", (text: string) => `${text}\n// changed\n`],
+] as const)("a change of %s keeps the template, because machines download it", async (name, file, change) => {
+  expect(await versionWith(name.replaceAll(" ", "-"), file, change)).toBe(
+    (await Stage.imageOf(BundleBuild.root, setup)).version,
+  )
+})
+
+test.each([
+  ["e2b.Dockerfile", "packages/brain/e2b/e2b.Dockerfile", commented],
+  ["e2b.tools.Dockerfile", "packages/brain/e2b/e2b.tools.Dockerfile", commented],
+  ["start.sh", "packages/brain/machine/start.sh", commented],
+  ["Bun", "package.json", (text: string) => text.replace(/"bun@[^"]+"/u, '"bun@99.0.0"')],
+] as const)("a change of %s gives a new template", async (name, file, change) => {
+  expect(await versionWith(name, file, change)).not.toBe((await Stage.imageOf(BundleBuild.root, setup)).version)
+})
+
+test("another size gives a new template", async () => {
+  const bigger = await Stage.imageOf(BundleBuild.root, { ...setup, size: { cpuCount: 4, memoryMB: 2048 } })
+  expect(bigger.version).not.toBe((await Stage.imageOf(BundleBuild.root, setup)).version)
+})
 
 test("each COPY in the E2B Dockerfiles names one source: the E2B SDK copies only the first", async () => {
   const lines = await Promise.all(

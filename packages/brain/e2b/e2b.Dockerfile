@@ -1,4 +1,6 @@
 # stage.ts puts FROM oven/bun:<the Bun version of package.json> before this file.
+# The image has only Linux and tools. Ren's own code and every npm package are downloads: start.sh gets
+# the first one. A change here replaces every machine at its next wake.
 
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends ripgrep git procps ca-certificates curl fuse3 unzip sudo nftables \
@@ -34,7 +36,6 @@ RUN version=v0.38.1 arch="$(dpkg --print-architecture)" \
   && rm -rf /var/lib/apt/lists/* \
   && chown -R user:user /home/user/.agent-browser
 
-# Ren's code is not in the image: start.js downloads it as bundles.
 RUN echo '[Slice]' >/etc/systemd/system/ren-tools.slice \
   && echo 'MemoryMax=75%' >>/etc/systemd/system/ren-tools.slice
 
@@ -42,9 +43,7 @@ RUN echo '[Slice]' >/etc/systemd/system/ren-tools.slice \
 RUN useradd --system --no-create-home --shell /usr/sbin/nologin ren-forward
 
 COPY start.sh /opt/ren/
-COPY start.js /opt/ren/
-COPY iron-proxy /opt/ren/
-RUN chmod 0755 /opt/ren/start.sh /opt/ren/iron-proxy \
+RUN chmod 0755 /opt/ren/start.sh \
   && git config --system url."https://github.com/".insteadOf "git@github.com:"
 
 # Every client trusts the system store, which start.js extends with the egress CA.
