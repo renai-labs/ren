@@ -88,6 +88,9 @@ export interface Options {
   readonly remote: Remote
   readonly store: Store
   readonly version: string
+  readonly generation: number
+  // oxlint-disable-next-line ren/no-comments -- The host can give a brain only one disk in its life, as for a Durable Object.
+  readonly hasOneDisk?: boolean
   readonly restoring: Chats
   readonly notWhole: Chats
 }
@@ -110,7 +113,7 @@ interface StepOptions {
 }
 
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- Ends once per process, before any chat on this disk runs, saves or answers.
+  // oxlint-disable-next-line ren/no-comments -- Ends before a chat on this disk runs, changes or saves. It asks Ren only on a disk of another generation, or of none.
   readonly check: Effect.Effect<void, SyncError>
   readonly hasAside: Effect.Effect<boolean, SyncError>
   readonly step: (options?: StepOptions) => Effect.Effect<Step, SyncError>
@@ -121,6 +124,8 @@ export interface Interface {
 
 export interface Restore<E = never, R = never> {
   readonly sessionId: Session.ID
+  // oxlint-disable-next-line ren/no-comments -- A read gets what the disk has, also while Ren cannot say whether the disk is old.
+  readonly isReading?: boolean
   readonly exists: (id: Session.ID) => Effect.Effect<boolean, E, R>
   readonly start: (input: Session.StartInput & { readonly directory?: string }) => Effect.Effect<unknown, E, R>
   readonly import: (data: {
@@ -187,7 +192,7 @@ const Tables = Schema.Array(
 )
 
 const Snapshot = Schema.Struct({
-  seq: Schema.Array(Schema.Struct({ seq: Schema.Int, upload: Schema.NullOr(Schema.Int) })),
+  seq: Schema.Array(Schema.Struct({ seq: Schema.Int })),
   ids: Schema.Array(Schema.Struct({ id: Schema.String })),
   inbox: Schema.Array(Sync.OpenCodeInboxRow),
   revert: Schema.Array(Schema.Struct({ revert: Schema.NullOr(Schema.String) })),
@@ -346,12 +351,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     if ((yield* options.restoring.current).has(root)) return "late" as const
     // oxlint-disable-next-line ren/no-comments -- One read: a message that is in the changes and not in the list of all messages would be sent and then removed.
     const snapshot = yield* read((query) => ({
-      seq: [
-        ...query(
-          "select seq, (select upload from ren_saved where session_id = aggregate_id) as upload from event_sequence where aggregate_id = ?",
-          session.id,
-        ),
-      ],
+      seq: [...query("select seq from event_sequence where aggregate_id = ?", session.id)],
       ids: [...query("select id from session_message where session_id = ? order by seq, id", session.id)],
       inbox: [
         ...query(
@@ -369,7 +369,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       whole: [...query("select needs_full_list from ren_whole where session_id = ?", session.id)],
     })).pipe(Effect.flatMap((rows) => decode(Snapshot, rows)))
     const latest = snapshot.seq.at(0)
-    if (!latest || LastWriter.isOld(started.value.saved, latest)) return "failed" as const
+    if (!latest) return "failed" as const
     const changed = new Set(snapshot.changed.map((change) => change.id))
     yield* upload(
       params,
@@ -455,45 +455,59 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     Effect.map((rows) => new Map(rows.map((row) => [row.id, row]))),
   )
 
-  // oxlint-disable-next-line ren/no-comments -- One disk writes to Ren at a time, so a chat here is the last copy or an old one. An old tree leaves the disk and comes back from Ren like a chat that was never here. `loading` has the chats that a restore writes now.
-  const compared = Effect.fnUntraced(function* (loading: ReadonlySet<Session.ID>) {
-    const checkpoints = yield* fetched
-    const oldIn = (query: Query) => {
-      const local = Schema.decodeUnknownSync(Schema.Array(Held))([
-        ...query(
-          `select s.id, s.parent_id, e.seq, r.upload, r.seq as saved_seq,
-            s.id in (select session_id from ren_change) as has_changes
-          from session_v2 s
-          join event_sequence e on e.aggregate_id = s.id
-          left join ren_saved r on r.session_id = s.id`,
-        ),
-      ])
+  const heldIn = (query: Query) =>
+    Schema.decodeUnknownSync(Schema.Array(Held))([
+      ...query(
+        `select s.id, s.parent_id, e.seq, r.upload, r.seq as saved_seq,
+          s.id in (select session_id from ren_change) as has_changes
+        from session_v2 s
+        join event_sequence e on e.aggregate_id = s.id
+        left join ren_saved r on r.session_id = s.id`,
+      ),
+    ])
+
+  // oxlint-disable-next-line ren/no-comments -- An old tree leaves the disk and comes back from Ren like a chat that was never here.
+  const setOldAside = Effect.fnUntraced(function* (isOld: (chat: typeof Held.Type) => boolean) {
+    const now = yield* Clock.currentTimeMillis
+    const kept = yield* write((query) => {
+      const local = heldIn(query)
       const parents = new Map(local.map((chat) => [chat.id, chat.parent_id]))
-      return [...Map.groupBy(local, (chat) => rootIn(parents, chat.id))].filter(
-        ([, tree]) =>
-          !tree.some((chat) => loading.has(chat.id)) &&
-          tree.some((chat) => LastWriter.isOld(checkpoints.get(chat.id), chat)),
+      const old = [...Map.groupBy(local, (chat) => rootIn(parents, chat.id))].filter(([, tree]) => tree.some(isOld))
+      const unsaved = old.filter(([, tree]) =>
+        tree.some((chat) => chat.has_changes === 1 || chat.seq !== chat.saved_seq),
       )
-    }
-    if ((yield* read(oldIn)).length > 0) {
-      const now = yield* Clock.currentTimeMillis
-      const kept = yield* write((query) => {
-        const old = oldIn(query)
-        const unsaved = old.filter(([, tree]) =>
-          tree.some((chat) => chat.has_changes === 1 || chat.seq !== chat.saved_seq),
-        )
-        const idsOf = (found: typeof old) => found.flatMap(([, tree]) => tree.map((chat) => chat.id))
-        if (unsaved.length > 0) LastWriter.setAside(query, idsOf(unsaved), now)
-        LastWriter.remove(query, idsOf(old))
-        return unsaved.map(([root]) => root)
-      })
-      yield* Effect.forEach(
-        kept,
-        (root) => Effect.logWarning(`Chat ${root}: another disk saved it later. The copy here is in ren_aside_${now}.`),
-        { discard: true },
-      )
-    }
-    disk.isChecked = true
+      const idsOf = (found: typeof old) => found.flatMap(([, tree]) => tree.map((chat) => chat.id))
+      if (unsaved.length > 0) LastWriter.setAside(query, idsOf(unsaved), now)
+      if (old.length > 0) LastWriter.remove(query, idsOf(old))
+      return unsaved.map(([root]) => root)
+    })
+    yield* Effect.forEach(
+      kept,
+      (root) => Effect.logWarning(`Chat ${root}: another disk saved it later. The copy here is in ren_aside_${now}.`),
+      { discard: true },
+    )
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- A current chat gets the number that Ren has now, because the restore of a missing child clears the event numbers of its tree.
+  const compared = Effect.gen(function* () {
+    const checkpoints = yield* fetched
+    yield* setOldAside((chat) => LastWriter.isOld(checkpoints.get(chat.id), chat))
+    yield* write((query) => {
+      for (const chat of heldIn(query)) {
+        const saved = checkpoints.get(chat.id)
+        if (saved && "savedUpload" in saved) LastWriter.announce(query, chat.id, saved.savedUpload ?? 0)
+      }
+      LastWriter.stamp(query, options.generation)
+    })
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- Only a chat that was here before the request can be behind its answer: one that a load brought during the request has other event numbers.
+  const current = Effect.gen(function* () {
+    const before = new Set((yield* read(heldIn)).map((chat) => chat.id))
+    const checkpoints = yield* fetched
+    const isBehind = (chat: typeof Held.Type) =>
+      before.has(chat.id) && LastWriter.isBehind(checkpoints.get(chat.id), chat)
+    if ((yield* read(heldIn)).some(isBehind)) yield* setOldAside(isBehind)
     return checkpoints
   })
 
@@ -505,10 +519,16 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
           reason: "unavailable",
           message: "OpenCode is upgrading the chat database. Retry after the upgrade.",
         })
-      const isEmpty =
-        !(yield* prepare) || (yield* read((query) => [...query("select 1 from session_v2 limit 1")])).length === 0
-      if (isEmpty) disk.isChecked = true
-      else yield* compared(new Set())
+      if (!(yield* prepare)) return
+      const isCurrent = yield* read(
+        (query) =>
+          LastWriter.isOf(query, options.generation) ||
+          options.hasOneDisk ||
+          [...query("select 1 from session_v2 limit 1")].length === 0,
+      )
+      if (isCurrent) yield* write((query) => LastWriter.stamp(query, options.generation))
+      else yield* compared
+      disk.isChecked = true
     }),
   )
 
@@ -516,7 +536,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     if (yield* read(OpenCodeChanges.isMigrating)) return { drained: false }
     if (!(yield* prepare)) return { drained: true }
     yield* check
-    const checkpoints = yield* compared(yield* options.restoring.current)
+    const checkpoints = yield* current
     const sessions = read((query) => [
       ...query(
         `select s.id, s.parent_id, s.time_suspended, e.seq,
@@ -627,6 +647,8 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
   const load = Effect.fnUntraced(function* <E, R>(input: Restore<E, R>) {
     if (yield* isLoaded(input)) return
     yield* prepare
+    // oxlint-disable-next-line ren/no-comments -- The restore clears the event numbers of the whole tree in Ren, so an old parent of a missing child shows only before it.
+    if ((yield* read(heldIn)).length > 0) yield* current
     const group = yield* remote
       .restore(input.sessionId)
       .pipe(
@@ -725,6 +747,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       TxReentrantLock.withReadLock(
         migration,
         Effect.gen(function* () {
+          if (input.isReading && (yield* isLoaded(input))) return
           yield* check
           if (yield* isLoaded(input)) return
           yield* alone(loading, input.sessionId, load(input)).pipe(

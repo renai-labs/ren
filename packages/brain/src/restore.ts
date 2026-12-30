@@ -15,7 +15,7 @@ class Unavailable extends Schema.TaggedError<Unavailable>()("Restore.Unavailable
 export interface Interface {
   readonly ensure: (
     chat: Session.ID,
-    options?: { readonly isStarting?: boolean; readonly isStopping?: boolean },
+    options?: { readonly isStarting?: boolean; readonly isStopping?: boolean; readonly isReading?: boolean },
   ) => Effect.Effect<void, Unavailable | BrainRejectedError>
 }
 
@@ -42,6 +42,8 @@ export const layer = Layer.effect(
     ) {
       const found = (yield* Ref.get(activity.notes)).filter((note) => note.sessionId === chat)
       if (found.length === 0 || Option.isSome(yield* fence.closed) || !(yield* harness.transcript.has(chat))) return
+      // oxlint-disable-next-line ren/no-comments -- A note can start a turn, and a read can get here before Ren said whether this disk is old.
+      if (!(yield* sync.check)) return
       yield* settled(chat)
       yield* Effect.forEach(found, (note) => harness.transcript.addNote(note, { keepQueued: options.isStopping }), {
         discard: true,
@@ -55,7 +57,7 @@ export const layer = Layer.effect(
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,
-        options: { readonly isStarting?: boolean; readonly isStopping?: boolean } = {},
+        options: { readonly isStarting?: boolean; readonly isStopping?: boolean; readonly isReading?: boolean } = {},
       ) {
         yield* Effect.scoped(
           Effect.gen(function* () {
@@ -67,6 +69,7 @@ export const layer = Layer.effect(
             const isLoaded = yield* Ref.make(false)
             yield* sync.restore({
               sessionId: chat,
+              isReading: options.isReading ?? false,
               exists: harness.transcript.has,
               start: (input) =>
                 options.isStarting && input.sessionId === chat

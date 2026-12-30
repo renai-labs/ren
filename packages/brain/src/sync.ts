@@ -184,10 +184,14 @@ const chats = Effect.fnUntraced(function* (key: string) {
   } satisfies OpenCodeSync.Chats
 })
 
-export const layer = (store: Effect.Effect<OpenCodeSync.Store, never, Scope.Scope>, url: string | undefined) =>
+export const layer = (
+  store: Effect.Effect<OpenCodeSync.Store, never, Scope.Scope>,
+  options: { readonly url: string | undefined } & Pick<OpenCodeSync.Options, "generation" | "hasOneDisk">,
+) =>
   Layer.effect(
     Service,
     Effect.gen(function* () {
+      const url = options.url
       if (!url) return yield* make(Option.none())
       const brainToken = yield* CurrentToken.Service
       const opened = yield* OpenCodeSync.make({
@@ -196,6 +200,8 @@ export const layer = (store: Effect.Effect<OpenCodeSync.Store, never, Scope.Scop
         ),
         store: yield* store,
         version: OpenCodeVersion.installed,
+        generation: options.generation,
+        ...(options.hasOneDisk && { hasOneDisk: true }),
         restoring: yield* chats(restoringKey),
         notWhole: yield* chats(notWholeKey),
       })

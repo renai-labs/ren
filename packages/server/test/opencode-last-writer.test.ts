@@ -30,7 +30,7 @@ const aside = (db: Sqlite, table: string) =>
     .all(table)
     .flatMap((found) => db.query<Record<string, unknown>, []>(`select * from ${found.name}`).all())
 
-// oxlint-disable-next-line ren/no-comments -- Two disks with the same chat, as after a machine that came back from an old copy. Both saved nothing since the copy.
+// oxlint-disable-next-line ren/no-comments -- Two disks with the same chat, and the second one starts as a later generation. Both saved nothing since the copy.
 const twoDisks = Effect.fnUntraced(function* (options: { readonly queued?: boolean } = {}) {
   const source = yield* OpenCodeSyncTest.setup()
   const root = source.root
@@ -39,7 +39,7 @@ const twoDisks = Effect.fnUntraced(function* (options: { readonly queued?: boole
   if (options.queued) yield* source.driver.prompt(root, "held", { delivery: "queue", resume: false })
   expect(yield* first.step()).toEqual({ drained: true })
   const disk = yield* source.copy
-  const sync = yield* disk.sync()
+  const sync = yield* disk.sync({ generation: 2 })
   const remote = Effect.all({ rows: SyncTest.remote(root), queue: SyncTest.inbox(root) })
   const works = Effect.gen(function* () {
     const model = OpenCodeSyncTest.stub.script()
@@ -127,6 +127,7 @@ for (const newer of [true, false])
       Effect.gen(function* () {
         const test = yield* twoDisks()
         test.disk.db.run("delete from ren_saved")
+        test.disk.db.run("delete from ren_disk")
         if (newer) {
           yield* test.source.turn(test.root)
           yield* test.first.step()
@@ -149,7 +150,7 @@ for (const fault of ["lose", "fail"] as const)
         test.source.proxy.once({ match: OpenCodeSyncTest.isCommit(test.root), fault })
         expect((yield* test.sync.step()).drained).toBe(false)
         yield* test.disk.brain.driver.rename(test.root, "Not saved")
-        const restarted = yield* test.disk.sync()
+        const restarted = yield* test.disk.sync({ generation: 3 })
         yield* restarted.restore(test.request)
         expect(yield* restarted.step()).toEqual({ drained: true })
         expect((yield* test.remote).rows.sessions[0]?.title).toBe("Not saved")
@@ -224,13 +225,117 @@ SyncTest.live("a missing child loads next to its running parent, and changes not
   }),
 )
 
-SyncTest.live("while Ren cannot say which disk is current, no chat opens or saves; then it does", () =>
+SyncTest.live("while Ren cannot say whether a disk is old, a chat can be read and nothing else", () =>
   Effect.gen(function* () {
     const test = yield* twoDisks()
-    test.source.proxy.once({ match: (request) => request.path === OpenCodeSyncTest.checkpoints, fault: "fail" })
+    yield* Effect.promise(test.source.proxy.down)
+    yield* test.sync.restore({ ...test.request, isReading: true })
     expect(yield* test.sync.restore(test.request).pipe(Effect.flip)).toMatchObject({ reason: "unavailable" })
+    expect(yield* test.sync.check.pipe(Effect.flip)).toMatchObject({ reason: "unavailable" })
+    test.source.proxy.up()
     yield* test.sync.restore(test.request)
     yield* test.works
+  }),
+)
+
+SyncTest.live("a brain that starts again on its own disk asks Ren nothing before a chat works", () =>
+  Effect.gen(function* () {
+    const source = yield* OpenCodeSyncTest.setup()
+    yield* source.turn(source.root)
+    const first = yield* source.sync()
+    yield* first.step()
+    yield* Effect.promise(source.proxy.down)
+    const restarted = yield* source.sync()
+    yield* restarted.check
+    yield* restarted.restore(requestOf(source, source.root))
+    source.proxy.up()
+  }),
+)
+
+for (const first of ["saves", "opens a missing child"])
+  SyncTest.live(`a sandbox that woke with an older disk and ${first} first takes Ren's messages and queue`, () =>
+    Effect.gen(function* () {
+      const test = yield* twoDisks()
+      const sync = yield* test.disk.sync()
+      yield* sync.check
+      yield* Effect.forEach([1, 2, 3], () => test.source.turn(test.root), { discard: true })
+      const child = yield* test.source.create(test.root)
+      yield* test.source.driver.prompt(test.root, "held", { delivery: "queue", resume: false })
+      yield* test.first.step()
+      const saved = yield* test.remote
+      yield* test.disk.brain.driver.rename(test.root, "Named here")
+      yield* first === "saves" ? sync.step() : sync.restore({ ...test.request, sessionId: child })
+      expect(yield* test.remote).toEqual(saved)
+      yield* sync.restore(test.request)
+      expect(messagesOn(test.disk.db)).toEqual(ids(saved.rows.messages))
+      expect(queueOn(test.disk.db)).toEqual(ids(saved.queue))
+      expect(aside(test.disk.db, "session_v2").map((row) => row.title)).toEqual(["Named here"])
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect(ids((yield* test.remote).queue)).toEqual(ids(saved.queue))
+    }),
+  )
+
+SyncTest.live("saves of an older brain on the same disk do not make the disk old", () =>
+  Effect.gen(function* () {
+    const source = yield* OpenCodeSyncTest.setup()
+    const request = requestOf(source, source.root)
+    yield* source.turn(source.root)
+    const newer = yield* source.sync()
+    yield* newer.step()
+    const receipt = source.db.query<{ upload: number }, []>("select upload from ren_saved").get()
+    yield* source.driver.rename(source.root, "By the older brain")
+    yield* newer.step()
+    // oxlint-disable-next-line ren/no-comments -- A brain from before the receipt raises Ren's number and writes nothing down.
+    source.db.run("update ren_saved set upload = ?", [receipt?.upload ?? 0])
+    yield* source.driver.prompt(source.root, "Not saved yet", { delivery: "queue", resume: false })
+    const again = yield* source.sync()
+    yield* again.restore(request)
+    expect(yield* again.step()).toEqual({ drained: true })
+    expect(aside(source.db, "session_v2")).toEqual([])
+    expect(JSON.stringify(yield* SyncTest.inbox(source.root))).toContain("Not saved yet")
+  }),
+)
+
+SyncTest.live("a missing child that opens first on a disk without a receipt keeps the parent's unsaved prompt", () =>
+  Effect.gen(function* () {
+    const test = yield* twoDisks()
+    const child = yield* test.source.create(test.root)
+    yield* test.first.step()
+    test.disk.db.run("delete from ren_saved")
+    test.disk.db.run("delete from ren_disk")
+    yield* test.disk.brain.driver.prompt(test.root, "Not saved yet", { delivery: "queue", resume: false })
+    yield* test.sync.restore({ ...test.request, sessionId: child })
+    const restarted = yield* test.disk.sync({ generation: 3 })
+    yield* restarted.restore(test.request)
+    expect(yield* restarted.step()).toEqual({ drained: true })
+    expect(aside(test.disk.db, "session_v2")).toEqual([])
+    expect(JSON.stringify((yield* test.remote).queue)).toContain("Not saved yet")
+  }),
+)
+
+SyncTest.live("a save that overlaps a load from an older Ren does not remove the loaded chat", () =>
+  Effect.gen(function* () {
+    const source = yield* OpenCodeSyncTest.setup()
+    yield* source.turn(source.root)
+    yield* source.turn(source.root)
+    const first = yield* source.sync()
+    yield* first.step()
+    const disk = yield* source.replacement
+    const sync = yield* disk.sync({
+      remote: (remote) => ({
+        ...remote,
+        checkpoints: Effect.map(remote.checkpoints, (rows) => rows.map((row) => Struct.omit(row, ["savedUpload"]))),
+        restore: (id) =>
+          Effect.map(remote.restore(id), (chats) => chats.map((chat) => Struct.omit(chat, ["savedUpload"]))),
+      }),
+    })
+    const load = Effect.runPromiseWith(yield* Effect.context())
+    source.proxy.once({
+      match: (request) => request.path === OpenCodeSyncTest.checkpoints,
+      after: () => load(sync.restore(requestOf(disk, source.root))),
+    })
+    yield* sync.step()
+    expect(messagesOn(disk.db)).toEqual(ids((yield* SyncTest.remote(source.root)).messages))
   }),
 )
 

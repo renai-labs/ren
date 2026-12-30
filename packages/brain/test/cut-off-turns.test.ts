@@ -186,7 +186,7 @@ it.effect(
         directory: folder,
         id,
         stored,
-        sync: Sync.layer(SqliteStore.make(database), ren.url.origin).pipe(
+        sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
           Layer.provide(RenAddress.layerFixed(ren.url.origin)),
         ),
       })

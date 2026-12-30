@@ -281,28 +281,31 @@ const access = Layer.effect(
       Effect.fnUntraced(function* (httpEffect, route) {
         // oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown still answers reads, and refuses each change, so no new work starts on a machine that is about to go.
         const closed = Option.isSome(fence) ? yield* fence.value.closed : Option.none<string>()
-        if (Option.isSome(closed) && (yield* HttpServerRequest.HttpServerRequest).method !== "GET")
+        const isReading = (yield* HttpServerRequest.HttpServerRequest).method === "GET"
+        if (Option.isSome(closed) && !isReading)
           return yield* new UnavailableError({ message: closed.value, retryAfterMs: 5000 })
         const scope = yield* scopeOf
         const target = (yield* HttpRouter.params).sessionID
         if (!target) return yield* httpEffect
         const isStopping = route.endpoint.identifier === "session.interrupt"
         const serve = Effect.gen(function* () {
-          yield* restore.ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target)), { isStopping }).pipe(
-            Effect.catchTags({
-              "Restore.Unavailable": (error) =>
-                Effect.fail(
-                  new UnavailableError({
-                    message: `Ren could not restore the chat: ${error.message}`,
-                    retryAfterMs: 2000,
-                  }),
-                ),
-              BrainRejectedError: (error) =>
-                Effect.logError("A restored chat could not start again", error).pipe(
-                  Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
-                ),
-            }),
-          )
+          yield* restore
+            .ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target)), { isStopping, isReading })
+            .pipe(
+              Effect.catchTags({
+                "Restore.Unavailable": (error) =>
+                  Effect.fail(
+                    new UnavailableError({
+                      message: `Ren could not restore the chat: ${error.message}`,
+                      retryAfterMs: 2000,
+                    }),
+                  ),
+                BrainRejectedError: (error) =>
+                  Effect.logError("A restored chat could not start again", error).pipe(
+                    Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
+                  ),
+              }),
+            )
           if (Option.isNone(scope.sid)) return yield* httpEffect
           const root = scope.sid.value
           if (yield* run((harness) => isWithin(harness, root, target), { isStopping })) return yield* httpEffect

@@ -1038,37 +1038,6 @@ describe("OpenCodeSync", () => {
     }),
   )
 
-  it.live("a newer commit between checkpoints and upload prevents even the first stale batch", () =>
-    Effect.gen(function* () {
-      const host = yield* OpenCodeSyncTest.setup()
-      const current = yield* host.sync()
-      yield* host.turn(host.root)
-      yield* current.step()
-      const file = join(yield* OpenCodeSyncTest.folder, "older.db")
-      host.db.run(`vacuum into '${file}'`)
-      const disk = new Database(file)
-      disk.run("update session_part set data = json_set(data, '$.text', 'stale')")
-      disk.close()
-      const older = yield* host.sync({ store: yield* SqliteStore.make(file) })
-      host.proxy.once({
-        match: OpenCodeSyncTest.isStart(host.root),
-        before: () =>
-          Effect.runPromise(
-            Effect.gen(function* () {
-              yield* host.driver.prompt(host.root, "Newer queue", { resume: false })
-              yield* current.step()
-              host.proxy.clear()
-            }),
-          ),
-      })
-      const result = yield* older.step()
-      expect(host.proxy.requests.filter(OpenCodeSyncTest.isBatch(host.root))).toHaveLength(0)
-      expect(result.drained).toBe(false)
-      yield* host.expectEqual
-      expect((yield* SyncTest.inbox(host.root))[0]?.payload).toContain("Newer queue")
-    }),
-  )
-
   it.live("losing the first commit and the disk does not erase batches that reached Ren", () =>
     Effect.gen(function* () {
       const source = yield* OpenCodeSyncTest.setup()
