@@ -87,10 +87,11 @@ export const purge = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, cuto
   return deleted.length
 })
 
+// oxlint-disable-next-line ren/no-comments -- Starts the run of this key if it does not run. Detached: the end of a run that another run started must not wake that one, which waits for nothing. While Ren stopped, that wake waited for a reply that never came, and the stop never ended.
 export const ensure = <Name extends string, Payload extends Workflow.AnyStructSchema>(
   run: Run<Name, Payload>,
   payload: Payload["~type.make.in"],
-) => run.execute(payload, { discard: true }).pipe(Effect.asVoid)
+) => run.execute(payload, { discard: true, detached: true }).pipe(Effect.asVoid)
 
 // oxlint-disable-next-line ren/no-comments -- Starts the run of this key if it does not run, and waits for its end. A caller that stops waiting does not stop the run.
 export const join = <Name extends string, Payload extends Workflow.AnyStructSchema>(
