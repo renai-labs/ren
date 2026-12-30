@@ -1048,7 +1048,7 @@ export function make(options: ClientOptions) {
           {
             method: "POST",
             path: `/device-pairings/${encodeURIComponent(input.id)}/approve`,
-            body: { isOwnComputer: input["isOwnComputer"] },
+            body: { isOwnComputer: input["isOwnComputer"], organizationId: input["organizationId"] },
             successStatus: 200,
             declaredStatuses: [400, 401, 403, 404, 409],
             empty: false,

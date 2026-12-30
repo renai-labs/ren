@@ -9,13 +9,33 @@ import { Api } from "../../api.js"
 import { Auth } from "../../auth.js"
 import { Primitive } from "../../primitive.js"
 
+// oxlint-disable-next-line ren/no-comments -- A person on a page of Ren. An access token has no sign-in time. A page of another origin can send a person's cookie without a preflight, but it cannot choose the Origin header.
+const isAtBrowser = Effect.fnUntraced(function* (auth: Auth.Service["Service"]) {
+  const session = yield* CurrentSession
+  const origin = (yield* HttpServerRequest.HttpServerRequest).headers.origin
+  return Boolean(session.session.authenticatedAt) && Boolean(origin) && auth.trustedOrigins.includes(origin ?? "")
+})
+
+const requireBrowser = Effect.fnUntraced(function* (auth: Auth.Service["Service"]) {
+  if (!(yield* isAtBrowser(auth)))
+    return yield* new ForbiddenError({ message: "Approve or deny this computer on its page in Ren." })
+})
+
 export const DeviceHandler = HttpApiBuilder.group(Api, "device", (handlers) =>
   Effect.gen(function* () {
     const devices = yield* Device.Service
+    const auth = yield* Auth.Service
     return handlers
       .handle("device.list", Primitive.list(devices.list))
       .handle("device.get", Primitive.get(devices.get))
-      .handle("device.update", Primitive.update(devices.update))
+      .handle("device.update", (request) =>
+        Effect.gen(function* () {
+          const canAddSpaces = yield* isAtBrowser(auth)
+          return yield* devices.update(yield* Primitive.currentActor, request.params.id, request.payload, {
+            canAddSpaces,
+          })
+        }).pipe(Effect.catchTags(Primitive.failures)),
+      )
       .handle("device.archive", Primitive.archive(devices.archive))
   }),
 )
@@ -26,6 +46,7 @@ const limited = (error: DevicePairing.Limited) =>
 export const DevicePairingHandler = HttpApiBuilder.group(Api, "devicePairing", (handlers) =>
   Effect.gen(function* () {
     const pairings = yield* DevicePairing.Service
+    const auth = yield* Auth.Service
     return handlers
       .handle("devicePairing.find", (request) =>
         Effect.gen(function* () {
@@ -34,11 +55,12 @@ export const DevicePairingHandler = HttpApiBuilder.group(Api, "devicePairing", (
       )
       .handle("devicePairing.approve", (request) =>
         Effect.gen(function* () {
-          const session = yield* CurrentSession
-          // oxlint-disable-next-line ren/no-comments -- An access token of the CLI or of another app has no sign-in time. Only a person in the browser, who saw the warnings, connects a computer.
-          if (!session.session.authenticatedAt)
-            return yield* new ForbiddenError({ message: "Approve this computer in the browser." })
-          return yield* pairings.approve(yield* Primitive.currentActor, request.params.id)
+          yield* requireBrowser(auth)
+          return yield* pairings.approve(
+            yield* Primitive.currentActor,
+            request.params.id,
+            request.payload.organizationId,
+          )
         }).pipe(
           Effect.catchTags({
             "Primitive.NotFound": Primitive.notFound,
@@ -48,7 +70,10 @@ export const DevicePairingHandler = HttpApiBuilder.group(Api, "devicePairing", (
         ),
       )
       .handle("devicePairing.deny", (request) =>
-        pairings.deny(request.params.id).pipe(Effect.catchTag("Primitive.NotFound", Primitive.notFound)),
+        requireBrowser(auth).pipe(
+          Effect.andThen(pairings.deny(request.params.id)),
+          Effect.catchTag("Primitive.NotFound", Primitive.notFound),
+        ),
       )
   }),
 )

@@ -82,11 +82,13 @@ const team = Effect.gen(function* () {
 const connect = Effect.fnUntraced(function* (owner: Actor.Info) {
   const pairings = yield* DevicePairing.Service
   const started = yield* pairings.start(laptop, home)
-  const device = yield* pairings.approve(owner, started.id)
+  const device = yield* pairings.approve(owner, started.id, owner.organizationId)
   const claimed = yield* pairings.claim(started.id, Redacted.make(started.secret))
   if (claimed.status !== "approved") return yield* Effect.die(new Error(`The pairing is ${claimed.status}`))
   return { device, claimed, token: Redacted.value(claimed.deviceToken), started }
 })
+
+const inBrowser = { canAddSpaces: true }
 
 const visible = (actor: Actor.Info) =>
   Effect.flatMap(Device.Service, (devices) => devices.list(actor, page)).pipe(
@@ -121,7 +123,7 @@ describe("DevicePairing", () => {
         address: "203.0.113.7",
         expiresAt: started.expiresAt,
       })
-      const device = yield* pairings.approve(ada, request.id)
+      const device = yield* pairings.approve(ada, request.id, ada.organizationId)
       expect(device).toMatchObject({ ...laptop, ownerUserId: ada.userId, isOnline: false, chats: 0 })
       expect(device.spaceIds).toEqual([personal.id])
 
@@ -162,18 +164,18 @@ describe("DevicePairing", () => {
       const late = yield* pairings.start(laptop, home)
       yield* expire(late.id)
       expect(yield* tag(pairings.find(ada, late.code))).toBe("Primitive.NotFound")
-      expect(yield* tag(pairings.approve(ada, late.id))).toBe("Primitive.NotFound")
+      expect(yield* tag(pairings.approve(ada, late.id, ada.organizationId))).toBe("Primitive.NotFound")
       expect(yield* pairings.claim(late.id, Redacted.make(late.secret))).toEqual({ status: "expired" })
 
       const used = yield* pairings.start(laptop, home)
-      yield* pairings.approve(ada, used.id)
+      yield* pairings.approve(ada, used.id, ada.organizationId)
       expect(yield* tag(pairings.find(grace, used.code))).toBe("Primitive.NotFound")
-      expect(yield* tag(pairings.approve(grace, used.id))).toBe("Primitive.Conflict")
+      expect(yield* tag(pairings.approve(grace, used.id, grace.organizationId))).toBe("Primitive.Conflict")
       expect(yield* tag(pairings.deny(used.id))).toBe("Primitive.NotFound")
 
       const denied = yield* pairings.start(laptop, home)
       yield* pairings.deny(denied.id)
-      expect(yield* tag(pairings.approve(ada, denied.id))).toBe("Primitive.Conflict")
+      expect(yield* tag(pairings.approve(ada, denied.id, ada.organizationId))).toBe("Primitive.Conflict")
       expect(yield* pairings.claim(denied.id, Redacted.make(denied.secret))).toEqual({ status: "denied" })
     }),
   )
@@ -185,7 +187,7 @@ describe("DevicePairing", () => {
       const { ada, grace } = yield* team
       const started = yield* pairings.start(laptop, home)
       const results = yield* Effect.all(
-        [ada, grace].map((actor) => Effect.result(pairings.approve(actor, started.id))),
+        [ada, grace].map((actor) => Effect.result(pairings.approve(actor, started.id, actor.organizationId))),
         { concurrency: 2 },
       )
       expect(results.map((result) => result._tag).toSorted()).toEqual(["Failure", "Success"])
@@ -209,8 +211,12 @@ describe("DevicePairing", () => {
       expect(yield* tag(pairings.claim(started.id, wrong))).toBe("DevicePairing.Limited")
       expect(yield* pairings.claim(started.id, Redacted.make(started.secret))).toEqual({ status: "waiting" })
 
-      yield* Effect.repeat(pairings.start(laptop, home), { times: 8 })
-      expect(yield* tag(pairings.start(laptop, home))).toBe("DevicePairing.Limited")
+      const more = yield* Effect.all(
+        Array.from({ length: 20 }, () => Effect.result(pairings.start(laptop, home))),
+        { concurrency: "unbounded" },
+      )
+      expect(more.filter((result) => result._tag === "Success")).toHaveLength(9)
+      yield* Effect.repeat(pairings.start(laptop, Option.none()), { times: 11 })
       yield* pairings.start(laptop, Option.some("198.51.100.4"))
     }),
   )
@@ -229,7 +235,7 @@ describe("DevicePairing", () => {
       })
       const agent = { ...ada, agent: { agentId, sessionId, spaceId: engineering.id, fence: null } }
       const started = yield* pairings.start(laptop, home)
-      expect(yield* tag(pairings.approve(agent, started.id))).toBe("Primitive.Forbidden")
+      expect(yield* tag(pairings.approve(agent, started.id, agent.organizationId))).toBe("Primitive.Forbidden")
     }),
   )
 
@@ -258,13 +264,18 @@ describe("Device", () => {
       expect(yield* tag(devices.get(grace, device.id))).toBe("Primitive.NotFound")
       expect(yield* tag(devices.update(grace, device.id, { name: "Mine" }))).toBe("Primitive.NotFound")
       expect(yield* tag(devices.archive(grace, device.id))).toBe("Primitive.NotFound")
-      expect(yield* tag(devices.update(admin, device.id, { spaceIds: [] }))).toBe("Primitive.NotFound")
+      expect(yield* tag(devices.update(admin, device.id, { spaceIds: [] }, inBrowser))).toBe("Primitive.NotFound")
 
-      const updated = yield* devices.update(ada, device.id, {
-        name: "Work laptop",
-        spaceIds: [personal.id, engineering.id],
-        letsAgentsMove: false,
-      })
+      const updated = yield* devices.update(
+        ada,
+        device.id,
+        {
+          name: "Work laptop",
+          spaceIds: [personal.id, engineering.id],
+          letsAgentsMove: false,
+        },
+        inBrowser,
+      )
       expect(updated).toMatchObject({ name: "Work laptop", letsAgentsMove: false, keepsCheckpoints: true })
       expect(updated.spaceIds.toSorted()).toEqual([personal.id, engineering.id].toSorted())
       expect(yield* visible(grace)).toEqual([{ id: device.id, spaceIds: [engineering.id] }])
@@ -283,8 +294,8 @@ describe("Device", () => {
       const other = yield* spaces.create(grace, { name: "Marketing" })
       const elsewhere = yield* Seed.space(yield* Seed.organization())
       yield* Seed.join(elsewhere, ada.userId)
-      expect(yield* tag(devices.update(ada, device.id, { spaceIds: [other.id] }))).toBe("Primitive.Invalid")
-      expect(yield* tag(devices.update(ada, device.id, { spaceIds: [elsewhere] }))).toBe("Primitive.Invalid")
+      expect(yield* tag(devices.update(ada, device.id, { spaceIds: [other.id] }, inBrowser))).toBe("Primitive.Invalid")
+      expect(yield* tag(devices.update(ada, device.id, { spaceIds: [elsewhere] }, inBrowser))).toBe("Primitive.Invalid")
       expect((yield* devices.get(ada, device.id)).spaceIds).toEqual([personal.id])
     }),
   )
@@ -304,9 +315,11 @@ describe("Device", () => {
       })
       const agent = { ...ada, agent: { agentId, sessionId, spaceId: engineering.id, fence: personal.id } }
       expect(yield* visible(agent)).toEqual([])
-      yield* devices.update(ada, device.id, { spaceIds: [personal.id, engineering.id] })
+      yield* devices.update(ada, device.id, { spaceIds: [personal.id, engineering.id] }, inBrowser)
       expect(yield* visible(agent)).toEqual([{ id: device.id, spaceIds: [engineering.id] }])
-      expect(yield* tag(devices.update(agent, device.id, { spaceIds: [engineering.id] }))).toBe("Primitive.Forbidden")
+      expect(yield* tag(devices.update(agent, device.id, { spaceIds: [engineering.id] }, inBrowser))).toBe(
+        "Primitive.Forbidden",
+      )
       expect(yield* tag(devices.archive(agent, device.id))).toBe("Primitive.Forbidden")
     }),
   )
@@ -326,7 +339,7 @@ describe("Device", () => {
         yield* Effect.forEach(removals, (remove) =>
           Effect.gen(function* () {
             const connected = yield* connect(ada)
-            yield* devices.update(ada, connected.device.id, { spaceIds: [engineering.id] })
+            yield* devices.update(ada, connected.device.id, { spaceIds: [engineering.id] }, inBrowser)
             yield* remove(connected.device.id)
             expect(yield* devices.authenticate(connected.token)).toEqual(Option.none())
             expect(yield* visible(ada)).toEqual([])
@@ -346,7 +359,7 @@ describe("Device", () => {
       const members = yield* SpaceMember.Service
       const { ada, grace, engineering, personal } = yield* team
       const { device, token } = yield* connect(ada)
-      yield* devices.update(ada, device.id, { spaceIds: [personal.id, engineering.id] })
+      yield* devices.update(ada, device.id, { spaceIds: [personal.id, engineering.id] }, inBrowser)
       const membership = (yield* members.list(grace, { ...page, spaceId: engineering.id })).items.find(
         (member) => member.status === "active" && member.userId === ada.userId,
       )
@@ -366,7 +379,7 @@ describe("Device", () => {
       const members = yield* SpaceMember.Service
       const { ada, grace, engineering } = yield* team
       const { device } = yield* connect(ada)
-      yield* devices.update(ada, device.id, { spaceIds: [engineering.id] })
+      yield* devices.update(ada, device.id, { spaceIds: [engineering.id] }, inBrowser)
       const membership = (yield* members.list(ada, { ...page, spaceId: engineering.id })).items.find(
         (member) => member.status === "active" && member.userId === grace.userId,
       )
@@ -377,6 +390,19 @@ describe("Device", () => {
     }),
   )
 
+  it.live(
+    "the token of a person who is not in the organization any more stops, also when nothing removed the device",
+    () =>
+      Effect.gen(function* () {
+        const devices = yield* Device.Service
+        const database = yield* Database.Service
+        const { ada } = yield* team
+        const connected = yield* connect(ada)
+        yield* database.db.delete(Database.Schema.member).where(eq(Database.Schema.member.userId, ada.userId))
+        expect(yield* devices.authenticate(connected.token)).toEqual(Option.none())
+      }),
+  )
+
   it.live("an archived space can use no device any more", () =>
     Effect.gen(function* () {
       const devices = yield* Device.Service
@@ -384,7 +410,7 @@ describe("Device", () => {
       const database = yield* Database.Service
       const { ada, engineering } = yield* team
       const { device } = yield* connect(ada)
-      yield* devices.update(ada, device.id, { spaceIds: [engineering.id] })
+      yield* devices.update(ada, device.id, { spaceIds: [engineering.id] }, inBrowser)
       yield* spaces.archive(ada, engineering.id)
       expect(yield* database.db.select().from(Database.Schema.device_space)).toEqual([])
     }),

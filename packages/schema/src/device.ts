@@ -21,6 +21,14 @@ export type Os = typeof Os.Type
 export const Arch = Schema.Literals(["arm64", "x64"]).annotate({ identifier: "Device.Arch" })
 export type Arch = typeof Arch.Type
 
+export const maximumNameLength = 64
+
+// oxlint-disable-next-line ren/no-comments -- The computer that asks picks its name, and the approval page and the terminal show it. An invisible character could change how the text around it reads.
+export const Name = Primitive.Name.check(
+  Schema.isMaxLength(maximumNameLength, { message: `Use ${maximumNameLength} characters or fewer.` }),
+  Schema.makeFilter((name) => !/\p{C}/u.test(name) || "Remove the invisible characters."),
+).annotate({ identifier: "Device.Name" })
+
 export const Code = Schema.String.check(Schema.isPattern(/^[A-HJ-NP-Z]{4}-[2-9]{4}$/u)).annotate({
   identifier: "Device.Code",
   description: "The short code of a pairing, such as KTRW-2948. It is valid for 10 minutes.",
@@ -71,9 +79,10 @@ const Page = Schema.Struct({
 
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 export const UpdateInput = Schema.Struct({
-  name: Schema.optional(Primitive.Name),
+  name: Schema.optional(Name),
   spaceIds: Schema.optional(Schema.Array(Space.ID)).annotate({
-    description: "All spaces that can use it. It replaces the list.",
+    description:
+      "All spaces that can use it. It replaces the list. Only a person in the browser, who sees the warning, can add a space.",
   }),
   keepsCheckpoints: Schema.optional(Schema.Boolean),
   letsAgentsMove: Schema.optional(Schema.Boolean),
@@ -91,7 +100,7 @@ export const definition = Primitive.define({
 })
 
 export interface StartPairingInput extends Schema.Schema.Type<typeof StartPairingInput> {}
-export const StartPairingInput = Schema.Struct({ name: Primitive.Name, os: Os, arch: Arch }).annotate({
+export const StartPairingInput = Schema.Struct({ name: Name, os: Os, arch: Arch }).annotate({
   identifier: "Device.StartPairingInput",
 })
 
@@ -130,6 +139,9 @@ export const ApproveInput = Schema.Struct({
   isOwnComputer: Schema.Literal(true).annotate({
     description:
       "The tick “This code is on a computer that I am setting up right now”. Ren refuses the call without it.",
+  }),
+  organizationId: Auth.OrganizationID.annotate({
+    description: "The organization that the page showed. Ren refuses the call when another one is active now.",
   }),
 }).annotate({ identifier: "Device.ApproveInput" })
 

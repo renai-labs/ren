@@ -42,12 +42,12 @@ export const DevicePairingGroup = HttpApiGroup.make("devicePairing")
     HttpApiEndpoint.post("devicePairing.deny", "/device-pairings/:id/deny", {
       params,
       success: HttpApiSchema.NoContent,
-      error: NotFoundError,
+      error: [NotFoundError, ForbiddenError],
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "devicePairing.deny",
         summary: "Deny a device pairing",
-        description: "End a pairing that waits. Its terminal stops.",
+        description: "End a pairing that waits. Its terminal stops. Needs a session in the browser.",
       }),
     ),
   )

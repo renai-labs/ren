@@ -82,7 +82,7 @@ function Approval(props: { request: DevicePairingRequest; onDone: () => void }) 
     <main className="flex min-h-svh flex-col items-center justify-center bg-background px-6 py-12">
       <div className="flex w-full max-w-100 flex-col gap-6 text-sm">
         <div className="flex flex-col">
-          <h1 className="text-xl/7 font-medium tracking-tight break-words">Connect {request.name}</h1>
+          <h1 className="text-xl/7 font-medium tracking-tight break-words">Connect “{request.name}”</h1>
           <p className="text-xl/7 tracking-tight text-muted-foreground">
             {systemName[request.os]}, for {organization.name}
           </p>
@@ -118,7 +118,12 @@ function Approval(props: { request: DevicePairingRequest; onDone: () => void }) 
         <div className="flex flex-col gap-2">
           <Button
             disabled={!ticked || pending}
-            onClick={() => approve.mutate({ id: request.id, isOwnComputer: true }, { onSuccess: props.onDone })}
+            onClick={() =>
+              approve.mutate(
+                { id: request.id, isOwnComputer: true, organizationId: organization.id },
+                { onSuccess: props.onDone },
+              )
+            }
           >
             {approve.isPending ? <Spinner data-icon="inline-start" /> : null}
             Approve
