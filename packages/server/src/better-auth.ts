@@ -220,7 +220,6 @@ const joinLink = {
   },
 } satisfies BetterAuthPlugin
 
-// oxlint-disable-next-line ren/no-comments -- The cookie is for sign-up by email. A provider sign-in carries its own destination, so a link the person opened and left does not apply to it.
 const takeJoinToken = async (ctx: GenericEndpointContext) => {
   const cookie = ctx.context.createAuthCookie(joinLinkCookie)
   const remembered = ctx.getCookie(cookie.name) ?? ""

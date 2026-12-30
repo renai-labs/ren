@@ -38,7 +38,6 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const mailer = yield* Mailer.Service
     return Service.of({
-      // oxlint-disable-next-line ren/no-comments -- enqueue starts the durable work that must follow a deletion. It commits with the archive, because the person can't sign in to ask again.
       request: Effect.fn("AccountDeletion.request")(function* (user, options) {
         const archived = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
