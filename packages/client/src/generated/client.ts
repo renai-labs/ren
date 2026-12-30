@@ -63,6 +63,8 @@ import type {
   EnvironmentTemplateRetryBuildOutput,
   EnvironmentTemplateAffectedSpacesInput,
   EnvironmentTemplateAffectedSpacesOutput,
+  MachineTemplatePreviewUpdateInput,
+  MachineTemplatePreviewUpdateOutput,
   EnvironmentProviderListOutput,
   EnvironmentProviderBrainsOutput,
   SpaceSettingsGetInput,
@@ -918,6 +920,26 @@ export function make(options: ClientOptions) {
             body: {},
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    machineTemplate: {
+      previewUpdate: (input: MachineTemplatePreviewUpdateInput, requestOptions?: RequestOptions) =>
+        request<MachineTemplatePreviewUpdateOutput>(
+          {
+            method: "POST",
+            path: `/machine-templates/${encodeURIComponent(input.id)}/preview-update`,
+            body: {
+              name: input["name"],
+              description: input["description"],
+              config: input["config"],
+              sessionsPerEnvironment: input["sessionsPerEnvironment"],
+              networking: input["networking"],
+            },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404],
             empty: false,
           },
           requestOptions,

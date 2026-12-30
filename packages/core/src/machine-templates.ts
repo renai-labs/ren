@@ -2,6 +2,8 @@ export * as MachineTemplates from "./machine-templates.js"
 
 import { Machines } from "./machines.js"
 import { Database } from "@ren/db/database"
+import type { Auth } from "@ren/schema/auth"
+import type { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
 import {
@@ -26,7 +28,13 @@ import { Setting } from "./setting.js"
 import { Primitive } from "./primitive.js"
 import { DurableRunner } from "./durable-runner.js"
 
-export type Interface = Primitive.Interface<typeof MachineTemplate.definition>
+export interface Interface extends Primitive.Interface<typeof MachineTemplate.definition> {
+  readonly previewUpdate: (
+    actor: Actor.Info,
+    id: MachineTemplate.ID,
+    input: MachineTemplate.UpdateInput,
+  ) => Effect.Effect<MachineTemplate.UpdatePreview, Primitive.NotFound | Primitive.Forbidden | Primitive.Invalid>
+}
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/MachineTemplates") {}
 
@@ -43,6 +51,40 @@ const BuildRun = DurableRunner.make("MachineTemplateBuild", {
 })
 
 const sameConfig = Schema.toEquivalence(Schema.Json)
+
+type Running = Pick<Machine.Version, "config" | "system">
+
+export const previewOf = (
+  provider: MachineProvider.Provider,
+  running: ReadonlyArray<Running>,
+  config: Schema.Json,
+): MachineTemplate.UpdatePreview => {
+  const steps = running
+    .filter((machine) => !sameConfig(machine.config, config))
+    .map((machine) =>
+      provider.images && machine.system === provider.systemImage
+        ? provider.images.stepsBetween(machine.config, config)
+        : Option.none(),
+    )
+  return {
+    updated: steps.filter((found) => Option.exists(found, (added) => added.length > 0)).length,
+    replaced: steps.filter(Option.isNone).length,
+    files: "deleted",
+  }
+}
+
+export const running = (transaction: Pick<Database.Transaction, "select">, organizationId: Auth.OrganizationID) =>
+  transaction
+    .select({ template: machines.image_template })
+    .from(machines)
+    .where(
+      and(
+        eq(machines.organization_id, organizationId),
+        isNotNull(machines.binding),
+        isNotNull(machines.image_template),
+      ),
+    )
+    .pipe(Effect.map((rows) => rows.flatMap((row) => row.template ?? [])))
 
 const actions = {
   list: Primitive.action(MachineTemplate.definition, "list"),
@@ -458,6 +500,32 @@ export const layer = Layer.effect(
           }),
         )
         return toInfo(saved)
+      }),
+      previewUpdate: Effect.fn("MachineTemplates.previewUpdate")(function* (
+        actor: Actor.Info,
+        id: MachineTemplate.ID,
+        input: MachineTemplate.UpdateInput,
+      ) {
+        const found = (yield* database.db
+          .select()
+          .from(table)
+          .where(and(inOrganization(actor), eq(table.id, id)))
+          .pipe(Effect.orDie)).at(0)
+        if (!found) return yield* notFound
+        if (!isAllowed(actor, actions.update))
+          return yield* new Primitive.Forbidden({ message: "You cannot edit this environment template." })
+        yield* checkNetworking(found.provider, input.networking)
+        const unchanged = { updated: 0, replaced: 0, files: "deleted" } satisfies MachineTemplate.UpdatePreview
+        if (Predicate.isUndefined(input.config)) return unchanged
+        const config = yield* checkConfig(found.provider, input.config)
+        if (sameConfig(config, found.config)) return unchanged
+        const machinesOf = (yield* running(database.db, actor.organizationId).pipe(Effect.orDie)).filter(
+          (template) => template.machineTemplateId === id,
+        )
+        return Option.match(Machines.hand(registry, found.provider), {
+          onNone: () => unchanged,
+          onSome: (provider) => previewOf(provider, machinesOf, config),
+        })
       }),
       retryBuild: Effect.fn("MachineTemplates.retryBuild")(function* (actor: Actor.Info, id: MachineTemplate.ID) {
         return yield* database.transaction((transaction) =>

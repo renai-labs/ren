@@ -23,6 +23,7 @@ export interface LiveTemplate {
 export interface Live {
   readonly templates: ReadonlyArray<LiveTemplate>
   readonly running: ReadonlyArray<{ readonly spaceId: Space.ID; readonly templateId: string }>
+  readonly machines: Effect.Success<ReturnType<typeof MachineTemplates.running>>
   readonly invalid: ReadonlyMap<string, string>
 }
 
@@ -94,6 +95,7 @@ export const load = Effect.fnUntraced(function* (
       image: row.image,
     })),
     running: [...applying, ...sessions],
+    machines: yield* MachineTemplates.running(transaction, organizationId),
     invalid: new Map(invalid.flat()),
   } satisfies Live
 })
@@ -185,6 +187,24 @@ export const make = Effect.gen(function* () {
         networking: !Equal.equals(current.declaration.networking, declaration.networking),
       })
       if (fields.length === 0) return []
+      const preview = fields.includes("config")
+        ? Option.map(entry.provider, (provider) =>
+            MachineTemplates.previewOf(
+              provider,
+              live.machines.filter((template) => template.machineTemplateId === current.id),
+              declaration.config,
+            ),
+          )
+        : Option.none()
+      const consequences = Option.match(preview, {
+        onNone: (): Array<Infra.Consequence> => [],
+        onSome: (found): Array<Infra.Consequence> => [
+          ...(found.updated > 0 ? [{ type: "machinesUpdated" as const, machines: found.updated }] : []),
+          ...(found.replaced > 0
+            ? [{ type: "machinesReplaced" as const, machines: found.replaced, files: found.files }]
+            : []),
+        ],
+      })
       return [
         InfraPlan.step(
           "update",
@@ -198,7 +218,7 @@ export const make = Effect.gen(function* () {
             }),
             ...(fields.includes("networking") && { networking: declaration.networking }),
           }),
-          { fields },
+          { fields, consequences },
         ),
       ]
     })

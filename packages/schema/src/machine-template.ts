@@ -101,6 +101,15 @@ export const UpdateInput = Schema.Struct({
   networking: Schema.optional(Networking),
 }).annotate({ identifier: "EnvironmentTemplate.UpdateInput" })
 
+export interface UpdatePreview extends Schema.Schema.Type<typeof UpdatePreview> {}
+export const UpdatePreview = Schema.Struct({
+  updated: Schema.Int.annotate({
+    description: "Machines that run the added steps at their next wake and keep their files.",
+  }),
+  replaced: Schema.Int.annotate({ description: "Machines that a new one replaces at their next wake." }),
+  files: Schema.Literals(["deleted", "moved"]),
+}).annotate({ identifier: "MachineTemplate.UpdatePreview" })
+
 export interface RetryBuildInput extends Schema.Schema.Type<typeof RetryBuildInput> {}
 export const RetryBuildInput = Schema.Struct({}).annotate({ identifier: "EnvironmentTemplate.RetryBuildInput" })
 

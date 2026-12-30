@@ -43,9 +43,20 @@ export const step = (
   kind: Infra.Change["kind"],
   path: string,
   run: Effect.Effect<unknown, Failure>,
-  more: { readonly fields?: ReadonlyArray<string>; readonly from?: string } = {},
+  more: {
+    readonly fields?: ReadonlyArray<string>
+    readonly from?: string
+    readonly consequences?: ReadonlyArray<Infra.Consequence>
+  } = {},
 ): Step => ({
-  change: { action, kind, path, fields: more.fields ?? [], ...(more.from && { from: more.from }) },
+  change: {
+    action,
+    kind,
+    path,
+    fields: more.fields ?? [],
+    ...(more.from && { from: more.from }),
+    ...(more.consequences?.length && { consequences: more.consequences }),
+  },
   run,
 })
 

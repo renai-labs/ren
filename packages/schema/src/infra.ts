@@ -498,6 +498,27 @@ export const Value = Schema.Struct({
   ),
 }).annotate({ identifier: "Infra.Value", description: "A field that differs between Ren and the folder, as text." })
 
+export const Consequence = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("brainSwitches"),
+    from: Schema.String,
+    to: Schema.String,
+    chats: Schema.Int,
+    working: Schema.Int,
+  }),
+  Schema.Struct({ type: Schema.Literal("filesMove"), chats: Schema.Int, to: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("machinesReplaced"),
+    machines: Schema.Int,
+    files: Schema.Literals(["deleted", "moved"]),
+  }),
+  Schema.Struct({ type: Schema.Literal("machinesUpdated"), machines: Schema.Int }),
+]).annotate({
+  identifier: "Infra.Consequence",
+  description: "What apply does to chats and files, beyond the setting itself.",
+})
+export type Consequence = typeof Consequence.Type
+
 export interface Change extends Schema.Schema.Type<typeof Change> {}
 export const Change = Schema.Struct({
   action: Schema.Literals(["create", "update", "archive"]).annotate({
@@ -517,7 +538,13 @@ export const Change = Schema.Struct({
   from: Schema.optionalKey(Schema.String.annotate({ description: "The path before a rename or a move." })),
   fields: Schema.Array(Schema.String).annotate({ description: "The fields that an update changes." }),
   values: Schema.optionalKey(Schema.Array(Value)),
+  consequences: Schema.optionalKey(Schema.Array(Consequence)),
 }).annotate({ identifier: "Infra.Change" })
+
+export const losesFiles = (changes: ReadonlyArray<Pick<Change, "consequences">>) =>
+  changes.some((change) =>
+    change.consequences?.some((each) => each.type === "machinesReplaced" && each.files === "deleted"),
+  )
 
 export interface Problem extends Schema.Schema.Type<typeof Problem> {}
 export const Problem = Schema.Struct({ path: Schema.String, message: Schema.String }).annotate({

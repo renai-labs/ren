@@ -110,6 +110,7 @@ const described = (
   fields: change.fields,
   values,
   ...(status && { status }),
+  ...(change.consequences && { consequences: change.consequences }),
 })
 
 const sameSettings = Schema.toEquivalence(Settings.Info)
@@ -1130,7 +1131,7 @@ export const layer = Layer.effect(
           steps
             .filter((entry) => entry.verdict === "apply" || entry.verdict === "conflict")
             .map((entry) => ({
-              change: entry.step.change,
+              change: Struct.omit(entry.step.change, ["consequences"]),
               verdict: entry.verdict,
               from: renVersions.get(entry.base) ?? null,
               to: folderVersions.get(entry.step.change.path) ?? null,
