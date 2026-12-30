@@ -8,6 +8,8 @@ export const StoredDevice = Schema.Struct({
   deviceId: Device.ID,
   deviceToken: Schema.RedactedFromValue(Schema.String),
   url: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  organization: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "DeviceProcess.StoredDevice", description: "~/.ren/device.json, mode 0600." })
 
 // oxlint-disable-next-line ren/no-comments -- The program ends with this code when it made room for a new version.

@@ -73,6 +73,7 @@ const asked = Effect.gen(function* () {
       process.on("SIGTERM", finish(stop))
       process.on("SIGINT", ignored)
       process.on("SIGHUP", ignored)
+      process.on("SIGTSTP", ignored)
     }),
     () => Effect.sync(() => process.off("message", onMessage)),
   )
