@@ -66,6 +66,7 @@ export const make = (hand: {
         repositories: found.repositories.map((repository) => ({
           path: repository.identity.path,
           url: repository.identity.url,
+          ...(repository.identity.ownUrl && { ownUrl: repository.identity.ownUrl }),
           base: repository.identity.base,
           remoteCommits: repository.identity.remoteCommits ?? [],
           head: repository.identity.head,
@@ -74,6 +75,7 @@ export const make = (hand: {
           changedFiles: repository.changedFiles,
           isWorktree: repository.isWorktree,
         })),
+        ...(found.isMissing && { isMissing: true as const }),
         otherFiles: found.files.length,
         sizeBytes: Survey.sizeOf(found),
         leftBehind: Survey.leftBehindOf(found),
@@ -111,7 +113,7 @@ export const make = (hand: {
     }),
     unpack: Effect.fn("SessionFiles.unpack")(function* (input: SessionFilesApi.UnpackInput) {
       const limit = limitOf("sessionFiles.unpack", input.withinMs)
-      const renamedFolder = yield* oneAtATime(input.folder, (folder) => unpack(input, folder)).pipe(
+      const mark = yield* oneAtATime(input.folder, (folder) => unpack(input, folder)).pipe(
         Effect.catchTag("SessionFiles.Failed", (failure) => Effect.fail(unpackFailure(failure))),
         Effect.timeoutOrElse({
           duration: limit,
@@ -119,7 +121,7 @@ export const make = (hand: {
             Effect.fail(new SessionFilesApi.UnpackFailedError({ reason: "tooSlow", message: tooSlow(limit) })),
         }),
       )
-      return { renamedFolder }
+      return { renamedFolder: mark.renamedFolder, olderFolders: mark.olderFolders ?? [] }
     }),
   }
 }

@@ -168,6 +168,9 @@ export const orNothing = Effect.catch((failure: Failure.Failed) =>
 
 export const linesOf = (output: string, separator = "\n") => output.split(separator).filter((line) => line !== "")
 
+// oxlint-disable-next-line ren/no-comments -- The address that the repository had on a person's own computer. git does not read this setting.
+export const ownUrlSetting = "remote.origin.ren-own-url"
+
 const isAddress = (url: string) =>
   /^(?:https?|ssh|git):\/\/[^/]/iu.test(url)
     ? URL.canParse(url)

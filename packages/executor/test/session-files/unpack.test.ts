@@ -3,7 +3,7 @@ import { SessionFiles } from "@ren/schema/session-files"
 import { Effect, Layer, Stream } from "effect"
 import { Tar } from "effect/encoding"
 import { existsSync } from "node:fs"
-import { mkdir, readdir, rename, symlink } from "node:fs/promises"
+import { mkdir, readdir, rename, rm, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { testEffect } from "../lib/effect.js"
 import { Chat } from "./chat.js"
@@ -141,6 +141,68 @@ it.live("an older folder of the chat gets a new name, and each later call gives 
     expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "app/a.txt": "edited\n" })
     expect((yield* Effect.promise(() => readdir(join(chat.root, "new")))).length).toBe(2)
     expect(chat.storage.requests).toEqual(["PUT /pack.tar.gz", "GET /pack.tar.gz"])
+  }),
+)
+
+it.live("a move after one that Ren did not end still says where the person's own folder is", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      await Chat.put(join(chat.chat, "work.txt"), "work")
+      await Chat.put(join(chat.arrived, "own.txt"), "of the person")
+    })
+    const first = yield* chat.move()
+    const second = yield* chat.move()
+    const own = first.unpacked.renamedFolder ?? ""
+    expect(second.unpacked.olderFolders).toEqual([own, second.unpacked.renamedFolder ?? ""])
+    expect(yield* Effect.promise(() => Chat.contents(own))).toEqual({ "own.txt": "of the person" })
+    yield* Effect.promise(() => rm(own, { recursive: true }))
+    const third = yield* chat.move()
+    expect(third.unpacked.olderFolders).toEqual([
+      second.unpacked.renamedFolder ?? "",
+      third.unpacked.renamedFolder ?? "",
+    ])
+  }),
+)
+
+it.live("a chat's folder that is gone is not an empty one", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    expect(yield* chat.hand.inspect({ folder: chat.chat })).toMatchObject({ isMissing: true })
+    expect(yield* chat.hand.pack({ ...chat.pack, mustExist: true }).pipe(Effect.flip)).toMatchObject({
+      reason: "noFolder",
+    })
+    expect(chat.storage.requests).toEqual([])
+    yield* Effect.promise(() => mkdir(chat.chat, { recursive: true }))
+    expect(yield* chat.hand.inspect({ folder: chat.chat })).not.toHaveProperty("isMissing")
+  }),
+)
+
+it.live("a repository that came from another address of its remote tells that address again", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      const directory = await chat.clone("app", { "a.txt": "one" })
+      await chat.git(directory, "remote", "set-url", "origin", "git@git.test:app.git")
+    })
+    const moveId = SessionFiles.MoveID.create()
+    const repositories = (yield* chat.hand.inspect({ folder: chat.chat })).repositories
+    expect(repositories).toMatchObject([{ url: "git@git.test:app.git" }])
+    yield* chat.hand.prepare({
+      folder: chat.arrived,
+      moveId,
+      repositories: repositories.map(SessionFiles.forCloud),
+      variables: chat.variables,
+    })
+    yield* chat.hand.pack(chat.pack)
+    yield* chat.hand.unpack(unpackOf(chat, moveId))
+    const there = join(chat.arrived, "app")
+    expect((yield* Effect.promise(() => chat.git(there, "remote", "get-url", "origin"))).trim()).not.toContain("git@")
+    const found = (yield* chat.hand.inspect({ folder: chat.arrived })).repositories
+    expect(found).toMatchObject([{ url: "https://git.test/app.git", ownUrl: "git@git.test:app.git" }])
+    expect(found.map(SessionFiles.forOwner)).toMatchObject([{ url: "git@git.test:app.git" }])
+    yield* Effect.promise(() => chat.git(there, "remote", "set-url", "origin", "https://git.test/fork.git"))
+    expect((yield* chat.hand.inspect({ folder: chat.arrived })).repositories[0]).not.toHaveProperty("ownUrl")
   }),
 )
 
