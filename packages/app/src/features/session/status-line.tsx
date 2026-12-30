@@ -91,7 +91,33 @@ function CancelMove(props: { root: Session.ID; moveId: NonNullable<SessionHandIn
   )
 }
 
+function ClaudeActions(props: { root: Session.ID; onChangeModel: (() => void) | undefined }) {
+  const retry = useMutation({ mutationFn: ChatReact.useRetryClaude(props.root) })
+  return (
+    <>
+      {props.onChangeModel ? (
+        <Button variant="ghost" size="sm" onClick={props.onChangeModel}>
+          Change model
+        </Button>
+      ) : null}
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={retry.isPending}
+        onClick={() =>
+          retry.mutate(undefined, {
+            onError: (error) => toast.error("Couldn’t retry Claude", { description: errorMessage(error) }),
+          })
+        }
+      >
+        Retry
+      </Button>
+    </>
+  )
+}
+
 interface Actions {
+  readonly onChangeModel: (() => void) | undefined
   readonly onNew: (() => void) | undefined
   readonly onRetry: () => void
   readonly onRetryNow: () => void
@@ -120,6 +146,7 @@ function LineActions(props: Actions & { line: NonNullable<ReturnType<typeof Sess
         Try now
       </Button>
     )
+  if (line.state === "claudeFailed") return <ClaudeActions root={props.root} onChangeModel={props.onChangeModel} />
   return line.state === "handFailed" && line.retryAt ? <RetryDevice root={props.root} /> : null
 }
 
@@ -169,6 +196,7 @@ export function StatusLine(
             onNew={props.onNew}
             onRetry={props.onRetry}
             onRetryNow={props.onRetryNow}
+            onChangeModel={props.onChangeModel}
           />
           {props.hand?.move?.canCancel ? <CancelMove root={props.root} moveId={props.hand.move.id} /> : null}
         </div>

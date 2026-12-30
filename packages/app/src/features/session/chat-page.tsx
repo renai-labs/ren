@@ -169,6 +169,7 @@ function ChatStatus(props: { chat: Chat }) {
       onNew={onNew && (() => onNew(chat.spaceId))}
       onRetry={chat.retry}
       onRetryNow={chat.retryNow}
+      onChangeModel={chat.canChooseModel ? () => chat.setPicking(true) : undefined}
     />
   )
 }
