@@ -37,6 +37,8 @@ export interface Interface {
     sessionId: Session.ID,
     result: CheckpointResult,
   ) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- When the last usable copy of the chat's files was made. None: its owner allows none, or there is none yet.
+  readonly find: (sessionId: Session.ID) => Effect.Effect<Option.Option<Date>>
   // oxlint-disable-next-line ren/no-comments -- The copy that a move takes to the next hand. Its object stays for `readWithin`, also when a newer copy replaces it.
   readonly pin: (sessionId: Session.ID) => Effect.Effect<Option.Option<Pinned>>
   // oxlint-disable-next-line ren/no-comments -- Deletes at once each copy whose chat has another hand or whose device may not send copies any more. Call it after such a change. Ren also does it every minute.
@@ -221,6 +223,17 @@ export const layerWith = (options: { readonly maxBytes: number }) =>
 
       return Service.of({
         release,
+        find: Effect.fn("Checkpoints.find")(function* (sessionId: Session.ID) {
+          const row = (yield* database.db
+            .select({ takenAt: table.taken_at })
+            .from(table)
+            .innerJoin(hands, and(eq(hands.id, table.hand_id), eq(hands.state, "current")))
+            .innerJoin(chats, eq(chats.id, hands.session_id))
+            .innerJoin(devices, eq(devices.id, hands.device_id))
+            .where(and(eq(table.session_id, sessionId), isNotNull(table.storage_key), isAllowed))
+            .pipe(Effect.orDie)).at(0)
+          return Option.fromNullishOr(row?.takenAt)
+        }),
         pin: Effect.fn("Checkpoints.pin")(function* (sessionId: Session.ID) {
           const until = new Date((yield* Clock.currentTimeMillis) + Duration.toMillis(readWithin))
           const row = (yield* database.db

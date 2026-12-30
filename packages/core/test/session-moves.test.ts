@@ -37,6 +37,14 @@ const working = Effect.gen(function* () {
   return { chat, turn: yield* chat.turn }
 })
 
+const agentOf = (chat: MovingChat.MovingChat) =>
+  ({
+    type: "agent",
+    userId: chat.owner.createdBy,
+    messageId: SessionMessage.ID.create(),
+    reason: "asked",
+  }) as const
+
 const packsOf = (chat: MovingChat.MovingChat, moveId: string) =>
   chat
     .ren(
@@ -217,6 +225,54 @@ describe("a chat that moves", () => {
   )
 
   it.live(
+    "a chat that its agent moves goes on at the new machine, also when the agent ended its turn before the chat was held",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* turn.ends
+        yield* chat.move("second", "move", agentOf(chat))
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* turn.next).toContain("This chat now runs on")
+        yield* chat.ended
+        expect(yield* turn.count).toBe(2)
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that its agent moved does not go on when the person wrote again in between",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* turn.ends
+        const agent = agentOf(chat)
+        yield* chat.saves([agent.messageId, SessionMessage.ID.create()])
+        yield* chat.move("second", "move", agent)
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        yield* chat.ended
+        expect(yield* turn.count).toBe(1)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that a person stopped moves for its agent, but does not go on",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* chat.stops
+        yield* chat.move("second", "move", agentOf(chat))
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        yield* chat.ended
+        expect(yield* turn.count).toBe(1)
+      }),
+    limit,
+  )
+
+  it.live(
     "an agent that asks for a second move while one goes on is refused, and the first one ends as it began",
     () =>
       Effect.gen(function* () {
@@ -224,18 +280,31 @@ describe("a chat that moves", () => {
         const stopped = chat.stopAt("prepare")
         const moveId = yield* chat.move("second")
         yield* stopped.entered
-        const agent = {
-          type: "agent",
-          userId: chat.owner.createdBy,
-          messageId: SessionMessage.ID.create(),
-          reason: "asked",
-        } as const
+        const agent = agentOf(chat)
         expect(yield* Effect.flip(chat.move("third", "move", agent))).toMatchObject({ reason: "running" })
         expect((yield* chat.row)?.id).toBe(moveId)
         yield* turn.goOn
         yield* stopped.pass
         expect(yield* chat.settled).toBeUndefined()
         yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
+    "an agent that asks again after a lost answer gets the same move, and another message does not",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const agent = agentOf(chat)
+        const stopped = chat.stopAt("prepare")
+        const moveId = yield* chat.move("second", "move", agent)
+        yield* stopped.entered
+        expect(yield* chat.move("second", "move", agent)).toBe(moveId)
+        expect(yield* Effect.flip(chat.move("second", "move", agentOf(chat)))).toMatchObject({ reason: "running" })
+        yield* turn.goOn
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
       }),
     limit,
   )

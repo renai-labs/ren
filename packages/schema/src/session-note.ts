@@ -135,6 +135,15 @@ const listed = (names: ReadonlyArray<string>) =>
     ...(names.length > namesInText ? [`and ${names.length - namesInText} more`] : []),
   ].join(", ")
 
+const utcText = (at: DateTime.Utc) =>
+  `${DateTime.formatUtc(at, { locale: "en-GB", dateStyle: "medium", timeStyle: "short" })} UTC`
+
+const afterCopy = "what changed on "
+
+// oxlint-disable-next-line ren/no-comments -- An entry of `leftBehind` for a chat that moved with the last copy of its files.
+export const changedAfterCopy = (name: string, copiedAt: DateTime.Utc) =>
+  `${afterCopy}${name} after ${utcText(copiedAt)}`
+
 const changedText = (note: Extract<Info, { readonly type: "handChanged" }>) =>
   [
     ...(!note.folder
@@ -159,7 +168,7 @@ export const describe = (note: Info): { readonly text: string; readonly descript
       description: note.isFilesLost ? "Ren replaced the device" : "Ren restarted this chat",
     }
   if (note.type === "messagesLost") {
-    const after = `${DateTime.formatUtc(note.after, { locale: "en-GB", dateStyle: "medium", timeStyle: "short" })} UTC`
+    const after = utcText(note.after)
     return {
       text: `Your device was lost before Ren saved your last messages. Messages after ${after} were lost. ${checkFirst}`,
       description: `Messages after ${after} were lost.`,
@@ -178,11 +187,15 @@ export const describe = (note: Info): { readonly text: string; readonly descript
     const text = replacedHandText(note)
     return { text, description: text }
   }
-  if (note.type === "handChanged")
+  if (note.type === "handChanged") {
+    const stayed = note.leftBehind.find((entry) => entry.startsWith(afterCopy))
     return {
       text: changedText(note),
-      description: note.folder ? `This chat now runs on ${note.name} in ${note.folder}` : "This chat has no device now",
+      description: note.folder
+        ? `This chat now runs on ${note.name} in ${note.folder}${stayed ? `, without ${stayed}` : ""}`
+        : "This chat has no device now",
     }
+  }
   if (note.reason === "tooManyTries")
     return {
       text: "Your turn was interrupted too many times, so Ren stopped it. Commands may have run. Check what is there before you continue.",

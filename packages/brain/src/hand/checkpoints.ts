@@ -44,6 +44,8 @@ export const make = Effect.fnUntraced(function* (
       link: { url: link.url, headers: link.headers },
       maxBytes,
       withinMs,
+      // oxlint-disable-next-line ren/no-comments -- A folder that the person renamed must not replace the last good copy with an empty one.
+      mustExist: true,
       ...(unless && { unless }),
     }).pipe(
       Effect.map((packed): CheckpointResult =>
