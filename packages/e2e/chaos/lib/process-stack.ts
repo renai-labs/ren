@@ -686,6 +686,15 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     ran,
     reaches: (marker: string) =>
       Wait.until(`command ${marker} to start`, 60_000, async () => ((await ran(marker)) > 0 ? true : undefined)),
+    // oxlint-disable-next-line ren/no-comments -- A call to Ren with the token of the space's brain that runs now.
+    asBrain: async (pathname: string, body: unknown) => {
+      const answer = await asMachine((await machine()).generation, pathname, body)
+      const text = await answer.text()
+      return {
+        status: answer.status,
+        body: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(text || "null"),
+      }
+    },
     asksRen: async (generation: number) => (await asMachine(generation, "/host/sync/checkpoints", {})).status,
     // oxlint-disable-next-line ren/no-comments -- The current machine has committed. A retired one must not even open another upload.
     writesToRen: async (chat: Chat, generations: ReadonlyArray<number>) => {
