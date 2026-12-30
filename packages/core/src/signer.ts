@@ -1,6 +1,7 @@
 export * as Signer from "./signer.js"
 
 import { Signature } from "@ren/schema/signature"
+import { Setting } from "./setting.js"
 import { Array, Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 
 export type Purpose = "brain" | "hand" | "ren-inference" | "ren-billing" | "ren-integrations"
@@ -22,7 +23,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Si
 
 const variables = {
   brain: "BRAIN_KEYS",
-  hand: "ENVIRONMENT_KEYS",
+  hand: "HAND_KEYS",
   "ren-inference": "REN_INFERENCE_KEYS",
   "ren-billing": "REN_BILLING_KEYS",
   "ren-integrations": "REN_INTEGRATIONS_KEYS",
@@ -33,8 +34,11 @@ export const layerLocal = Layer.effect(
   Service,
   Effect.gen(function* () {
     const load = Effect.fnUntraced(function* (purpose: Purpose) {
+      const read = (name: string) => Config.schema(Schema.RedactedFromValue(Signature.PrivateKeys), name)
       const keys = yield* Config.option(
-        Config.schema(Schema.RedactedFromValue(Signature.PrivateKeys), variables[purpose]),
+        purpose === "hand"
+          ? Setting.renamed({ name: variables.hand, old: "ENVIRONMENT_KEYS" }, read)
+          : read(variables[purpose]),
       )
       if (Option.isNone(keys)) return Option.none()
       const privateKeys = Redacted.value(keys.value)
