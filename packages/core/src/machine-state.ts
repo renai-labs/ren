@@ -240,6 +240,14 @@ const startFailed = (state: State, at: number, reason: string): Next => {
   }
 }
 
+const resumeFailed = (state: State, at: number, reason: string): Next =>
+  state.failures + 1 < limitsMs.tries
+    ? {
+        state: enterPhase(state, "resuming", at, { failures: state.failures + 1, failure: reason }),
+        actions: [{ _tag: "Resume" }],
+      }
+    : giveUp(state, at, reason)
+
 const updateFailed = (state: State, at: number, reason: string): Next => {
   if (state.failures + 1 < limitsMs.tries)
     return {
@@ -324,12 +332,14 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
     const at = event.at
     if (event._tag === "NoRoom") return noRoom(state, at, event.retryAfterMs)
     if (event._tag === "Resumed") {
-      if (event.change === "update") return { state: enterPhase(state, "updating", at), actions: [{ _tag: "Update" }] }
+      if (event.change === "update")
+        return { state: enterPhase(state, "updating", at, { failures: 0 }), actions: [{ _tag: "Update" }] }
       if (event.change === "none" || state.hasPrevious)
         return { state: enterPhase(state, "waking", at), actions: [{ _tag: "Wake" }] }
       return state.kind === "brain" ? askToStop(state, "replace", at) : replacing(state, at, { keepsWork: true })
     }
-    return lost(state, event) ? replacing(state, at) : unchanged(state)
+    if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
+    return lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   waking: (state, event) => {
     const at = event.at
