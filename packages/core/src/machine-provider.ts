@@ -193,7 +193,7 @@ export type Listed = Workload.Info & { readonly binding: Schema.Json }
 
 export interface MachineUsage {
   readonly id: string
-  readonly workload: Workload.Info
+  readonly workload: Workload.Info | Workload.AnyGeneration
   readonly organizationId: Auth.OrganizationID
   readonly spaceId?: Space.ID
   readonly endedAt: DateTime.Utc

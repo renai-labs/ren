@@ -8,7 +8,7 @@ import { TestHand } from "@ren/executor/testing"
 import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import { Signature } from "@ren/schema/signature"
-import { ConfigProvider, Context, Duration, Effect, Layer, Schedule, Schema } from "effect"
+import { type Config, ConfigProvider, Context, Duration, Effect, Layer, Schedule, Schema } from "effect"
 import { FetchHttpClient, type HttpClient, HttpRouter, HttpServer } from "effect/http"
 import { ClusterWorkflowEngine, SingleRunner } from "effect/cluster"
 import type { WorkflowEngine } from "effect/workflow"
@@ -47,7 +47,7 @@ const executor = join(import.meta.dir, "../../../executor/src/main.ts")
 
 export const keys = [await Effect.runPromise(Signature.generate("test"))] as const
 
-const brainKeys = JSON.stringify(
+export const brainKeys = JSON.stringify(
   keys.map((key) => ({
     id: key.privateKey.id,
     key: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(key.privateKey.key),
@@ -108,7 +108,7 @@ interface StackOptions<E, R> {
   readonly lostEvery?: Duration.Input
   readonly maxRunning?: number
   readonly systemImage?: string
-  readonly sandbox?: Layer.Layer<Machines.Registry, unknown, HttpClient.HttpClient>
+  readonly sandbox?: Layer.Layer<Machines.Registry, unknown, HttpClient.HttpClient | Database.Service>
   readonly keepBrains?: boolean
   readonly credentialEnv?: Layer.Layer<CredentialEnv.Service>
   // oxlint-disable-next-line ren/no-comments -- Brains on machines and on the platform at CELL_URL, in one Ren.
@@ -427,7 +427,11 @@ export const eachLayer = <A, AE, AR>(
     synced: true,
     each: true,
     port: worker.port,
-    sandbox: (home) => Machines.layer([local({ root: home }), cloudflare]),
+    sandbox: (home) =>
+      Machines.layer<Config.ConfigError, Effect.Services<ReturnType<typeof local> | typeof cloudflare>>([
+        local({ root: home }),
+        cloudflare,
+      ]),
   })
 
 const LocalBinding = Schema.Struct({ pid: Schema.Int, home: Schema.String })
