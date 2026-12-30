@@ -3,6 +3,7 @@ export * as OpenCodeServer from "./server.js"
 import { Agent } from "@opencode/core/agent"
 import { Command } from "@opencode/core/command"
 import { Credential } from "@opencode/core/credential"
+import { Database } from "@opencode/core/database/database"
 import { FileSystem } from "@opencode/core/filesystem"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 // ast-grep-ignore: no-import-alias -- this module declares the brain's own Instance, and OpenCode's is a value
@@ -38,6 +39,7 @@ import {
   Semaphore,
   Stream,
   Struct,
+  SynchronizedRef,
 } from "effect"
 import { FetchHttpClient, HttpEffect, HttpRouter, HttpServer } from "effect/http"
 import type { ChildProcessSpawner } from "effect/process"
@@ -108,6 +110,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     replacements: LayerNode.Replacements,
   ) => Layer.Layer<
     | Credential.Service
+    | Database.Service
     | SdkPlugins.Service
     | SessionRestart.Service
     | Session.Service
@@ -259,15 +262,29 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   )
   yield* pluginsActivated
   yield* synced
-  const resuming = runtime.runFork(
-    Context.get(services, SessionRestart.Service).resumeSuspendedSessions.pipe(
-      Effect.catchCause((cause) => Effect.logError("Resuming the suspended sessions failed", cause)),
+  const resume = Effect.sync(() =>
+    runtime.runFork(
+      Context.get(services, SessionRestart.Service).resumeSuspendedSessions.pipe(
+        Effect.catchCause((cause) => Effect.logError("Resuming the suspended sessions failed", cause)),
+      ),
     ),
   )
-  yield* Effect.addFinalizer(() => Fiber.interrupt(resuming))
+  const resuming = yield* SynchronizedRef.make(yield* resume)
+  yield* Effect.addFinalizer(() => Effect.flatMap(SynchronizedRef.get(resuming), Fiber.interrupt))
+  const sql = Context.get(services, Database.Service).db.$client
   return {
     fetch,
     client: api,
+    // oxlint-disable-next-line ren/no-comments -- OpenCode keeps `time_suspended` from the start of a turn to its end, and rings the doorbell for work that no turn took yet. A staged revert mutes the doorbell.
+    unfinished: sql<{ readonly id: string }>`
+      select id from session_v2 where time_suspended is not null or (doorbell = 1 and revert is null)
+    `.pipe(
+      Effect.orDie,
+      Effect.map((rows) => rows.map((row) => row.id)),
+    ),
+    continueTurns: SynchronizedRef.updateEffect(resuming, (running) =>
+      running.pollUnsafe() ? resume : Effect.succeed(running),
+    ),
     models: pluginsActivated.pipe(
       Effect.andThen(api.model.list()),
       Effect.orDie,
@@ -357,6 +374,8 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
+  readonly unfinished: Effect.Effect<ReadonlyArray<string>>
+  readonly continueTurns: Effect.Effect<void>
   readonly models: Effect.Effect<Effect.Success<ReturnType<OpenCodeClient["model"]["list"]>>["data"]>
   readonly shells: <A, E>(
     sessionId: string,

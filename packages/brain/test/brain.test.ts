@@ -42,7 +42,7 @@ describe("brain contract", () => {
         body: { _tag: "UnauthorizedError", message: "Authentication required" },
       })),
     )
-    expect(await opened.state()).toEqual(idle)
+    expect(await opened.settled()).toEqual(idle)
   })
 
   test("client tokens reach only the Chat API, with CORS; Ren tokens reach every path", async () => {
@@ -62,7 +62,7 @@ describe("brain contract", () => {
     expect(await Promise.all(paths.map(async (path) => (await opened.request(path, {}, client)).status))).toEqual(
       paths.map(() => 403),
     )
-    expect(await opened.state()).toEqual(idle)
+    expect(await opened.settled()).toEqual(idle)
     const preflight = await fetch(`${shared.url}/chat/status`, { method: "OPTIONS" })
     expect([preflight.status, preflight.headers.get("access-control-allow-headers")]).toEqual([
       204,
@@ -100,7 +100,7 @@ describe("brain contract", () => {
       status: 413,
       body: "",
     })
-    expect(await opened.state()).toEqual(idle)
+    expect(await opened.settled()).toEqual(idle)
   })
 
   test("the deployed Brain API creates, sends and reports the same host under server authorization", async () => {
@@ -212,7 +212,7 @@ describe("brain contract", () => {
       const messages = await opened.messages()
       expect(await opened.until((state) => Bun.deepEquals(state, idle))).toEqual(idle)
       expect(await (await opened.brain("/ren/sync", {})).json()).toEqual({ drained: true })
-      expect(await opened.state()).toEqual(idle)
+      expect(await opened.settled()).toEqual(idle)
       expect(await opened.messages()).toEqual(messages)
       expect((await opened.opencode.session.list()).data.map((session) => session.id)).toEqual([opened.id])
       expect((await opened.state()).isOpen).toBe(true)

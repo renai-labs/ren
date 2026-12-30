@@ -37,6 +37,9 @@ import { ModelCatalog } from "../src/model-catalog.js"
 import { ModelRefresh } from "../src/model-refresh.js"
 import { ModelStore } from "../src/model-store.js"
 import { RenAddress } from "../src/ren-address.js"
+import { Jobs } from "../src/jobs.js"
+import { ProcessScheduler } from "../src/process/scheduler.js"
+import { Scheduler } from "../src/scheduler.js"
 import { FakeRen } from "./lib/ren.js"
 import { TestSettings } from "./lib/settings.js"
 import { TestToken } from "./lib/token.js"
@@ -205,7 +208,7 @@ const open = Effect.fnUntraced(function* (
       ...TestToken.vars,
       ...(options.pullIntervalMs !== undefined && { PULL_INTERVAL_MS: String(options.pullIntervalMs) }),
     }),
-    alarm: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
+    nextAlarm: Effect.succeedNone,
   })
   const resets = { count: 0 }
   // oxlint-disable-next-line ren/no-comments -- The brain's real connections, which count their resets; no session reaches a hand in these tests.
@@ -310,10 +313,14 @@ const open = Effect.fnUntraced(function* (
   const harness = Context.get(services, Harness.Service)
   const holdInFlight = (chat: Session.ID) =>
     Brain.holdInFlight(chat).pipe(Effect.provideService(Brain.Activity, activity))
+  const scheduler = Context.get(yield* Layer.build(Layer.fresh(ProcessScheduler.layer)), Scheduler.Service)
   return {
     path,
     directory,
     requests,
+    scheduler,
+    runPullJob: Jobs.pull.pipe(Effect.provide(services)),
+    startPullJob: scheduler.job("pull", Jobs.pull.pipe(Effect.provide(services))),
     writes,
     resets,
     activity,
@@ -473,17 +480,17 @@ it.live(
     }),
 )
 
-it.live("a pull that dies on a storage write does not stop later pushes from pulling", () =>
+it.live("a pull that dies on a storage write does not stop later triggers from pulling", () =>
   Effect.gen(function* () {
     const opened = yield* open()
     opened.failNextWrite("ren:settings-layers")
     opened.answer(undefined, { layers: TestSettings.layers({ ren: { instructions: "First." } }) })
-    yield* opened.reload.push
+    yield* opened.startPullJob
     yield* Effect.sync(() => opened.requests.length).pipe(
       Effect.repeat({ until: (count) => count >= 1, schedule: Schedule.spaced("10 millis") }),
     )
     opened.answer(undefined, { layers: TestSettings.layers({ ren: { instructions: "Second." } }) })
-    yield* opened.reload.push
+    yield* opened.scheduler.trigger("pull")
     yield* Effect.sync(() => opened.requests.length).pipe(
       Effect.repeat({ until: (count) => count >= 2, schedule: Schedule.spaced("10 millis") }),
       Effect.timeout("3 seconds"),
@@ -527,15 +534,15 @@ it.live("a retired generation fences itself on its pull and applies nothing afte
   }),
 )
 
-it.live("a push during a pull makes exactly one more pull, and that pull returns the later write (HR13)", () =>
+it.live("a trigger during a pull makes exactly one more pull, and that pull returns the later write (HR13)", () =>
   Effect.gen(function* () {
     const opened = yield* open()
     const hold = opened.holdNextPull()
     yield* Effect.addFinalizer(() => Effect.sync(hold.release))
-    yield* opened.reload.push
+    yield* opened.startPullJob
     yield* hold.entered
     opened.answer(catalog)
-    yield* Effect.forEach(Array.from({ length: 100 }), () => opened.reload.push, { discard: true })
+    yield* Effect.forEach(Array.from({ length: 100 }), () => opened.scheduler.trigger("pull"), { discard: true })
     hold.release()
     yield* Effect.promise(() => Bun.file(opened.path).exists()).pipe(
       Effect.repeat({ until: Boolean, schedule: Schedule.spaced("10 millis") }),
@@ -915,31 +922,27 @@ it.live("a pull while the harness is closed reaches the chat when the harness op
   }),
 )
 
-it.live(
-  "the alarm's pull runs only while the harness is open, never waits, and never stacks behind a slow Ren (HR17)",
-  () =>
-    Effect.gen(function* () {
-      const opened = yield* open({ active: true, pullIntervalMs: 1 })
-      yield* opened.reload.tick
-      expect(opened.requests).toHaveLength(0)
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* opened.harness.get
-          const hold = opened.holdNextPull()
-          yield* Effect.addFinalizer(() => Effect.sync(hold.release))
-          yield* opened.reload.tick.pipe(Effect.timeout("1 second"))
-          yield* hold.entered
-          yield* Effect.forEach(Array.from({ length: 5 }), () => opened.reload.tick.pipe(Effect.timeout("1 second")), {
-            discard: true,
-          })
-          expect(opened.requests).toHaveLength(1)
-          hold.release()
-          yield* Effect.sync(() => opened.requests.length).pipe(
-            Effect.repeat({ until: (count) => count >= 2, schedule: Schedule.spaced("10 millis") }),
-          )
-          yield* opened.reload.pull
-          expect(opened.requests).toHaveLength(3)
-        }),
+it.live("the timed pull goes on only while the harness is open, and never stacks behind a slow Ren (HR17)", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true, pullIntervalMs: 1 })
+    const pulls = (count: number) =>
+      Effect.sync(() => opened.requests.length).pipe(
+        Effect.repeat({ until: (seen) => seen >= count, schedule: Schedule.spaced("10 millis") }),
       )
-    }),
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* opened.harness.get
+        const hold = opened.holdNextPull()
+        yield* Effect.addFinalizer(() => Effect.sync(hold.release))
+        yield* opened.startPullJob
+        yield* hold.entered
+        yield* Effect.forEach(Array.from({ length: 5 }), () => opened.scheduler.trigger("pull"), { discard: true })
+        expect(opened.requests).toHaveLength(1)
+        hold.release()
+        yield* pulls(4)
+      }),
+    )
+    yield* opened.harness.close
+    expect(yield* opened.runPullJob).toBe(Scheduler.whenTriggered)
+  }),
 )

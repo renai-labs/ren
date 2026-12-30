@@ -15,6 +15,7 @@ import { ModelCatalog } from "./model-catalog.js"
 import { ModelRefresh } from "./model-refresh.js"
 import { ModelStore } from "./model-store.js"
 import { Restore } from "./restore.js"
+import { Scheduler } from "./scheduler.js"
 import { Sync } from "./sync.js"
 
 type Services =
@@ -30,6 +31,7 @@ type Services =
   | Restore.Service
   | CodeUpdate.Service
   | Fence.Service
+  | Scheduler.Service
 
 const prefix = "/ren"
 
@@ -177,6 +179,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             yield* hotReload.pull
             const opened = yield* harness.getIfOpen
             if (Option.isSome(opened)) yield* opened.value.refreshModels
+            yield* Brain.checkUpNow
             yield* sync.flush
           }),
         ),
@@ -184,8 +187,8 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
       .handle("brain.pull", () =>
         handle(
           Effect.gen(function* () {
-            const hotReload = yield* HotReload.Service
-            yield* hotReload.push
+            const scheduler = yield* Scheduler.Service
+            yield* scheduler.trigger("pull")
           }),
         ),
       )

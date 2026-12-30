@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
 import manifest from "../../package.json"
 import { BrainKeys } from "../brain-keys.js"
 import { BrainRoutes } from "../brain-routes.js"
@@ -11,10 +11,13 @@ import { CodeUpdate } from "../code-update.js"
 import { Env } from "../env.js"
 import { RenClient } from "../ren-client.js"
 import { HotReload } from "../hot-reload.js"
+import { Jobs } from "../jobs.js"
+import { Reconcile } from "../reconcile.js"
 import { Restore } from "../restore.js"
 import { Sync } from "../sync.js"
 import { DurableObjectHarnessStorage } from "./harness-storage.js"
 import { DurableObjectOpenCode } from "./open-code.js"
+import { DurableObjectScheduler } from "./scheduler.js"
 
 const base = (storage: DurableObjectStorage, name: string | undefined, env: unknown) => {
   const info = Layer.effect(
@@ -22,7 +25,10 @@ const base = (storage: DurableObjectStorage, name: string | undefined, env: unkn
     Effect.gen(function* () {
       if (!name) return yield* Effect.die(new Error("A brain object has no name, so no brain id"))
       return {
-        alarm: storage,
+        nextAlarm: Effect.map(
+          Effect.promise(() => storage.getAlarm()),
+          Option.fromNullishOr,
+        ),
         brainId: yield* Schema.decodeUnknownEffect(Brain.ID)(name).pipe(Effect.orDie),
         generation: 1,
         version: manifest.version,
@@ -40,6 +46,7 @@ const base = (storage: DurableObjectStorage, name: string | undefined, env: unkn
   )
   return Layer.mergeAll(Brain.activityLayer, sync).pipe(
     Layer.provideMerge(Brain.servicesLayer),
+    Layer.provideMerge(DurableObjectScheduler.layer(storage)),
     Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
     Layer.provideMerge(info),
   )
@@ -47,7 +54,8 @@ const base = (storage: DurableObjectStorage, name: string | undefined, env: unkn
 
 export class BrainObject extends DurableObject {
   readonly runtime = ManagedRuntime.make(
-    Layer.mergeAll(BrainRoutes.layer, Chat.layer).pipe(
+    Layer.mergeAll(BrainRoutes.layer, Chat.layer, Layer.effectDiscard(Jobs.start)).pipe(
+      Layer.provideMerge(Reconcile.layer),
       Layer.provideMerge(Restore.layer),
       Layer.provideMerge(CodeUpdate.layerNone),
       Layer.provideMerge(HotReload.layer),
@@ -67,8 +75,6 @@ export class BrainObject extends DurableObject {
   }
 
   override alarm() {
-    return this.runtime.runPromise(
-      HotReload.Service.use((hotReload) => hotReload.tick).pipe(Effect.andThen(Brain.alarm())),
-    )
+    return this.runtime.runPromise(DurableObjectScheduler.Alarm.use((alarm) => alarm.fired))
   }
 }

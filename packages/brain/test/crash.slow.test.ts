@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Effect, ManagedRuntime } from "effect"
+import { Effect, ManagedRuntime, Predicate } from "effect"
 import type { Models } from "@ren/schema/models"
 import { Shared } from "./lib/shared.js"
 import { StubModel } from "./lib/stub-model.js"
@@ -51,7 +51,11 @@ const brainStart = async (opened: Awaited<ReturnType<typeof started>>) => {
 }
 
 const users = (call: StubModel.Call) =>
-  call.body.messages.filter((message) => message.role === "user").map((message) => message.content)
+  call.body.messages
+    .filter((message) => message.role === "user")
+    .map((message) =>
+      Predicate.isString(message.content) ? message.content.replace(/\n\n<sent_at [^>]*\/>$/u, "") : message.content,
+    )
 
 describe("crash recovery", () => {
   test("killed after a prompt is queued behind a running turn: the turn resumes, then the queued prompt is answered, with no client request", async () => {
