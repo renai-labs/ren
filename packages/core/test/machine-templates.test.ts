@@ -20,6 +20,7 @@ import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { MachineRows } from "../src/machine-rows.js"
+import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Space } from "../src/space.js"
 import { Machines } from "../src/machines.js"
@@ -30,7 +31,15 @@ import { Seed } from "./lib/seed.js"
 import { Signer } from "../src/signer.js"
 import { Onboarding } from "../src/onboarding.js"
 
-const probe = await Effect.runPromise(TestProvider.make({ canColocate: true }))
+const whileDestroying = await Effect.runPromise(
+  Ref.make<(machineId: Machine.ID) => Effect.Effect<void>>(() => Effect.void),
+)
+const probe = await Effect.runPromise(
+  TestProvider.make({
+    canColocate: true,
+    destroying: (machineId) => Effect.flatMap(Ref.get(whileDestroying), (work) => work(machineId)),
+  }),
+)
 
 // oxlint-disable-next-line ren/no-comments -- A build of the "built" provider runs until the test opens the gate of its label; a label that starts with "broken" fails.
 const started = await Effect.runPromise(Queue.unbounded<string>())
@@ -365,6 +374,39 @@ describe("MachineTemplates", () => {
       expect((yield* templates.get(setup.admin, made.id).pipe(Effect.flip))._tag).toBe("Primitive.NotFound")
       expect((yield* hands.access(session, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
       expect((yield* Ref.get(probe.destroyed)).at(-1)).toBe(machineId)
+    }),
+  )
+
+  it.live("archiving keeps a brain's machine of another space that got the ID of a machine it destroys", () =>
+    Effect.gen(function* () {
+      const templates = yield* MachineTemplates.Service
+      const hands = yield* Hands.Service
+      const database = yield* Database.Service
+      const machine = Database.Schema.machine
+      const setup = yield* team()
+      const other = yield* Seed.owner()
+      const made = yield* templates.create(setup.admin, input)
+      const session = yield* Seed.subject(setup.organizationId, setup.space.id)
+      yield* hands.bind(session, Seed.version(made.id))
+      yield* hands.access(session, { _tag: "Remote" })
+      yield* hands.unbind(session)
+      yield* Effect.addFinalizer(() => Ref.set(whileDestroying, () => Effect.void))
+      yield* Ref.set(whileDestroying, (machineId) =>
+        database.db
+          .delete(machine)
+          .where(eq(machine.id, machineId))
+          .pipe(
+            Effect.andThen(Seed.brain({ ...other, brainId: Hand.brainOf(machineId), scope: "session" })),
+            Effect.provideService(Database.Service, database),
+            Effect.orDie,
+          ),
+      )
+      yield* templates.archive(setup.admin, made.id)
+      const machineId = (yield* Ref.get(probe.destroyed)).at(-1)
+      if (!machineId) return yield* Effect.die(new Error("No machine was destroyed"))
+      expect(yield* database.db.select().from(machine).where(eq(machine.id, machineId))).toMatchObject([
+        { kind: "brain", space_id: other.spaceId },
+      ])
     }),
   )
 

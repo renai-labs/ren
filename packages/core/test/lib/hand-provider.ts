@@ -51,6 +51,7 @@ export const make = (
       generation: number,
     ) => Effect.Effect<{ readonly url: string }>
     readonly creating?: Effect.Effect<void, MachineProvider.Capacity>
+    readonly destroying?: (machineId: Machine.ID) => Effect.Effect<void>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -137,7 +138,10 @@ export const make = (
               return yield* new MachineProvider.Gone({ message: `environment ${binding.machineId} is gone` })
             return yield* endpoint(binding.machineId)
           }),
-        destroy: (binding) => Ref.update(destroyed, (all) => [...all, binding.machineId]),
+        destroy: (binding) =>
+          (options.destroying?.(binding.machineId) ?? Effect.void).pipe(
+            Effect.andThen(Ref.update(destroyed, (all) => [...all, binding.machineId])),
+          ),
         // oxlint-disable-next-line ren/no-comments -- Every machine it made and has not destroyed, with its labels.
         list: Effect.gen(function* () {
           const ended = yield* Ref.get(destroyed)

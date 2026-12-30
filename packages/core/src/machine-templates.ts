@@ -306,6 +306,7 @@ export const layer = Layer.effect(
             ),
             (machine) =>
               (life._tag === "Managed" ? life.destroy(machine.binding) : Effect.void).pipe(
+                // oxlint-disable-next-line ren/no-comments -- The clean-up can have deleted the row meanwhile, and a brain of another space can have a new one with its ID.
                 Effect.andThen(
                   database.db
                     .delete(machines)
