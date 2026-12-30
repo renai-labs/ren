@@ -5,9 +5,10 @@ import type { CallingBrain } from "@ren/brain-api/ren-api"
 import { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
-import { and, asc, eq, sql } from "drizzle-orm"
+import { and, asc, eq, ne, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Schema } from "effect"
 import { OpenCodeStore } from "./session/opencode-store.js"
+import { SessionNotes } from "./session-notes.js"
 
 export { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
 
@@ -78,7 +79,7 @@ const inScope = (caller: Caller) =>
     eq(Database.Schema.agent_session.organization_id, caller.organizationId),
   )
 
-// oxlint-disable-next-line ren/no-comments -- Caller authentication precedes this transaction. Hold the generation's row until the write commits, so retirement cannot race a late old-generation upload. The brain's row is locked first, in the order of every write of a machine.
+// oxlint-disable-next-line ren/no-comments -- Caller authentication precedes this transaction. Hold the generation's row until the write commits, so retirement cannot race a late old-generation upload. A machine that Ren is replacing is retired already: a turn that its brain saves then would start again on the next one. The brain's row is locked first, in the order of every write of a machine.
 const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transaction, caller: Caller) {
   const current = yield* transaction
     .select({ id: Database.Schema.brain.id })
@@ -89,6 +90,7 @@ const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transa
         eq(Database.Schema.brain.id, caller.brainId),
         eq(Database.Schema.brain.organization_id, caller.organizationId),
         eq(Database.Schema.machine.generation, caller.generation),
+        ne(Database.Schema.machine.phase, "replacing"),
       ),
     )
     .for("share")
@@ -218,6 +220,7 @@ export const layer = Layer.effect(
               if (input.inbox.some((row) => row.session_id !== sessionId)) return yield* forbidden
               yield* OpenCodeStore.keepInbox(transaction, sessionId, input.inbox)
             }
+            yield* SessionNotes.acknowledge(transaction, sessionId)
             const reset = yield* OpenCodeStore.filesResetAt(transaction, sessionId)
             yield* transaction
               .update(Database.Schema.agent_session)

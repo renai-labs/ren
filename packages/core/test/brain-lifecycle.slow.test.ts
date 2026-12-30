@@ -179,7 +179,7 @@ describe("brain runs", () => {
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
     const ready = await runs.reaches(found.brainId, "ready")
     process.kill(-BrainRuns.pidOf(ready.binding), "SIGKILL")
-    await runs.marked(found.sessionId)
+    await runs.continueLater(found.sessionId)
     await runs.update(found.brainId, { phase: "failed", failures: 3, retry_at: new Date(Date.now() - 1000) })
     expect(await runs.reaches(found.brainId, "ready", { generation: 2 })).toMatchObject({ retries: 0, retry_at: null })
     await current.dispose()
@@ -370,7 +370,7 @@ describe("brain runs", () => {
     await runs.update(found.brainId, { image: "t1", keep_alive_until: new Date(Date.now() - 1000) })
     await runtime.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.access(found.brainId)))
     await runs.reaches(found.brainId, "ready", { generation: 2 })
-    expect(await runs.mark(found.sessionId)).toBeNull()
+    expect(await runs.continuing(found.sessionId)).toEqual([])
     await runtime.dispose()
   })
 
