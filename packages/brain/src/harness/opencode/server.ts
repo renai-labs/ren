@@ -77,6 +77,8 @@ export interface Options {
   readonly sources?: GitSources.Interface
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
+  // oxlint-disable-next-line ren/no-comments -- What the agent must know about this host, in every system prompt.
+  readonly notes?: ReadonlyArray<string>
   readonly beforeResume?: Effect.Effect<void>
   readonly turns?: CutOffTurns.Options
 }
@@ -269,6 +271,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
         lastSpeaker,
       })),
       { egress: options.egress ?? false, lastUserMessage, isStartedByNotice },
+      options.notes,
     ),
   )
   yield* plugins.register(videos.plugin)

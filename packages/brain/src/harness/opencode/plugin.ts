@@ -398,6 +398,7 @@ export const make = (
     ) => Effect.Effect<{ readonly id: string; readonly speaker: OpenCodeChat.Speaker | undefined } | undefined>
     readonly isStartedByNotice: (sessionId: string) => Effect.Effect<boolean>
   },
+  hostNotes: ReadonlyArray<string> = [],
 ) =>
   Plugin.define({
     id: "ren",
@@ -760,7 +761,9 @@ export const make = (
               const agent = Option.getOrUndefined(agentOf(event.agent))
               if (!agent) return
               const now = zoned(yield* Clock.currentTimeMillis, agent.timezone)
-              event.system.push(...agent.instructions.map((text) => ({ type: "text" as const, text })))
+              event.system.push(
+                ...[...agent.instructions, ...hostNotes].map((text) => ({ type: "text" as const, text })),
+              )
               event.system.push({
                 type: "text",
                 text: `Timezone: ${agent.timezone} (UTC${DateTime.zonedOffsetIso(now)}). Each user message ends with <sent_at>, the local time it was sent.`,

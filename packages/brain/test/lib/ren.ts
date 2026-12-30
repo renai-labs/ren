@@ -24,6 +24,8 @@ import {
   type AgentMove,
   CallingBrain,
   BrainAuthentication,
+  type EgressLogin,
+  Feature,
   type PullChat,
   type PullRequest,
   RenApi,
@@ -166,6 +168,7 @@ export const start = (
     refresh: undefined as (() => Refresh) | undefined,
     env: {} as Readonly<Record<string, string>>,
     apps: undefined as AppCatalog.Info | undefined,
+    egress: undefined as ((request: PullRequest) => EgressLogin) | undefined,
     rotate: false,
     revoked: new Set<string>(),
     deleted: new Set<Session.ID>(),
@@ -382,6 +385,8 @@ export const start = (
               publicKeys: [...TestToken.publicKeys],
               ...(access && { providers: Models.registrations(Models.catalog(access)) }),
               ...(state.apps && { apps: state.apps }),
+              ...(state.egress &&
+                request.payload.features?.includes(Feature.egress) && { egress: state.egress(request.payload) }),
               env: { variables: {}, placeholders: state.env },
               layers: state.settings,
               chats: chatsOf(request.payload, { chats: state.chats, deleted: [...state.deleted] }),
@@ -594,6 +599,9 @@ export const start = (
     },
     apps: (apps: AppCatalog.Info | undefined) => {
       state.apps = apps
+    },
+    egress: (login: (request: PullRequest) => EgressLogin) => {
+      state.egress = login
     },
     refresh: (reply: () => Refresh) => {
       state.refresh = reply
