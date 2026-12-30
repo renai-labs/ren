@@ -146,11 +146,12 @@ export const open = Effect.fnUntraced(function* (
     directory,
     pull: (next: ReadonlyArray<Reference.Info>, chat: Pick<PullChat, "hasHand" | "directory"> = {}) =>
       Effect.gen(function* () {
-        yield* settings.save(TestSettings.layers({ ren: { references: next } }), [])
+        const chats = [{ id: sessionId, agent: null, archived: false, ...chat }]
+        yield* settings.save(TestSettings.layers({ ren: { references: next } }), chats)
         yield* harness.configure({
           settings: {
             layers: yield* settings.layers,
-            chats: [{ id: sessionId, agent: null, archived: false, ...chat }],
+            chats,
           },
         })
         yield* Shared.appsSettled(harness)
