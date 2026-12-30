@@ -34,7 +34,10 @@ const handlers = (around: Around) =>
             around(
               "hands.access",
               Effect.flatMap(CallingBrain, (caller) =>
-                brain.accessHand(caller, request.params.id, { unreachable: request.query.unreachable === "true" }),
+                brain.accessHand(caller, request.params.id, {
+                  unreachable: request.query.unreachable === "true",
+                  features: request.query.features?.split(",") ?? [],
+                }),
               ),
             ),
           )

@@ -115,6 +115,7 @@ export const environment = (baseURL = config.BETTER_AUTH_URL, overrides?: Readon
       SIGNUP_MX_CHECK: "false",
       CELL_URL: "http://127.0.0.1:9",
       BRAIN_KEYS: brainKeys,
+      ENVIRONMENT_KEYS: brainKeys,
       ENVELOPE_KEYS: envelopeKeys,
       ...TestDrives.config,
       ...overrides,

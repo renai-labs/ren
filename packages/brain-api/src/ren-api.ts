@@ -59,7 +59,7 @@ export class BrainAuthentication extends HttpApiMiddleware.Service<BrainAuthenti
 ) {}
 
 // oxlint-disable-next-line ren/no-comments -- The names of a brain's `features`. Ren sends a part of a reply only to a brain that names it.
-export const Feature = { notes: "notes" } as const
+export const Feature = { delivered: "delivered", notes: "notes" } as const
 
 export interface PullSession extends Schema.Schema.Type<typeof PullSession> {}
 export const PullSession = Schema.Struct({
@@ -107,7 +107,11 @@ export interface PullEnv extends Schema.Schema.Type<typeof PullEnv> {}
 export const PullEnv = Schema.Struct({
   variables: Schema.Record(Schema.String, Schema.String).annotate({
     description:
-      "Env vars that work anywhere: the value of a delivered secret (C9), the git identity, the GitHub URLs.",
+      "Env vars that work anywhere: the git identity, the GitHub URLs. For a brain without the feature `delivered`, the values of `delivered` keys too.",
+  }),
+  delivered: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)).annotate({
+    description:
+      "The real values of `delivered` keys. For a brain with the feature `delivered` they are only here, and not in `variables`.",
   }),
   placeholders: Schema.Record(Schema.String, Schema.String)
     .pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({})))
@@ -257,6 +261,12 @@ const HandQuery = Schema.Struct({
     Schema.Literals(["true", "false"]).annotate({
       description:
         "`true` when the brain could not reach the session’s hand at its last URL; Ren checks its machine first.",
+    }),
+  ),
+  features: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "What this brain understands, with commas. Ren gives a person’s own device only to a brain that names `delivered` here: an older brain, or older code of this one, would give it real keys.",
     }),
   ),
 })

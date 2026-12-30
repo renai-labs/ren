@@ -11,8 +11,11 @@ import { Credentials } from "./credentials.js"
 import { GitHubApp } from "./github-app.js"
 import { PersonCredentials } from "./person-credentials.js"
 
+// oxlint-disable-next-line ren/no-comments -- The values of delivered keys are always in their own list here. Only Brains.pull puts them into the variables, for a brain that knows no such list.
+export type Env = Required<PullEnv>
+
 export interface Pulled {
-  readonly env: PullEnv
+  readonly env: Env
   readonly decryptList: Credential.DecryptList
 }
 
@@ -23,7 +26,7 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/CredentialEnv") {}
 
-const none: PullEnv = { variables: {}, placeholders: {} }
+const none: Env = { variables: {}, delivered: {}, placeholders: {} }
 
 const portsOf = (mcps: ReadonlyArray<AppCatalog.McpEntry>) =>
   mcps.flatMap((mcp) => {
@@ -39,14 +42,16 @@ export const layerNone = Layer.succeed(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- A name in the later env wins over the same name in the earlier one, in either list.
-const merged = (earlier: PullEnv, later: PullEnv): PullEnv => ({
-  variables: { ...Record.filter(earlier.variables, (_, name) => !(name in later.placeholders)), ...later.variables },
-  placeholders: {
-    ...Record.filter(earlier.placeholders, (_, name) => !(name in later.variables)),
-    ...later.placeholders,
-  },
-})
+// oxlint-disable-next-line ren/no-comments -- A name in the later env wins over the same name in the earlier one, in each list.
+const merged = (earlier: Env, later: Env): Env => {
+  const names = new Set(Object.values(later).flatMap((list) => Object.keys(list)))
+  const kept = (list: Readonly<Record<string, string>>) => Record.filter(list, (_, name) => !names.has(name))
+  return {
+    variables: { ...kept(earlier.variables), ...later.variables },
+    delivered: { ...kept(earlier.delivered), ...later.delivered },
+    placeholders: { ...kept(earlier.placeholders), ...later.placeholders },
+  }
+}
 
 export const layer = Layer.effect(
   Service,

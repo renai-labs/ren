@@ -404,7 +404,7 @@ it.live("a pull names the catalog the brain got, and a reply without one keeps i
       sessions: [],
       roots: [],
       chatsNeeded: [],
-      features: ["notes"],
+      features: ["delivered", "notes"],
     }
     expect(opened.requests).toEqual([request, { ...request, appsFingerprint: catalog.fingerprint }])
     expect(yield* opened.saved).toEqual(catalog)
@@ -806,7 +806,7 @@ it.live("a pull asks for notes and keeps the ones that wait now, also for a chat
     }
     opened.answer(undefined, { notes: [note] })
     yield* opened.reload.pull
-    expect(opened.requests.at(-1)?.features).toEqual(["notes"])
+    expect(opened.requests.at(-1)?.features).toContain("notes")
     expect(yield* Ref.get(opened.activity.notes)).toEqual([note])
     opened.answer(undefined, {})
     yield* opened.reload.pull

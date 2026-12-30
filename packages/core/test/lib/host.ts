@@ -105,12 +105,13 @@ interface StackOptions<E, R> {
   readonly systemImage?: string
   readonly sandbox?: Layer.Layer<Machines.Registry, unknown, HttpClient.HttpClient>
   readonly keepBrains?: boolean
+  readonly credentialEnv?: Layer.Layer<CredentialEnv.Service>
 }
 
 // oxlint-disable-next-line ren/no-comments -- Each brain is a real Bun brain process on this machine (Local), under root. Brains reach Ren on REN_URL, where serve answers. The runner waits at most 100 ms for runs in flight at shutdown. destroyBrains sits between the runner and the sandbox, so it kills the brains under root after the runs have stopped, unless keepBrains leaves them for a later stack on the same root.
 export const stack = <E, R>(options: StackOptions<E, R>) =>
   Brains.layer.pipe(
-    Layer.provide(CredentialEnv.layerNone),
+    Layer.provide(options.credentialEnv ?? CredentialEnv.layerNone),
     Layer.provide(Billing.layerNone),
     Layer.provideMerge(BrainHost.layerManaged),
     Layer.provideMerge(
@@ -282,7 +283,7 @@ export const layerServing = <E, R, A, AE, AR>(
   hands: Layer.Layer<Hands.Service, E, R>,
   services: Layer.Layer<A, AE, AR>,
   around?: RenApiTest.Around,
-  options: { readonly synced?: boolean } = {},
+  options: { readonly synced?: boolean; readonly credentialEnv?: Layer.Layer<CredentialEnv.Service> } = {},
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -292,7 +293,16 @@ export const layerServing = <E, R, A, AE, AR>(
         Layer.effectDiscard(Seed.ren()),
       ).pipe(
         Layer.provideMerge(services),
-        Layer.provideMerge(stack({ port: found, root: yield* root, config, models, hands })),
+        Layer.provideMerge(
+          stack({
+            port: found,
+            root: yield* root,
+            config,
+            models,
+            hands,
+            ...(options.credentialEnv && { credentialEnv: options.credentialEnv }),
+          }),
+        ),
       )
     }),
   )
@@ -302,7 +312,7 @@ export const layerWith = <E, R>(
   models: Layer.Layer<Models.Service>,
   hands: Layer.Layer<Hands.Service, E, R>,
   around?: RenApiTest.Around,
-  options: { readonly synced?: boolean } = {},
+  options: { readonly synced?: boolean; readonly credentialEnv?: Layer.Layer<CredentialEnv.Service> } = {},
 ) => layerServing(config, models, hands, Layer.empty, around, options)
 
 export const layer = (config: Record<string, string>, models: Layer.Layer<Models.Service>) =>
@@ -319,9 +329,10 @@ export const cloudflareLayerWith =
     config: Record<string, string>,
     models: Layer.Layer<Models.Service>,
     hands: Layer.Layer<Hands.Service, E, R>,
+    credentialEnv: Layer.Layer<CredentialEnv.Service> = CredentialEnv.layerNone,
   ) =>
     Layer.fresh(Brains.layer).pipe(
-      Layer.provide(CredentialEnv.layerNone),
+      Layer.provide(credentialEnv),
       Layer.provide(Billing.layerNone),
       Layer.provideMerge(BrainHost.layerCloudflare),
       Layer.provideMerge(runner),

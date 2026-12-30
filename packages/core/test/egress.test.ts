@@ -1194,7 +1194,7 @@ describe("GitHub through the egress", () => {
         const env = yield* CredentialEnv.Service
         const found = yield* setup()
         const workload = { kind: "brain", id: found.brainId, generation: 1 } as const
-        expect((yield* env.of(workload, [])).env).toEqual({ variables: {}, placeholders: {} })
+        expect((yield* env.of(workload, [])).env).toEqual({ variables: {}, delivered: {}, placeholders: {} })
         yield* installGitHub(found.organizationId)
         expect((yield* env.of(workload, [])).env).toEqual({
           variables: {
@@ -1205,6 +1205,7 @@ describe("GitHub through the egress", () => {
             GIT_COMMITTER_NAME: "ren-test[bot]",
             GIT_COMMITTER_EMAIL: "9001+ren-test[bot]@users.noreply.github.com",
           },
+          delivered: {},
           placeholders: {
             GITHUB_TOKEN: "ren:GITHUB",
             GH_TOKEN: "ren:GITHUB",

@@ -47,22 +47,28 @@ export const failureOf = (value: unknown): HandError.Failed | undefined => {
 
 export const refreshBefore = Duration.minutes(5)
 
+const canGetKeys = (access: Hand.Access) => access.canGetKeys !== false
+
 const isSameHand = (held: Hand.Access, fresh: Hand.Access) =>
   fresh.url.href === held.url.href &&
   fresh.generation === held.generation &&
   fresh.directory === held.directory &&
-  fresh.egress === held.egress
+  fresh.egress === held.egress &&
+  canGetKeys(fresh) === canGetKeys(held)
 
 export interface Connection {
   readonly hello: HandApi.Hello
   readonly client: HandClient.Client
   readonly generation: Hand.Access["generation"]
   readonly egress: Hand.Access["egress"]
+  readonly canGetKeys: boolean
+  readonly abilities: Hand.Access["abilities"]
 }
 
-// oxlint-disable-next-line ren/no-comments -- The env vars of each pull: real values, and ren:<LABEL> placeholders that only an egress makes work.
+// oxlint-disable-next-line ren/no-comments -- The env vars of each pull: values that are no secret, the real values of delivered keys, and ren:<LABEL> placeholders that only an egress makes work.
 export interface Env {
   readonly variables: Readonly<Record<string, string>>
+  readonly delivered?: Readonly<Record<string, string>>
   readonly placeholders: Readonly<Record<string, string>>
   readonly decryptList?: Credential.DecryptList
 }
@@ -284,7 +290,14 @@ export const layer = Layer.effect(
           unanswered.delete(sessionId)
           yield* Ref.set(ready, true)
           return {
-            connection: { hello, client, generation: access.generation, egress: access.egress },
+            connection: {
+              hello,
+              client,
+              generation: access.generation,
+              egress: access.egress,
+              canGetKeys: canGetKeys(access),
+              abilities: access.abilities,
+            },
             checkAccess: Effect.asVoid(freshAccess),
           }
         }).pipe(

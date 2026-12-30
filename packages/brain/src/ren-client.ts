@@ -1,6 +1,6 @@
 export * as RenClient from "./ren-client.js"
 
-import { RenApi } from "@ren/brain-api/ren-api"
+import { Feature, RenApi } from "@ren/brain-api/ren-api"
 import { HandAccess } from "./hand/access.js"
 import { HandError } from "./hand/error.js"
 import { HandConnections } from "./hand/connections.js"
@@ -71,7 +71,7 @@ export const layer = Layer.effect(
         const wait = { starting: false }
         const request = {
           params: { id: sessionId },
-          query: { ...(options.unreachable && { unreachable: "true" as const }) },
+          query: { ...(options.unreachable && { unreachable: "true" as const }), features: Feature.delivered },
         }
         return yield* Effect.gen(function* () {
           const response = yield* ren.hands["hands.access"]({ ...request, responseMode: "response-only" })

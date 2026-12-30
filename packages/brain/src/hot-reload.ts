@@ -134,7 +134,7 @@ export const layer = Layer.effect(
             })),
             roots,
             chatsNeeded: [...new Set([...inFlight, ...loaded])],
-            features: [Feature.notes],
+            features: [Feature.delivered, Feature.notes],
             ...(Option.isSome(received) && { appsFingerprint: received.value }),
           },
         })

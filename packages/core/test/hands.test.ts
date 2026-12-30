@@ -582,6 +582,101 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("a person's own device goes only to code that names `delivered`, and with no key", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const owner = yield* Seed.owner()
+      const session = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const root = "/Users/ada/.ren/chats"
+      const device = yield* Seed.device(owner, { url: "http://laptop.test", root, spaceIds: [owner.spaceId] })
+      yield* Seed.onDevice(session.sessionId, device.machineId)
+      const access = (features?: ReadonlyArray<string>) =>
+        subject.hands.access(session, { _tag: "None" }, features && { features })
+      expect(yield* access(["delivered"])).toMatchObject({
+        directory: `${root}/${session.sessionId}`,
+        sharedDirectory: "/Users/ada/.ren",
+        url: new URL("http://laptop.test"),
+        machineId: device.machineId,
+        canGetKeys: false,
+        egress: false,
+        abilities: ["shell", "files"],
+      })
+      for (const features of [undefined, [], ["notes"]])
+        expect((yield* access(features).pipe(Effect.flip)).message).toBe(
+          "Ren must update this chat before it can use Ada’s MacBook.",
+        )
+    }),
+  )
+
+  it.live("a device that is offline, no longer allowed or removed gives no access and says why", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const client = yield* SqlClient.SqlClient
+      const owner = yield* Seed.owner()
+      const session = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const device = yield* Seed.device(owner, {
+        url: "http://laptop.test",
+        root: "/chats",
+        spaceIds: [owner.spaceId],
+      })
+      yield* Seed.onDevice(session.sessionId, device.machineId)
+      const refusal = Effect.map(
+        subject.hands.access(session, { _tag: "None" }, { features: ["delivered"] }).pipe(Effect.flip),
+        (error) => [error._tag, error.message],
+      )
+      const status = Effect.map(
+        subject.hands.ofChats(owner.organizationId, [session.sessionId], { _tag: "None" }),
+        (found) => found.get(session.sessionId)?.status,
+      )
+      yield* client`update machine set phase = 'offline', offline_since = '2026-12-30 08:00' where id = ${device.machineId}`
+      expect([yield* refusal, yield* status]).toEqual([
+        ["Hands.Offline", "Ada’s MacBook is offline since 2026-12-30T08:00:00.000Z."],
+        "offline",
+      ])
+      yield* client`update machine set phase = 'ready' where id = ${device.machineId}`
+      yield* client`delete from device_space where device_id = ${device.id}`
+      expect([yield* refusal, yield* status]).toEqual([
+        ["Hands.NotFound", "This space can no longer use Ada’s MacBook."],
+        "removed",
+      ])
+      yield* client`update device set removed_at = now() where id = ${device.id}`
+      expect([yield* refusal, yield* status]).toEqual([
+        ["Hands.NotFound", "Ada’s MacBook was removed from Ren."],
+        "removed",
+      ])
+    }),
+  )
+
+  it.live("a removal of the space while Ren opens the device gives no token", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const client = yield* SqlClient.SqlClient
+      const owner = yield* Seed.owner()
+      const session = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const device = yield* Seed.device(owner, {
+        url: "http://laptop.test",
+        root: "/chats",
+        spaceIds: [owner.spaceId],
+      })
+      yield* Seed.onDevice(session.sessionId, device.machineId)
+      const signing = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      const opening = yield* subject.hands.access(session, { _tag: "None" }, { features: ["delivered"] }).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          statement.compile()[0].includes("clock_timestamp()")
+            ? Deferred.succeed(signing, undefined).pipe(Effect.andThen(Deferred.await(resume)), Effect.as(statement))
+            : Effect.succeed(statement),
+        ),
+        Effect.flip,
+        Effect.forkChild,
+      )
+      yield* Deferred.await(signing)
+      yield* client`delete from device_space where device_id = ${device.id}`
+      yield* Deferred.succeed(resume, undefined)
+      expect((yield* Fiber.join(opening)).message).toBe("This space can no longer use Ada’s MacBook.")
+    }),
+  )
+
   it.live("a late request to bind a chat in its former space cannot change the new chat", () =>
     Effect.gen(function* () {
       const subject = yield* handsWith()

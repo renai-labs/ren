@@ -7,9 +7,11 @@ import { App } from "@ren/schema/app"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Credential } from "@ren/schema/credential"
+import { Device } from "@ren/schema/device"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
+import { SessionHand } from "@ren/schema/session-hand"
 import type { Skill } from "@ren/schema/skill"
 import { Space } from "@ren/schema/space"
 import { and, eq } from "drizzle-orm"
@@ -299,6 +301,52 @@ export const hand = Effect.fnUntraced(function* (
     ...values,
   })
   return id
+})
+
+// oxlint-disable-next-line ren/no-comments -- A person's own computer, online, that lets the spaces use it. An executor on this machine stands in for it at `url`.
+export const device = Effect.fnUntraced(function* (
+  owner: { readonly organizationId: Auth.OrganizationID; readonly createdBy: Auth.UserID },
+  input: {
+    readonly url: string
+    readonly root: string
+    readonly spaceIds: ReadonlyArray<Space.ID>
+    readonly machineId?: Machine.ID
+  },
+) {
+  const database = yield* Database.Service
+  const machineId = input.machineId ?? Machine.ID.create()
+  const id = Device.ID.create()
+  yield* database.db.insert(Database.Schema.machine).values({
+    id: machineId,
+    kind: "hand",
+    provider: "device",
+    organization_id: owner.organizationId,
+    phase: "ready",
+    url: input.url,
+  })
+  yield* database.db.insert(Database.Schema.device).values({
+    id,
+    organization_id: owner.organizationId,
+    owner_user_id: owner.createdBy,
+    machine_id: machineId,
+    name: "Ada’s MacBook",
+    os: "macos",
+    arch: "arm64",
+    root: input.root,
+    abilities: [Machine.Ability.shell, Machine.Ability.files],
+  })
+  if (input.spaceIds.length > 0)
+    yield* database.db
+      .insert(Database.Schema.device_space)
+      .values(input.spaceIds.map((spaceId) => ({ device_id: id, space_id: spaceId })))
+  return { id, machineId }
+})
+
+export const onDevice = Effect.fnUntraced(function* (sessionId: Session.ID, machineId: Machine.ID) {
+  const database = yield* Database.Service
+  yield* database.db
+    .insert(Database.Schema.session_hand)
+    .values({ id: SessionHand.ID.create(), session_id: sessionId, machine_id: machineId })
 })
 
 export const machineTemplate = Effect.fnUntraced(function* (
