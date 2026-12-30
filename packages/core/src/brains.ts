@@ -59,6 +59,7 @@ import { BrainHost } from "./brain-host.js"
 import { ChannelInstallQueries } from "./channel-install/queries.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
+import { DeviceDrive } from "./device/drive.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
@@ -243,6 +244,7 @@ export const layer = Layer.effect(
     const hands = yield* Hands.Service
     const compute = yield* SpaceCompute.Service
     const drives = yield* Drives.Service
+    const deviceDrive = yield* DeviceDrive.Service
     const brainHost = yield* BrainHost.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const prepared = new Map<Brain.ID, number>()
@@ -790,6 +792,7 @@ export const layer = Layer.effect(
           pulled.chats.map((chat) => chat.id),
           yield* brainHost.hand(caller.brainId),
         )
+        const deviceDrives = yield* deviceDrive.drivesOf(pulled.chats.map((chat) => chat.id))
         const channels = yield* database
           .transaction((transaction) =>
             ChannelInstallQueries.servers(transaction, caller.organizationId, caller.spaceId),
@@ -818,10 +821,12 @@ export const layer = Layer.effect(
             if (!hand) return Object.assign(row, { hasHand: false })
             const capability = Option.getOrUndefined(hand.capability)
             const hasHand = hand.placement !== "none" && (hand.placement !== "standard" || StandardHand.isAvailable())
+            const onDevice = deviceDrives.get(chat.id)
             return Object.assign(
               row,
               {
                 hasHand,
+                ...(onDevice && { deviceDrives: onDevice }),
                 hand: {
                   ...Struct.pick(hand, ["name", "machineId", "generation", "folder", "canGetKeys", "status"]),
                   placement: hasHand ? hand.placement : "none",
@@ -898,7 +903,7 @@ export const layer = Layer.effect(
       }),
     })
   }),
-).pipe(Layer.provide([Access.layer, AppResolve.layer, SpaceCompute.layer]))
+).pipe(Layer.provide([Access.layer, AppResolve.layer, SpaceCompute.layer, DeviceDrive.layer]))
 
 export const brainAuthentication = Layer.effect(
   BrainAuthentication,

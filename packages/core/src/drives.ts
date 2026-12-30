@@ -83,7 +83,7 @@ export const label = "DRIVE"
 
 export const placeholder = Credential.placeholder(label)
 
-const kinds: Record<Drive.Kind, { readonly access: Drive.Access; readonly description: string }> = {
+export const kinds: Record<Drive.Kind, { readonly access: Drive.Access; readonly description: string }> = {
   space: { access: "write", description: "The files of this space’s drive in Ren." },
   org: { access: "read", description: "The files of the organization’s drive in Ren. Read-only." },
 }

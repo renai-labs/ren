@@ -17,6 +17,7 @@ import { Space } from "@ren/schema/space"
 import { Context, Effect, Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
 import { BrainToken } from "./brain-token.js"
+import { FilesApi } from "./files-api.js"
 import {
   ArtifactConflictError,
   ArtifactFailedError,
@@ -163,6 +164,10 @@ export const PullChat = Schema.Struct({
   archived: Schema.Boolean,
   drives: Schema.optionalKey(Drive.Availability).annotate({
     description: "Omitted for a chat without a hand, and by a Ren without drives.",
+  }),
+  deviceDrives: Schema.optionalKey(Drive.OnDevice).annotate({
+    description:
+      "The drives of a chat on a person’s own device. A field of its own, because an older brain does not know this form of `drives`.",
   }),
   hasHand: Schema.optionalKey(Schema.Boolean).annotate({
     description:
@@ -417,6 +422,7 @@ export const RenApi = HttpApi.make("ren")
   .add(ModelsGroup)
   .add(HandsGroup)
   .add(ArtifactsGroup)
+  .add(FilesApi.Group.middleware(BrainAuthentication))
   .add(TokenGroup)
   .annotateMerge(
     OpenApi.annotations({
