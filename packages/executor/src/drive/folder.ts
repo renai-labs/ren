@@ -146,6 +146,8 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     { readonly at: number; readonly files: Map<number, ReadonlyArray<DriveApi.File>>; last: number | undefined }
   >()
   const shown = new Map<string, string>()
+  // oxlint-disable-next-line ren/no-comments -- Files of the drive that this device cannot have next to another one, with the reason.
+  const leftOut = new Map<string, string>()
   // oxlint-disable-next-line ren/no-comments -- Changed files that are not saved, such as one that Ren refused. They wait for their next change or the next list.
   const passedOver = new Map<string, DriveDisk.Signature>()
   const current: { list: List | undefined; access: Drive.Access; isDirty: boolean } = {
@@ -438,9 +440,10 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       if (reason) return `${file.path}\t${reason}`
       return entries.has(key) ? file.path : `${file.path}\tnot copied to this device yet`
     })
+    const others = [...leftOut].map(([path, reason]) => `${path}\t${reason}`)
     return attempt(async () => {
       const next = own("names.next")
-      await Bun.write(next, `${lines.toSorted().join("\n")}\n`)
+      await Bun.write(next, `${[...lines, ...others].toSorted().join("\n")}\n`)
       await rename(next, join(root, DriveDisk.list))
     })
   })
@@ -723,17 +726,14 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
         if (files.has(keyOf(file.path))) others.push(file.path)
         else files.set(keyOf(file.path), file)
       }
+      leftOut.clear()
+      for (const path of others)
+        leftOut.set(
+          path,
+          "This device takes it for the same file as another one, because only upper and lower case differ.",
+        )
       yield* opened({ access: input.access, isCopied: input.isCopied, startedAt: list.at, files })
-      yield* Effect.forEach(
-        others,
-        (path) =>
-          publish({
-            type: "failed",
-            path,
-            message: "This device takes it for the same file as another one, because only upper and lower case differ.",
-          }),
-        { discard: true },
-      )
+      yield* Effect.forEach(leftOut, ([path, message]) => publish({ type: "failed", path, message }), { discard: true })
     }),
     work: (brain: Brain.ID): Stream.Stream<DriveApi.Event> =>
       Stream.unwrap(
@@ -741,7 +741,11 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
           const events = yield* Queue.unbounded<DriveApi.Event>()
           const reader = { brain, events }
           yield* Effect.acquireRelease(
-            Effect.sync(() => readers.push(reader)).pipe(Effect.andThen(pump), lock.withPermits(1)),
+            Effect.sync(() => {
+              readers.push(reader)
+              // oxlint-disable-next-line ren/no-comments -- A brain opens the drive before it listens.
+              for (const [path, message] of leftOut) Queue.offerUnsafe(events, { type: "failed", path, message })
+            }).pipe(Effect.andThen(pump), lock.withPermits(1)),
             () =>
               Effect.sync(() => {
                 readers.splice(readers.indexOf(reader), 1)
