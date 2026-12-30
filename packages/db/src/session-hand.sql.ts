@@ -38,6 +38,13 @@ export const session_hand = pgTable(
     reserved_until: timestamp(),
     // oxlint-disable-next-line ren/no-comments -- The name of the machine template that the chat used before an admin archived it. The chat got the default of its space then.
     replaced_name: text(),
+    // oxlint-disable-next-line ren/no-comments -- When a tool call of the chat's last turn failed because its device was offline. The chat goes on by itself when the device is back. DeviceWaits writes it.
+    waiting_since: timestamp(),
+    // oxlint-disable-next-line ren/no-comments -- When Ren continued the chat because its device was back, in the last 24 hours.
+    continued_at: timestamp()
+      .array()
+      .notNull()
+      .default(sql`'{}'::timestamp[]`),
     created_at: timestamp().defaultNow().notNull(),
   },
   (table) => [
