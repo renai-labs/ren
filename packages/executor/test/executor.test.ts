@@ -4,7 +4,20 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import { Brain } from "@ren/schema/brain"
 import { BunServices } from "@effect/platform-bun"
 import { Machine } from "@ren/schema/machine"
-import { ConfigProvider, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect"
+import {
+  ConfigProvider,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+  Scope,
+  Stream,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { existsSync, watch } from "node:fs"
 import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat, symlink, truncate, writeFile } from "node:fs/promises"
@@ -302,7 +315,12 @@ it.live("keeps at most 64 MiB of exited output across brains and forgets the old
       yield* Stream.runDrain(Stream.take(yield* executor.output(owner, spawned.id, 2_097_152), 1))
       return { owner, id: spawned.id }
     })
-    const all = yield* Effect.forEach(Array.from({ length: 33 }), () => finish())
+    const oldest = yield* finish()
+    const all = [oldest, ...(yield* Effect.forEach(Array.from({ length: 32 }), () => finish()))]
+    // oxlint-disable-next-line ren/no-comments -- A reader hears of an exit just before the executor forgets an older output for it.
+    yield* executor
+      .output(oldest.owner, oldest.id)
+      .pipe(Effect.flip, Effect.retry({ times: 500, schedule: Schedule.spaced("10 millis") }))
     const found = yield* Effect.forEach(all, (entry) =>
       executor.output(entry.owner, entry.id).pipe(
         Effect.as(true),
