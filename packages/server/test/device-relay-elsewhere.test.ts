@@ -112,6 +112,7 @@ test("a computer connects to a relay outside of Ren, which tells Ren that it is 
     const home = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-device-")))
     const statuses = yield* Queue.unbounded<DeviceExecutor.Status>()
     const device = yield* DeviceExecutor.run({
+      onCanSleep: Effect.void,
       url: ren.url.origin,
       deviceToken: Redacted.make(paired.deviceToken),
       root: home,

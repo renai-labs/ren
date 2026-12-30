@@ -130,7 +130,7 @@ test("a person connects a computer, a chat runs a command on it, and the program
   await Effect.runPromise(bucket.put(Bundle.manifestKey, JSON.stringify({ kept: { by: "another job" } })))
   const first = await release(1, version("one"))
   const { home, laptop, connected, device, crash, proven } = await pair("ada@program.dev")
-  await laptop.sees("This device can go to sleep while Ren works")
+  expect(laptop.screen()).not.toContain("This device can go to sleep")
   const { deviceToken } = await Bun.file(join(home, ".ren", "device.json")).json()
   expect(await device()).toMatchObject({ isOnline: true, executorVersion: first.version })
 

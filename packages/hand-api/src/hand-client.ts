@@ -8,7 +8,7 @@ import { HandApi } from "./hand-api.js"
 import { RelayFrames } from "./relay-frames.js"
 
 // oxlint-disable-next-line ren/no-comments -- Every call that some hand serves. A hand in the cloud does not know the calls of a device, and answers them with a defect.
-const Rpcs = HandApi.Rpcs.merge(DriveApi.Rpcs)
+const Rpcs = HandApi.AllRpcs.merge(DriveApi.Rpcs)
 
 export const path = "/v1/rpc"
 

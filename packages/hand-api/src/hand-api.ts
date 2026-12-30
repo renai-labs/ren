@@ -422,3 +422,16 @@ export const Rpcs = RpcGroup.make(
       Rpc.make("executor.update", { payload: UpdateInput, error: UpdateFailedError }),
     ).middleware(RenAuthentication),
   )
+
+export class AwakeError extends Schema.TaggedError<AwakeError>()("AwakeError", { message: Schema.String }) {}
+
+// oxlint-disable-next-line ren/no-comments -- A brain asks again each minute while it needs the device. If it stops, the device can sleep again within two.
+export const holdFor = Duration.minutes(2)
+export const holdEvery = Duration.minutes(1)
+
+// oxlint-disable-next-line ren/no-comments -- What only the executor on a person's device serves.
+export const deviceAdditions = RpcGroup.make(
+  Rpc.make("awake.hold", { payload: { forMs: Schema.Int }, error: AwakeError }),
+).middleware(Authentication)
+
+export const AllRpcs = Rpcs.merge(deviceAdditions)

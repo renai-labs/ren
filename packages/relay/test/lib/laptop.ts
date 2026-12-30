@@ -78,6 +78,7 @@ export const start = Effect.fnUntraced(function* (
     ),
   )
   const fiber = yield* DeviceExecutor.run({
+    onCanSleep: Effect.void,
     url: computer.renUrl,
     deviceToken: Redacted.make(computer.deviceToken),
     root,
