@@ -156,7 +156,7 @@ export const layer = Layer.effect(
       MachineRows.update(
         database.db,
         Machine.ofBrain(row.id),
-        Struct.omit(values, ["id", "organization_id", "space_id"]),
+        Struct.omit(values, ["id", "organization_id", "space_id", "phase_since"]),
         and(
           MachineRows.isOf("brain", row),
           only?.phase ? eq(table.phase, only.phase) : undefined,

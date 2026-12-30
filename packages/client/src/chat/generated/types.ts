@@ -169,6 +169,8 @@ export type SessionMessageToolRunning = {
   metadata: { [x: string]: JsonValue }
 }
 
+export type DriveKind = "space" | "org"
+
 export type SessionStatusIdle = { type: "idle" }
 
 export type SessionStatusBusy = { type: "busy" }
@@ -766,6 +768,12 @@ export type SessionInboxSyntheticPayload1 = {
   metadata?: SessionMessageSyntheticMetadata1
 }
 
+export type SessionStateLive = {
+  unsavedSince: string | null
+  claude: { reason: string; retryAt: string } | null
+  files: Array<{ kind: DriveKind; path: string; state: "saving" | "waiting" | "failed"; reason: string | null }>
+}
+
 export type SessionStatusInfo = SessionStatusIdle | SessionStatusBusy
 
 export type FileSystemEntry = {
@@ -1175,6 +1183,10 @@ export type SessionMessageInput = {
 }
 
 export type SessionMessageOutput = SessionMessageInfo
+
+export type SessionLiveInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type SessionLiveOutput = SessionStateLive
 
 export type SessionChildrenInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
 

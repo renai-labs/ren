@@ -84,6 +84,8 @@ import type {
   ChatAccessInput,
   ChatMessagesInput,
   ChatRetryInput,
+  ChatStateInput,
+  ChatRetryHandInput,
   ChatPrepareInput,
   ChatModelsInput,
   TaskListInput,
@@ -1033,6 +1035,23 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["chat", "retry"] as const,
             mutationFn: (input: ChatRetryInput) => client["chat"]["retry"](input),
+          }),
+      },
+      state: {
+        queryKey: (input?: ChatStateInput) =>
+          input === undefined ? (["chat", "state"] as const) : (["chat", "state", input] as const),
+        queryOptions: (input: ChatStateInput) =>
+          queryOptions({
+            queryKey: ["chat", "state", input] as const,
+            queryFn: (context) => client["chat"]["state"](input, { signal: context.signal }),
+          }),
+      },
+      retryHand: {
+        mutationKey: () => ["chat", "retryHand"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["chat", "retryHand"] as const,
+            mutationFn: (input: ChatRetryHandInput) => client["chat"]["retryHand"](input),
           }),
       },
       prepare: {

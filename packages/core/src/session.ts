@@ -4,6 +4,7 @@ import { BrainSettings } from "@ren/schema/brain-settings"
 import { Database } from "@ren/db/database"
 import { Channel } from "@ren/schema/channel"
 import { Session } from "@ren/schema/session"
+import type { SessionHand } from "@ren/schema/session-hand"
 import { SessionCapabilities } from "@ren/schema/session/capabilities"
 import type { PullRequest as PullRequestSchema } from "@ren/schema/pull-request"
 import type { SessionLinks } from "@ren/schema/session/links"
@@ -69,6 +70,8 @@ export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "cr
     id: Session.ID,
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<Session.ClientAccess, Primitive.NotFound>
+  readonly handInfo: (actor: Actor.Info, id: Session.ID) => Effect.Effect<SessionHand.Info, Primitive.NotFound>
+  readonly retryHand: (actor: Actor.Info, id: Session.ID) => Effect.Effect<void, Primitive.NotFound>
   readonly messages: (
     actor: Actor.Info,
     id: Session.ID,
@@ -680,6 +683,14 @@ export const layer = Layer.effect(
             { organizationId: actor.organizationId, spaceId: row.session.space_id, brainId: row.session.brain_id },
           )
           .pipe(Effect.catchTag("BrainRejectedError", Effect.die))
+      }),
+      handInfo: Effect.fn("Session.handInfo")(function* (actor: Actor.Info, id: Session.ID) {
+        yield* read(actor, id)
+        return yield* brain.handInfo(id)
+      }),
+      retryHand: Effect.fn("Session.retryHand")(function* (actor: Actor.Info, id: Session.ID) {
+        yield* read(actor, id, actions.retry)
+        yield* brain.retryHand(id)
       }),
       access: Effect.fn("Session.access")(function* (
         actor: Actor.Info,

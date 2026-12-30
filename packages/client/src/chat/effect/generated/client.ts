@@ -54,6 +54,11 @@ const EndpointSessionMessage = (raw: RawClient["session"]) => (input: SessionMes
     Effect.mapError(mapClientError),
   )
 
+type SessionLiveRequest = Parameters<RawClient["session"]["session.live"]>[0]
+type SessionLiveInput = { readonly sessionID: SessionLiveRequest["params"]["sessionID"] }
+const EndpointSessionLive = (raw: RawClient["session"]) => (input: SessionLiveInput) =>
+  raw["session.live"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+
 type SessionChildrenRequest = Parameters<RawClient["session"]["session.children"]>[0]
 type SessionChildrenInput = { readonly sessionID: SessionChildrenRequest["params"]["sessionID"] }
 const EndpointSessionChildren = (raw: RawClient["session"]) => (input: SessionChildrenInput) =>
@@ -252,6 +257,7 @@ const adaptGroupSession = (raw: RawClient["session"]) => ({
   get: EndpointSessionGet(raw),
   messages: EndpointSessionMessages(raw),
   message: EndpointSessionMessage(raw),
+  live: EndpointSessionLive(raw),
   children: EndpointSessionChildren(raw),
   inbox: {
     list: EndpointSessionInboxList(raw),

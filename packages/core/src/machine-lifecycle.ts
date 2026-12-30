@@ -84,6 +84,7 @@ export interface Row<Id extends string> {
   readonly generation: number
   readonly run_epoch: number
   readonly phase: Machine.Phase
+  readonly phase_since: Date
   readonly failures: number
   readonly failure: string | null
   readonly keep_alive_until: Date | null
@@ -188,6 +189,10 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
   if (sample && sample.disk >= timing.fullShare) return "disk" as const
   return "unknown" as const
 }
+
+// oxlint-disable-next-line ren/no-comments -- A machine that was ready or failed until this access starts now; any other phase is already part of a start.
+const startingSince = (row: Pick<Row<string>, "phase" | "phase_since">, at: Date) =>
+  row.phase === "ready" || row.phase === "failed" ? at : row.phase_since
 
 const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
   creating: "new",
@@ -837,17 +842,25 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         ),
         Effect.catch((error) => Effect.logWarning("keepAlive failed", error).pipe(Effect.as(true))),
       )
-      if (!isAlive) return { _tag: "Starting", phase: "replacing" } as const
+      if (!isAlive) return { _tag: "Starting", phase: "replacing", since: at } as const
       return { _tag: "Ready", target: target.value } as const
     }
     // oxlint-disable-next-line ren/no-comments -- A stopped machine starts again only for new work or a retry, never for an access alone.
     if (row.phase === "stopped") return { _tag: "Stopped" } as const
     if (row.phase === "failed" && !(row.retry_at && row.retry_at.getTime() <= at.getTime()))
-      return { _tag: "Failed", reason: row.failure ?? `The ${noun.toLowerCase()} failed` } as const
+      return {
+        _tag: "Failed",
+        reason: row.failure ?? `The ${noun.toLowerCase()} failed`,
+        retryAt: row.retry_at,
+      } as const
     if (row.phase === "failed") yield* restart(row, row.retries + 1)
     yield* ensure(id)
     const shown: Partial<Record<Machine.Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
-    return { _tag: "Starting", phase: shown[row.phase] ?? row.phase } as const
+    return {
+      _tag: "Starting",
+      phase: shown[row.phase] ?? row.phase,
+      since: startingSince(row, at),
+    } as const
   })
 
   // oxlint-disable-next-line ren/no-comments -- An awake machine gets its owner's new host list at once, and the provider hears nothing while the list is the same. A paused one gets it at its wake.

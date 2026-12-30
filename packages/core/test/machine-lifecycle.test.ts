@@ -249,6 +249,7 @@ const kindWith = (options: {
         generation: 1,
         run_epoch: 0,
         phase: "creating",
+        phase_since: new Date(0),
         failures: 0,
         failure: null,
         keep_alive_until: null,
@@ -530,7 +531,11 @@ describe("MachineLifecycle", () => {
           url: "http://machine-1.test",
           keep_alive_until: new Date(now + Duration.toMillis(Duration.minutes(1))),
         })
-        expect(yield* memory.machines.access(id)).toEqual({ _tag: "Starting", phase: "replacing" })
+        expect(yield* memory.machines.access(id)).toEqual({
+          _tag: "Starting",
+          phase: "replacing",
+          since: new Date(now),
+        })
       }),
   )
 

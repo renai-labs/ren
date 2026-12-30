@@ -7112,6 +7112,135 @@
         }
       }
     },
+    "/sessions/{id}/state": {
+      "get": {
+        "tags": ["chat"],
+        "operationId": "chat.state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SessionHand.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionHand.Info"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return the device that runs the session’s commands, and its state. It wakes nothing. Ask every 10 seconds while a chat is open, and every 2 seconds while the device starts.",
+        "summary": "Get the state of a session’s device"
+      }
+    },
+    "/sessions/{id}/hand/retry": {
+      "post": {
+        "tags": ["chat"],
+        "operationId": "chat.retryHand",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Start the session’s device again after it failed. A device that works is left alone.",
+        "summary": "Retry a session’s device"
+      }
+    },
     "/spaces/{id}/chat/prepare": {
       "post": {
         "tags": ["chat"],
@@ -21333,6 +21462,10 @@
         "required": ["name", "op", "value"],
         "additionalProperties": false
       },
+      "Device.ID": {
+        "type": "string",
+        "pattern": "^dev_"
+      },
       "Drive.Disposition": {
         "type": "string",
         "enum": ["attachment", "inline"],
@@ -21387,6 +21520,11 @@
         "minLength": 1
       },
       "EnvironmentProvider.ID_1": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The brain of the space changes to this provider."
+      },
+      "EnvironmentProvider.ID_2": {
         "type": "string",
         "minLength": 1,
         "description": "Without it, the deployment’s brain provider."
@@ -23064,7 +23202,7 @@
         "type": "object",
         "properties": {
           "provider": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID_1"
+            "$ref": "#/components/schemas/EnvironmentProvider.ID_2"
           },
           "machine": {
             "type": "string",
@@ -28286,6 +28424,21 @@
           },
           "reason": {
             "type": "string"
+          },
+          "retryAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When Ren starts it again at the next request."
+          },
+          "isPermanent": {
+            "type": "boolean",
+            "description": "Trying again cannot help."
           }
         },
         "required": ["status", "reason"],
@@ -28500,6 +28653,12 @@
           "phase": {
             "type": "string",
             "description": "What the brain is doing. Ask again in 2 seconds."
+          },
+          "since": {
+            "type": "string"
+          },
+          "changingTo": {
+            "$ref": "#/components/schemas/EnvironmentProvider.ID_1"
           }
         },
         "required": ["status", "phase"],
@@ -28640,6 +28799,340 @@
         },
         "required": ["type", "message"],
         "additionalProperties": false
+      },
+      "SessionFiles.MoveID": {
+        "type": "string",
+        "pattern": "^smv_"
+      },
+      "SessionHand.Checkpoint": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["at", "failure"],
+        "additionalProperties": false
+      },
+      "SessionHand.Choice": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["colocated"]
+              }
+            },
+            "required": ["placement"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["remote"]
+              },
+              "machineTemplateId": {
+                "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+              }
+            },
+            "required": ["placement", "machineTemplateId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["standard"]
+              }
+            },
+            "required": ["placement"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["device"]
+              },
+              "deviceId": {
+                "$ref": "#/components/schemas/Device.ID"
+              }
+            },
+            "required": ["placement", "deviceId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
+                "enum": ["none"]
+              }
+            },
+            "required": ["placement"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Which hand a chat uses. The default hand of a space has the same form."
+      },
+      "SessionHand.FailedMove": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SessionFiles.MoveID"
+          },
+          "to": {
+            "$ref": "#/components/schemas/SessionHand.Choice"
+          },
+          "name": {
+            "type": "string"
+          },
+          "step": {
+            "$ref": "#/components/schemas/SessionHand.Step"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "canLeaveFiles": {
+            "type": "boolean",
+            "description": "Offer “Move without files”."
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "to", "name", "step", "reason", "canLeaveFiles", "at"],
+        "additionalProperties": false
+      },
+      "SessionHand.Info": {
+        "type": "object",
+        "properties": {
+          "hand": {
+            "$ref": "#/components/schemas/SessionHand.Choice"
+          },
+          "name": {
+            "type": "string",
+            "description": "What the app shows, such as “Node 24”, “Space device” or “No device”."
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionHand.Status"
+          },
+          "move": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionHand.Move"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failedMove": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionHand.FailedMove"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionHand.Checkpoint"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a hand that is no device, and when the owner turned copies off."
+          }
+        },
+        "required": ["hand", "name", "folder", "state", "move", "failedMove", "checkpoint"],
+        "additionalProperties": false
+      },
+      "SessionHand.Move": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SessionFiles.MoveID"
+          },
+          "to": {
+            "$ref": "#/components/schemas/SessionHand.Choice"
+          },
+          "name": {
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "step": {
+            "$ref": "#/components/schemas/SessionHand.Step"
+          },
+          "isWaitingForDevice": {
+            "type": "boolean",
+            "description": "“Move when it’s back”: it starts when the old device is online."
+          },
+          "canCancel": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "to", "name", "folder", "step", "isWaitingForDevice", "canCancel"],
+        "additionalProperties": false
+      },
+      "SessionHand.Status": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["ready"]
+              }
+            },
+            "required": ["status"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["asleep"]
+              }
+            },
+            "required": ["status"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["starting"]
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": ["status", "since"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["offline"]
+              },
+              "since": {
+                "type": "string"
+              },
+              "isWaiting": {
+                "type": "boolean"
+              }
+            },
+            "required": ["status", "since", "isWaiting"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["removed"]
+              },
+              "reason": {
+                "type": "string",
+                "enum": ["device", "space", "type"]
+              }
+            },
+            "required": ["status", "reason"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["failed"]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "retryAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["status", "reason", "retryAt"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["capacity"]
+              },
+              "retryAt": {
+                "type": "string"
+              }
+            },
+            "required": ["status", "retryAt"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SessionHand.Step": {
+        "type": "string",
+        "enum": ["check", "prepare", "stop", "pack", "unpack", "switch", "continue"]
       },
       "SessionLinks.Info": {
         "type": "object",

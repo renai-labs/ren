@@ -1,7 +1,7 @@
 import { expect } from "bun:test"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import { testEffect } from "@ren/executor/testing"
-import { Duration, Effect, Fiber, Layer, Option, Random } from "effect"
+import { DateTime, Duration, Effect, Fiber, Layer, Option, Random } from "effect"
 import { TestClock } from "effect/testing"
 import { Sync } from "../src/sync.js"
 
@@ -49,6 +49,22 @@ it.effect(
       expect(delays.slice(9)).toEqual([300_000, 300_000, 300_000].map(Option.some))
       expect(delays.slice(0, 8).some((delay, index) => !Option.contains(delay, bases[index] ?? 0))).toBe(true)
     }).pipe(Random.withSeed("backoff")),
+)
+
+it.effect("changes count as unsaved from the first failed step until Ren takes them, and not while a save waits", () =>
+  Effect.gen(function* () {
+    const subject = yield* scripted()
+    const since = Effect.map(subject.sync.unsavedSince, Option.map(DateTime.toEpochMillis))
+    yield* subject.next(Effect.succeed({ drained: false, throttledUntil: 120_000 }))
+    expect(yield* since).toEqual(Option.none())
+    yield* TestClock.adjust("1 minute")
+    yield* subject.next(Effect.fail(unavailable))
+    yield* TestClock.adjust("1 minute")
+    yield* subject.next(Effect.succeed({ drained: false, failed: true }))
+    expect(yield* since).toEqual(Option.some(60_000))
+    yield* subject.next(Effect.succeed({ drained: false }))
+    expect(yield* since).toEqual(Option.none())
+  }),
 )
 
 it.effect("a step that is not drained retries in 250 ms, or when the O4 limit lets the first busy session pass", () =>
