@@ -934,9 +934,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const found = yield* definition.find(id)
     if (Option.isNone(found) || found.value.run_epoch !== epoch) return
     const first = found.value
-    // oxlint-disable-next-line ren/no-comments -- An older server starts the run of a machine that sleeps and leaves its phase to the run.
+    // oxlint-disable-next-line ren/no-comments -- An older server starts the run of a machine that sleeps and leaves its phase to the run. One that stops does not sleep: work that arrives as its stop ends would start it again.
     const at = yield* now
-    if (first.phase === "ready" && !isAwake(first, at)) yield* workArrived(first)
+    if (first.phase === "ready" && !first.stopping && !isAwake(first, at)) yield* workArrived(first)
     yield* Effect.yieldNow.pipe(Effect.andThen(advance(id, epoch)), Effect.repeat({ until: (isDone) => isDone }))
     yield* Effect.annotateCurrentSpan(`ren.${names.annotation}.start_kind`, startKindOf(first, at))
   })
