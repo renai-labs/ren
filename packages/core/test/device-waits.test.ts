@@ -9,7 +9,7 @@ import { ScheduleRun } from "@ren/schema/schedule-run"
 import { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
-import { and, eq } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { Duration, Effect, Layer } from "effect"
 import { DeviceWaits } from "../src/device-waits.js"
 import { DurableRunner } from "../src/durable-runner.js"
@@ -33,6 +33,9 @@ const devices = Database.Schema.device
 interface Turn {
   readonly at?: Date
   readonly failsWith?: string
+  // oxlint-disable-next-line ren/no-comments -- The call that comes after the failed one, and what the agent says at the end.
+  readonly thenRuns?: "shell" | "todowrite"
+  readonly says?: string
   readonly outcome?: SessionMessage.Outcome
   readonly isRunning?: boolean
 }
@@ -102,7 +105,7 @@ const chatOn = Effect.fnUntraced(function* (device: Laptop) {
     })
     const messages = [
       SyncFixture.message(sessionId, seq.message, seq.next, {
-        data: JSON.stringify({ text: "Run the tests", time: { created: at } }),
+        data: JSON.stringify({ text: turn.says ?? "Run the tests", time: { created: at } }),
       }),
       SyncFixture.message(sessionId, `${seq.message}_reply`, seq.next + 1, {
         type: "assistant",
@@ -117,6 +120,18 @@ const chatOn = Effect.fnUntraced(function* (device: Laptop) {
                   state: { status: "error", input: {}, metadata: { hand: { kind: "retry", code: turn.failsWith } } },
                   time: { created: at + 500, completed: at + 1000 },
                 },
+                ...(turn.thenRuns
+                  ? [
+                      {
+                        type: "tool",
+                        id: "call_2",
+                        name: turn.thenRuns,
+                        state: { status: "completed", input: {}, content: [] },
+                        time: { created: at + 1100, completed: at + 1500 },
+                      },
+                    ]
+                  : []),
+                { type: "text", text: turn.says ?? "Done." },
               ]
             : [{ type: "text", text: "Done." }],
         }),
@@ -187,6 +202,71 @@ describe("a chat whose laptop went to sleep", () => {
       yield* chat.save({ failsWith: "offline" })
       expect(yield* sweep(after("20 minutes"))).toEqual([])
       expect(yield* chat.notes).toEqual([])
+    }),
+  )
+
+  it.live("does not go on when the agent tried again and the laptop answered, but does after another tool", () =>
+    Effect.gen(function* () {
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const chat = yield* chatOn(device)
+      yield* chat.save({ failsWith: "lineDropped", thenRuns: "shell" })
+      expect(yield* sweep(after("10 minutes"))).toEqual([])
+      yield* chat.save({ failsWith: "lineDropped", thenRuns: "todowrite" })
+      expect(yield* sweep(after("10 minutes"))).toEqual([chat.sessionId])
+    }),
+  )
+
+  it.live("is saved, and goes on, also when its messages have a zero byte and half an emoji", () =>
+    Effect.gen(function* () {
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const chat = yield* chatOn(device)
+      yield* chat.save({ failsWith: "offline", says: "zero \u0000 and half \ud83d" })
+      expect(yield* sweep(after("10 minutes"))).toEqual([chat.sessionId])
+    }),
+  )
+
+  it.live("is saved when its mark cannot be stored", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const device = yield* laptop
+      const chat = yield* chatOn(device)
+      yield* database.db.execute(
+        sql`create function refuse_mark() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`,
+      )
+      yield* database.db.execute(
+        sql`create trigger refuse_mark before update of waiting_since on session_hand for each row
+          when (new.waiting_since is not null) execute function refuse_mark()`,
+      )
+      yield* chat
+        .save({ failsWith: "offline" })
+        .pipe(Effect.ensuring(database.db.execute(sql`drop function refuse_mark() cascade`).pipe(Effect.orDie)))
+      const saved = yield* database.db
+        .select({ seq: Database.Schema.agent_session.sync_seq })
+        .from(Database.Schema.agent_session)
+        .where(eq(Database.Schema.agent_session.id, chat.sessionId))
+      expect(saved).toEqual([{ seq: 1 }])
+      expect((yield* chat.hand)?.waiting_since).toBeNull()
+    }),
+  )
+
+  it.live("a note that no brain took in 24 hours starts nothing any more", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const chat = yield* chatOn(device)
+      yield* chat.save({ failsWith: "offline" })
+      yield* sweep(after("10 minutes"))
+      const waiting = Effect.map(DeviceWaits.brainsToWake(database), (rows) =>
+        rows.some((brain) => brain.id === chat.brainId),
+      )
+      yield* sweep(after("20 hours"))
+      expect(yield* waiting).toBe(true)
+      yield* sweep(after("26 hours"))
+      expect(yield* waiting).toBe(false)
+      expect(yield* chat.notes).toEqual([{ ...isBack, continues: false }])
     }),
   )
 
@@ -344,7 +424,7 @@ describe("a chat whose laptop went to sleep", () => {
           time_zone: "UTC",
           message: "Run the tests",
         })
-        const run = Effect.fnUntraced(function* (scheduledAt: Date) {
+        const run = Effect.fnUntraced(function* (scheduledAt: Date, turn: Turn = {}) {
           const chat = yield* chatOn(device)
           yield* database.db.insert(Database.Schema.schedule_run).values({
             id: ScheduleRun.ID.create(),
@@ -355,9 +435,10 @@ describe("a chat whose laptop went to sleep", () => {
             session_id: chat.sessionId,
             message_id: chat.messageId(),
           })
-          yield* chat.save({ failsWith: "offline" })
+          yield* chat.save({ failsWith: "offline", ...turn })
           return chat
         })
+        const finished = yield* run(after("-1 minute"), { thenRuns: "shell" })
         const oldest = yield* run(after(0))
         const older = yield* run(after("1 minute"))
         const newest = yield* run(after("2 minutes"))
@@ -376,7 +457,8 @@ describe("a chat whose laptop went to sleep", () => {
         const skipped = ["skipped", null, "skipped: Studio was offline"]
         const endOf = (sessionId: Session.ID) =>
           ended.flatMap((run) => (run.sessionId === sessionId ? [run.status, run.reason, run.error] : []))
-        expect([oldest, older, newest].map((chat) => endOf(chat.sessionId))).toEqual([
+        expect([finished, oldest, older, newest].map((chat) => endOf(chat.sessionId))).toEqual([
+          ["started", null, null],
           skipped,
           skipped,
           ["started", null, null],

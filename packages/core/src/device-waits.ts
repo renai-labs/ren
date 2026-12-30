@@ -2,11 +2,12 @@ export * as DeviceWaits from "./device-waits.js"
 
 import { Database } from "@ren/db/database"
 import { RelayFrames } from "@ren/hand-api/relay-frames"
+import { Hand } from "@ren/schema/hand"
 import type { Session } from "@ren/schema/session"
 import { SessionNote } from "@ren/schema/session-note"
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, not, notInArray, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, ne, not, notInArray, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Clock, DateTime, Duration, Effect, Layer, Schedule } from "effect"
+import { Clock, DateTime, Duration, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { BrainHost } from "./brain-host.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
@@ -31,47 +32,102 @@ const messages = Database.Schema.opencode_message
 const runs = Database.Schema.schedule_run
 const notes = Database.Schema.session_note
 
+const isBackNote = and(notes.continues, sql`${notes.note} ->> 'type' = 'deviceIsBack'`)
+
 const brainMachine = alias(machines, "brain_machine")
 
 const before = (at: Date, duration: Duration.Duration) =>
   DateTime.toDateUtc(DateTime.subtractDuration(DateTime.fromDateUnsafe(at), duration))
 
-// oxlint-disable-next-line ren/no-comments -- The start of the last turn: the last message of a person, or the last note with which Ren continued the chat.
+// oxlint-disable-next-line ren/no-comments -- Read in code: Postgres cannot turn every text of a message into jsonb, such as one with a zero byte or half an emoji. A row that does not fit counts as nothing.
+const decodeStart = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ time: Schema.Struct({ created: Schema.Number }) })),
+)
+
+const ToolCall = Schema.Struct({
+  type: Schema.Literal("tool"),
+  name: Schema.String,
+  state: Schema.Struct({
+    status: Schema.String,
+    metadata: Schema.optionalKey(Schema.Struct({ hand: Schema.optionalKey(Schema.Struct({ code: Schema.String })) })),
+  }),
+  time: Schema.Struct({
+    created: Schema.Number,
+    ran: Schema.optionalKey(Schema.Number),
+    completed: Schema.optionalKey(Schema.Number),
+  }),
+})
+
+const decodeReply = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ content: Schema.Array(Schema.Unknown) })),
+)
+const decodeCall = Schema.decodeUnknownOption(ToolCall)
+
+const callsOf = (rows: ReadonlyArray<{ readonly data: string }>) =>
+  rows.flatMap((row) =>
+    Option.match(decodeReply(row.data), {
+      onNone: () => [],
+      onSome: (reply) => reply.content.flatMap((part) => Option.toArray(decodeCall(part))),
+    }),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- The start of the last turn: the last message of a person, or the last note with which Ren continued the chat. A quote inside a text is escaped, so the pattern finds only the key.
 const lastStart = Effect.fnUntraced(function* (transaction: Database.Transaction, rootId: Session.ID) {
-  return (yield* transaction
-    .select({ id: messages.id, at: sql<string | null>`${messages.data}::jsonb -> 'time' ->> 'created'` })
+  const row = (yield* transaction
+    .select({ id: messages.id, seq: messages.seq, data: messages.data })
     .from(messages)
     .where(
       and(
         eq(messages.session_id, rootId),
         isNull(messages.removed_at),
-        inArray(messages.type, ["user", "synthetic"]),
-        sql`(${messages.type} = 'user' or ${messages.data}::jsonb -> 'metadata' ->> 'source' = ${SessionNote.source})`,
+        or(
+          eq(messages.type, "user"),
+          and(eq(messages.type, "synthetic"), like(messages.data, `%"source":"${SessionNote.source}"%`)),
+        ),
       ),
     )
     .orderBy(desc(messages.seq), desc(messages.id))
     .limit(1)).at(0)
+  if (!row) return Option.none()
+  return Option.map(decodeStart(row.data), (start) => ({ id: row.id, seq: row.seq, at: start.time.created }))
 })
 
-// oxlint-disable-next-line ren/no-comments -- The brain writes the code of a failed device call into the tool call's metadata. A subagent works on the same device, so the whole tree counts. The text match only saves parsing the other messages.
-const lastOfflineFailure = Effect.fnUntraced(function* (transaction: Database.Transaction, rootId: Session.ID) {
-  const failed = (yield* transaction
-    .select({ at: sql<string | null>`max((part -> 'time' ->> 'completed')::bigint)` })
-    .from(messages)
-    .innerJoin(chats, eq(chats.id, messages.session_id))
-    .crossJoinLateral(
-      sql`jsonb_path_query(${messages.data}::jsonb, '$.content[*] ? (@.type == "tool" && @.state.status == "error")') as part`,
-    )
-    .where(
-      and(
-        eq(chats.root_id, rootId),
-        eq(messages.type, "assistant"),
-        isNull(messages.removed_at),
-        sql`${messages.data} like '%"hand":{%'`,
-        sql`part -> 'state' -> 'metadata' -> 'hand' ->> 'code' in ('offline', 'lineDropped')`,
-      ),
-    )).at(0)?.at
-  return failed ? Number(failed) : null
+const offlineCodes = new Set(["offline", "lineDropped"])
+
+// oxlint-disable-next-line ren/no-comments -- When the last call failed because the device was away, or null when the device answered a later call. A subagent works on the same device, so the whole tree counts. A call that ran beside the failed one does not say that the device is back.
+const lastOfflineFailure = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  rootId: Session.ID,
+  start: { readonly seq: number; readonly at: number },
+) {
+  const repliesWith = (pattern: string) =>
+    transaction
+      .select({ data: messages.data })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.session_id))
+      .where(
+        and(
+          eq(chats.root_id, rootId),
+          eq(messages.type, "assistant"),
+          isNull(messages.removed_at),
+          or(ne(messages.session_id, rootId), gt(messages.seq, start.seq)),
+          like(messages.data, pattern),
+        ),
+      )
+  const failed = callsOf(yield* repliesWith('%"hand":{%')).flatMap((call) =>
+    call.state.status === "error" && offlineCodes.has(call.state.metadata?.hand?.code ?? "")
+      ? [call.time.completed ?? call.time.created]
+      : [],
+  )
+  const failedAt = Math.max(0, ...failed)
+  if (failedAt <= start.at) return null
+  const hasAnswered = callsOf(yield* repliesWith('%"status":"completed"%')).some(
+    (call) =>
+      call.state.status === "completed" &&
+      Hand.tools.includes(call.name) &&
+      (call.time.ran ?? call.time.created) >= failedAt,
+  )
+  return hasAnswered ? null : failedAt
 })
 
 const isSkippedRun = Effect.fnUntraced(function* (
@@ -89,14 +145,12 @@ const isSkippedRun = Effect.fnUntraced(function* (
 // oxlint-disable-next-line ren/no-comments -- When a call of the device failed in the last turn, or null.
 const failedInLastTurn = Effect.fnUntraced(function* (transaction: Database.Transaction, rootId: Session.ID) {
   const start = yield* lastStart(transaction, rootId)
-  if (!start) return null
-  const failedAt = yield* lastOfflineFailure(transaction, rootId)
-  if (!failedAt || failedAt <= Number(start.at)) return null
-  return (yield* isSkippedRun(transaction, rootId, start.id)) ? null : failedAt
+  if (Option.isNone(start) || (yield* isSkippedRun(transaction, rootId, start.value.id))) return null
+  return yield* lastOfflineFailure(transaction, rootId, start.value)
 })
 
 // oxlint-disable-next-line ren/no-comments -- Call it in the transaction of a save, after its rows are written. The mark follows from the saved chat alone, so a new message, a stop or an archive takes it away, and a save that comes twice changes nothing. A failure from before the last automatic start is not a new one.
-export const mark = Effect.fn("DeviceWaits.mark")(function* (transaction: Database.Transaction, sessionId: Session.ID) {
+const write = Effect.fnUntraced(function* (transaction: Database.Transaction, sessionId: Session.ID) {
   const root = alias(chats, "root")
   const found = (yield* transaction
     .select({
@@ -120,6 +174,12 @@ export const mark = Effect.fn("DeviceWaits.mark")(function* (transaction: Databa
   if (waitingSince?.getTime() === found.waitingSince?.getTime()) return
   yield* transaction.update(hands).set({ waiting_since: waitingSince }).where(eq(hands.id, found.id))
 })
+
+// oxlint-disable-next-line ren/no-comments -- In a savepoint: a chat that cannot be marked is still saved, because its history is worth more than the start after a sleep.
+export const mark = (transaction: Database.Transaction, sessionId: Session.ID) =>
+  transaction
+    .transaction((savepoint) => write(savepoint, sessionId))
+    .pipe(Effect.withSpan("DeviceWaits.mark"), Effect.withErrorReporting, Effect.ignoreCause)
 
 export const drop = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) =>
   transaction
@@ -227,8 +287,17 @@ const continueChat = Effect.fnUntraced(function* (transaction: Database.Transact
   return [chat.sessionId]
 })
 
+// oxlint-disable-next-line ren/no-comments -- A brain that takes no note for a day is not woken for it any more. The note stays, and the agent reads it with the next message of a person.
+const expire = (database: Database.Interface, at: Date) =>
+  database.db
+    .update(notes)
+    .set({ continues: false })
+    .where(and(isBackNote, lt(notes.created_at, before(at, timing.waits))))
+    .pipe(Effect.orDie)
+
 // oxlint-disable-next-line ren/no-comments -- Continues each chat whose device is back, and returns these chats.
 export const continueReady = Effect.fn("DeviceWaits.continueReady")(function* (database: Database.Interface, at: Date) {
+  yield* expire(database, at)
   const found = yield* candidates(database.db).where(canContinue(at)).pipe(Effect.orDie)
   const started = yield* Effect.forEach(found, (chat) =>
     database.transaction((transaction) => continueChat(transaction, chat.sessionId, at)).pipe(Effect.orDie),
@@ -237,14 +306,14 @@ export const continueReady = Effect.fn("DeviceWaits.continueReady")(function* (d
 })
 
 // oxlint-disable-next-line ren/no-comments -- The note is stored before its brain is woken, so a Ren that stops in between leaves it for the next sweep.
-const brainsToWake = (database: Database.Interface) =>
+export const brainsToWake = (database: Database.Interface) =>
   database.db
     .selectDistinct({ id: brains.id })
     .from(notes)
     .innerJoin(chats, eq(chats.id, notes.session_id))
     .innerJoin(brains, eq(brains.id, chats.brain_id))
     .innerJoin(machines, eq(machines.id, brains.machine_id))
-    .where(and(notes.continues, sql`${notes.note} ->> 'type' = 'deviceIsBack'`, ne(machines.phase, "stopped")))
+    .where(and(isBackNote, ne(machines.phase, "stopped")))
     .pipe(Effect.orDie)
 
 export const layer = Layer.effectDiscard(

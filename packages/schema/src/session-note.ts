@@ -74,7 +74,7 @@ export const describe = (note: Info): { readonly text: string; readonly descript
   }
   if (note.type === "deviceIsBack")
     return {
-      text: `${note.name} is online again. A command that ran when it went offline did not finish. ${checkFirst}`,
+      text: `${note.name} is online again. A command that failed when it went offline may have run, completely or in part. ${checkFirst}`,
       description: `${note.name} is online again`,
     }
   if (note.reason === "tooManyTries")
