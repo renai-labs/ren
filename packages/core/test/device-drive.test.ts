@@ -44,9 +44,12 @@ describe("DeviceDrive", () => {
         files: [{ path: "reports/q3.txt", sizeBytes: 5, tag: saved.tag }],
         next: null,
       })
-      const back = yield* drive.download(chat.caller, chat.sessionId, { kind: "space", path: "reports/q3.txt" })
+      const back = yield* drive.download(chat.caller, chat.sessionId, {
+        kind: "space",
+        path: "reports/q3.txt",
+      })
       expect(yield* Effect.promise(() => fetch(back.url).then((response) => response.text()))).toBe("third")
-      yield* drive.remove(chat.caller, chat.sessionId, { kind: "space", path: "reports/q3.txt" })
+      yield* drive.remove(chat.caller, chat.sessionId, { kind: "space", path: "reports/q3.txt", basedOn: saved.tag })
       expect(
         yield* reasonOf(drive.download(chat.caller, chat.sessionId, { kind: "space", path: "reports/q3.txt" })),
       ).toBe("notFound")
@@ -148,7 +151,9 @@ describe("DeviceDrive", () => {
           expect(yield* reasonOf(drive.list(chat.caller, chat.sessionId, file))).toBe("notAllowed")
           expect(yield* reasonOf(drive.download(chat.caller, chat.sessionId, file))).toBe("notAllowed")
           expect(yield* reasonOf(drive.upload(chat.caller, chat.sessionId, upload("a.txt", "a")))).toBe("notAllowed")
-          expect(yield* reasonOf(drive.remove(chat.caller, chat.sessionId, file))).toBe("notAllowed")
+          expect(yield* reasonOf(drive.remove(chat.caller, chat.sessionId, { ...file, basedOn: null }))).toBe(
+            "notAllowed",
+          )
         }),
       )
     }),
@@ -169,9 +174,9 @@ describe("DeviceDrive", () => {
       expect(yield* reasonOf(drive.download(chat.caller, chat.sessionId, file))).toBe("notFound")
       const shared = { ...upload("policy.md", "changed"), kind: "org" } as const
       expect(yield* reasonOf(drive.upload(chat.caller, chat.sessionId, shared))).toBe("notAllowed")
-      expect(yield* reasonOf(drive.remove(chat.caller, chat.sessionId, { kind: "org", path: "policy.md" }))).toBe(
-        "notAllowed",
-      )
+      expect(
+        yield* reasonOf(drive.remove(chat.caller, chat.sessionId, { kind: "org", path: "policy.md", basedOn: null })),
+      ).toBe("notAllowed")
       expect((yield* drive.list(chat.caller, chat.sessionId, { kind: "org" })).files).toEqual([])
     }),
   )
@@ -193,6 +198,26 @@ describe("DeviceDrive", () => {
           { kind: "org", access: "read" },
         ],
       })
+    }),
+  )
+
+  it.live("a delete takes only the version that the device knows, not a newer one of somebody else", () =>
+    Effect.gen(function* () {
+      const drive = yield* DeviceDrive.Service
+      const chat = yield* chatOnDevice()
+      const save = Effect.fnUntraced(function* (text: string, basedOn: string | null) {
+        const given = yield* drive.upload(chat.caller, chat.sessionId, upload("a.txt", text, basedOn))
+        if (given.type !== "link") return yield* Effect.die(new Error("No link"))
+        return (yield* put(given.link, text)).tag
+      })
+      const first = yield* save("one", null)
+      const second = yield* save("two", first)
+      const remove = (basedOn: string) =>
+        drive.remove(chat.caller, chat.sessionId, { kind: "space", path: "a.txt", basedOn })
+      expect(yield* reasonOf(remove(first))).toBe("changed")
+      expect((yield* drive.list(chat.caller, chat.sessionId, { kind: "space" })).files).toHaveLength(1)
+      yield* remove(second)
+      expect((yield* drive.list(chat.caller, chat.sessionId, { kind: "space" })).files).toEqual([])
     }),
   )
 

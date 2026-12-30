@@ -21,7 +21,11 @@ export interface Ren {
     readonly cursor?: string
   }) => Effect.Effect<FilesApi.Page, NoLink>
   readonly link: (input: typeof FilesApi.LinkInput.Type) => Effect.Effect<typeof FilesApi.LinkReply.Type, NoLink>
-  readonly remove: (input: { readonly kind: Drive.Kind; readonly path: string }) => Effect.Effect<void, NoLink>
+  readonly remove: (input: {
+    readonly kind: Drive.Kind
+    readonly path: string
+    readonly basedOn: string | null
+  }) => Effect.Effect<void, NoLink>
 }
 
 export type DeviceClient = Pick<
@@ -250,7 +254,7 @@ export const make = Effect.fnUntraced(function* (options: {
     remove: Effect.fn("DriveCopy.remove")(function* (kind, path) {
       const here = yield* withDevice((client) => client["drive.remove"]({ ...refOf(kind), path }))
       states.delete(keyOf(kind, path))
-      yield* options.ren.remove({ kind, path }).pipe(
+      yield* options.ren.remove({ kind, path, basedOn: here.tag }).pipe(
         Effect.mapError(
           (error) =>
             new Failed({

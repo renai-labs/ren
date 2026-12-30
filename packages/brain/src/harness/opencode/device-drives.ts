@@ -33,6 +33,7 @@ const instructions = (folder: string, others: ReadonlyArray<string>) =>
   [
     `The drive of this space is the folder ${folder} on this device. Ren saves each file there by itself, within seconds. Put each file that a person wants to keep there. Everything outside of it stays only on this device.`,
     `- The files are copied in the background. ${folder}/.ren-files.txt has the names of all files, and says which ones are not here yet. Read such a file with the read tool before a shell command uses it.`,
+    "- A file or folder whose name starts with a dot, such as .git or .env, is never copied, in either direction. The same is true for a few other files that a program can run by itself.",
     "- To delete a file in the drive, use drive_remove. A file that you delete in the folder stays in the drive and comes back.",
     "- If a file has “(from <device>)” in its name, somebody changed the same file at the same time. Both versions are kept.",
     ...others.map((other) => `- ${other} has the files of the organization. It is only for reading.`),

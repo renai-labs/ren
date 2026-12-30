@@ -7,7 +7,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/ht
 
 export class LinkRefusedError extends Schema.TaggedError<LinkRefusedError>()(
   "LinkRefusedError",
-  { message: Schema.String, reason: Schema.Literals(["tooLarge", "driveFull", "notFound", "notAllowed"]) },
+  { message: Schema.String, reason: Schema.Literals(["tooLarge", "driveFull", "notFound", "notAllowed", "changed"]) },
   { httpApiStatus: 422 },
 ) {
   override readonly [ErrorReporter.ignore] = true
@@ -97,7 +97,13 @@ export const Group = HttpApiGroup.make("files")
   .add(
     HttpApiEndpoint.post("files.remove", "/host/sessions/:id/drive/remove", {
       params,
-      payload: Schema.Struct({ kind: Drive.Kind, path: Drive.Path }),
+      payload: Schema.Struct({
+        kind: Drive.Kind,
+        path: Drive.Path,
+        basedOn: Schema.NullOr(Schema.String).annotate({
+          description: "The tag of the version that the device knows. Ren deletes no other one. Null when it has none.",
+        }),
+      }),
       success: HttpApiSchema.NoContent,
       error,
     }).annotateMerge(
