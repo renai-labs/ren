@@ -6,6 +6,7 @@ import { Auth } from "./auth.js"
 import { ChannelOrigin } from "./channel-origin.js"
 import { Drive } from "./drive.js"
 import { Identifier } from "./identifier.js"
+import { MachineProvider } from "./machine-provider.js"
 import { Pagination } from "./pagination.js"
 import { Primitive } from "./primitive.js"
 import { Search } from "./search.js"
@@ -185,10 +186,18 @@ export const ClientAccess = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("starting"),
     phase: Schema.String.annotate({ description: "What the brain is doing. Ask again in 2 seconds." }),
+    since: Schema.optionalKey(Schema.DateTimeUtc),
+    changingTo: Schema.optionalKey(MachineProvider.ID).annotate({
+      description: "The brain of the space changes to this provider.",
+    }),
   }).annotate({ identifier: "Session.StartingAccess" }),
   Schema.Struct({
     status: Schema.Literal("failed"),
     reason: Schema.String,
+    retryAt: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)).annotate({
+      description: "When Ren starts it again at the next request.",
+    }),
+    isPermanent: Schema.optionalKey(Schema.Boolean).annotate({ description: "Trying again cannot help." }),
   }).annotate({ identifier: "Session.FailedAccess" }),
   Schema.Struct({ status: Schema.Literal("stopped") }).annotate({
     identifier: "Session.StoppedAccess",

@@ -84,6 +84,11 @@ test("a prompt streams the turn as it happens, and the reads show the same turn 
         capabilities: { steer: true, revert: true, rename: true, compact: true },
       })
       expect(yield* brain.chat.session["session.status"]()).toEqual({})
+      expect(yield* brain.chat.session["session.live"]({ params })).toEqual({
+        unsavedSince: null,
+        claude: null,
+        files: [],
+      })
     }),
   ))
 

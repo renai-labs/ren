@@ -1,4 +1,5 @@
 import { Session } from "@ren/schema/session"
+import { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionModel } from "@ren/schema/session/model"
@@ -7,6 +8,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/ht
 import { MessagesQuery } from "../chat.js"
 import { InvalidRequestError, NotFoundError, TooLargeError, UnavailableError } from "../errors.js"
 import { Exposure } from "../exposure.js"
+import { Mcp } from "../mcp.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
 
@@ -62,6 +64,37 @@ export const ChatGroup = HttpApiGroup.make("chat")
           "Start the session’s brain again after `chat.access` returned `failed`, and start the session with `message` as its first message. A session that already started ignores `message`.",
       }),
     ),
+  )
+  .add(
+    HttpApiEndpoint.get("chat.state", "/sessions/:id/state", {
+      params: { id: Session.ID },
+      success: SessionHand.Info,
+      error: NotFoundError,
+    })
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "chat.state",
+          summary: "Get the state of a session’s device",
+          description:
+            "Return the device that runs the session’s commands, and its state. It wakes nothing. Ask every 10 seconds while a chat is open, and every 2 seconds while the device starts.",
+        }),
+      )
+      .annotate(Mcp.Hidden, "The app reads it for the status line."),
+  )
+  .add(
+    HttpApiEndpoint.post("chat.retryHand", "/sessions/:id/hand/retry", {
+      params: { id: Session.ID },
+      success: HttpApiSchema.NoContent,
+      error: NotFoundError,
+    })
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "chat.retryHand",
+          summary: "Retry a session’s device",
+          description: "Start the session’s device again after it failed. A device that works is left alone.",
+        }),
+      )
+      .annotate(Mcp.Hidden, "The Retry button of the status line. An agent’s next command tries the device again."),
   )
   .add(
     HttpApiEndpoint.post("chat.prepare", "/spaces/:id/chat/prepare", {

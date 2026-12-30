@@ -130,6 +130,13 @@ export interface Interface {
   ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError>
   // oxlint-disable-next-line ren/no-comments -- Renew only held reservations. An expired one is taken again only at the chat's next access, when the machine has room.
   readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void, MachineRows.Contended>
+  // oxlint-disable-next-line ren/no-comments -- The name and the state of a chat's hand, from Ren's rows only: it starts and wakes nothing.
+  readonly describe: (
+    sessionId: Session.ID,
+    machineTemplateId: MachineTemplate.ID,
+  ) => Effect.Effect<Pick<SessionHand.Info, "name" | "state">>
+  readonly ownStatus: (brainId: Brain.ID) => Effect.Effect<SessionHand.Status>
+  readonly retry: (sessionId: Session.ID) => Effect.Effect<void>
   readonly keepAwake: (sessionIds: ReadonlyArray<Session.ID>, lastProgressAt: Date) => Effect.Effect<void>
   readonly refreshNetworks: (spaceId: Space.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The hosts the machines of a remote hand's template answer on. A brain with a host list must reach them.
@@ -169,6 +176,30 @@ export const startingAfter = Duration.seconds(5)
 
 // oxlint-disable-next-line ren/no-comments -- How long a chat keeps its reservation on a hand machine after its last turn or file request.
 export const reservation = Duration.days(14)
+
+type Observed = Pick<
+  typeof Database.Schema.machine.$inferSelect,
+  "phase" | "phase_since" | "keep_alive_until" | "failures" | "retry_at"
+>
+
+const isAwakeAt = (row: Observed, at: Date) => (row.keep_alive_until?.getTime() ?? 0) > at.getTime()
+
+const failedStatus = (row: Observed): SessionHand.Status => ({
+  status: "failed",
+  reason: row.failures > 1 ? `it failed ${row.failures} times in a row` : "it failed",
+  retryAt: row.retry_at && DateTime.makeUnsafe(row.retry_at),
+})
+
+const statusOf = (row: Observed | undefined, at: Date): SessionHand.Status => {
+  if (!row || row.phase === "stopped") return { status: "asleep" }
+  if (row.phase === "ready") return { status: isAwakeAt(row, at) ? "ready" : "asleep" }
+  if (row.phase === "failed") return failedStatus(row)
+  const since = DateTime.makeUnsafe(row.phase_since)
+  if (row.phase === "offline") return { status: "offline", since, isWaiting: false }
+  if (row.phase === "capacity" && row.retry_at)
+    return { status: "capacity", retryAt: DateTime.makeUnsafe(row.retry_at) }
+  return { status: "starting", since }
+}
 
 // oxlint-disable-next-line ren/no-comments -- The payload is stored, and a server of another version can run it, so its field keeps its name.
 const HandRun = DurableRunner.make("HandRun", {
@@ -459,7 +490,7 @@ export const layer = Layer.effect(
       MachineRows.update(
         database.db,
         row.id,
-        Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
+        Struct.omit(values, ["id", "organization_id", "space_id", "provider", "phase_since"]),
         and(
           MachineRows.isOf("hand", row),
           only?.phase ? eq(table.phase, only.phase) : undefined,
@@ -977,6 +1008,44 @@ export const layer = Layer.effect(
           .pipe(Effect.orDie)
       }),
       access,
+      describe: Effect.fn("Hands.describe")(function* (sessionId: Session.ID, machineTemplateId: MachineTemplate.ID) {
+        const at = new Date(yield* Clock.currentTimeMillis)
+        const template = (yield* database.db
+          .select({ name: templates.name, provider: templates.provider, archivedAt: templates.archived_at })
+          .from(templates)
+          .where(eq(templates.id, machineTemplateId))
+          .pipe(Effect.orDie)).at(0)
+        const name = template?.name ?? "Device"
+        if (!template || template.archivedAt || Option.isNone(registry.get(template.provider)))
+          return { name, state: { status: "removed", reason: "type" } }
+        const held = (yield* database.db
+          .select({ machine: table, reservedUntil: sessions.reserved_until })
+          .from(sessions)
+          .innerJoin(table, eq(table.id, sessions.machine_id))
+          .where(and(current, eq(sessions.session_id, sessionId), eq(sessions.template_id, machineTemplateId)))
+          .pipe(Effect.orDie)).at(0)
+        const state = statusOf(held?.machine, at)
+        // oxlint-disable-next-line ren/no-comments -- An unused machine that the cleanup destroyed also waits in `creating`, until the chat takes a place again.
+        const isIdle = state.status === "starting" && !((held?.reservedUntil?.getTime() ?? 0) > at.getTime())
+        return { name, state: isIdle ? { status: "asleep" } : state }
+      }),
+      ownStatus: Effect.fn("Hands.ownStatus")(function* (brainId: Brain.ID) {
+        const at = new Date(yield* Clock.currentTimeMillis)
+        const rows = yield* database.db
+          .select()
+          .from(table)
+          .where(eq(table.id, Machine.ofBrain(brainId)))
+          .pipe(Effect.orDie)
+        return statusOf(rows.at(0), at)
+      }),
+      retry: Effect.fn("Hands.retry")(function* (sessionId: Session.ID) {
+        const machineId = (yield* database.db
+          .select({ id: sessions.machine_id })
+          .from(sessions)
+          .where(and(current, eq(sessions.session_id, sessionId)))
+          .pipe(Effect.orDie)).at(0)?.id
+        if (machineId) yield* hands.retry(machineId)
+      }),
       renew: Effect.fn("Hands.renew")(function* (sessionIds: ReadonlyArray<Session.ID>) {
         if (sessionIds.length === 0) return
         const at = new Date(yield* Clock.currentTimeMillis)

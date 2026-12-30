@@ -20,8 +20,9 @@ import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
 import { Restore } from "./restore.js"
+import { Sync } from "./sync.js"
 
-type Services = Brain.Info | Brain.Activity | Harness.Service | HotReload.Service | Restore.Service
+type Services = Brain.Info | Brain.Activity | Harness.Service | HotReload.Service | Restore.Service | Sync.Service
 
 const prefix = "/chat"
 
@@ -321,6 +322,15 @@ const handlers = Layer.mergeAll(
               const root = scope.sid.value
               const kept = yield* Effect.filter(Object.keys(family), (id) => isWithin(harness, root, id))
               return Object.fromEntries(kept.flatMap((id) => (family[id] ? [[id, family[id]] as const] : [])))
+            }),
+          ),
+        )
+        .handle("session.live", (request) =>
+          run((harness) =>
+            Effect.gen(function* () {
+              yield* harness.chat.get(request.params.sessionID).pipe(notFound)
+              const sync = yield* Sync.Service
+              return { unsavedSince: Option.getOrNull(yield* sync.unsavedSince), claude: null, files: [] }
             }),
           ),
         )

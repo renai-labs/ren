@@ -170,9 +170,7 @@ export type SessionCapabilitiesInfo = {
 
 export type SessionReadyAccess = { status: "ready"; url: string; token: string; expiresAt: string }
 
-export type SessionStartingAccess = { status: "starting"; phase: string }
-
-export type SessionFailedAccess = { status: "failed"; reason: string }
+export type SessionFailedAccess = { status: "failed"; reason: string; retryAt?: string | null; isPermanent?: boolean }
 
 export type SessionStoppedAccess = { status: "stopped" }
 
@@ -260,6 +258,23 @@ export type SessionMessageTokenUsage = {
   reasoning: number
   cache: { read: number; write: number }
 }
+
+export type DeviceID = string
+
+export type SessionHandStatus =
+  | { status: "ready" }
+  | { status: "asleep" }
+  | { status: "starting"; since: string }
+  | { status: "offline"; since: string; isWaiting: boolean }
+  | { status: "removed"; reason: "device" | "space" | "type" }
+  | { status: "failed"; reason: string; retryAt: string | null }
+  | { status: "capacity"; retryAt: string }
+
+export type SessionFilesMoveID = string
+
+export type SessionHandStep = "check" | "prepare" | "stop" | "pack" | "unpack" | "switch" | "continue"
+
+export type SessionHandCheckpoint = { at: string | null; failure: string | null }
 
 export type SessionModelVariant = { id: string }
 
@@ -850,11 +865,14 @@ export type SessionInfo = {
   filesResetAt: string | null
 }
 
-export type SessionClientAccess =
-  | SessionReadyAccess
-  | SessionStartingAccess
-  | SessionFailedAccess
-  | SessionStoppedAccess
+export type SessionStartingAccess = {
+  status: "starting"
+  phase: string
+  since?: string
+  changingTo?: EnvironmentProviderID
+}
+
+export type InfraSpaceBrain = { provider?: EnvironmentProviderID; machine?: string; environment?: never }
 
 export type SessionMessageAgentSwitched = {
   id: SessionMessageID
@@ -971,6 +989,13 @@ export type SessionMessageCompactionCompleted = {
   cost?: number
   tokens?: SessionMessageTokenUsage
 }
+
+export type SessionHandChoice =
+  | { placement: "colocated" }
+  | { placement: "remote"; machineTemplateId: EnvironmentTemplateID }
+  | { placement: "standard" }
+  | { placement: "device"; deviceId: DeviceID }
+  | { placement: "none" }
 
 export type SessionModelChoice = {
   id: string
@@ -1343,8 +1368,6 @@ export type InfraPulledBindings = {
   profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
 }
 
-export type InfraSpaceBrain = { provider?: EnvironmentProviderID; machine?: string; environment?: never }
-
 export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
 
 export type InfraPulledSchedule = {
@@ -1581,6 +1604,12 @@ export type TaskCommentInfo = {
 
 export type SessionPage = { items: Array<SessionInfo>; page: number; pageSize: number; total: number }
 
+export type SessionClientAccess =
+  | SessionReadyAccess
+  | SessionStartingAccess
+  | SessionFailedAccess
+  | SessionStoppedAccess
+
 export type SessionMessageUser = {
   id: SessionMessageID
   time: { created: number }
@@ -1632,6 +1661,26 @@ export type SessionMessageIdle = {
   type: "idle"
   outcome: "succeeded" | "failed" | "interrupted"
   error?: SessionErrorInfo
+}
+
+export type SessionHandMove = {
+  id: SessionFilesMoveID
+  to: SessionHandChoice
+  name: string
+  folder: string | null
+  step: SessionHandStep
+  isWaitingForDevice: boolean
+  canCancel: boolean
+}
+
+export type SessionHandFailedMove = {
+  id: SessionFilesMoveID
+  to: SessionHandChoice
+  name: string
+  step: SessionHandStep
+  reason: string
+  canLeaveFiles: boolean
+  at: string
 }
 
 export type SessionModelChoices = { models: Array<SessionModelChoice>; default?: SessionModelRef }
@@ -1998,6 +2047,16 @@ export type SessionMessageCompaction =
   | SessionMessageCompactionRunning
   | SessionMessageCompactionCompleted
   | SessionMessageCompactionFailed
+
+export type SessionHandInfo = {
+  hand: SessionHandChoice
+  name: string
+  folder: string | null
+  state: SessionHandStatus
+  move: SessionHandMove | null
+  failedMove: SessionHandFailedMove | null
+  checkpoint: SessionHandCheckpoint | null
+}
 
 export type TaskPage = { items: Array<TaskInfo>; page: number; pageSize: number; total: number }
 
@@ -8098,6 +8157,14 @@ export type ChatRetryInput = {
 }
 
 export type ChatRetryOutput = void
+
+export type ChatStateInput = { readonly id: { readonly id: string }["id"] }
+
+export type ChatStateOutput = SessionHandInfo
+
+export type ChatRetryHandInput = { readonly id: { readonly id: string }["id"] }
+
+export type ChatRetryHandOutput = void
 
 export type ChatPrepareInput = { readonly id: { readonly id: string }["id"] }
 

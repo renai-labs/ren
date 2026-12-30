@@ -46,6 +46,16 @@ export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
           Effect.catchTag("Primitive.NotFound", (error) => Effect.fail(new NotFoundError({ message: error.message }))),
         ),
       )
+      .handle("chat.state", (request) =>
+        Effect.flatMap(Primitive.currentActor, (actor) => sessions.handInfo(actor, request.params.id)).pipe(
+          Effect.catchTag("Primitive.NotFound", (error) => Effect.fail(new NotFoundError({ message: error.message }))),
+        ),
+      )
+      .handle("chat.retryHand", (request) =>
+        Effect.flatMap(Primitive.currentActor, (actor) => sessions.retryHand(actor, request.params.id)).pipe(
+          Effect.catchTag("Primitive.NotFound", (error) => Effect.fail(new NotFoundError({ message: error.message }))),
+        ),
+      )
       .handle("chat.prepare", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) => sessions.prepare(actor, request.params.id)).pipe(
           Effect.catchTag("Primitive.NotFound", (error) => Effect.fail(new NotFoundError({ message: error.message }))),

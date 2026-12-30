@@ -298,7 +298,7 @@ describe("brain runs", () => {
         Effect.timeout("20 seconds"),
       ),
     )
-    expect(waiting).toEqual({ _tag: "Starting", phase: "waiting for capacity" })
+    expect(waiting).toMatchObject({ _tag: "Starting", phase: "waiting for capacity" })
     expect((await runs.row(second.brainId)).failures).toBe(0)
     process.kill(-BrainRuns.pidOf(running.binding), "SIGKILL")
     await runs.reaches(second.brainId, "ready")
