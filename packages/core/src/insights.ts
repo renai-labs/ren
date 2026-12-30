@@ -120,8 +120,9 @@ const usageQuery = (db: Client, scope: Scope) =>
         ),
         tools: total(sql`sum(${events.cost_micro_usd}) filter (where ${events.type} = 'api.call')`),
       },
+      // oxlint-disable-next-line ren/no-comments -- A brain's container for Claude and the relay of a computer run beside a machine, so their time does not count again.
       computeMs: total(
-        sql`sum((${events.data} ->> 'duration_ms')::bigint) filter (where ${inArray(events.type, [...Usage.computeTypes])})`,
+        sql`sum((${events.data} ->> 'duration_ms')::bigint) filter (where ${inArray(events.type, [...Usage.computeTypes])} and coalesce(${events.data} ->> 'part', 'machine') = 'machine')`,
       ),
     })
     .from(events)

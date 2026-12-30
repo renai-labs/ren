@@ -3,9 +3,10 @@ import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { asc } from "drizzle-orm"
-import { ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Option } from "effect"
+import { ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Logger, Option, Schema } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { DurableRunner } from "../src/durable-runner.js"
+import { MachineProvider } from "../src/machine-provider.js"
 import { MachineUsage } from "../src/machine-usage.js"
 import { E2BSandbox } from "../src/machine-provider/e2b.js"
 import { Usage } from "../src/usage.js"
@@ -87,19 +88,16 @@ const e2b = Layer.succeed(
 const it = testEffect(
   MachineUsage.layer.pipe(
     Layer.provideMerge(Usage.layer),
+    Layer.provide(Machines.layer([E2BSandbox.provider])),
+    Layer.provide(e2b),
     Layer.provide(
-      Machines.layer([E2BSandbox.provider]).pipe(
-        Layer.provide(e2b),
-        Layer.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({
-              E2B_API_KEY: "e2b_test",
-              E2B_OWNER: "ren-test-a",
-              E2B_VCPU_SECOND_MICRO_USD: "14",
-              E2B_GIB_SECOND_MICRO_USD: "4.5",
-            }),
-          ),
-        ),
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          E2B_API_KEY: "e2b_test",
+          E2B_OWNER: "ren-test-a",
+          E2B_VCPU_SECOND_MICRO_USD: "14",
+          E2B_GIB_SECOND_MICRO_USD: "4.5",
+        }),
       ),
     ),
     Layer.provideMerge(DurableRunner.layerMemory),
@@ -228,5 +226,32 @@ it.live("a sweep that starts while another reads E2B does nothing", () =>
     yield* answer.open
     yield* Fiber.join(reading)
     expect(yield* stored).toHaveLength(2)
+  }),
+)
+
+it.live("a part without a cost is named in the log at the start, with its reason", () =>
+  Effect.gen(function* () {
+    const messages: Array<string> = []
+    const free = MachineProvider.make({
+      id: MachineProvider.ID.make("free"),
+      title: "Free",
+      description: "Machines that cost nothing.",
+      config: Schema.Struct({}),
+      binding: Schema.Struct({}),
+      life: { _tag: "Connected" },
+      egress: [],
+      canMount: false,
+      usage: [{ _tag: "Unmetered", part: "Free", reason: "Nobody pays for it" }],
+    })
+    yield* Layer.build(
+      Layer.fresh(MachineUsage.layer).pipe(
+        Layer.provide([Usage.layer, Machines.layer([Effect.succeed(free)]), e2b]),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ DEVICE_RELAY: "server" }))),
+      ),
+    ).pipe(Effect.provide(Logger.layer([Logger.make((options) => void messages.push(String(options.message)))])))
+    expect(messages).toEqual([
+      "Ren records no machine cost for Free: Nobody pays for it",
+      "Ren records no machine cost for the relay of computers: It runs in Ren’s server",
+    ])
   }),
 )

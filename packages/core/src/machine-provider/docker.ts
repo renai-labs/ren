@@ -215,6 +215,7 @@ export const provider = Effect.gen(function* () {
     // oxlint-disable-next-line ren/no-comments -- A Docker hand has no egress yet, so its processes get no placeholders.
     egress: [],
     canMount: false,
+    usage: [{ _tag: "Unmetered", part: "Docker", reason: "It runs on the machine that runs Ren" }],
     hand: { root: config.root, hosts: [] },
     hasOwnCode: true,
     rest: (binding) => stop(runDocker, binding.containerId),

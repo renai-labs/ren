@@ -136,6 +136,13 @@ describe("Insights", () => {
         data: { machine_id: Machine.ID.create(), instance_id: "run_2", part: "machine", duration_ms: 200 },
       })
       yield* spend(o.factory, from, {
+        source: "cloudflare-claude",
+        type: "machine.compute",
+        provider: "e2b",
+        cost_micro_usd: 10,
+        data: { machine_id: Machine.ID.create(), instance_id: "container", part: "claude", duration_ms: 5000 },
+      })
+      yield* spend(o.factory, from, {
         source: "ren-integrations",
         type: "api.call",
         provider: "exa",
@@ -151,14 +158,14 @@ describe("Insights", () => {
           1,
           1,
           1000,
-          275_164,
+          275_174,
           1_818_200,
-          { ren: 275_164, customer: 0, unpricedCalls: 0, models: 5000, compute: 269_164, tools: 1000 },
+          { ren: 275_174, customer: 0, unpricedCalls: 0, models: 5000, compute: 269_174, tools: 1000 },
         ],
       ])
       const byProvider = yield* insights.query(o.ada, query(o.factory.id, from, to, { groupBy: "provider" }))
       expect(byProvider.rows.map((row) => [row.key, row.calls, row.cost.ren])).toEqual([
-        ["e2b", 0, 269_164],
+        ["e2b", 0, 269_174],
         ["anthropic", 1, 5000],
         ["exa", 0, 1000],
       ])
