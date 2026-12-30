@@ -2,137 +2,22 @@ import { afterAll, describe, expect } from "bun:test"
 import { Database } from "bun:sqlite"
 import { AbsolutePath, Agent, Model, Provider, Session, SessionMessage } from "@opencode/client/effect"
 import { testEffect } from "@ren/executor/testing"
-import { Context, Effect, Equal, Fiber, Layer, ManagedRuntime, Option, Schedule, Schema, Stream } from "effect"
-import { mkdtemp, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { Context, Effect, Fiber, Layer, ManagedRuntime, Schedule } from "effect"
 import { join } from "node:path"
 import { BrainTest } from "./lib/brain.js"
 import { Shared } from "./lib/shared.js"
 import { StubModel } from "./lib/stub-model.js"
-
-interface Write {
-  readonly n: number
-  readonly tbl: "session_v2" | "session_message" | "session_part" | "event_sequence"
-  readonly op: "insert" | "update" | "delete"
-  readonly sid: string
-  readonly old: Record<string, unknown> | null
-  readonly new: Record<string, unknown> | null
-}
+import { WriteLog } from "./lib/write-log.js"
 
 const stub = Shared.stub()
 
-const decodeRow = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
-
-const folder = Effect.acquireRelease(
-  Effect.promise(() => mkdtemp(join(tmpdir(), "opencode-checkpoint-"))),
-  (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-)
-
-const columns = (db: Database, table: string) =>
-  db
-    .query<{ readonly name: string }, []>(`pragma table_info(${table})`)
-    .all()
-    .map((column) => column.name)
-
-const record = (db: Database) => {
-  const json = (row: "OLD" | "NEW", names: ReadonlyArray<string>) =>
-    `json_object(${names.map((name) => `'${name}', ${row}.${name}`).join(", ")})`
-  const watched = {
-    session_v2: { sid: "id", names: columns(db, "session_v2") },
-    session_message: { sid: "session_id", names: ["id", "type", "seq"] },
-    session_part: { sid: "session_id", names: ["message_id", "ordinal", "type"] },
-    event_sequence: { sid: "aggregate_id", names: ["seq"] },
-  }
-  db.run(
-    "create table spike_log (n integer primary key autoincrement, tbl text, op text, sid text, old text, new text)",
-  )
-  for (const entry of Object.entries(watched)) {
-    const table = entry[0]
-    const sid = entry[1].sid
-    const names = entry[1].names
-    db.run(`create trigger spike_${table}_insert after insert on ${table} begin
-      insert into spike_log (tbl, op, sid, old, new) values ('${table}', 'insert', NEW.${sid}, null, ${json("NEW", names)}); end`)
-    db.run(`create trigger spike_${table}_update after update on ${table} begin
-      insert into spike_log (tbl, op, sid, old, new) values ('${table}', 'update', NEW.${sid}, ${json("OLD", names)}, ${json("NEW", names)}); end`)
-    db.run(`create trigger spike_${table}_delete after delete on ${table} begin
-      insert into spike_log (tbl, op, sid, old, new) values ('${table}', 'delete', OLD.${sid}, ${json("OLD", names)}, null); end`)
-  }
-  const read = (after = 0): ReadonlyArray<Write> =>
-    db
-      .query<
-        { n: number; tbl: Write["tbl"]; op: Write["op"]; sid: string; old: string | null; new: string | null },
-        [number]
-      >("select * from spike_log where n > ? order by n")
-      .all(after)
-      .map((row) => ({
-        n: row.n,
-        tbl: row.tbl,
-        op: row.op,
-        sid: row.sid,
-        old: row.old === null ? null : decodeRow(row.old),
-        new: row.new === null ? null : decodeRow(row.new),
-      }))
-  return { read, mark: () => read().at(-1)?.n ?? 0 }
-}
-
-const changed = (write: Write) =>
-  write.op === "update"
-    ? Object.keys(write.new ?? {}).filter((key) => !Equal.equals(write.old?.[key], write.new?.[key]))
-    : [write.op]
-
-// oxlint-disable-next-line ren/no-comments -- The log has no transaction boundaries. OpenCode commits a durable event as its projector writes followed by the event_sequence write of the same session (bus.ts commitDurableEvent), so a run of writes of one session that ends with its event_sequence write is covered by E. A run that another session's write or the end of the log ends is not.
-const analyze = (log: ReadonlyArray<Write>) => {
-  const uncovered: Array<Write> = []
-  const regressions: Array<Write> = []
-  const run: { sid: string | null; writes: Array<Write> } = { sid: null, writes: [] }
-  const flush = () => {
-    uncovered.push(...run.writes)
-    run.sid = null
-    run.writes = []
-  }
-  for (const write of log) {
-    if (write.tbl === "event_sequence") {
-      if (write.op === "update" && Number(write.new?.seq) < Number(write.old?.seq)) regressions.push(write)
-      if (run.sid === write.sid) {
-        run.sid = null
-        run.writes = []
-      } else flush()
-      continue
-    }
-    if (run.sid !== null && run.sid !== write.sid) flush()
-    run.sid = write.sid
-    run.writes.push(write)
-  }
-  flush()
-  return {
-    messages: uncovered.filter((write) => write.tbl === "session_message" || write.tbl === "session_part"),
-    sessions: uncovered
-      .filter((write) => write.tbl === "session_v2")
-      .map((write) => ({ op: write.op, columns: changed(write) })),
-    regressions,
-  }
-}
-
-const allowed = new Set(["time_suspended", "resume_attempts", "doorbell"])
-
-const expectCovered = (log: ReadonlyArray<Write>) => {
-  const result = analyze(log)
-  const suspensions = log
-    .filter((write) => write.tbl === "session_v2" && changed(write).includes("time_suspended"))
-    .map(changed)
-  expect(result.messages).toEqual([])
-  expect(result.regressions).toEqual([])
-  expect(result.sessions.filter((write) => write.columns.some((column) => !allowed.has(column)))).toEqual([])
-  expect(suspensions.filter((columns) => columns.some((column) => !allowed.has(column)))).toEqual([])
-}
-
 const open = Effect.fnUntraced(function* () {
-  const file = join(yield* folder, "opencode.db")
+  const file = join(yield* WriteLog.folder, "opencode.db")
   const brain = yield* BrainTest.make({ database: file, plugin: BrainTest.instantRetry })
   const db = new Database(file)
   yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
   yield* brain.start({ interactive: false })
-  const log = record(db)
+  const log = WriteLog.record(db)
   const client = brain.opencode
   const directory = AbsolutePath.make(brain.directory)
   const create = (input: { readonly parentID?: Session.ID } = {}) =>
@@ -335,42 +220,6 @@ const operations: ReadonlyArray<readonly [string, (opened: Opened) => Effect.Eff
 ]
 
 describe("OpenCode checkpoint", () => {
-  it.live(
-    "the resume of a turn after a crash: each message write changes E, and a session write that leaves E the same changes only time_suspended, resume_attempts and doorbell",
-    () =>
-      Effect.gen(function* () {
-        const file = join(yield* folder, "opencode.db")
-        // oxlint-disable-next-line ren/no-comments -- bun test runs in UTC; a child in another time zone can be on another date, and OpenCode then adds a date note to the resumed prompt.
-        const child = Bun.spawn(["bun", join(import.meta.dir, "lib/crash-host.ts"), file], {
-          stdout: "pipe",
-          stderr: "ignore",
-          env: { ...process.env, TZ: Intl.DateTimeFormat().resolvedOptions().timeZone },
-        })
-        yield* Effect.addFinalizer(() => Effect.sync(() => child.kill("SIGKILL")))
-        const line = yield* Stream.fromReadableStream({ evaluate: () => child.stdout, onError: (cause) => cause }).pipe(
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.filter((output) => /^ses_\w+$/.test(output)),
-          Stream.runHead,
-          Effect.orDie,
-        )
-        if (Option.isNone(line)) return yield* Effect.die(new Error("The crash host exited before it started a turn"))
-        const sessionID = Session.ID.make(line.value)
-        child.kill("SIGKILL")
-        yield* Effect.promise(() => child.exited)
-        const db = new Database(file)
-        yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
-        const log = record(db)
-        const resumed = stub.waitFor((call) => JSON.stringify(call.body.messages).includes(StubModel.restarted))
-        const brain = yield* BrainTest.make({ database: file })
-        yield* Effect.promise(() => resumed)
-        yield* brain.opencode.experimental.session.wait({ sessionID }).pipe(Effect.orDie)
-        const writes = log.read()
-        expect(writes.some((write) => write.tbl === "session_message" && write.sid === sessionID)).toBe(true)
-        expectCovered(writes)
-      }),
-  )
-
   for (const operation of operations)
     it.live(
       `${operation[0]}: each message write changes E of its session, and a session write that leaves E the same changes only time_suspended, resume_attempts and doorbell`,
@@ -379,7 +228,7 @@ describe("OpenCode checkpoint", () => {
           const opened = yield* Effect.promise(() => shared.runPromise(SharedBrain))
           const from = opened.log.mark()
           yield* operation[1](opened)
-          expectCovered(opened.log.read(from))
+          WriteLog.expectCovered(opened.log.read(from))
         }),
     )
 
