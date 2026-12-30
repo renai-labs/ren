@@ -5,6 +5,7 @@ import { BunServices } from "@effect/platform-bun"
 import { join } from "node:path"
 import { PublishBundles } from "../script/publish-bundles.js"
 import { Bundles } from "../src/bundles.js"
+import { PublishDevicePrograms } from "../script/publish-device-programs.js"
 import { TestBundles } from "./lib/bundles.js"
 import { testEffect } from "./lib/effect.js"
 
@@ -442,4 +443,54 @@ it.live("an archive that does not reach the storage leaves current.json as it wa
     expect((yield* publish(out, bucket.config, 2).pipe(Effect.flip))._tag).toBe("PublishBundles.Unpublished")
     expect(yield* bucket.text(Bundle.manifestKey)).toBe(before)
   }),
+)
+
+it.live(
+  "device programs: the first file of a version stays, an older deploy changes nothing, and the other keys stay",
+  () =>
+    Effect.gen(function* () {
+      const bucket = yield* TestBundles.bucket
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const release = Effect.fnUntraced(function* (run: number, version: string, content: string) {
+        const out = yield* fs.makeTempDirectoryScoped()
+        yield* Effect.forEach(["macos", "linux"] as const, (os) =>
+          Effect.forEach(["arm64", "x64"] as const, (arch) =>
+            Effect.promise(async () => {
+              const program = {
+                os,
+                arch,
+                version: version.padEnd(16, "0"),
+                sha256: sha256Of(content),
+                sizeBytes: content.length,
+              }
+              await Bun.write(path.join(out, Bundle.deviceKeyOf(program)), content)
+              await Bun.write(path.join(out, `device-${os}-${arch}.json`), JSON.stringify(program))
+            }),
+          ),
+        )
+        return yield* PublishDevicePrograms.publish(out).pipe(
+          Effect.scoped,
+          Effect.provide(
+            ConfigProvider.layer(ConfigProvider.fromUnknown({ ...bucket.config, GITHUB_RUN_NUMBER: String(run) })),
+          ),
+        )
+      })
+      expect((yield* Effect.exit(release(1, "a1", "first")))._tag).toBe("Failure")
+      yield* bucket.put(Bundle.manifestKey, JSON.stringify({ parts: ["of the machines"] }))
+      yield* release(1, "a1", "first")
+      const again = yield* release(3, "a1", "signed later")
+      expect(again.map((program) => [program.sha256, program.sizeBytes])).toEqual(
+        Array.from({ length: 4 }, () => [sha256Of("first"), 5]),
+      )
+      expect(yield* bucket.text(Bundle.deviceKeyOf({ os: "linux", arch: "x64", version: "a1".padEnd(16, "0") }))).toBe(
+        "first",
+      )
+      expect((yield* Effect.exit(release(2, "b2", "late")))._tag).toBe("Failure")
+      expect(yield* currentIn(bucket)).toEqual({
+        parts: ["of the machines"],
+        devicePrograms: again,
+        devicePublishRun: 3,
+      })
+    }),
 )
