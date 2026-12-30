@@ -71,7 +71,7 @@ const onHand = (path: string) => join(handRoot, path)
 
 const open = Effect.fnUntraced(function* (
   beforeOpen: Effect.Effect<void> = Effect.void,
-  options: { readonly isRemoteHand?: boolean } = {},
+  options: { readonly database?: string } = {},
 ) {
   const context = yield* Layer.build(TestAccess.memory(new Map()))
   const memory = Context.get(context, TestAccess.Memory)
@@ -97,17 +97,17 @@ const open = Effect.fnUntraced(function* (
     (replacements) =>
       createEmbeddedRoutes(
         {
-          database: { path: ":memory:" },
+          database: { path: options.database ?? ":memory:" },
           config: { project: false, content: vars.OPENCODE_CONFIG },
           models: { fetch: false },
           fs: { filewatcher: false, fff: false },
         },
-        [...replacements, ...RenWorkspaceDriver.replacements(hands, { isRemoteHand: options.isRemoteHand ?? false })],
+        [...replacements, ...RenWorkspaceDriver.replacements(hands)],
       ).pipe(Layer.provide(HttpServer.layerServices)),
     endpoints,
     () => Effect.succeedNone,
     Option.some(hands),
-    { saved: Option.none(), directoryOf: () => local, isRemoteHand: options.isRemoteHand ?? false },
+    { saved: Option.none(), directoryOf: () => local },
   )
   return {
     harness: yield* OpenCodeHarness.make(host, endpoints),
@@ -442,16 +442,15 @@ it.live("runs a subagent's tools on its parent session's sandbox", () =>
 )
 
 test.each<[string, boolean, string | undefined, string]>([
-  ["on the brain's own machine", true, undefined, "Your file and shell tools run in "],
-  ["on a remote hand", true, undefined, "Your file and shell tools run on a separate machine"],
+  ["with an environment", true, undefined, "Your file and shell tools run in "],
   ["without an environment", false, undefined, "This session has no environment"],
   ["without an environment, under an agent that allows the shell", false, "explore", "This session has no environment"],
 ])(
   "a session %s gets the file and shell tools only with an environment, is told where they run, keeps the other tools, and never questions",
-  (name, onHand, agent, told) =>
+  (_name, onHand, agent, told) =>
     live(
       Effect.gen(function* () {
-        const opened = yield* open(Effect.void, { isRemoteHand: name === "on a remote hand" })
+        const opened = yield* open()
         const session = yield* begin(opened, { onHand, ...(agent && { agent }) })
         const call = yield* session.turn(stub.script(), 1)
         expect(fileTools.filter((tool) => call.tools.includes(tool))).toEqual(onHand ? fileTools : [])
@@ -748,8 +747,8 @@ it.live("shell.create stops a command after its timeout", () =>
 
 // oxlint-disable-next-line ren/no-comments -- The workspace panel reads the chat's hand: the brain's own machine (co-located), or another machine through the Hand API (remote).
 const places = [
-  { name: "the sandbox", it, isRemoteHand: false, folderOf: folder, real: (path: string) => path },
-  { name: "a remote hand", it: hand, isRemoteHand: true, folderOf: handFolder, real: onHand },
+  { name: "the sandbox", it, folderOf: folder, real: (path: string) => path },
+  { name: "a remote hand", it: hand, folderOf: handFolder, real: onHand },
 ] as const
 
 const git = (directory: string, ...args: ReadonlyArray<string>) =>
@@ -760,7 +759,7 @@ for (const place of places) {
     `the Chat API lists a folder on ${place.name} and reads its files: text as utf8, anything else as base64, and the start of a large file`,
     () =>
       Effect.gen(function* () {
-        const opened = yield* open(Effect.void, { isRemoteHand: place.isRemoteHand })
+        const opened = yield* open()
         const session = yield* begin(opened, {
           folderOf: place.folderOf,
           prepare: (directory) =>
@@ -811,7 +810,7 @@ for (const place of places) {
     `the Chat API reads the session's repository on ${place.name}: its branch, and a diff that includes a file nobody added yet`,
     () =>
       Effect.gen(function* () {
-        const opened = yield* open(Effect.void, { isRemoteHand: place.isRemoteHand })
+        const opened = yield* open()
         const session = yield* begin(opened, {
           folderOf: place.folderOf,
           prepare: async (directory) => {
@@ -844,7 +843,7 @@ for (const place of places) {
     `V3 a revert with files to a turn that changed a file on ${place.name} lists the file and restores it`,
     () =>
       Effect.gen(function* () {
-        const opened = yield* open(Effect.void, { isRemoteHand: place.isRemoteHand })
+        const opened = yield* open()
         const session = yield* begin(opened, {
           folderOf: place.folderOf,
           prepare: async (directory) => {
@@ -873,10 +872,51 @@ for (const place of places) {
   )
 }
 
+it.live("a revert that grows after the brain restarted still restores the files, and can be undone", () =>
+  Effect.gen(function* () {
+    const database = join(local, `${crypto.randomUUID()}.db`)
+    const stage = (opened: Opened, sessionId: Session.ID, messageId: Session.MessageID) =>
+      opened.host.sessions.revert.stage({
+        sessionID: SessionID.make(sessionId),
+        messageID: SessionMessage.ID.make(messageId),
+        files: true,
+      })
+    const before = yield* Effect.gen(function* () {
+      const opened = yield* open(Effect.void, { database })
+      const session = yield* begin(opened, {
+        prepare: async (directory) => {
+          await Bun.write(join(directory, "kept.txt"), "kept\n")
+          await git(directory, "init", "-q", "-b", "main")
+        },
+      })
+      const ended = opened.host.client.experimental.session
+        .wait({ sessionID: SessionID.make(session.sessionId) })
+        .pipe(Effect.orDie)
+      const wrote = stub.script({ tool: { name: "write", input: { path: "notes.txt", content: "one\n" } } })
+      const write = yield* session.send(wrote)
+      yield* Effect.promise(() => wrote.called(2))
+      yield* ended
+      const opens = yield* opened.opens
+      const talk = yield* session.send(stub.script())
+      yield* ended
+      const staged = yield* stage(opened, session.sessionId, talk.messageId)
+      expect([staged.files, yield* opened.opens]).toEqual([[], opens])
+      return { sessionId: session.sessionId, messageId: write.messageId }
+    }).pipe(Effect.scoped)
+    const file = join(folder(before.sessionId), "notes.txt")
+    const opened = yield* open(Effect.void, { database })
+    yield* opened.memory.set(before.sessionId, yield* accessTo(yield* TestHand.url, before.sessionId))
+    const staged = yield* stage(opened, before.sessionId, before.messageId)
+    expect([staged.files?.map((diff) => diff.file), yield* isFile(file)]).toEqual([["notes.txt"], false])
+    yield* opened.host.client.session.revert.clear({ sessionID: SessionID.make(before.sessionId) }).pipe(Effect.orDie)
+    expect(yield* text(file)).toBe("one\n")
+  }),
+)
+
 // oxlint-disable-next-line ren/no-comments -- A new hand machine starts with no snapshots, but the chat keeps the trees of the old one.
 hand.live("a revert on a remote hand that lost its snapshots fails and keeps the file", () =>
   Effect.gen(function* () {
-    const opened = yield* open(Effect.void, { isRemoteHand: true })
+    const opened = yield* open()
     const session = yield* begin(opened, {
       folderOf: handFolder,
       prepare: async (directory) => {
@@ -1130,7 +1170,7 @@ it.live("a chat with no hand does not start an app's local server, and gets no n
 
 hand.live("a long tool result shows its first and last lines and keeps its full output on the hand", () =>
   Effect.gen(function* () {
-    const opened = yield* open(Effect.void, { isRemoteHand: true })
+    const opened = yield* open()
     const session = yield* begin(opened, { folderOf: handFolder })
     const result = lastToolResult(yield* session.turn(stub.script(longLines("line"))))
     expect(result).toContain("[lines 1001-2000 of 3000 cut")

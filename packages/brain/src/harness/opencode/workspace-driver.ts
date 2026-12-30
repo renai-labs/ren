@@ -105,17 +105,33 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
   }
 }
 
-export const replacements = (
-  connections: HandConnections.Interface,
-  options: { readonly isRemoteHand?: boolean } = {},
-): LayerNode.Replacements => {
+export const replacements = (connections: HandConnections.Interface): LayerNode.Replacements => {
+  const beforeUse = new Map<Session.ID, Effect.Effect<void>>()
+  const forTools: HandConnections.Interface = {
+    ...connections,
+    connect: (sessionId) =>
+      connections.connect(sessionId).pipe(Effect.tap(() => beforeUse.get(sessionId) ?? Effect.void)),
+  }
   const handOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
-  const handSpawnerOf = (workspaceId: Workspace.ID) => handOf(workspaceId).spawner
   return [
     ToolOutput.node.replace(RenToolOutput.node(handOf)),
-    Vcs.node.replace(RenVcs.node(handSpawnerOf)),
-    // oxlint-disable-next-line ren/no-comments -- OpenCode captures a snapshot before the model answers. Opening a hand here would wake it even for a text-only turn.
-    Snapshot.node.replace(RenSnapshot.node(options.isRemoteHand ? handSpawnerOf : undefined)),
+    Vcs.node.replace(RenVcs.node((workspaceId) => handOf(workspaceId).spawner)),
+    Snapshot.node.replace(
+      RenSnapshot.node((workspaceId) => {
+        const sessionId = sessionIdOf(workspaceId)
+        return {
+          spawner: handOf(workspaceId).spawner,
+          beforeUse: (effect) =>
+            Effect.acquireRelease(
+              Effect.sync(() => beforeUse.set(sessionId, effect)),
+              () =>
+                Effect.sync(() => {
+                  if (beforeUse.get(sessionId) === effect) beforeUse.delete(sessionId)
+                }),
+            ),
+        }
+      }),
+    ),
     // oxlint-disable-next-line ren/no-comments -- Without a workspace there is no hand, so nothing may run on the brain's machine.
     Environment.node.replace(
       LayerNode.make({
@@ -139,7 +155,7 @@ export const replacements = (
       WorkspaceDriver.registryNode({
         [provider]: WorkspaceDriver.make({
           create: () => Effect.succeed({ binding: {} }),
-          connect: (input) => Effect.succeed(handOf(input.workspaceID)),
+          connect: (input) => Effect.succeed(session(forTools, sessionIdOf(input.workspaceID))),
           suspendForIdle: () => Effect.void,
           destroy: () => Effect.void,
         }),

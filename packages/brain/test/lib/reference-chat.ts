@@ -45,6 +45,7 @@ export const open = Effect.fnUntraced(function* (
     readonly database?: string
     readonly restore?: Parameters<Harness.Instance["transcript"]["restore"]>[0]
     readonly ren?: OpenCodeMcp.RenAccess
+    readonly hand?: PullChat["hand"]
   } = {},
 ) {
   const stub = Shared.stub()
@@ -62,7 +63,13 @@ export const open = Effect.fnUntraced(function* (
     ChatSettings.Service,
   )
   yield* settings.save(TestSettings.layers({ ren }), [
-    { id: sessionId, agent: null, archived: false, ...(drives && { drives }) },
+    {
+      id: sessionId,
+      agent: null,
+      archived: false,
+      ...(drives && { drives }),
+      ...(options.hand && { hand: options.hand }),
+    },
   ])
   const endpoints = Shared.access(undefined, stub.url).endpoints
   const host = yield* OpenCodeServer.make(
@@ -147,7 +154,7 @@ export const open = Effect.fnUntraced(function* (
     ),
     read: host.client.session.get({ sessionID: SessionID.make(sessionId) }).pipe(Effect.orDie),
     directory,
-    pull: (next: ReadonlyArray<Reference.Info>, chat: Pick<PullChat, "hasHand" | "directory"> = {}) =>
+    pull: (next: ReadonlyArray<Reference.Info>, chat: Pick<PullChat, "hasHand" | "directory" | "hand"> = {}) =>
       Effect.gen(function* () {
         const chats = [{ id: sessionId, agent: null, archived: false, ...chat }]
         yield* settings.save(TestSettings.layers({ ren: { references: next } }), chats)

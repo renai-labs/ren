@@ -71,7 +71,6 @@ export interface Options {
   readonly sources?: GitSources.Interface
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
-  readonly isRemoteHand?: boolean
   readonly beforeResume?: Effect.Effect<void>
   readonly turns?: CutOffTurns.Options
 }
@@ -98,7 +97,7 @@ export const openProcess = Effect.fn("OpenCodeServer.openProcess")(function* (
           ...replacements,
           ...Option.match(connections, {
             onNone: () => [],
-            onSome: (found) => RenWorkspaceDriver.replacements(found, { isRemoteHand: options.isRemoteHand ?? false }),
+            onSome: RenWorkspaceDriver.replacements,
           }),
         ],
       ).pipe(Layer.provide(HttpServer.layerServices)),
@@ -360,7 +359,6 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     transfer: Context.get(services, SessionTransfer.Service),
     workspaces: Context.get(services, Workspace.Service),
     hasHandConnections: Option.isSome(connections),
-    isRemoteHand: options.isRemoteHand ?? false,
     directoryOf: options.directoryOf,
     makeDirectory: options.makeDirectory ?? (() => Effect.void),
     activate: (sessionId) => located(sessionId, Effect.void),
@@ -441,7 +439,6 @@ export interface Instance {
   readonly transfer: SessionTransfer.Interface
   readonly workspaces: Workspace.Interface
   readonly hasHandConnections: boolean
-  readonly isRemoteHand: boolean
   readonly directoryOf: (sessionId: string) => string
   readonly makeDirectory: (directory: string) => Effect.Effect<void>
   readonly activate: (sessionId: string) => Effect.Effect<void, Harness.NotFound>

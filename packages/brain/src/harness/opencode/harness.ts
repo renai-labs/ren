@@ -29,10 +29,10 @@ import {
   Ref,
   Result,
   Schema,
-  type Scope,
   Semaphore,
   Stream,
   Struct,
+  type Scope,
 } from "effect"
 import { HttpClientError } from "effect/http"
 import { mkdir, rm, stat } from "node:fs/promises"
@@ -62,6 +62,7 @@ import type { OpenCodeMcp } from "./mcp.js"
 import { RenPlugin } from "./plugin.js"
 import { LostJob } from "./lost-job.js"
 import { OpenCodeServer } from "./server.js"
+import { ChatHand } from "../../chat-hand.js"
 import { InstructionEntries } from "./instruction-entries.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { SessionNote } from "@ren/schema/session-note"
@@ -73,12 +74,17 @@ const handInstructionKey = "ren.environment"
 const notSupported = (sessionId: string) =>
   new BrainRejectedError({ message: `Session ${sessionId} cannot change its environment: not supported yet` })
 
-const handInstructions = (server: OpenCodeServer.Instance, handDirectory: Option.Option<string>) => {
+const handInstructions = (
+  server: OpenCodeServer.Instance,
+  handDirectory: Option.Option<string>,
+  hand: ChatHand.Info | undefined,
+) => {
   if (Option.isSome(handDirectory))
     return {
-      [handInstructionKey]: server.isRemoteHand
-        ? `Your file and shell tools run on a separate machine, in ${handDirectory.value}. You have full access to that machine.`
-        : `Your file and shell tools run in ${handDirectory.value}. You have full access to that machine.`,
+      [handInstructionKey]:
+        hand?.isOwnMachine === false
+          ? `Your file and shell tools run on a separate machine, in ${handDirectory.value}. You have full access to that machine.`
+          : `Your file and shell tools run in ${handDirectory.value}. You have full access to that machine.`,
     }
   if (!server.hasHandConnections) return {}
   return {
@@ -86,6 +92,24 @@ const handInstructions = (server: OpenCodeServer.Instance, handDirectory: Option
       "This session has no environment, so it has no file or shell tools. The other tools work as usual.",
   }
 }
+
+const pulledHand = (settings: Option.Option<ChatSettings.Interface>, sessionId: string) =>
+  Option.match(settings, {
+    onNone: () => Effect.succeed(undefined),
+    onSome: (saved) =>
+      Effect.map(saved.chats, (chats) => {
+        const chat = chats.find((each) => each.id === sessionId)
+        return chat && ChatHand.of(chat)
+      }),
+  })
+
+// oxlint-disable-next-line ren/no-comments -- Another machine can keep the chat's folder at the same path.
+const isOnBrain = (
+  server: OpenCodeServer.Instance,
+  sessionId: string,
+  directory: string | undefined,
+  hand: ChatHand.Info | undefined,
+): directory is string => hand?.isOwnMachine !== false && directory === server.directoryOf(sessionId)
 
 const deniedActions = (input: StartBody) => (input.interactive ? [] : ["question"])
 
@@ -110,10 +134,11 @@ const writeHandInstructions = Effect.fnUntraced(function* (
   server: OpenCodeServer.Instance,
   sessionID: Session.ID,
   handDirectory: Option.Option<string>,
+  hand: ChatHand.Info | undefined,
 ) {
   const changes = InstructionEntries.changes(
     yield* client.experimental.session.instructions.entry.list({ sessionID }).pipe(Effect.orDie),
-    handInstructions(server, handDirectory),
+    handInstructions(server, handDirectory, hand),
   )
   yield* Effect.forEach(
     changes.put,
@@ -127,18 +152,18 @@ const writeHandInstructions = Effect.fnUntraced(function* (
   ).pipe(Effect.orDie)
 })
 
-// oxlint-disable-next-line ren/no-comments -- At a pull: a chat with a workspace is told it has file and shell tools only while its space has a hand. A restored history can end with OpenCode's system message for an older ren.environment, while a new machine states the current one only in the system prompt: `restate` repeats it in a synthetic message after that history.
+// oxlint-disable-next-line ren/no-comments -- At a pull: a chat with a workspace is told it has file and shell tools only while it has a hand. A restored history can end with OpenCode's system message for an older ren.environment, while a new machine states the current one only in the system prompt: `restate` repeats it in a synthetic message after that history.
 const applyHandInstructions = Effect.fnUntraced(function* (
   client: OpenCodeClient,
   server: OpenCodeServer.Instance,
   sessionID: Session.ID,
-  options: { readonly hasHand: boolean; readonly restate: boolean },
+  hand: ChatHand.Info,
+  options: { readonly restate: boolean },
 ) {
   const location = (yield* server.sessions.get(sessionID).pipe(Effect.orDie)).location
-  const handDirectory =
-    location.workspaceID && options.hasHand ? Option.some(location.directory) : Option.none<string>()
-  yield* writeHandInstructions(client, server, sessionID, handDirectory)
-  const current = handInstructions(server, handDirectory)[handInstructionKey]
+  const handDirectory = location.workspaceID && hand.hasTools ? Option.some(location.directory) : Option.none<string>()
+  yield* writeHandInstructions(client, server, sessionID, handDirectory, hand)
+  const current = handInstructions(server, handDirectory, hand)[handInstructionKey]
   if (options.restate && current)
     yield* client.session
       .synthetic({
@@ -150,17 +175,20 @@ const applyHandInstructions = Effect.fnUntraced(function* (
       .pipe(Effect.orDie)
 })
 
-// oxlint-disable-next-line ren/no-comments -- A chat with no workspace gets one at the folder Ren gives it on the hand its brain applied, and keeps its history. A brain for a remote hand never moves a chat: Ren replaces it, and its restore makes the workspace.
+// oxlint-disable-next-line ren/no-comments -- A chat with no workspace gets one at the folder Ren gives it on its hand, and a chat whose folder is elsewhere now goes there. It keeps its history. The brain makes only a folder on its own machine: the first call to another hand makes the folder there.
 const gainWorkspace = Effect.fnUntraced(function* (
   server: OpenCodeServer.Instance,
   sessionId: StartBody["sessionId"],
   directory: string | undefined,
+  hand: ChatHand.Info | undefined,
 ) {
-  if (!directory || server.isRemoteHand || !server.hasHandConnections) return Option.none<string>()
+  if (!directory || !server.hasHandConnections) return Option.none<string>()
   const sessionID = Session.ID.make(sessionId)
   const location = (yield* server.sessions.get(sessionID).pipe(Effect.orDie)).location
-  if (location.workspaceID) return Option.some<string>(location.directory)
-  yield* server.makeDirectory(directory)
+  // ast-grep-ignore: no-nullish-comparison -- false means another machine, and undefined a Ren that does not say
+  if (location.workspaceID && (hand?.isOwnMachine === undefined || location.directory === directory))
+    return Option.some<string>(location.directory)
+  if (hand?.isOwnMachine !== false) yield* server.makeDirectory(directory)
   const workspaceID = yield* server.workspaces
     .create({ id: RenWorkspaceDriver.workspaceId(sessionId), provider: RenWorkspaceDriver.provider })
     .pipe(Effect.orDie)
@@ -228,12 +256,13 @@ const handDirectoryOf = Effect.fn("OpenCodeHarness.handDirectoryOf")(function* (
   server: OpenCodeServer.Instance,
   input: StartBody,
   session: Option.Option<Session.Info>,
+  hand: ChatHand.Info | undefined,
 ): Effect.fn.Return<Option.Option<string>, BrainRejectedError> {
   if (Option.isSome(session)) {
     const location = (yield* server.sessions.get(session.value.id).pipe(Effect.orDie)).location
     if (location.workspaceID) return Option.some(location.directory)
     if (!input.directory) return Option.none()
-    const gained = yield* gainWorkspace(server, input.sessionId, input.directory)
+    const gained = yield* gainWorkspace(server, input.sessionId, input.directory, hand)
     return Option.isSome(gained) ? gained : yield* notSupported(input.sessionId)
   }
   if (!input.directory) return Option.none()
@@ -367,9 +396,18 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
     interactive: input.interactive,
     defaultModels: override.defaultModels,
   })
-  const handDirectory = yield* handDirectoryOf(server, input, session)
+  const hand = yield* pulledHand(settings, input.sessionId)
+  const handDirectory = yield* handDirectoryOf(server, input, session, hand)
   // oxlint-disable-next-line ren/no-comments -- The folder on the brain's own hand exists from the start, so a restore that finds it missing knows its files were lost.
-  if (Option.getOrElse(handDirectory, () => directory) === directory) yield* server.makeDirectory(directory)
+  if (
+    isOnBrain(
+      server,
+      input.sessionId,
+      Option.getOrElse(handDirectory, () => directory),
+      hand,
+    )
+  )
+    yield* server.makeDirectory(directory)
   const permissions = deniedActions(input).map((action) => ({
     action,
     resource: "*",
@@ -389,7 +427,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
   yield* remember(server, settings, input.sessionId, resolved && { resolved, interactive: input.interactive }, {
     install: true,
   })
-  yield* writeHandInstructions(client, server, sessionID, handDirectory)
+  yield* writeHandInstructions(client, server, sessionID, handDirectory, hand)
   if (input.initialMessage)
     yield* sendInitial(server, { ...input.initialMessage, sessionId: input.sessionId }, admit, options)
   return { sessionId: input.sessionId, harness: "opencode" as const }
@@ -514,7 +552,6 @@ type Opener = (
   ren: Option.Option<OpenCodeMcp.RenAccess>,
   options: {
     readonly egress: boolean
-    readonly isRemoteHand: boolean
     readonly sources: GitSources.Interface
     readonly beforeResume: Effect.Effect<void>
     readonly turns: CutOffTurns.Options
@@ -580,7 +617,6 @@ export const layerWith = (opener: Opener) =>
                 ren,
                 {
                   egress: brain.vars.REN_EGRESS === "1",
-                  isRemoteHand: brain.vars.REN_HAND_PLACEMENT === "remote",
                   sources,
                   beforeResume: Option.match(sync, {
                     onNone: () => Effect.void,
@@ -620,7 +656,6 @@ export const layerProcess = (database: string, confinement: RenPlugin.Confinemen
       sources: options.sources,
       beforeResume: options.beforeResume,
       directoryOf: (sessionId) => `${confinement.workspace}/${sessionId}`,
-      isRemoteHand: options.isRemoteHand,
       turns: options.turns,
       confinement: {
         workspace: confinement.workspace,
@@ -632,6 +667,12 @@ export const layerProcess = (database: string, confinement: RenPlugin.Confinemen
       makeDirectory: (directory) => Effect.promise(() => mkdir(directory, { recursive: true })),
     }),
   )
+
+// oxlint-disable-next-line ren/no-comments -- The state of a chat's machine changes often and changes nothing in OpenCode.
+const settingsOf = (chat: PullChat) => ({
+  ...Struct.omit(chat, ["hand", "hasHand", "directory"]),
+  hand: ChatHand.of(chat),
+})
 
 const encodeAccess = Schema.encodeSync(Models.Access)
 
@@ -680,7 +721,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     onNone: () => Effect.succeed(undefined),
     onSome: (saved) => Effect.all({ layers: saved.layers, chats: saved.chats }),
   })
-  const lastApplied: { sharedInputs?: string; chats: Map<string, PullChat> } = { chats: new Map() }
+  const lastApplied: { sharedInputs?: string; chats: Map<string, ReturnType<typeof settingsOf>> } = { chats: new Map() }
   const resolveChats = Effect.fnUntraced(function* (
     update: HarnessConfig.Update,
     models: ReadonlyArray<Models.Endpoint>,
@@ -693,7 +734,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       lastApplied.sharedInputs = sharedInputs
       lastApplied.chats = new Map()
     }
-    const pending = desired.chats.filter((chat) => !Equal.equals(lastApplied.chats.get(chat.id), chat))
+    const pending = desired.chats.filter((chat) => !Equal.equals(lastApplied.chats.get(chat.id), settingsOf(chat)))
     if (pending.length === 0) return false
     const openCodeChats = new Map((yield* rootSessions(client)).map((info) => [info.id, info]))
     const openCodeModelLookup = yield* readModelLookup(server)
@@ -714,13 +755,14 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           return false
         }
         const saved = Option.getOrUndefined(SessionSettings.savedOf(session))
+        const hand = ChatHand.of(chat)
         const resolved = BrainSettings.resolve(
           desired.layers,
           {
             agent: chat.agent,
             model: Option.fromNullishOr(saved?.model),
             drives: chat.drives,
-            hasHand: chat.hasHand,
+            hasHand: hand.hasTools,
             defaultModels: saved?.defaultModels,
           },
           chatModelLookup,
@@ -730,18 +772,15 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           yield* Effect.logWarning(`Chat ${chat.id} keeps its settings: ${resolved.failure.message}`)
           return false
         }
-        yield* gainWorkspace(server, chat.id, chat.directory)
-        yield* applyHandInstructions(client, server, session.id, {
-          hasHand: chat.hasHand !== false,
-          restate: restate.has(chat.id),
-        })
+        yield* gainWorkspace(server, chat.id, hand.directory, hand)
+        yield* applyHandInstructions(client, server, session.id, hand, { restate: restate.has(chat.id) })
         restate.delete(chat.id)
         const next = { resolved: resolved.success, interactive: saved?.interactive ?? true }
         yield* Ref.update(pluginChats.latest, (all) => new Map([...all, [chat.id, next]]))
         if (Option.isSome(settings)) yield* settings.value.keep(chat.id, next)
         return true
       }).pipe(
-        Effect.tap(() => Effect.sync(() => lastApplied.chats.set(chat.id, chat))),
+        Effect.tap(() => Effect.sync(() => lastApplied.chats.set(chat.id, settingsOf(chat)))),
         Effect.catchDefect((defect) =>
           Effect.logError(`Chat ${chat.id} did not get its settings; the next pull tries again`, defect).pipe(
             Effect.as(false),
@@ -906,7 +945,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             )
             // oxlint-disable-next-line ren/no-comments -- Only the brain's own hand is on this disk: its folder is made before the import, and a folder that was gone means its files were lost.
             const directory = restoredDirectory(server, data, info.location.directory)
-            const isOwnHand = Boolean(directory) && directory === server.directoryOf(data.chat.id)
+            const isOwnHand = isOnBrain(server, data.chat.id, directory, yield* pulledHand(settings, data.chat.id))
             const isLost =
               isOwnHand &&
               !(yield* Effect.promise(() =>

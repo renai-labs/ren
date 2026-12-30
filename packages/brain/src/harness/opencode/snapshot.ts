@@ -1,7 +1,6 @@
 export * as RenSnapshot from "./snapshot.js"
 
 import { Location } from "@opencode/core/location"
-import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { RelativePath } from "@opencode/core/schema"
 import { Snapshot } from "@opencode/core/snapshot"
 import { State } from "@opencode/core/state"
@@ -9,12 +8,13 @@ import { VcsPatch } from "@opencode/core/vcs/patch"
 import type { Workspace } from "@opencode/schema/workspace"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
-import { Effect, Layer, Option } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { Identifier } from "@ren/schema/identifier"
+import { Effect, Layer, type Scope, Semaphore } from "effect"
+import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { posix } from "node:path"
 import { RenVcs } from "./vcs.js"
 
-// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
+// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
 const script = `
 set -e
 trap '[ $? = 0 ] || printf "error\\0"' EXIT
@@ -40,6 +40,12 @@ index=$(mktemp "$GIT_DIR/index.XXXXXX")
 trap 'code=$?; rm -f "$index" "$index".*; [ "$code" = 0 ] || printf "error\\0"' EXIT
 cp -p "$GIT_DIR/index" "$index" 2>/dev/null || rm -f "$index"
 export GIT_INDEX_FILE="$index"
+tree() {
+  case $1 in
+  refs/ren/*) git for-each-ref --format='%(refname)' refs/ren | LC_ALL=C awk -v name="$1" '$0 >= name { print; exit }' ;;
+  *) printf %s "$1" ;;
+  esac
+}
 case $1 in
 capture)
   cp "$exclude" "$GIT_DIR/info/exclude" 2>/dev/null || true
@@ -48,16 +54,18 @@ capture)
   { printf './%s\\0' "$scope"; cat "$index.skip"; } | git add --all --pathspec-from-file=- --pathspec-file-nul
   tree=$(git write-tree)
   mv -f "$index" "$GIT_DIR/index"
+  [ -z "$2" ] || git update-ref "$2" "$tree"
   printf 'git\\0%s\\0' "$tree"
   ;;
 files)
-  git diff --name-only --no-renames -z "$2" "$3" > "$index.out"
+  git diff --name-only --no-renames -z "$(tree "$2")" "$(tree "$3")" > "$index.out"
   printf 'git\\0'
   cat "$index.out"
   ;;
 diff)
-  from=$2 to=$3 context=$4 limit=$5
+  name=$2 from=$(tree "$2") to=$(tree "$3") context=$4 limit=$5
   shift 5
+  case $name in refs/ren/*) [ $# -eq 0 ] || git update-ref "$name" "$(git rev-parse "$from")" ;; esac
   git --literal-pathspecs -c core.quotepath=false diff --no-ext-diff --no-renames --unified="$context" "$from" "$to" -- "$@" > "$index.out"
   printf 'git\\0'
   head -c "$limit" "$index.out"
@@ -78,13 +86,18 @@ restore)
 esac
 `
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode takes snapshots only in a local environment, which a chat's workspace never is.
-const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+export interface Hand {
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
+  // oxlint-disable-next-line ren/no-comments -- Runs `effect` before each next use of the hand by a tool, until the scope closes.
+  readonly beforeUse: (effect: Effect.Effect<void>) => Effect.Effect<void, never, Scope.Scope>
+}
+
+// oxlint-disable-next-line ren/no-comments -- OpenCode asks for a snapshot before each answer of the model, also for one with no tool. While no tool used the hand since the last snapshot, the answer is only a name, so a turn of text never wakes the hand. The next use of the hand captures the files under that name first.
+const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
   Layer.effect(
     Snapshot.Service,
     Effect.gen(function* () {
       const location = yield* Location.Service
-      const host = yield* ChildProcessSpawner.ChildProcessSpawner
       const state = State.create<{ enabled: boolean }, Snapshot.Editor>({
         name: "snapshot",
         initial: () => ({ enabled: true }),
@@ -94,21 +107,49 @@ const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawne
           },
         }),
       })
-      const spawner = Option.map(Option.fromNullishOr(location.workspaceID), (workspaceId) =>
-        handSpawnerOf ? handSpawnerOf(workspaceId) : host,
-      )
+      if (!location.workspaceID)
+        return Snapshot.Service.of({
+          transform: state.transform,
+          reload: state.reload,
+          capture: () => Effect.succeed(undefined),
+          files: () => Effect.succeed([]),
+          diff: () => Effect.succeed([]),
+          restore: () => Effect.void,
+        })
+      const hand = handOf(location.workspaceID)
+      const lock = yield* Semaphore.make(1)
+      const last: { name?: Snapshot.ID; isUsed: boolean } = { isUsed: false }
+      const nameNext = () => (last.name ??= Snapshot.ID.make(`refs/ren/${Identifier.ascending()}`))
       const run = (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) =>
-        Option.isNone(spawner)
-          ? Effect.succeed([])
-          : spawner.value
-              .string(ChildProcess.make("sh", ["-c", script, "ren-snapshot", ...args], { cwd: location.directory }))
-              .pipe(
-                Effect.map((output) => output.split("\u0000")),
-                Effect.mapError(
-                  (cause) => new Snapshot.Error({ operation, message: "git did not run on the hand", cause }),
-                ),
-              )
+        hand.spawner
+          .string(ChildProcess.make("sh", ["-c", script, "ren-snapshot", ...args], { cwd: location.directory }))
+          .pipe(
+            Effect.map((output) => output.split("\u0000")),
+            Effect.mapError(
+              (cause) => new Snapshot.Error({ operation, message: "git did not run on the hand", cause }),
+            ),
+          )
+      const captureAs = Effect.fnUntraced(function* (name: string) {
+        const fields = yield* run("capture", ["capture", name])
+        if (fields.at(0) === "error") yield* Effect.logWarning("failed to capture snapshot on the hand")
+        const tree = fields.at(1)
+        return fields.at(0) === "git" && tree ? Snapshot.ID.make(tree) : undefined
+      })
+      const withoutSnapshot = (error: Snapshot.Error) => Effect.logWarning("failed to capture snapshot", error)
+      const captureNamed = lock.withPermit(
+        Effect.gen(function* () {
+          if (!last.name) return
+          yield* captureAs(last.name)
+          delete last.name
+        }),
+      )
+      const use = Effect.sync(() => {
+        last.isUsed = true
+      })
+      // oxlint-disable-next-line ren/no-comments -- A hand that does not answer runs no tool either: the name waits for the next use.
+      yield* hand.beforeUse(captureNamed.pipe(Effect.andThen(use), Effect.catch(withoutSnapshot)))
       const answer = Effect.fnUntraced(function* (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) {
+        yield* captureNamed.pipe(Effect.catch(withoutSnapshot))
         const fields = yield* run(operation, [operation, ...args])
         if (fields.at(0) !== "git") return yield* new Snapshot.Error({ operation, message: "git failed on the hand" })
         return fields.slice(1)
@@ -118,12 +159,11 @@ const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawne
         reload: state.reload,
         capture: Effect.fn("RenSnapshot.capture")(function* () {
           if (!state.get().enabled) return
-          const fields = yield* run("capture", ["capture"]).pipe(
-            Effect.catch((error) => Effect.logWarning("failed to capture snapshot", error).pipe(Effect.as([]))),
-          )
-          if (fields.at(0) === "error") yield* Effect.logWarning("failed to capture snapshot on the hand")
-          const tree = fields.at(1)
-          return fields.at(0) === "git" && tree ? Snapshot.ID.make(tree) : undefined
+          if (!last.isUsed) return nameNext()
+          last.isUsed = false
+          return yield* lock
+            .withPermit(captureAs(""))
+            .pipe(Effect.catch((error) => Effect.as(withoutSnapshot(error), undefined)))
         }),
         files: Effect.fn("RenSnapshot.files")(function* (input) {
           return (yield* answer("files", [input.from, input.to]))
@@ -131,7 +171,7 @@ const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawne
             .map((file) => RelativePath.make(file))
         }),
         diff: Effect.fn("RenSnapshot.diff")(function* (input) {
-          if (input.paths?.length === 0) return []
+          if (input.paths?.length === 0 || input.from === input.to) return []
           const fields = yield* answer("diff", [
             input.from,
             input.to,
@@ -150,18 +190,18 @@ const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawne
           if (escaped)
             return yield* new Snapshot.Error({ operation: "restore", message: `Path escapes the project: ${escaped}` })
           if (input.files.size === 0) return
+          nameNext()
           yield* answer("restore", [...input.files].flat())
+          yield* use
         }),
       })
     }),
   )
 
-export const node = (
-  handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawner.ChildProcessSpawner["Service"],
-) =>
+export const node = (handOf: (workspaceId: Workspace.ID) => Hand) =>
   LayerNode.make({
     service: Snapshot.Service,
     tag: tags.values.location,
-    layer: layer(handSpawnerOf),
-    deps: [Location.node, CrossSpawnSpawner.node],
+    layer: layer(handOf),
+    deps: [Location.node],
   })
