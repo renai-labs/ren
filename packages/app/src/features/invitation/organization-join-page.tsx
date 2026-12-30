@@ -5,7 +5,7 @@ import { Avatar, AvatarFallback } from "@ren/ui/avatar"
 import { Button, buttonVariants } from "@ren/ui/button"
 import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
-import { AuthLayout, FormError, GoogleButton } from "../../components/auth-layout.js"
+import { AuthLayout, FormError, SocialButtons } from "../../components/auth-layout.js"
 import { AuthSkeleton } from "../../components/auth-skeleton.js"
 import { sessionOptions } from "../../lib/auth.js"
 import { errorMessage } from "../../lib/errors.js"
@@ -76,6 +76,10 @@ function SignedOut(props: { token: string; organization: { name: string }; previ
   const { auth } = RouterContext.useRouterContext()
   const destination = { redirect: `/join/${props.token}` }
   const remember = () => auth.$fetch("/join-link/remember", { method: "POST", body: { token: props.token } })
+  const rememberBeforeSignIn = async () => {
+    const result = await remember()
+    if (result.error) throw new Error(result.error.message)
+  }
   return (
     <AuthLayout
       title={`Join ${props.organization.name}`}
@@ -92,7 +96,7 @@ function SignedOut(props: { token: string; organization: { name: string }; previ
     >
       <Summary organization={props.organization} preview={props.preview} />
       <div className="flex flex-col gap-2">
-        <GoogleButton destination={destination} before={remember} />
+        <SocialButtons providers={["google", "apple"]} destination={destination} before={rememberBeforeSignIn} />
         <Link
           to="/signup"
           search={destination}

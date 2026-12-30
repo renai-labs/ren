@@ -62,7 +62,7 @@ export const MobileReturnTo = Schema.String.pipe(
   description: "A link into the Ren mobile app, where the browser returns when a sign-in ends.",
 })
 
-export const SignInProvider = Schema.Literals(["google", "github", "slack"]).annotate({
+export const SignInProvider = Schema.Literals(["google", "apple", "github", "slack"]).annotate({
   identifier: "Auth.SignInProvider",
 })
 export type SignInProvider = typeof SignInProvider.Type

@@ -12,9 +12,8 @@ import {
   CodeVerification,
   EmailSummary,
   FormError,
-  GoogleButton,
   PasswordInput,
-  SocialButton,
+  SocialButtons,
 } from "../../components/auth-layout.js"
 import { useRef, useState } from "react"
 import { flushSync } from "react-dom"
@@ -171,9 +170,7 @@ export function LoginPage() {
       }
     >
       <div className="flex flex-col gap-2">
-        <GoogleButton destination={destination} />
-        <SocialButton provider="github" destination={destination} />
-        <SocialButton provider="slack" destination={destination} />
+        <SocialButtons destination={destination} />
       </div>
       <form
         noValidate

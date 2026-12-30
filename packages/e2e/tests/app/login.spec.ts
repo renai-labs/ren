@@ -60,3 +60,13 @@ test("continues with Google and comes back to the app", async ({ page }) => {
   const google = new URL((await request).url())
   expect(google.searchParams.get("redirect_uri")).toBe(`${serverURL}/auth/callback/google`)
 })
+
+test("offers Apple on login and starts Apple authorization from signup", async ({ page }) => {
+  await page.route("https://appleid.apple.com/auth/authorize**", (route) => route.abort())
+  await page.goto("/login")
+  await expect(page.getByRole("button", { name: "Continue with Apple" })).toBeVisible()
+  await page.goto("/signup?redirect=%2Fsettings")
+  const request = page.waitForRequest("https://appleid.apple.com/auth/authorize**")
+  await page.getByRole("button", { name: "Continue with Apple" }).click()
+  expect(new URL((await request).url()).searchParams.get("redirect_uri")).toBe(`${serverURL}/auth/callback/apple`)
+})

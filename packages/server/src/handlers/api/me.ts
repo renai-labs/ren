@@ -23,13 +23,12 @@ export const MeHandler = HttpApiBuilder.group(Api, "me", (handlers) =>
       )
       .handle("me.requestDeletion", () =>
         Effect.flatMap(CurrentUser, (user) =>
-          accountDeletion
-            .request(user)
-            .pipe(
-              Effect.catchTag("AccountDeletion.SoleOwner", (error) =>
-                Effect.fail(new ConflictError({ message: error.message })),
-              ),
+          accountDeletion.request(user).pipe(
+            Effect.tap(() => auth.revokeApple(user.id)),
+            Effect.catchTag("AccountDeletion.SoleOwner", (error) =>
+              Effect.fail(new ConflictError({ message: error.message })),
             ),
+          ),
         ),
       )
   }),

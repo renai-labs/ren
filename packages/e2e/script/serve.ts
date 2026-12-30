@@ -10,6 +10,7 @@ import { Signature } from "@ren/schema/signature"
 import { Models } from "@ren/schema/models"
 import { Effect, Layer, Redacted, Schema } from "effect"
 import { realpathSync } from "fs"
+import { generateKeyPairSync } from "node:crypto"
 import os from "os"
 import path from "path"
 import { databaseURL, ports } from "../tests/lib/env.js"
@@ -198,6 +199,14 @@ const server = Bun.spawn(["bun", "run", "src/main.ts"], {
     APP_URL: appOrigin,
     GOOGLE_CLIENT_ID: "e2e-google-client-id",
     GOOGLE_CLIENT_SECRET: "e2e-google-client-secret",
+    APPLE_CLIENT_ID: "test.ren.web",
+    APPLE_APP_BUNDLE_IDENTIFIER: "test.ren.ios",
+    APPLE_TEAM_ID: "test-team",
+    APPLE_KEY_ID: "test-key",
+    APPLE_PRIVATE_KEY: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({
+      type: "pkcs8",
+      format: "pem",
+    }),
     SIGNUP_MX_CHECK: "false",
     ORGANIZATION_LIMIT: "10",
     SANDBOX_PROVIDER: "local",

@@ -20,8 +20,11 @@ import { Hand } from "@ren/util/environment"
 import { verifyJwsAccessToken } from "better-auth/oauth2"
 import { Cause, Config, Context, Effect, FiberSet, Layer, Option, Redacted, Schema } from "effect"
 import { BetterAuth } from "./better-auth.js"
+import { AppleSignIn } from "./apple-sign-in.js"
 
 interface Interface {
+  readonly signInProviders: ReadonlyArray<Auth.SignInProvider>
+  readonly revokeApple: (userId: Auth.UserID) => Effect.Effect<void>
   readonly handler: (request: Request) => Promise<Response>
   readonly trustedOrigins: ReadonlyArray<string>
   readonly getSession: (headers: Headers) => Effect.Effect<Option.Option<AuthenticatedSession>>
@@ -105,6 +108,7 @@ export const layer = Layer.effect(
       return yield* Effect.die(new Error("SKIP_EMAIL_VERIFICATION requires NODE_ENV=development or test"))
     }
     const mcpResource = new URL(mcpPath, config.baseURL).href
+    const apple = yield* AppleSignIn.make(database.db)
     const auth = BetterAuth.make({
       database: database.db,
       secret: Redacted.value(config.secret),
@@ -112,6 +116,7 @@ export const layer = Layer.effect(
       trustedOrigins: config.trustedOrigins,
       trustedProxies: config.trustedProxies,
       google: { clientId: config.googleClientId, clientSecret: Redacted.value(config.googleClientSecret) },
+      ...(apple && { apple }),
       ...Option.match(accounts.signIn, {
         onNone: () => ({}),
         onSome: (app) => ({
@@ -207,6 +212,13 @@ export const layer = Layer.effect(
     })
     return Service.of({
       handler: auth.handler,
+      signInProviders: [
+        "google",
+        ...(apple ? (["apple"] as const) : []),
+        ...(Option.isSome(accounts.signIn) ? (["github"] as const) : []),
+        ...(Option.isSome(slack.client) ? (["slack"] as const) : []),
+      ],
+      revokeApple: (userId) => (apple ? apple.revoke({ userId }) : Effect.void),
       trustedOrigins: config.trustedOrigins,
       getSession: Effect.fn("Auth.getSession")(function* (headers: Headers) {
         const session = yield* Effect.promise(() => auth.api.getSession({ headers }))

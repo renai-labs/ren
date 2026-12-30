@@ -1,7 +1,70 @@
 import { afterAll, expect, test } from "bun:test"
+import { Layer } from "effect"
+import { exportJWK, exportPKCS8, generateKeyPair, jwtVerify, SignJWT } from "jose"
+import { AppleSignIn } from "../src/apple-sign-in.js"
+import { Routes } from "../src/routes.js"
 import { authRequest, call, makeApp, sessionCookie, signUp } from "./lib/app.js"
 
 const app = makeApp()
+
+const clientKey = await generateKeyPair("ES256", { extractable: true })
+const appleKey = await generateKeyPair("RS256")
+const publicKey = await exportJWK(appleKey.publicKey)
+const revoked = Promise.withResolvers<string>()
+const allowRevocation = Promise.withResolvers<void>()
+const nonce = crypto.randomUUID()
+const appleServer = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: async (request) => {
+    const path = new URL(request.url).pathname
+    if (path === "/auth/keys") return Response.json({ keys: [{ ...publicKey, kid: "apple" }] })
+    const body = new URLSearchParams(await request.text())
+    const verified = await jwtVerify(body.get("client_secret") ?? "", clientKey.publicKey, {
+      audience: "https://appleid.apple.com",
+      issuer: "test-team",
+      subject: "test.ren.ios",
+    })
+    if (verified.protectedHeader.kid !== "test-key" || body.get("client_id") !== "test.ren.ios")
+      return new Response(null, { status: 401 })
+    if (path === "/auth/revoke") {
+      await allowRevocation.promise
+      revoked.resolve(body.get("token") ?? "")
+      return new Response(null, { status: 200 })
+    }
+    const code = body.get("code")
+    const token = await new SignJWT({
+      nonce: new Bun.CryptoHasher("sha256").update(nonce).digest("hex"),
+      ...(code === "returning"
+        ? {}
+        : {
+            email: code === "notify" ? "grace@private.icloud.com" : "ada@privaterelay.appleid.com",
+            email_verified: code === "unverified" ? "false" : "true",
+          }),
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "apple" })
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .setAudience(code === "other-app" ? "other.app" : "test.ren.ios")
+      .setIssuer("https://appleid.apple.com")
+      .setSubject(code === "notify" ? "notify-user" : "apple-user")
+      .sign(appleKey.privateKey)
+    return Response.json({ id_token: token, refresh_token: `refresh-${code}` })
+  },
+})
+
+const withApple = makeApp(
+  Routes.layer.pipe(Layer.provide(Layer.succeed(AppleSignIn.Endpoint, appleServer.url.origin))),
+  {
+    config: {
+      APPLE_CLIENT_ID: "test.ren.web",
+      APPLE_APP_BUNDLE_IDENTIFIER: "test.ren.ios",
+      APPLE_TEAM_ID: "test-team",
+      APPLE_KEY_ID: "test-key",
+      APPLE_PRIVATE_KEY: await exportPKCS8(clientKey.privateKey),
+    },
+  },
+)
 
 const slackServer = Bun.serve({
   hostname: "127.0.0.1",
@@ -35,14 +98,115 @@ const withSlack = makeApp(undefined, {
 })
 
 afterAll(async () => {
-  await Promise.all([app.dispose(), withSlack.dispose()])
+  allowRevocation.resolve()
+  await Promise.all([app.dispose(), withApple.dispose(), withSlack.dispose()])
   await slackServer.stop(true)
+  await appleServer.stop(true)
 })
 
 test("the sign-in providers need no login, and GitHub and Slack are not ones when the server has neither", async () => {
   const answered = await app.handler(new Request("http://localhost:4000/sign-in-providers"))
   expect(answered.status).toBe(200)
   expect(await answered.json()).toEqual({ items: ["google"] })
+})
+
+test("Apple uses the web Services ID and returns a cancelled form post to the original page", async () => {
+  const providers = await withApple.handler(new Request("http://localhost:4000/sign-in-providers"))
+  expect(await providers.json()).toEqual({ items: ["google", "apple"] })
+  const back = "http://localhost:5173/app/login?redirect=%2Fsettings"
+  const started = await withApple.handler(
+    authRequest("/sign-in/social", { provider: "apple", callbackURL: back, errorCallbackURL: back }),
+  )
+  const authorize = new URL((await started.json()).url)
+  expect(authorize.origin).toBe("https://appleid.apple.com")
+  expect(authorize.searchParams.get("client_id")).toBe("test.ren.web")
+  const callback = "http://localhost:4000/auth/callback/apple"
+  expect(authorize.searchParams.get("redirect_uri")).toBe(callback)
+  const post = await withApple.handler(
+    new Request(callback, {
+      method: "POST",
+      headers: { origin: authorize.origin, cookie: sessionCookie(started) },
+      body: new URLSearchParams({
+        error: "user_cancelled_authorize",
+        state: authorize.searchParams.get("state") ?? "",
+      }),
+    }),
+  )
+  const returned = await withApple.handler(
+    new Request(post.headers.get("location") ?? "", { headers: { cookie: sessionCookie(started) } }),
+  )
+  expect(returned.headers.get("location")).toBe(`${back}&error=user_cancelled_authorize`)
+})
+
+test("Apple can post its callback but is not an app redirect destination", async () => {
+  const result = await withApple.handler(
+    authRequest("/sign-in/social", { provider: "apple", callbackURL: AppleSignIn.issuer }),
+  )
+  expect(result.status).toBe(403)
+})
+
+const nativeApple = (authorizationCode: string, rawNonce = nonce) =>
+  withApple.handler(
+    authRequest("/sign-in/apple", {
+      authorizationCode,
+      nonce: rawNonce,
+      ...(authorizationCode === "first" && { name: "Ada Lovelace" }),
+    }),
+  )
+
+test("native Apple sign-in requires the right app, nonce and a verified email for a new user", async () => {
+  expect((await nativeApple("other-app")).status).toBe(401)
+  expect((await nativeApple("wrong-nonce", crypto.randomUUID())).status).toBe(401)
+  expect((await nativeApple("unverified")).status).toBe(401)
+})
+
+test("a signed-in user can start linking Apple with the web Services ID", async () => {
+  const cookie = sessionCookie(await signUp(withApple, "link@example.org"))
+  const request = authRequest("/link-social", { provider: "apple", callbackURL: "http://localhost:5173/app" }, cookie)
+  const result = await withApple.handler(request)
+  expect(result.status).toBe(200)
+  const url = new URL((await result.json()).url)
+  expect(url.origin).toBe(AppleSignIn.issuer)
+  expect(url.searchParams.get("client_id")).toBe("test.ren.web")
+})
+
+test("Apple consent revocation signs the user out only after verification", async () => {
+  const cookie = sessionCookie(await nativeApple("notify"))
+  const notify = async (audience: string) => {
+    const payload = await new SignJWT({
+      events: { type: "consent-revoked", sub: "notify-user", event_time: Math.floor(Date.now() / 1000) },
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "apple" })
+      .setIssuer(AppleSignIn.issuer)
+      .setAudience(audience)
+      .setIssuedAt()
+      .setJti(crypto.randomUUID())
+      .sign(appleKey.privateKey)
+    return withApple.handler(authRequest("/apple/notifications", { payload }))
+  }
+  expect((await notify("unrelated.app")).status).toBe(401)
+  expect((await call(withApple, cookie, "GET", "/me")).status).toBe(200)
+  expect((await notify("test.ren.ios")).status).toBe(200)
+  expect((await call(withApple, cookie, "GET", "/me")).status).toBe(401)
+})
+
+test("a private Apple account reuses its organization without a second email and revokes on deletion", async () => {
+  const first = await nativeApple("first")
+  expect(first.status).toBe(200)
+  const me = await (await call(withApple, sessionCookie(first), "GET", "/me")).json()
+  expect(me).toMatchObject({
+    user: { name: "Ada Lovelace", email: "ada@privaterelay.appleid.com", emailVerified: true },
+    organization: { name: "Ada's Org" },
+  })
+  const returning = await nativeApple("returning")
+  const cookie = sessionCookie(returning)
+  expect(await (await call(withApple, cookie, "GET", "/me")).json()).toEqual(me)
+  expect(await (await call(withApple, cookie, "GET", "/me/github")).json()).toMatchObject({
+    signInMethods: ["apple", "email"],
+  })
+  expect((await call(withApple, cookie, "POST", "/me/deletion")).status).toBe(204)
+  allowRevocation.resolve()
+  expect(await revoked.promise).toBe("refresh-returning")
 })
 
 const scheme = "ren-dev"

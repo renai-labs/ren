@@ -7,7 +7,16 @@ import { and, desc, eq, gt, isNull, like, or } from "drizzle-orm"
 import freeEmailDomains from "free-email-domains"
 import { getDomainWithoutSuffix } from "tldts"
 
-const freemail = new Set([...freeEmailDomains, "duckduckgo.com", "tutanota.com", "tutamail.com", "tuta.io", "hey.com"])
+const freemail = new Set([
+  ...freeEmailDomains,
+  "duckduckgo.com",
+  "tutanota.com",
+  "tutamail.com",
+  "tuta.io",
+  "hey.com",
+  "privaterelay.appleid.com",
+  "private.icloud.com",
+])
 
 export const provision = (database: AuthDatabase.Interface["db"], userId: string, joinToken: string) =>
   database.transaction(async (tx) => {

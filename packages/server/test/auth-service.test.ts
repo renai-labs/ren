@@ -86,6 +86,7 @@ const signupNotice = SignupNotice.layer.pipe(
 
 const layer = (overrides: Record<string, string>, mail: ReturnType<typeof Postmark.layer> = Postmark.layer()) =>
   Auth.layer.pipe(
+    Layer.provide(DurableRunner.layerMemory),
     Layer.provideMerge(Layer.effect(SignupGuard.Service, SignupGuard.make(dns))),
     Layer.provideMerge(AccountDeletion.layer),
     Layer.provideMerge(EgressControl.layerNone),

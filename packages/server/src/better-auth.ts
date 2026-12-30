@@ -23,6 +23,7 @@ import { genericOAuth } from "better-auth/plugins/generic-oauth"
 import { and, eq, sql } from "drizzle-orm"
 import { Option, Schema } from "effect"
 import { AuthEmail } from "./auth-email.js"
+import { AppleSignIn } from "./apple-sign-in.js"
 import { DefaultOrganization } from "./default-organization.js"
 import { OrganizationAccess } from "./organization-access.js"
 
@@ -33,6 +34,7 @@ export interface Input {
   readonly trustedOrigins: ReadonlyArray<string>
   readonly trustedProxies: ReadonlyArray<string>
   readonly google: { readonly clientId: string; readonly clientSecret: string }
+  readonly apple?: AppleSignIn.Client
   readonly github?: {
     readonly clientId: string
     readonly clientSecret: string
@@ -413,7 +415,13 @@ export const make = (input: Input) => {
       "/email-otp/request-email-change",
       "/email-otp/change-email",
     ],
-    trustedOrigins: [...input.trustedOrigins, ...mobileOrigins],
+    trustedOrigins: (request) => [
+      ...input.trustedOrigins,
+      ...mobileOrigins,
+      ...(input.apple && request?.method === "POST" && new URL(request.url).pathname === "/auth/callback/apple"
+        ? [AppleSignIn.issuer]
+        : []),
+    ],
     database: (options) => {
       const adapter = drizzleAdapter(input.database, { provider: "pg", schema: Database.Schema })(options)
       const createOwner = async <T extends Record<string, unknown>, R = T>(
@@ -478,12 +486,14 @@ export const make = (input: Input) => {
         [signUpPath]: sharedNetworkSignUp,
         "/email-otp/verify-email": sharedNetwork,
         "/sign-in/social": sharedNetwork,
+        "/sign-in/apple": sharedNetwork,
         "/sign-in/oauth2": sharedNetwork,
       },
     },
     emailVerification: { sendOnSignIn: true, autoSignInAfterVerification: true },
     hooks: { before: guardRequests(input), after: offboardLeaves(input) },
     socialProviders: {
+      ...(input.apple && { apple: input.apple.provider }),
       google: {
         clientId: input.google.clientId,
         clientSecret: input.google.clientSecret,
@@ -563,6 +573,7 @@ export const make = (input: Input) => {
       joinLink,
       genericOAuth({ config: input.slack ? [slackSignIn(input.slack)] : [] }),
       indexes,
+      ...(input.apple ? ([input.apple.plugin] as const) : ([] as const)),
     ],
     advanced: {
       // oxlint-disable-next-line ren/no-comments -- Better Auth skips the origin check when NODE_ENV is "test"; keep it on so tests match production
