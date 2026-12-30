@@ -93,6 +93,14 @@ export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "cr
     actor: Actor.Info,
     spaceId: Space.ID,
   ) => Effect.Effect<ReadonlyArray<SessionHand.Offer>, Primitive.NotFound>
+  readonly setHand: (
+    actor: Actor.Info,
+    id: Session.ID,
+    input: SessionHand.SetInput,
+  ) => Effect.Effect<
+    SessionHand.Info,
+    Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
+  >
   readonly prepare: (actor: Actor.Info, spaceId: Space.ID) => Effect.Effect<void, Primitive.NotFound>
   readonly retry: (
     actor: Actor.Info,
@@ -666,6 +674,12 @@ export const layer = Layer.effect(
       hands: Effect.fn("Session.hands")(function* (actor: Actor.Info, spaceId: Space.ID) {
         yield* visibleSpace(actor, spaceId)
         return yield* hands.offers(actor, spaceId)
+      }),
+      setHand: Effect.fn("Session.setHand")(function* (actor: Actor.Info, id: Session.ID, input: SessionHand.SetInput) {
+        const row = yield* read(actor, id, actions.send)
+        yield* hands.set(id, input.hand)
+        yield* brain.handChanged(row.session.brain_id)
+        return yield* brain.handInfo(id)
       }),
       prepare: Effect.fn("Session.prepare")(function* (actor: Actor.Info, spaceId: Space.ID) {
         yield* visibleSpace(actor, spaceId)

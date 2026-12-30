@@ -8427,6 +8427,42 @@ export type ChatHandsInput = { readonly id: { readonly id: string }["id"] }
 
 export type ChatHandsOutput = SessionHandOffers
 
+export type ChatSetHandInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly hand: {
+    readonly hand:
+      | { readonly placement: "colocated" }
+      | { readonly placement: "remote"; readonly machineTemplateId: string }
+      | { readonly placement: "standard" }
+      | { readonly placement: "device"; readonly deviceId: string }
+      | { readonly placement: "none" }
+    readonly files?: ("move" | "checkpoint" | "leave") | undefined
+    readonly whenDeviceIsBack?: boolean | undefined
+  }["hand"]
+  readonly files?: {
+    readonly hand:
+      | { readonly placement: "colocated" }
+      | { readonly placement: "remote"; readonly machineTemplateId: string }
+      | { readonly placement: "standard" }
+      | { readonly placement: "device"; readonly deviceId: string }
+      | { readonly placement: "none" }
+    readonly files?: ("move" | "checkpoint" | "leave") | undefined
+    readonly whenDeviceIsBack?: boolean | undefined
+  }["files"]
+  readonly whenDeviceIsBack?: {
+    readonly hand:
+      | { readonly placement: "colocated" }
+      | { readonly placement: "remote"; readonly machineTemplateId: string }
+      | { readonly placement: "standard" }
+      | { readonly placement: "device"; readonly deviceId: string }
+      | { readonly placement: "none" }
+    readonly files?: ("move" | "checkpoint" | "leave") | undefined
+    readonly whenDeviceIsBack?: boolean | undefined
+  }["whenDeviceIsBack"]
+}
+
+export type ChatSetHandOutput = SessionHandInfo
+
 export type TaskListInput = {
   readonly spaceId?: {
     readonly spaceId?: string | undefined

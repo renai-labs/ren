@@ -133,7 +133,7 @@ function HandSection(props: { space: SpaceInfo; save: Save }) {
             description={
               props.space.isDefaultDeviceGone
                 ? `The device that was the default is gone, or its owner took it back. New chats run on ${current?.name ?? "another device"}.`
-                : "Existing chats keep their device."
+                : "Existing chats keep their device. Anyone can pick another one for one chat."
             }
           >
             <Choice

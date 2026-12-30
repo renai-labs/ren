@@ -1,6 +1,7 @@
 import { Preference } from "../../lib/preference.js"
 import { PromptInput } from "./prompt-input.js"
 import { Logomark } from "../../icons/logomark.js"
+import { DeviceMenu } from "../../components/device-menu.js"
 import { ModelPicker } from "../../components/model-picker.js"
 import { WorkingIn } from "../../components/working-in.js"
 import { RepositoriesPicker } from "./repositories-picker.js"
@@ -14,6 +15,7 @@ import type { SessionModel } from "@ren/schema/session/model"
 import { toast } from "@ren/ui/sonner"
 import { useMe } from "../../lib/use-me.js"
 import { useModels } from "../../lib/use-models.js"
+import { useDevicePick } from "../../lib/use-offers.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { errorMessage } from "../../lib/errors.js"
 import { startChat } from "../../lib/chat.js"
@@ -52,6 +54,7 @@ export function HomePage(props: {
   const writeDraft = Drafts.useWrite()
   const models = useModels(sessionId, spaceId)
   const model = ModelChoice.pick(models.models, [(sent ?? draft).model, models.fallback])
+  const device = useDevicePick(spaceId)
   const prepare = useMutation(api.chat.prepare.mutationOptions())
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set())
   const create = useMutation(api.session.create.mutationOptions())
@@ -92,6 +95,7 @@ export function HomePage(props: {
       spaceId,
       message,
       ...(model && { model }),
+      ...device.input,
     })
     startChat(platform, me.user.id, sessionId, {
       spaceId,
@@ -173,15 +177,18 @@ export function HomePage(props: {
             suggest={suggest}
             artifact={props.artifact}
             model={
-              <ModelPicker
-                models={models.models}
-                value={model}
-                loading={modelsLoading}
-                disabled={starting}
-                onChange={chooseModel}
-                open={picking}
-                onOpenChange={setPicking}
-              />
+              <span className="ml-auto flex min-w-0 items-center gap-1">
+                <DeviceMenu {...device.menu} disabled={starting} />
+                <ModelPicker
+                  models={models.models}
+                  value={model}
+                  loading={modelsLoading}
+                  disabled={starting}
+                  onChange={chooseModel}
+                  open={picking}
+                  onOpenChange={setPicking}
+                />
+              </span>
             }
           />
         </div>

@@ -7535,8 +7535,106 @@
             }
           }
         },
-        "description": "Return where a chat of the space can run its file and shell tools, for the caller: the space’s own device, the machine templates of the organization, and each device whose owner allows the space. The default of the space is one of them.",
+        "description": "Return where a chat of the space can run its file and shell tools, for the caller: the space’s own device, the machine templates of the organization, and each device whose owner allows the space. Pass one as `hand` to `session.create`.",
         "summary": "List the hands of a space’s chats"
+      }
+    },
+    "/sessions/{id}/hand": {
+      "post": {
+        "tags": ["chat"],
+        "operationId": "chat.setHand",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SessionHand.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionHand.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Give a chat another hand, one of `chat.hands`. Today it works only for a chat that has no message yet; `409` means that the chat has one, or that the device is offline.",
+        "summary": "Change where a chat runs its tools",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionHand.SetInput"
+              }
+            }
+          },
+          "required": true
+        }
       }
     },
     "/tasks": {
@@ -28785,7 +28883,7 @@
                 "type": "null"
               }
             ],
-            "description": "The hand of the chat. Today Ren takes only the default of the space, which the chat also gets without it."
+            "description": "One of `chat.hands` that a person picked. Without it, the chat gets the default of its space."
           }
         },
         "required": ["id", "spaceId"],
@@ -29383,6 +29481,11 @@
         "required": ["id", "to", "name", "step", "reason", "canLeaveFiles", "at"],
         "additionalProperties": false
       },
+      "SessionHand.Files": {
+        "type": "string",
+        "enum": ["move", "checkpoint", "leave"],
+        "description": "`move`: the unpushed work moves. `checkpoint`: the last copy moves. `leave`: nothing moves."
+      },
       "SessionHand.Info": {
         "type": "object",
         "properties": {
@@ -29559,6 +29662,37 @@
         "items": {
           "$ref": "#/components/schemas/SessionHand.Offer"
         }
+      },
+      "SessionHand.SetInput": {
+        "type": "object",
+        "properties": {
+          "hand": {
+            "$ref": "#/components/schemas/SessionHand.Choice_1"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionHand.Files"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Without it: `move`, or `checkpoint` when the old device is offline and has one."
+          },
+          "whenDeviceIsBack": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["hand"],
+        "additionalProperties": false
       },
       "SessionHand.Status": {
         "anyOf": [

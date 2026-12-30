@@ -30,7 +30,6 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
-import type { MachineProvider } from "@ren/schema/machine-provider"
 import { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
@@ -71,6 +70,7 @@ import { SessionSync } from "./session-sync.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
 import { SpaceCompute } from "./space-compute.js"
+import { StandardHand } from "./standard-hand.js"
 
 export {
   BrainRejectedError,
@@ -107,6 +107,8 @@ export interface Interface {
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<Session.ClientAccess>
   readonly prepare: (spaceId: Space.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- A chat of the brain has another hand: an awake brain may reach it, and learns of it now.
+  readonly handChanged: (brainId: Brain.ID) => Effect.Effect<void>
   readonly flush: (sessionId: Session.ID) => Effect.Effect<Synced, BrainHost.BrainUnavailable | BrainRejectedError>
   readonly retry: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- What the chat's commands run on, from Ren's rows only: it wakes no brain and no hand.
@@ -225,9 +227,6 @@ const replacedMachine = {
     "Ren replaced your sandbox with a new one. The command that was running did not finish, and its output is lost. " +
     "Files that were only on the old sandbox can be gone. Check what is there before you continue.",
 }
-
-// oxlint-disable-next-line ren/no-comments -- Ren has no standard machine yet, so a chat with that hand has no tools.
-const withoutTools: ReadonlySet<MachineProvider.Placement> = new Set(["none", "standard"])
 
 const failedAsUnavailable = (cause: BrainHost.BrainFailed) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))
 
@@ -669,6 +668,10 @@ export const layer = Layer.effect(
         prepared.set(brain.value, now)
         yield* brainHost.ensure(brain.value)
       }),
+      handChanged: Effect.fn("Brains.handChanged")(function* (brainId: Brain.ID) {
+        yield* brainHost.refreshNetwork(brainId)
+        yield* brainHost.notify(brainId)
+      }),
       retry: Effect.fn("Brains.retry")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)
         yield* admit(session.brainId).pipe(Effect.ignore)
@@ -814,7 +817,7 @@ export const layer = Layer.effect(
             const row = { id: chat.id, agent: chat.agent, archived: chat.archived }
             if (!hand) return Object.assign(row, { hasHand: false })
             const capability = Option.getOrUndefined(hand.capability)
-            const hasHand = !withoutTools.has(hand.placement)
+            const hasHand = hand.placement !== "none" && (hand.placement !== "standard" || StandardHand.isAvailable())
             return Object.assign(
               row,
               {

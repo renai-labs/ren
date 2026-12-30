@@ -9,3 +9,6 @@ export const keyOf = (hand: SessionHandChoice) => {
 
 export const find = (offers: ReadonlyArray<SessionHandOffer>, hand: SessionHandChoice) =>
   offers.find((offer) => keyOf(offer.hand) === keyOf(hand))
+
+export const selected = (offers: ReadonlyArray<SessionHandOffer>, hand: SessionHandChoice | undefined) =>
+  (hand && find(offers, hand)) ?? offers.find((offer) => offer.isDefault)

@@ -3,21 +3,25 @@ export * as SessionHands from "./session-hands.js"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import { MachineProvider } from "@ren/schema/machine-provider"
+import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import type { Space } from "@ren/schema/space"
-import { and, asc, eq, isNotNull, isNull, or } from "drizzle-orm"
+import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Context, DateTime, Effect, Equal, Layer, Option } from "effect"
 import type { Actor } from "./actor.js"
 import { HandChoices } from "./hand-choices.js"
+import { MachineRows } from "./machine-rows.js"
 import { Machines } from "./machines.js"
 import { Primitive } from "./primitive.js"
 import { SpaceQueries } from "./space/queries.js"
 import { StandardHand } from "./standard-hand.js"
 
+type Refusal = Primitive.Invalid | Primitive.Forbidden | Primitive.Conflict
+
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- In the transaction that makes the chat: gives it the default of its space. A server from before each chat had its own hand gives every chat of a brain that default at the brain's wake, so another hand would lose its files while one still runs. So Ren refuses it.
+  // oxlint-disable-next-line ren/no-comments -- In the transaction that makes the chat: the hand that a person picked, or else the default of the space.
   readonly start: (
     transaction: Database.Transaction,
     chat: {
@@ -26,8 +30,9 @@ export interface Interface {
       readonly spaceId: Space.ID
     },
     picked: SessionHand.Choice | undefined,
-  ) => Effect.Effect<void, Primitive.Invalid | EffectDrizzleQueryError>
+  ) => Effect.Effect<void, Refusal | EffectDrizzleQueryError>
   readonly offers: (actor: Actor.Info, spaceId: Space.ID) => Effect.Effect<ReadonlyArray<SessionHand.Offer>>
+  readonly set: (sessionId: Session.ID, hand: SessionHand.Choice) => Effect.Effect<void, Primitive.NotFound | Refusal>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/SessionHands") {}
@@ -38,7 +43,24 @@ const templates = Database.Schema.machine_template
 const devices = Database.Schema.device
 const allowed = Database.Schema.device_space
 const machines = Database.Schema.machine
+const chats = Database.Schema.agent_session
+const hands = Database.Schema.session_hand
 const users = Database.Schema.user
+const messages = Database.Schema.opencode_message
+const inbox = Database.Schema.opencode_inbox
+
+const current = eq(hands.state, "current")
+
+const choiceOf = (row: {
+  readonly placement: MachineProvider.Placement
+  readonly templateId: MachineTemplate.ID | null
+  readonly deviceId: typeof devices.$inferSelect.id | null
+}): SessionHand.Choice | undefined => {
+  if (row.placement === "remote")
+    return row.templateId ? { placement: "remote", machineTemplateId: row.templateId } : undefined
+  if (row.placement === "device") return row.deviceId ? { placement: "device", deviceId: row.deviceId } : undefined
+  return { placement: row.placement }
+}
 
 export const layer = Layer.effect(
   Service,
@@ -49,12 +71,8 @@ export const layer = Layer.effect(
     return Service.of({
       start: Effect.fn("SessionHands.start")(function* (transaction, chat, picked) {
         const hand = yield* HandChoices.defaultOf(registry, transaction, chat.spaceId)
-        if (picked && !Equal.equals(picked, hand))
-          return yield* new Primitive.Invalid({
-            message: "A chat runs on the default device of its space. Another device for one chat does not work yet.",
-            field: "hand",
-          })
-        yield* HandChoices.give(transaction, [chat.sessionId], hand)
+        if (picked && !Equal.equals(picked, hand)) yield* HandChoices.checkPick(registry, transaction, chat, picked)
+        yield* HandChoices.give(transaction, [chat.sessionId], picked ?? hand)
       }),
       offers: Effect.fn("SessionHands.offers")(function* (actor, spaceId) {
         const found = yield* database.transaction((transaction) =>
@@ -90,7 +108,7 @@ export const layer = Layer.effect(
               .innerJoin(users, eq(users.id, devices.owner_user_id))
               .where(and(isNull(devices.removed_at), SpaceQueries.isOwnerMember))
               .orderBy(asc(devices.name), asc(devices.id))
-            return { space, built, shared }
+            return { space, built, shared, isOwnHandReady: yield* HandChoices.isOwnHandReady(transaction, spaceId) }
           }),
         )
         const kind = StandardHand.brainKindOf(registry, found.space.provider)
@@ -101,9 +119,21 @@ export const layer = Layer.effect(
             ? [
                 {
                   ...standing,
+                  isOnline: found.isOwnHandReady,
                   hand: { placement: "colocated" as const },
                   group: "cloud" as const,
                   name: names.colocated,
+                  sessionsPerMachine: null,
+                },
+              ]
+            : []),
+          ...(placements.includes("standard") && StandardHand.isAvailable()
+            ? [
+                {
+                  ...standing,
+                  hand: { placement: "standard" as const },
+                  group: "cloud" as const,
+                  name: names.standard,
                   sessionsPerMachine: null,
                 },
               ]
@@ -144,6 +174,40 @@ export const layer = Layer.effect(
         return offers
           .map((offer) => Object.assign(offer, { isDefault: Equal.equals(offer.hand, chosen) }))
           .filter((offer) => offer.isDefault || Option.isSome(kind))
+      }),
+      set: Effect.fn("SessionHands.set")(function* (sessionId, hand) {
+        return yield* MachineRows.writeHands(database, (transaction) =>
+          Effect.gen(function* () {
+            const session = (yield* transaction
+              .select({
+                organizationId: chats.organization_id,
+                spaceId: chats.space_id,
+                hasMessage: sql<boolean>`(${chats.start_input} -> 'initialMessage' is not null
+                  or exists (select 1 from ${messages} where ${messages.session_id} = ${chats.id})
+                  or exists (select 1 from ${inbox} where ${inbox.session_id} = ${chats.id}))`,
+              })
+              .from(chats)
+              .where(eq(chats.id, sessionId))
+              .for("no key update")).at(0)
+            if (!session) return yield* new Primitive.NotFound({ message: "Session not found." })
+            const before = (yield* transaction
+              .select({ placement: hands.placement, templateId: hands.template_id, deviceId: hands.device_id })
+              .from(hands)
+              .where(and(eq(hands.session_id, sessionId), current))).at(0)
+            if (before && Equal.equals(choiceOf(before), hand)) return
+            if (session.hasMessage)
+              return yield* new Primitive.Conflict({
+                message: "This chat already has a message, so it stays on its device. Start a new chat on another one.",
+              })
+            yield* HandChoices.checkPick(registry, transaction, session, hand)
+            yield* transaction.delete(hands).where(and(eq(hands.session_id, sessionId), current))
+            yield* HandChoices.give(transaction, [sessionId], hand)
+          }),
+        ).pipe(
+          Effect.catchTag("MachineRows.Contended", (error) =>
+            Effect.fail(new Primitive.Conflict({ message: error.message })),
+          ),
+        )
       }),
     })
   }),
