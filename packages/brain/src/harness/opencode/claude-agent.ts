@@ -46,7 +46,7 @@ const ToolsPrefix = Schema.optional(Schema.fromJsonString(Schema.Array(Schema.St
 // oxlint-disable-next-line ren/no-comments -- On a machine with the tools' memory cap, `claude` starts under the same prefix as the executor, so a chat's `claude` and its helpers count against the cap and the brain survives when they fill memory.
 const io: ClaudeIO.Interface = {
   ...ClaudeIO.real,
-  which: () => process.env.OPENCODE_CLAUDE_PATH || executable(),
+  which: () => process.env.OPENCODE_CLAUDE_PATH || process.env.REN_CLAUDE || executable(),
   spawn: (options) => {
     const command = [
       ...(Schema.decodeUnknownSync(ToolsPrefix)(process.env.REN_TOOLS_PREFIX) ?? []),

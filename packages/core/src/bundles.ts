@@ -16,36 +16,47 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Bundles") {}
 
-const linkLifetime = Duration.minutes(15)
+const linkLifetime = Duration.hours(1)
 
-const folder = "bundles/"
+export const folder = "bundles/"
+
+const Current = Schema.Union([Bundle.Manifest, Schema.Struct({ bundles: Schema.Array(Bundle.Info) })])
+
+const configured = Config.all({
+  bucket: Config.option(Config.String("BUNDLE_BUCKET")),
+  region: Config.String("BUNDLE_REGION").pipe(Config.withDefault("us-east-1")),
+  endpoint: Config.option(Config.String("BUNDLE_ENDPOINT")),
+  accessKeyId: Config.option(Config.String("BUNDLE_ACCESS_KEY_ID")),
+  secretAccessKey: Config.option(Config.Redacted("BUNDLE_SECRET_ACCESS_KEY")),
+})
+
+export const storage = Effect.gen(function* () {
+  const config = yield* configured
+  if (Option.isNone(config.bucket)) return Option.none()
+  const s3 = new S3Client({
+    region: config.region,
+    forcePathStyle: Option.isSome(config.endpoint),
+    ...(Option.isSome(config.endpoint) && { endpoint: config.endpoint.value }),
+    ...(Option.isSome(config.accessKeyId) &&
+      Option.isSome(config.secretAccessKey) && {
+        credentials: {
+          accessKeyId: config.accessKeyId.value,
+          secretAccessKey: Redacted.value(config.secretAccessKey.value),
+        },
+      }),
+  })
+  yield* Effect.addFinalizer(() => Effect.sync(() => s3.destroy()))
+  return Option.some({ bucket: config.bucket.value, s3 })
+})
 
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const config = yield* Config.all({
-      bucket: Config.option(Config.String("BUNDLE_BUCKET")),
-      region: Config.String("BUNDLE_REGION").pipe(Config.withDefault("us-east-1")),
-      endpoint: Config.option(Config.String("BUNDLE_ENDPOINT")),
-      accessKeyId: Config.option(Config.String("BUNDLE_ACCESS_KEY_ID")),
-      secretAccessKey: Config.option(Config.Redacted("BUNDLE_SECRET_ACCESS_KEY")),
-    })
-    if (Option.isNone(config.bucket))
+    const found = yield* storage
+    if (Option.isNone(found))
       return Service.of({ current: Effect.succeedNone, downloads: () => Effect.succeed([]), host: Option.none() })
-    const bucket = config.bucket.value
-    const s3 = new S3Client({
-      region: config.region,
-      forcePathStyle: Option.isSome(config.endpoint),
-      ...(Option.isSome(config.endpoint) && { endpoint: config.endpoint.value }),
-      ...(Option.isSome(config.accessKeyId) &&
-        Option.isSome(config.secretAccessKey) && {
-          credentials: {
-            accessKeyId: config.accessKeyId.value,
-            secretAccessKey: Redacted.value(config.secretAccessKey.value),
-          },
-        }),
-    })
-    yield* Effect.addFinalizer(() => Effect.sync(() => s3.destroy()))
+    const bucket = found.value.bucket
+    const s3 = found.value.s3
     const linkOf = (key: string) =>
       Effect.promise(() =>
         getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: `${folder}${key}` }), {
@@ -70,8 +81,8 @@ export const layer = Layer.effect(
           Option.match({
             onNone: () => Effect.succeed(Option.none<ReadonlyArray<Bundle.Info>>()),
             onSome: (text) =>
-              Effect.map(Schema.decodeUnknownEffect(Schema.fromJsonString(Bundle.Manifest))(text), (manifest) =>
-                Option.some(manifest.bundles),
+              Effect.map(Schema.decodeUnknownEffect(Schema.fromJsonString(Current))(text), (manifest) =>
+                Option.some("parts" in manifest ? manifest.parts : manifest.bundles),
               ),
           }),
         ),

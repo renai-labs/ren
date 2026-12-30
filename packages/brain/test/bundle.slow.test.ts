@@ -6,25 +6,27 @@ import { Bundle } from "@ren/schema/bundle"
 import { BundleBuild } from "../machine/bundle.js"
 
 const out = await mkdtemp(join(tmpdir(), "ren-bundle-test-"))
-const state = { listed: new Array<string>(), brain: "", dependencies: "" }
+const listed = new Map<Bundle.Kind, ReadonlyArray<string>>()
+const versions = new Map<Bundle.Kind, string>()
+
+const filesOf = (kind: Bundle.Kind) => listed.get(kind) ?? []
 
 beforeAll(async () => {
   const manifest = await BundleBuild.build(BundleBuild.root, out)
-  const dependencies = manifest.bundles.find((bundle) => bundle.kind === "dependencies")
-  if (!dependencies) throw new Error("no dependencies bundle")
-  state.dependencies = dependencies.version
-  state.listed = (await Bun.$`tar -tzf ${join(out, Bundle.keyOf(dependencies))}`.text()).split("\n")
-  const brain = manifest.bundles.find((bundle) => bundle.kind === "brain")
-  if (!brain) throw new Error("no brain bundle")
-  state.brain = join(out, "unpacked")
-  await mkdir(state.brain)
-  await Bun.$`tar -xzf ${join(out, Bundle.keyOf(brain))} -C ${state.brain}`.quiet()
+  for (const part of manifest.parts) {
+    versions.set(part.kind, part.version)
+    // oxlint-disable-next-line no-await-in-loop -- one big archive at a time
+    listed.set(part.kind, (await Bun.$`tar -tzf ${join(out, Bundle.keyOf(part))}`.text()).trim().split("\n"))
+  }
 }, 300_000)
 
-afterAll(() => rm(out, { recursive: true, force: true }), 60_000)
+afterAll(async () => {
+  await rm(out, { recursive: true, force: true })
+  if (process.env.REN_TEST_HOME_ROOT) await Bun.$`chmod -R u+w ${join(process.env.HOME ?? "", "go")}`.nothrow().quiet()
+}, 60_000)
 
 test("the dependencies bundle has the packages that the brain and the executor use, and none that only another part of Ren brings, such as the mobile app", () => {
-  const has = (name: string) => state.listed.some((path) => path.includes(`/node_modules/${name}/`))
+  const has = (name: string) => filesOf("dependencies").some((path) => path.includes(`/node_modules/${name}/`))
   expect(["@opencode/core", "drizzle-orm", "effect"].filter((name) => !has(name))).toEqual([])
   expect(["expo", "expo-sqlite", "react-native", "react"].filter(has)).toEqual([])
 })
@@ -47,24 +49,33 @@ test("a new version of a package that only the mobile app uses gives the same de
       Bun.write(join(repository, path), Bun.file(join(BundleBuild.root, path))),
     ),
   ])
-  const installed = join(out, "installed")
-  await BundleBuild.installDependencies(repository, await BundleBuild.sources(BundleBuild.root), installed, "x64")
-  expect(await BundleBuild.versionOf(installed)).toBe(state.dependencies)
+  const installed = await BundleBuild.installDependencies(
+    repository,
+    await BundleBuild.sources(BundleBuild.root),
+    join(out, "installed"),
+    "x64",
+  )
+  expect(await BundleBuild.versionOf(installed.dependencies)).toBe(versions.get("dependencies") ?? "")
 }, 120_000)
 
 test("the dependencies bundle has no bin links, because bun links a different set of them on each install", () => {
-  expect(state.listed.filter((path) => path.includes("/.bin/"))).toEqual([])
+  expect(filesOf("dependencies").filter((path) => path.includes("/.bin/"))).toEqual([])
 })
 
-test("the dependencies bundle has the glibc claude program and not the musl one, because the machines run glibc", () => {
-  expect([
-    state.listed.some((path) => path.endsWith("/@anthropic-ai/claude-agent-sdk-linux-x64/claude")),
-    state.listed.some((path) => path.includes("claude-agent-sdk-linux-x64-musl")),
-  ]).toEqual([true, false])
+test("claude is a part of its own, for the glibc of the machines, and the dependencies have no link to it", () => {
+  expect(filesOf("claude")).toContain("./claude")
+  expect(filesOf("dependencies").filter((path) => path.includes("claude-agent-sdk-linux"))).toEqual([])
 })
 
-test("the brain bundle has the file that the start.js of every image runs, and it starts the brain's program", async () => {
-  const entry = join(state.brain, "packages/cell/src/bun.ts")
+test("the starter has start.js and the forwarder", () => {
+  expect(filesOf("starter").toSorted()).toEqual(["./", "./iron-proxy", "./start.js"])
+})
+
+test("the brain bundle has the file that every start.js runs, and it starts the brain's program", async () => {
+  const unpacked = join(out, "unpacked")
+  await mkdir(unpacked)
+  await Bun.$`tar -xzf ${join(out, Bundle.keyOf({ kind: "brain", version: versions.get("brain") ?? "" }))} -C ${unpacked}`.quiet()
+  const entry = join(unpacked, "packages/cell/src/bun.ts")
   const imported = /^import "(.+)"$/mu.exec(await Bun.file(entry).text())?.at(1)
   if (!imported) throw new Error("the entry imports nothing")
   expect(await Bun.file(join(dirname(entry), imported)).text()).toContain("Bun.serve(")

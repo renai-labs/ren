@@ -1,16 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { Processes } from "@ren/executor/testing"
 import { Bundle } from "@ren/schema/bundle"
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 import { createHash } from "node:crypto"
-import { watch } from "node:fs"
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { MachineStart } from "../machine/start.js"
 
 const start = join(import.meta.dir, "../machine/start.ts")
 
-const work = await mkdtemp(join(tmpdir(), "ren-prepare-"))
+const work = await realpath(await mkdtemp(join(tmpdir(), "ren-prepare-")))
 
 afterAll(() => rm(work, { recursive: true, force: true }))
 
@@ -27,12 +27,46 @@ const held = new Map<
   }
 >()
 
+const cuts = new Map<string, number>()
+
+const reports = new Map<
+  string,
+  { readonly push: (line: string) => void; readonly first: (times: number) => Promise<ReadonlyArray<string>> }
+>()
+
+const reportsOf = (key: string) => {
+  const existing = reports.get(key)
+  if (existing) return existing
+  const lines: Array<string> = []
+  const waiting: Array<() => void> = []
+  const made = {
+    push: (line: string) => {
+      lines.push(line.trim())
+      for (const wake of waiting.splice(0)) wake()
+    },
+    first: async (times: number): Promise<ReadonlyArray<string>> => {
+      if (lines.length >= times) return lines.slice(0, times)
+      await new Promise<void>((wake) => waiting.push(wake))
+      return made.first(times)
+    },
+  }
+  reports.set(key, made)
+  return made
+}
+
+const reported = (home: string, program: string, times: number) =>
+  reportsOf(`${basename(home)}/${program}`).first(times)
+
 // oxlint-disable-next-line ren/no-comments -- The bucket, as a signed link reaches it: any path that holds an archive answers it.
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch: async (request) => {
     const path = new URL(request.url).pathname
+    if (path.startsWith("/reports/")) {
+      reportsOf(path.slice("/reports/".length)).push(await request.text())
+      return new Response()
+    }
     requests.push(path)
     const hold = held.get(path)
     if (hold) {
@@ -40,11 +74,22 @@ const server = Bun.serve({
       await hold.released
     }
     const body = archives.get(path)
+    const left = cuts.get(path) ?? 0
+    if (body && left > 0) {
+      cuts.set(path, left - 1)
+      return new Response(body.slice(0, body.length / 2))
+    }
     return body ? new Response(body) : new Response(null, { status: 404 })
   },
 })
 
 afterAll(() => server.stop(true))
+
+const running: Array<Bun.Subprocess> = []
+
+afterAll(() => {
+  for (const machine of running) Bun.spawnSync(["kill", "-KILL", `-${machine.pid}`])
+})
 
 const versionOf = (name: string) => name.padStart(16, "0")
 
@@ -57,9 +102,17 @@ const bundle = async (
 ) => {
   const tree = join(work, `${kind}-${name}`)
   await Promise.all(
-    Object.entries(files).map(async (entry) => {
+    Object.entries({
+      ...(kind === "dependencies" && {
+        "packages/brain/node_modules/@anthropic-ai/claude-agent-sdk/package.json": '{"version":"1"}',
+      }),
+      ...(kind === "claude" && { "package.json": '{"version":"1"}' }),
+      ...(kind === "starter" && { "iron-proxy": "#!/bin/sh\nexit 0" }),
+      ...files,
+    }).map(async (entry) => {
       await mkdir(join(tree, entry[0], ".."), { recursive: true })
       await Bun.write(join(tree, entry[0]), entry[1])
+      if (entry[0] === "iron-proxy" || entry[0] === "claude") await chmod(join(tree, entry[0]), 0o755)
     }),
   )
   const archive = `${tree}.tar.gz`
@@ -73,7 +126,7 @@ const bundle = async (
     version,
     sha256: createHash("sha256").update(bytes).digest("hex"),
     url: `${server.url.origin}${path}`,
-    tree: kind === "dependencies" ? version : `${version}-${versionOf(dependencies)}`,
+    tree: kind === "brain" || kind === "executor" ? `${version}-${versionOf(dependencies)}` : version,
   } satisfies Bundle.Download
 }
 
@@ -93,40 +146,123 @@ const brain = await bundle("brain", "b1", { "packages/cell/src/bun.ts": "export 
 
 const executor = await bundle("executor", "e1", { "packages/executor/src/main.ts": "export {}" })
 
-// oxlint-disable-next-line ren/no-comments -- start.js in its own process group, with a fake bun first on PATH, so the test stops it and everything it started.
 const started = async (home: string, env: Readonly<Record<string, string>>, fakeBun: string) => {
   const bin = join(home, "bin")
   await mkdir(join(home, ".ren"), { recursive: true })
   await Bun.write(join(bin, "bun"), fakeBun)
   await Bun.$`chmod +x ${join(bin, "bun")}`
-  return Bun.spawn(["perl", "-e", "setpgrp; exec @ARGV", process.execPath, start], {
+  const machine = Bun.spawn(["perl", "-e", "setpgrp; exec @ARGV", process.execPath, start], {
     env: {
       ...env,
       HOME: home,
       REN_BUNDLES: encoded([dependencies, brain, executor]),
+      REPORTS: `${server.url.origin}/reports/${basename(home)}`,
       PATH: `${bin}:${process.env.PATH}`,
     },
     stdout: "ignore",
     stderr: "ignore",
   })
+  running.push(machine)
 }
-
-// oxlint-disable-next-line ren/no-comments -- Resolves when found gives a value; each write in ~/.ren checks again.
-const whenWritten = <A>(home: string, found: () => Promise<A | undefined>) => {
-  const written = Promise.withResolvers<A>()
-  const check = () => void found().then((value) => value !== undefined && written.resolve(value))
-  const watcher = watch(join(home, ".ren"), check)
-  check()
-  return written.promise.finally(() => watcher.close())
-}
-
-const readIn = (home: string, name: string) =>
-  readFile(join(home, ".ren", name), "utf8").then(
-    (text) => text.trim(),
-    () => "",
-  )
 
 describe("start.js prepare", () => {
+  test("rolling back to a frozen release drops the separate claude and restores it on repair", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const current = [
+      await starter("c7"),
+      dependencies,
+      await bundle("claude", "c6", { claude: "current" }),
+      brain,
+      executor,
+    ]
+    await MachineStart.prepare(home, current)
+    const old = await bundle("brain", "b0", { "packages/cell/src/bun.ts": "export {}" })
+    await MachineStart.prepare(home, [dependencies, old, executor])
+    expect(await Bun.file(join(home, ".ren/claude.version")).exists()).toBe(false)
+    expect(await versionIn(home, "brain")).toBe(old.tree)
+    await MachineStart.prepare(home, current)
+    expect(await versionIn(home, "claude")).toBe(versionOf("c6"))
+  })
+  test("a failed activation leaves one complete generation, and retry reconciles the running executor", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const ren = join(home, ".ren")
+    const before = await starter("ac")
+    const after = await starter("ad")
+    const claude = await bundle("claude", "c4", { claude: "first" })
+    const next = await bundle("claude", "c5", { claude: "second" })
+    await MachineStart.prepare(home, [before, dependencies, claude, brain, executor])
+    await mkdir(join(ren, "current.next"))
+    const release = [after, dependencies, next, brain, executor]
+    expect(await prepare(home, release)).toBe(false)
+    expect([await versionIn(home, "starter"), await versionIn(home, "claude")]).toEqual([before.tree, claude.tree])
+    await rm(join(ren, "current.next"), { recursive: true })
+    await MachineStart.prepare(home, release)
+    const old = Bun.spawn(["sleep", "30"])
+    try {
+      await Bun.write(join(ren, "executor.pid"), String(old.pid))
+      await Bun.write(
+        join(ren, "executor.running"),
+        JSON.stringify({ pid: old.pid, tree: executor.tree, starter: before.tree }),
+      )
+      await MachineStart.prepare(home, release)
+      expect(await old.exited).not.toBe(0)
+      expect(await Bun.file(join(ren, "code/starter", before.tree, ".ready")).exists()).toBe(true)
+    } finally {
+      old.kill()
+    }
+  })
+  test("an archive cannot link a file outside the installed tree", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    await mkdir(join(work, "brain-bd"))
+    await symlink("../../outside", join(work, "brain-bd/escape"))
+    const unsafe = await bundle("brain", "bd", { "packages/cell/src/bun.ts": "export {}" })
+    expect(await prepare(home, [dependencies, unsafe, executor])).toBe(false)
+  })
+  test("a checked but corrupt archive reports tar's error and releases space, including staging abandoned at a crash", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const code = join(home, ".ren/code")
+    const broken = await bundle("brain", "ba", { "packages/cell/src/bun.ts": "export {}" })
+    const bytes = new TextEncoder().encode("broken")
+    archives.set(new URL(broken.url).pathname, bytes)
+    await Bun.write(join(code, "downloads/abandoned.tar.gz.part"), "old")
+    await Bun.write(join(code, "brain/abandoned.part/file"), "old")
+    const failure = MachineStart.prepare(home, [
+      dependencies,
+      { ...broken, sha256: createHash("sha256").update(bytes).digest("hex") },
+      executor,
+    ])
+    await expect(failure).rejects.toThrow(/tar:|archive format|gzip:/iu)
+    expect(await readdir(join(code, "downloads"))).toEqual([])
+    expect(await readdir(join(code, "brain"))).toEqual([])
+  })
+
+  test("an abandoned lock with no pid does not strand the next prepare", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    await mkdir(join(home, ".ren/code/.lock"), { recursive: true })
+    expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
+  })
+
+  test("a wrong tree, a duplicate or incomplete release and an unsafe download fail before any writes", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    requests.length = 0
+    for (const parts of [
+      [dependencies, { ...brain, tree: "../../outside" }, executor],
+      [dependencies, brain, brain, executor],
+      [brain, executor],
+      [dependencies, { ...brain, url: "file:///etc/passwd" }, executor],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each rejection must leave the machine untouched
+      expect(await prepare(home, parts)).toBe(false)
+    }
+    expect(requests).toEqual([])
+  })
+
+  test("a source missing its entry point is never ready", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const bad = await bundle("brain", "bc", { "wrong.ts": "export {}" })
+    expect(await prepare(home, [dependencies, bad, executor])).toBe(false)
+    expect(await Bun.file(join(home, ".ren/code/brain", bad.tree, ".ready")).exists()).toBe(false)
+  })
   test("unpacks each source bundle on a copy of the dependencies and names it current; a second prepare downloads nothing", async () => {
     const home = await mkdtemp(join(work, "home-"))
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
@@ -142,11 +278,11 @@ describe("start.js prepare", () => {
   test("a new executor bundle stops the running executor, and keeps the brain's version", async () => {
     const home = await mkdtemp(join(work, "home-"))
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
-    const running = Bun.spawn(["sleep", "30"])
-    await Bun.write(join(home, ".ren/executor.pid"), String(running.pid))
+    const old = Bun.spawn(["sleep", "30"])
+    await Bun.write(join(home, ".ren/executor.pid"), String(old.pid))
     const next = await bundle("executor", "e2", { "packages/executor/src/main.ts": "export const next = 2" })
     expect(await prepare(home, [dependencies, brain, next])).toBe(true)
-    expect(await running.exited).not.toBe(0)
+    expect(await old.exited).not.toBe(0)
     expect(await versionIn(home, "executor")).toBe(next.tree)
     expect(await versionIn(home, "brain")).toBe(brain.tree)
   })
@@ -199,55 +335,335 @@ describe("start.js prepare", () => {
     expect(await versionIn(home, "brain")).toBe(slow.tree)
   })
 
-  test("an archive that does not match its sha256 fails the prepare and changes nothing", async () => {
+  const broken = {
+    "does not match its sha256": (whole: Bundle.Download) => Struct.assign(whole, { sha256: "0".repeat(64) }),
+    "is cut in the middle": (whole: Bundle.Download) => {
+      cuts.set(new URL(whole.url).pathname, 3)
+      return whole
+    },
+    "is not in the storage": (whole: Bundle.Download) => Struct.assign(whole, { url: `${whole.url}.gone` }),
+    "comes from a storage that does not answer": (whole: Bundle.Download) =>
+      Struct.assign(whole, { url: "http://127.0.0.1:1/" }),
+  }
+  test.each(Object.entries(broken))(
+    "an archive that %s fails the prepare, and the machine keeps all of its old code",
+    async (_, breaks) => {
+      const home = await mkdtemp(join(work, "home-"))
+      expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
+      const old = Bun.spawn(["sleep", "30"])
+      await Bun.write(join(home, ".ren/executor.pid"), String(old.pid))
+      const files = { "packages/cell/src/bun.ts": "export {}" }
+      const next = await bundle("executor", "e3", { "packages/executor/src/main.ts": "export {}" })
+      expect(await prepare(home, [dependencies, next, breaks(await bundle("brain", "b2", files))])).toBe(false)
+      expect([await versionIn(home, "brain"), await versionIn(home, "executor")]).toEqual([brain.tree, executor.tree])
+      expect(old.exitCode).toBeNull()
+      expect(await readdir(join(home, ".ren/code/downloads"))).toEqual([])
+      old.kill()
+    },
+  )
+
+  test("an archive that is cut once is downloaded again", async () => {
     const home = await mkdtemp(join(work, "home-"))
-    expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
-    const wrong = {
-      ...(await bundle("brain", "b2", { "packages/cell/src/bun.ts": "export {}" })),
-      sha256: "0".repeat(64),
-    }
-    expect(await prepare(home, [dependencies, wrong, executor])).toBe(false)
-    expect(await versionIn(home, "brain")).toBe(brain.tree)
+    const cut = await bundle("brain", "b4", { "packages/cell/src/bun.ts": "export const cut = 4" })
+    cuts.set(new URL(cut.url).pathname, 1)
+    expect(await prepare(home, [dependencies, cut, executor])).toBe(true)
+    expect(await versionIn(home, "brain")).toBe(cut.tree)
+  })
+
+  test("a machine whose copy of the npm packages is old downloads the new ones, and one with a current copy does not", async () => {
+    const homes = [await mkdtemp(join(work, "home-")), await mkdtemp(join(work, "home-"))] as const
+    const copies = [versionOf("d0"), dependencies.version] as const
+    await Promise.all(
+      homes.map(async (home, index) => {
+        const copy = join(home, ".ren/code/dependencies", copies[index] ?? "")
+        await mkdir(copy, { recursive: true })
+        await Bun.write(join(copy, ".ready"), "")
+      }),
+    )
+    const path = new URL(dependencies.url).pathname
+    requests.length = 0
+    expect(await prepare(homes[1], [dependencies, brain, executor])).toBe(true)
+    expect(requests).not.toContain(path)
+    expect(await prepare(homes[0], [dependencies, brain, executor])).toBe(true)
+    expect(requests).toContain(path)
+    expect(await readdir(join(homes[0], ".ren/code/dependencies"))).toEqual([dependencies.version])
+  })
+
+  test("a new claude is the only download of its update, and leaves the running executor alone", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const claude = await bundle("claude", "c1", { claude: "one" })
+    const first = await starter("aa")
+    expect(await prepare(home, [first, dependencies, claude, brain, executor])).toBe(true)
+    const old = Bun.spawn(["sleep", "30"])
+    await Bun.write(join(home, ".ren/executor.pid"), String(old.pid))
+    const next = await bundle("claude", "c2", { claude: "two" })
+    requests.length = 0
+    expect(await prepare(home, [first, dependencies, next, brain, executor])).toBe(true)
+    expect(requests).toEqual([new URL(next.url).pathname])
+    expect(await versionIn(home, "claude")).toBe(next.version)
+    expect(old.exitCode).toBeNull()
+    old.kill()
+  })
+
+  test("claude for a different SDK is rejected even when its checksum is right", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const mismatch = await bundle("claude", "c3", { claude: "wrong", "package.json": '{"version":"2"}' })
+    await expect(
+      MachineStart.prepare(home, [await starter("ab"), dependencies, mismatch, brain, executor]),
+    ).rejects.toThrow(/SDK/)
+    expect(await Bun.file(join(home, ".ren/code/claude", mismatch.tree, ".ready")).exists()).toBe(false)
   })
 })
 
 describe("start.js", () => {
   test("the executor and the agent's commands do not get the bundle links", async () => {
     const home = await mkdtemp(join(work, "home-"))
-    const machine = await started(
+    await started(
       home,
       { REN_HAND: "1", REN_URL: "http://ren.test" },
-      `#!/bin/sh\nenv >"$HOME/.ren/executor.env"\nexec sleep 30\n`,
+      `#!/bin/sh\nenv | curl -s --data-binary @- "$REPORTS/executor"\nexec sleep 30\n`,
     )
-    const seen = await whenWritten(home, async () => (await readIn(home, "executor.env")) || undefined)
-    process.kill(-machine.pid, "SIGKILL")
+    const seen = (await reported(home, "executor", 1)).join()
     expect(seen).toContain("REN_URL=http://ren.test")
     expect(seen).not.toContain("REN_BUNDLES")
   })
 
   test("the executor's pid file names the executor process, so a new executor bundle stops it", async () => {
     const home = await mkdtemp(join(work, "home-"))
-    const machine = await started(home, { REN_HAND: "1" }, `#!/bin/sh\necho $$ >"$HOME/.ren/fake.pid"\nexec sleep 30\n`)
-    const found = await whenWritten(home, async () => {
-      const pids = [await readIn(home, "executor.pid"), await readIn(home, "fake.pid")] as const
-      return pids[0] && pids[1] ? pids : undefined
-    })
-    process.kill(-machine.pid, "SIGKILL")
-    expect(found[0]).toBe(found[1])
+    await started(
+      home,
+      { REN_HAND: "1" },
+      `#!/bin/sh\nwhile [ ! -s "$HOME/.ren/executor.pid" ]; do sleep 0.05; done\ncurl -s --data "$$ $(cat "$HOME/.ren/executor.pid")" "$REPORTS/executor"\nexec sleep 30\n`,
+    )
+    const pids = (await reported(home, "executor", 1)).join().split(" ")
+    expect(pids).toHaveLength(2)
+    expect(pids[0]).toBe(pids[1])
   })
 
   test("a brain made for remote hands starts no executor of its own", async () => {
     const home = await mkdtemp(join(work, "home-"))
-    const machine = await started(
+    await started(
       home,
       { REN_HAND_PLACEMENT: "remote" },
-      `#!/bin/sh\necho "$1" >>"$HOME/.ren/started"\nexec sleep 30\n`,
+      `#!/bin/sh\ncurl -s --data "$1" "$REPORTS/start"\nexec sleep 30\n`,
     )
-    const seen = await whenWritten(home, async () => {
-      const lines = await readIn(home, "started")
-      return lines.includes("cell/src/bun.ts") ? lines : undefined
+    const seen = (await reported(home, "start", 1)).join()
+    expect(seen).toEndWith("cell/src/bun.ts")
+  })
+})
+
+const starter = async (name: string) => {
+  const built = await Bun.build({ entrypoints: [start], target: "bun" })
+  const output = built.outputs.at(0)
+  if (!output) throw new Error("start.ts did not build")
+  const report = `if (!process.argv[2]) await fetch(process.env.REPORTS + "/starter", { method: "POST", body: "${name}" })`
+  return bundle("starter", name, {
+    "start.js": `${report}\n${await output.text()}`,
+    "iron-proxy": `#!/bin/sh\necho ${name}\n`,
+  })
+}
+
+const reporting = (name: string, variable: string) =>
+  `await fetch(process.env.REPORTS + "/${name}", { method: "POST", body: process.pid + " " + process.env.${variable} }); setInterval(() => {}, 1000)`
+
+const booted = async (home: string, bundles: ReadonlyArray<Bundle.Download>, role: "brain" | "hand" = "brain") => {
+  const quoted = `'${encoded(bundles)}'`
+  await Bun.write(
+    join(home, ".ren/brain.env"),
+    `REN_BUNDLES=${quoted}\nREPORTS=${server.url.origin}/reports/${basename(home)}\n${role === "hand" ? "REN_HAND=1\n" : ""}`,
+  )
+  const machine = Bun.spawn(["perl", "-e", "setpgrp; exec @ARGV", "sh", join(import.meta.dir, "../machine/start.sh")], {
+    env: { HOME: home, PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
+    stdout: "ignore",
+    stderr: "pipe",
+  })
+  running.push(machine)
+  return machine
+}
+
+const startsOf = async (home: string, name: string, times: number) =>
+  (await reported(home, name, times)).map((line) => ({
+    pid: Number(line.split(" ")[0]),
+    value: line.split(" ")[1] ?? "",
+  }))
+
+describe("start.sh", () => {
+  test("a hand returns to the verified image starter and forwarder after two releases", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const seed = await starter("c8")
+    const folder = join(home, ".ren/code/starter", seed.version)
+    await mkdir(folder, { recursive: true })
+    await Bun.$`tar -xzf ${join(work, "starter-c8.tar.gz")} -C ${folder}`.quiet()
+    await Bun.write(join(folder, ".ready"), "")
+    const files = { "packages/executor/src/main.ts": reporting("executor", "REN_EXECUTOR_VERSION") }
+    const old = await bundle("executor", "ec", files)
+    const next = await bundle("executor", "ed", files)
+    const first = await starter("a5")
+    const second = await starter("a6")
+    await booted(home, [first, dependencies, old], "hand")
+    const before = await startsOf(home, "executor", 1)
+    await Bun.write(join(home, "workspace/unsaved"), "work")
+    const change = async (parts: ReadonlyArray<Bundle.Download>) =>
+      Bun.write(
+        join(home, ".ren/brain.env"),
+        `REN_HAND=1\nREPORTS=${server.url.origin}/reports/${basename(home)}\nREN_BUNDLES='${encoded(parts)}'\n`,
+      )
+    await change([second, dependencies, next])
+    const after = await startsOf(home, "executor", 2)
+    expect(before.at(0)?.pid).not.toBe(after.at(1)?.pid)
+    expect(after.at(1)?.value).toBe(`${next.tree}-${second.version}`)
+    expect(await Bun.file(join(folder, "iron-proxy")).exists()).toBe(true)
+    await change([dependencies, next])
+    expect((await startsOf(home, "executor", 3)).at(2)?.value).toBe(next.tree)
+    expect(await reported(home, "starter", 3)).toEqual(["a5", "a6", "c8"])
+    expect(await Bun.file(join(folder, "iron-proxy")).text()).toContain("c8")
+    expect(await Bun.file(join(home, "workspace/unsaved")).text()).toBe("work")
+  }, 10000)
+  test("a corrupt fallback forwarder cannot be activated at rollback", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const seed = await starter("ff")
+    const folder = join(home, ".ren/code/starter", seed.version)
+    await mkdir(folder, { recursive: true })
+    await Bun.$`tar -xzf ${join(work, "starter-ff.tar.gz")} -C ${folder}`.quiet()
+    await Bun.write(join(folder, ".ready"), "")
+    const current = await starter("a7")
+    const program = await bundle("executor", "ef", {
+      "packages/executor/src/main.ts": reporting("executor", "REN_EXECUTOR_VERSION"),
     })
-    process.kill(-machine.pid, "SIGKILL")
-    expect(seen.includes("executor/src/main.ts")).toBe(false)
+    await booted(home, [current, dependencies, program], "hand")
+    await startsOf(home, "executor", 1)
+    await Bun.write(join(folder, "iron-proxy"), "changed")
+    await expect(MachineStart.prepare(home, [dependencies, program])).rejects.toThrow(/fallback/iu)
+    expect(await versionIn(home, "starter")).toBe(current.version)
+  })
+
+  test("a boot with multiple ready starters and no recorded selection fails closed", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    for (const name of ["d7", "d8"]) {
+      const folder = join(home, ".ren/code/starter", versionOf(name))
+      // oxlint-disable-next-line no-await-in-loop -- the two possible starters
+      await Promise.all([
+        Bun.write(join(folder, ".ready"), ""),
+        Bun.write(join(folder, "start.js"), "process.exit(42)"),
+        Bun.write(join(folder, "iron-proxy"), "stub").then(() => chmod(join(folder, "iron-proxy"), 0o755)),
+      ])
+    }
+    const child = await booted(home, [dependencies, brain, executor])
+    expect(await child.exited).toBe(1)
+    expect(await new Response(child.stderr).text()).toContain("fallback")
+  })
+  test("an interrupted boot discards staging and never executes an unmarked starter", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const first = await starter("af")
+    const folder = join(home, ".ren/code/starter")
+    await Bun.write(join(folder, first.version, "start.js"), "process.exit(77)")
+    await Bun.write(join(folder, ".boot.abcdefgh.tar.gz"), "cut")
+    const report = await bundle("brain", "bf", { "packages/cell/src/bun.ts": reporting("brain", "REN_START_SCRIPT") })
+    const child = await booted(home, [
+      first,
+      dependencies,
+      await bundle("claude", "cf", { claude: "one" }),
+      report,
+      executor,
+    ])
+    const ran = await Promise.race([reported(home, "starter", 1), child.exited])
+    expect(ran).toEqual(["af"])
+    await startsOf(home, "brain", 1)
+    expect(await readdir(folder)).toEqual([first.version])
+  })
+
+  test("a starter with a missing part is rejected before the first request", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const first = await starter("a9")
+    requests.length = 0
+    const child = await booted(home, [first, dependencies, brain, executor])
+    expect(await child.exited).not.toBe(0)
+    expect(requests).toEqual([])
+  })
+  test("only one shell can boot a machine, and no second copy of the download links is saved", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const parts = [
+      await starter("ae"),
+      dependencies,
+      await bundle("claude", "ce", { claude: "one" }),
+      await bundle("brain", "be", { "packages/cell/src/bun.ts": reporting("brain", "REN_START_SCRIPT") }),
+      executor,
+    ]
+    await booted(home, parts)
+    await startsOf(home, "brain", 1)
+    expect(await Bun.file(join(home, ".ren/started.bundles")).exists()).toBe(false)
+    const second = await booted(home, parts)
+    expect(await second.exited).not.toBe(0)
+    expect(await new Response(second.stderr).text()).toContain("already running")
+  })
+  test("runs the starter that Ren names; an update to a newer starter runs that one, with a new brain and executor, and never the links of the start again", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const parts = [
+      dependencies,
+      await bundle("claude", "c1", { claude: "one" }),
+      await bundle("brain", "b6", { "packages/cell/src/bun.ts": reporting("brain", "REN_START_SCRIPT") }),
+      await bundle("executor", "e6", {
+        "packages/executor/src/main.ts": reporting("executor", "REN_EXECUTOR_VERSION"),
+      }),
+    ]
+    const first = await starter("a1")
+    const next = await starter("a2")
+    await booted(home, [first, ...parts])
+    const brains = await startsOf(home, "brain", 1)
+    const executors = await startsOf(home, "executor", 1)
+    const script = (version: string) => join(home, ".ren/code/starter", version, "start.js")
+    expect(brains.map((each) => each.value)).toEqual([script(first.version)])
+    const updated = Bun.spawn([process.execPath, brains[0]?.value ?? "", "prepare", encoded([next, ...parts])], {
+      env: { HOME: home, PATH: process.env.PATH },
+    })
+    expect(await updated.exited).toBe(0)
+    requests.length = 0
+    process.kill(brains[0]?.pid ?? 0, "SIGTERM")
+    expect((await startsOf(home, "brain", 2)).map((each) => each.value)).toEqual([
+      script(first.version),
+      script(next.version),
+    ])
+    const restarted = await startsOf(home, "executor", 2)
+    expect(restarted.map((each) => each.value)).toEqual(
+      [first, next].map((part) => `${versionOf("e6")}-${dependencies.version}-${part.version}`),
+    )
+    expect(await reported(home, "starter", 2)).toEqual(["a1", "a2"])
+    expect(Processes.running(executors[0]?.pid ?? 0)).toBe(false)
+    expect(requests).toEqual([])
+  }, 20_000)
+
+  test("never runs a starter that does not match its checksum", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const wrong = { ...(await starter("a3")), sha256: "0".repeat(64) }
+    const machine = await booted(home, [
+      wrong,
+      dependencies,
+      await bundle("claude", "cd", { claude: "one" }),
+      brain,
+      executor,
+    ])
+    const reader = machine.stderr.getReader()
+    const decoder = new TextDecoder()
+    const said = async (text: string): Promise<string> => {
+      if (text.includes("is not ready")) return text
+      const chunk = await reader.read()
+      return chunk.done ? text : said(text + decoder.decode(chunk.value))
+    }
+    expect(await said("")).toContain(`The starter ${wrong.version} is not ready`)
+    expect(await machine.exited).not.toBe(0)
+    expect((await Bun.file(join(home, ".ren/boot.error")).text()).trim()).toBe("starter")
+    expect((await readdir(join(home, ".ren/code/starter"))).filter((name) => !name.includes(".part"))).toEqual([])
+  })
+
+  test("runs the image's copy of the starter for bundles from before starters were a download", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const copy = await starter("a4")
+    const folder = join(home, ".ren/code/starter", copy.version)
+    await mkdir(folder, { recursive: true })
+    await Bun.$`tar -xzf ${join(work, "starter-a4.tar.gz")} -C ${folder}`.quiet()
+    await Bun.write(join(folder, ".ready"), "")
+    const old = await bundle("brain", "b7", { "packages/cell/src/bun.ts": reporting("brain", "REN_START_SCRIPT") })
+    await booted(home, [dependencies, old, executor])
+    expect((await startsOf(home, "brain", 1)).map((each) => each.value)).toEqual([join(folder, "start.js")])
   })
 })

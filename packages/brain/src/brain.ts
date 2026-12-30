@@ -49,6 +49,7 @@ export class Info extends Context.Service<
     readonly brainId: Brain.ID
     readonly generation: number
     readonly version: string
+    readonly runningVersion?: Effect.Effect<string>
     readonly vars: Env.Vars
   }
 >()("@ren/brain/Brain/Info") {}
@@ -107,7 +108,7 @@ export const state = Effect.gen(function* () {
   return {
     brain: info.brainId,
     generation: info.generation,
-    version: info.version,
+    version: info.runningVersion ? yield* info.runningVersion : info.version,
     isOpen: opened.isOpen,
     holders: opened.holders,
     waitingSince: Option.getOrNull(yield* Ref.get(activity.waitingSince)),

@@ -3,11 +3,12 @@ export * as MachineStart from "./start.js"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Forwarder } from "@ren/hand-api/forwarder"
 import { Bundle } from "@ren/schema/bundle"
-import { Schema } from "effect"
-import { closeSync, openSync } from "node:fs"
-import { mkdir, rename, rm } from "node:fs/promises"
+import { Option, Schema } from "effect"
+import { Database, SQLiteError } from "bun:sqlite"
+import { closeSync, openSync, watchFile } from "node:fs"
+import { lstat, mkdir, mkdtemp, readdir, readlink, realpath, rename, rm, symlink } from "node:fs/promises"
 import { userInfo } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { Entrypoints } from "./entrypoints.js"
 
 // oxlint-disable-next-line ren/no-comments -- What a machine runs: a brain with its tools' executor, a brain whose tools run on remote hands (no executor), or a remote hand (the executor only, open to the brains).
@@ -17,8 +18,6 @@ const modeOf = (env: Readonly<Record<string, string | undefined>>): Mode => {
   if (env.REN_HAND) return "hand"
   return env.REN_HAND_PLACEMENT === "remote" ? "brain-remote" : "brain"
 }
-
-const isRunning = (pid: number) => Bun.spawnSync(["kill", "-0", String(pid)]).exitCode === 0
 
 const exists = (path: string) => Bun.file(path).exists()
 
@@ -35,34 +34,23 @@ const writeAtomic = async (path: string, content: string) => {
   await rename(`${path}.next`, path)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Takes the lock, or waits a second and tries again. A lock whose process is gone is free.
-const acquire = async (lock: string, options: { readonly hasSaid: boolean }): Promise<void> => {
-  if (
-    await mkdir(lock).then(
-      () => true,
-      () => false,
-    )
-  )
-    return Bun.write(join(lock, "pid"), String(process.pid)).then(() => {})
-  const holder = Number(await readText(join(lock, "pid")))
-  if (holder > 0 && !isRunning(holder)) await rm(lock, { recursive: true, force: true })
-  else {
-    if (!options.hasSaid) process.stderr.write("Another prepare runs; this one waits\n")
-    await Bun.sleep(1000)
-  }
-  return acquire(lock, { hasSaid: true })
-}
-
-// oxlint-disable-next-line ren/no-comments -- One prepare at a time: an update can arrive while a slow download of the last one runs. mkdir is atomic.
 const withLock = async <A>(code: string, run: () => Promise<A>) => {
-  const lock = join(code, ".lock")
   await mkdir(code, { recursive: true })
-  await acquire(lock, { hasSaid: false })
-  try {
-    return await run()
-  } finally {
-    await rm(lock, { recursive: true, force: true })
+  using lock = new Database(join(code, "prepare.sqlite"))
+  lock.run("PRAGMA busy_timeout = 0")
+  const deadline = performance.now() + 60_000
+  while (!lock.inTransaction) {
+    try {
+      lock.run("BEGIN IMMEDIATE")
+    } catch (error) {
+      if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY") throw error
+      if (performance.now() >= deadline) throw new Error("Another prepare still holds the lock after 60 seconds")
+      process.stderr.write("Another prepare runs; this one waits\n")
+      // oxlint-disable-next-line no-await-in-loop -- let the current writer run, including one in this process
+      await Bun.sleep(250)
+    }
   }
+  return await run()
 }
 
 const sha256Of = async (path: string) => {
@@ -72,96 +60,245 @@ const sha256Of = async (path: string) => {
   return hasher.digest("hex")
 }
 
-const download = async (bundle: Bundle.Download, archive: string) => {
-  const response = await fetch(bundle.url)
-  if (!response.ok) throw new Error(`The bundle ${bundle.kind} ${bundle.version} answered ${response.status}`)
-  await mkdir(dirname(archive), { recursive: true })
-  await Bun.write(`${archive}.part`, response)
-  if ((await sha256Of(`${archive}.part`)) !== bundle.sha256) {
-    await rm(`${archive}.part`, { force: true })
-    throw new Error(`The bundle ${bundle.kind} ${bundle.version} does not match its sha256`)
-  }
-  await rename(`${archive}.part`, archive)
-}
+const downloadWithin = 180_000
 
-// oxlint-disable-next-line ren/no-comments -- A source bundle unpacks onto a hard-linked copy of the dependencies, so most deploys download only the sources. The tree appears whole or not at all.
-const unpack = async (archive: string, target: string, dependencies: string | undefined) => {
-  const part = `${target}.part`
-  await rm(part, { recursive: true, force: true })
-  await mkdir(dirname(target), { recursive: true })
-  if (dependencies) {
-    const linked = await Bun.$`cp -al ${dependencies} ${part}`.nothrow().quiet()
-    if (linked.exitCode !== 0) await Bun.$`cp -R ${dependencies} ${part}`.quiet()
-    await rm(join(part, ".ready"), { force: true })
-  } else await mkdir(part, { recursive: true })
-  await Bun.$`tar -xzf ${archive} -C ${part}`.quiet()
-  await rm(target, { recursive: true, force: true })
-  await rename(part, target)
-  await Bun.write(join(target, ".ready"), "")
-  await rm(archive, { force: true })
-}
+const downloadTries = 3
 
-const versionsIn = (home: string) =>
-  Promise.all(["brain", "executor"].map((kind) => readText(join(home, ".ren", `${kind}.version`))))
-
-// oxlint-disable-next-line ren/no-comments -- Keeps the code that the brain and the executor run now, and the code they ran before this prepare: the old brain still runs for a moment after an update.
-const removeUnused = async (code: string, kept: ReadonlySet<string>) => {
-  const trees = await Array.fromAsync(
-    new Bun.Glob("{brain,executor,dependencies}/*").scan({ cwd: code, onlyFiles: false }),
-  )
-  const isKept = (tree: string) => {
-    const name = tree.slice(tree.indexOf("/") + 1)
-    if (name.endsWith(".part")) return true
-    return tree.startsWith("dependencies/") ? [...kept].some((each) => each.endsWith(`-${name}`)) : kept.has(name)
-  }
-  await Promise.all(
-    trees.filter((tree) => !isKept(tree)).map((tree) => rm(join(code, tree), { recursive: true, force: true })),
-  )
-}
-
-// oxlint-disable-next-line ren/no-comments -- Unpacks one bundle unless it is there already. A source bundle becomes current; a new executor stops the running one, which its supervisor starts again on the new tree. The brain stops itself (CodeUpdate).
-const install = async (home: string, bundle: Bundle.Download, dependencies: Bundle.Download | undefined) => {
-  const code = join(home, ".ren", "code")
-  const target = join(code, bundle.kind, bundle.tree)
-  if (!(await exists(join(target, ".ready")))) {
-    const archive = join(code, "downloads", `${bundle.kind}-${bundle.version}.tar.gz`)
-    await download(bundle, archive)
-    const base =
-      bundle.kind === "dependencies" || !dependencies ? undefined : join(code, "dependencies", dependencies.tree)
-    await unpack(archive, target, base)
-  }
-  if (bundle.kind === "dependencies") return
-  const file = join(home, ".ren", `${bundle.kind}.version`)
-  const previous = await readText(file)
-  await writeAtomic(file, bundle.tree)
-  const executor = Number(await readText(join(home, ".ren", "executor.pid")))
-  if (bundle.kind === "executor" && previous && previous !== bundle.tree && executor > 0)
-    Bun.spawnSync(["kill", "-TERM", String(executor)])
-}
-
-export const prepare = (home: string, bundles: ReadonlyArray<Bundle.Download>) =>
-  withLock(join(home, ".ren", "code"), async () => {
-    const before = await versionsIn(home)
-    const ordered = bundles.toSorted(
-      (left, right) => Number(right.kind === "dependencies") - Number(left.kind === "dependencies"),
-    )
-    const dependencies = ordered.find((bundle) => bundle.kind === "dependencies")
-    // oxlint-disable-next-line no-await-in-loop -- the dependencies unpack before the sources that copy them
-    for (const bundle of ordered) await install(home, bundle, dependencies)
-    await removeUnused(join(home, ".ren", "code"), new Set([...before, ...(await versionsIn(home))].filter(Boolean)))
-  })
-
-const prepareUntilReady = async (home: string, bundles: ReadonlyArray<Bundle.Download>): Promise<void> => {
-  const isReady = await prepare(home, bundles).then(
-    () => true,
-    (error: unknown) => {
-      process.stderr.write(`The bundles are not ready; the next try is in 5 s: ${String(error)}\n`)
-      return false
+const downloadOnce = async (bundle: Bundle.Download, part: string) => {
+  const response = await fetch(bundle.url, { signal: AbortSignal.timeout(downloadWithin), redirect: "error" }).catch(
+    () => {
+      throw new Error(`Could not download ${bundle.kind} ${bundle.version} within ${downloadWithin / 1000} seconds`)
     },
   )
-  if (isReady) return
-  await Bun.sleep(5000)
-  return prepareUntilReady(home, bundles)
+  if (!response.ok) throw new Error(`The bundle ${bundle.kind} ${bundle.version} answered ${response.status}`)
+  await Bun.write(part, response)
+  if ((await sha256Of(part)) !== bundle.sha256)
+    throw new Error(`The bundle ${bundle.kind} ${bundle.version} does not match its sha256`)
+}
+
+const download = async (bundle: Bundle.Download, archive: string, tried = 1): Promise<void> => {
+  const part = `${archive}.part`
+  await mkdir(dirname(archive), { recursive: true })
+  const failure = await downloadOnce(bundle, part).then(
+    () => undefined,
+    (error: unknown) => ({ error }),
+  )
+  if (!failure) return rename(part, archive)
+  await rm(part, { force: true })
+  if (tried >= downloadTries) throw failure.error
+  await Bun.sleep(tried * 500)
+  return download(bundle, archive, tried + 1)
+}
+
+const versionFile = (home: string, kind: Bundle.Kind) => join(home, ".ren", `${kind}.version`)
+
+const versionsIn = async (home: string): Promise<Bundle.Versions> => {
+  const ren = join(home, ".ren")
+  const folder = await realpath(join(ren, "current")).catch(() => ren)
+  return Object.fromEntries(
+    (
+      await Promise.all(
+        Bundle.kinds.map(async (kind) => [kind, await readText(join(folder, `${kind}.version`))] as const),
+      )
+    ).filter((entry) => entry[1] !== ""),
+  )
+}
+
+const inCode = (versions: Bundle.Versions, kind: string) => join(kind, versions[kind] ?? "")
+
+const restarting = (process: "brain" | "executor") =>
+  Bundle.kinds.filter((kind) => Bundle.restarts[kind].includes(process))
+
+const Running = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, tree: Schema.String, starter: Schema.String }))
+const Previous = Schema.fromJsonString(Bundle.Versions)
+
+const removeUnused = async (code: string, kinds: ReadonlyArray<Bundle.Kind>, kept: ReadonlyArray<Bundle.Versions>) => {
+  const trees = await Array.fromAsync(new Bun.Glob(`{${kinds.join(",")}}/*`).scan({ cwd: code, onlyFiles: false }))
+  await Promise.all(
+    trees
+      .filter((tree) => !tree.endsWith(".part") && !kept.some((versions) => tree === inCode(versions, dirname(tree))))
+      .map((tree) => rm(join(code, tree), { recursive: true, force: true })),
+  )
+}
+
+const programs = {
+  brain: [Entrypoints.brain],
+  executor: [Entrypoints.executor],
+  starter: ["start.js", "iron-proxy"],
+  claude: ["claude"],
+  dependencies: [],
+}
+const Package = Schema.Struct({ version: Schema.NonEmptyString })
+const packageVersion = async (path: string) =>
+  Schema.decodeUnknownSync(Package)(await Bun.file(join(path, "package.json")).json()).version
+
+const checkTree = async (folder: string, kind: Bundle.Kind, dependencies: string) => {
+  const root = await realpath(folder)
+  if (!(await lstat(folder)).isDirectory()) throw new Error(`Invalid ${kind} folder`)
+  await Promise.all(
+    programs[kind].map(async (name) => {
+      const file = join(folder, name)
+      const stat = await lstat(file)
+      if (
+        !stat.isFile() ||
+        !stat.size ||
+        (await realpath(file)) !== join(root, name) ||
+        ((name === "iron-proxy" || name === "claude") && !(stat.mode & 0o111))
+      )
+        throw new Error(`Invalid ${kind} program: ${name}`)
+    }),
+  )
+  if (
+    kind === "claude" &&
+    (await packageVersion(folder)) !==
+      (await packageVersion(join(dependencies, "packages/brain/node_modules/@anthropic-ai/claude-agent-sdk")))
+  )
+    throw new Error("The claude program does not match the installed SDK version")
+}
+
+const unpackMissing = async (code: string, bundle: Bundle.Download, dependencies: string) => {
+  const target = join(code, bundle.kind, bundle.tree)
+  await mkdir(dirname(target), { recursive: true })
+  if ((await realpath(dirname(target))) !== join(await realpath(code), bundle.kind))
+    throw new Error(`Invalid ${bundle.kind} directory`)
+  if (await exists(join(target, ".ready"))) return checkTree(target, bundle.kind, dependencies)
+  const archive = join(code, "downloads", `${bundle.kind}-${bundle.version}.tar.gz`)
+  const part = `${target}.part`
+  try {
+    await download(bundle, archive)
+    if (bundle.kind === "brain" || bundle.kind === "executor") {
+      const copied = await Bun.$`cp ${process.platform === "linux" ? "-al" : "-R"} ${dependencies} ${part}`
+        .nothrow()
+        .quiet()
+      if (copied.exitCode !== 0) throw new Error(`Copying dependencies failed: ${copied.stderr.toString().slice(-350)}`)
+      await rm(join(part, ".ready"), { force: true })
+    } else await mkdir(part)
+    const unpacked = await Bun.$`tar -xzf ${archive} -C ${part}`.nothrow().quiet()
+    if (unpacked.exitCode !== 0)
+      throw new Error(`tar: unpacking ${bundle.kind} failed: ${unpacked.stderr.toString().slice(-350)}`)
+    const links = (await Bun.$`find ${part} -type l -print0`.text()).split("\0").filter(Boolean)
+    await Promise.all(
+      links.map(async (file) => {
+        const link = await readlink(file)
+        if (isAbsolute(link) || !resolve(dirname(file), link).startsWith(`${part}/`))
+          throw new Error(`Link outside the ${bundle.kind} archive`)
+      }),
+    )
+    await checkTree(part, bundle.kind, dependencies)
+    await rm(join(part, ".ready"), { force: true })
+    await Bun.write(join(part, ".ready"), "")
+    await rm(target, { recursive: true, force: true })
+    await rename(part, target)
+  } finally {
+    await Promise.all([part, archive, `${archive}.part`].map((path) => rm(path, { force: true, recursive: true })))
+  }
+}
+
+const legacyHand = ["dependencies", "executor"] as const
+
+const fallbackOf = async (home: string) => {
+  const path = join(home, ".ren/starter.fallback")
+  const record = await readText(path)
+  const version = record.split("\n").at(0) ?? ""
+  if (record && !Schema.is(Bundle.Version)(version)) throw new Error("Invalid fallback starter version")
+  return { version, record, path }
+}
+
+export const prepare = async (home: string, bundles: ReadonlyArray<Bundle.Download>) => {
+  if (!bundles.length) return
+  if (
+    ![Bundle.kinds, Bundle.legacy, Bundle.needs.hand, legacyHand].some((expected) => Bundle.complete(bundles, expected))
+  )
+    throw new Error("Incomplete or duplicate machine downloads")
+  for (const part of bundles) {
+    const url = URL.parse(part.url)
+    if (
+      !Schema.is(Bundle.Version)(part.version) ||
+      !url ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      !(["https:", "http:"].includes(url.protocol) || part.url === `file:///tmp/bundles/${Bundle.keyOf(part)}`) ||
+      part.tree !== Bundle.treeOf(bundles, part.kind)
+    )
+      throw new Error(`Invalid ${part.kind} download`)
+  }
+  const code = join(home, ".ren", "code")
+  return withLock(code, async () => {
+    const abandoned = await Array.fromAsync(
+      new Bun.Glob(`{${Bundle.kinds.join(",")}}/*.part`).scan({ cwd: code, onlyFiles: false }),
+    )
+    await Promise.all([...abandoned, "downloads"].map((path) => rm(join(code, path), { force: true, recursive: true })))
+    await mkdir(join(code, "downloads"))
+    const before = await versionsIn(home)
+    const dependencies = join(code, "dependencies", Bundle.treeOf(bundles, "dependencies"))
+    for (const bundle of bundles.toSorted(
+      (a, b) => Number(b.kind === "dependencies") - Number(a.kind === "dependencies"),
+    ))
+      // oxlint-disable-next-line no-await-in-loop -- one archive on the disk at a time
+      await unpackMissing(code, bundle, dependencies)
+    const ren = join(home, ".ren")
+    const current = join(ren, "current")
+    const generations = join(ren, "generations")
+    await mkdir(generations, { recursive: true })
+    const after: Bundle.Versions = Object.fromEntries(bundles.map((bundle) => [bundle.kind, bundle.tree]))
+    const fallback = await fallbackOf(home).then(async (pin) => {
+      if (pin.version && after.starter) return pin.version
+      if (!pin.version && before.starter) throw new Error("No verified fallback starter for rollback")
+      const selected = pin.version || after.starter
+      if (!selected) return ""
+      const folder = join(code, "starter", selected)
+      await checkTree(folder, "starter", dependencies)
+      const hashes = await Bun.$`sha256sum start.js iron-proxy`.cwd(folder).text()
+      const checked = `${selected}\n${hashes.trim()}`
+      if (!(await exists(join(folder, ".ready"))) || (pin.record && pin.record !== checked))
+        throw new Error("The fallback starter or forwarder changed")
+      if (!pin.record) await writeAtomic(pin.path, checked)
+      return selected
+    })
+    const changed = Bundle.kinds.some((kind) => before[kind] !== after[kind])
+    const previous = changed
+      ? before
+      : Schema.decodeUnknownSync(Previous)((await readText(join(current, "previous"))) || "{}")
+    if (changed) {
+      const generation = await mkdtemp(join(generations, "release-"))
+      await Promise.all(
+        Object.entries(after).map((entry) => Bun.write(join(generation, `${entry[0]}.version`), entry[1])),
+      )
+      await Bun.write(join(generation, "previous"), Schema.encodeSync(Previous)(before))
+      for (const kind of Bundle.kinds) {
+        const path = versionFile(home, kind)
+        const link = `current/${kind}.version`
+        // oxlint-disable-next-line no-await-in-loop -- install the permanent readers before switching the pointer
+        if ((await readlink(path).catch(() => "")) === link) continue
+        // oxlint-disable-next-line no-await-in-loop -- an unexpected file must fail the entire switch
+        await symlink(link, path)
+      }
+      const pending = `${current}.next`
+      await rm(pending, { force: true })
+      await symlink(`generations/${basename(generation)}`, pending)
+      await rename(pending, current)
+    }
+    const executor = Number(await readText(join(ren, "executor.pid")))
+    const running = Schema.decodeUnknownOption(Running)(await readText(join(ren, "executor.running")))
+    const stale = Option.match(running, {
+      onNone: () => restarting("executor").some((kind) => before[kind] && before[kind] !== after[kind]),
+      onSome: (child) =>
+        child.pid === executor && (child.tree !== after.executor || child.starter !== (after.starter ?? "")),
+    })
+    if (Number.isSafeInteger(executor) && executor > 1 && stale) Bun.spawnSync(["kill", "-TERM", String(executor)])
+    const active = basename(await readlink(current))
+    await Promise.all(
+      (await readdir(generations))
+        .filter((name) => name !== active)
+        .map((name) => rm(join(generations, name), { force: true, recursive: true })),
+    )
+    await removeUnused(
+      code,
+      bundles.map((bundle) => bundle.kind),
+      [previous, after, { starter: fallback }],
+    )
+  })
 }
 
 const caVariables = [
@@ -173,6 +310,8 @@ const caVariables = [
   "AWS_CA_BUNDLE",
 ]
 
+const systemCA = "/usr/local/share/ca-certificates/ren-egress.crt"
+
 const attempt = async (description: string, command: Promise<{ readonly exitCode: number }>) => {
   if ((await command).exitCode !== 0) process.stderr.write(`${description} failed; the machine goes on without it\n`)
 }
@@ -183,12 +322,11 @@ const trustEgress = async (home: string): Promise<Readonly<Record<string, string
   if (!(await exists(ca))) return {}
   const bundle = join(home, ".ren", "ca-bundle.pem")
   await Bun.write(bundle, `${await Bun.file("/etc/ssl/certs/ca-certificates.crt").text()}${await Bun.file(ca).text()}`)
-  if ((await Bun.$`sudo -n true`.nothrow().quiet()).exitCode === 0) {
+  const isTrusted = (await Bun.$`cmp -s ${ca} ${systemCA}`.nothrow().quiet()).exitCode === 0
+  if (!isTrusted && (await Bun.$`sudo -n true`.nothrow().quiet()).exitCode === 0) {
     await attempt(
       "Adding the egress CA to the system store",
-      Bun.$`sudo cp ${ca} /usr/local/share/ca-certificates/ren-egress.crt && sudo update-ca-certificates`
-        .nothrow()
-        .quiet(),
+      Bun.$`sudo cp ${ca} ${systemCA} && sudo update-ca-certificates`.nothrow().quiet(),
     )
     if ((await Bun.$`sudo systemctl is-active --quiet docker`.nothrow().quiet()).exitCode === 0)
       await attempt("Restarting Docker for the egress CA", Bun.$`sudo systemctl restart docker`.nothrow().quiet())
@@ -219,7 +357,13 @@ const trustEgress = async (home: string): Promise<Readonly<Record<string, string
 }
 
 // oxlint-disable-next-line ren/no-comments -- Split mode: the forwarder takes all outbound TCP and sends credential requests to the egress. When it cannot start, the boot stops and Ren replaces the machine.
-const forwarder = { port: "15001", user: "ren-forward", keys: "/etc/ren-forward", folder: "/var/lib/ren-forward" }
+const forwarder = {
+  port: "15001",
+  user: "ren-forward",
+  keys: "/etc/ren-forward",
+  folder: "/var/lib/ren-forward",
+  program: "/opt/ren/iron-proxy",
+}
 
 // oxlint-disable-next-line ren/no-comments -- Loaded at once, so the redirect never runs without its exceptions. UDP 443 is refused, so clients fall back to TCP.
 const redirectRules = `
@@ -250,10 +394,12 @@ table inet ren_forward {
 }
 `
 
-const makeForwarderCA = (user: string) => `
+const setUpForwarder = (user: string) => `
+set -e
+install -m 0755 "${join(import.meta.dir, "iron-proxy")}" ${forwarder.program}
 if [ ! -s ${forwarder.keys}/ca.crt ]; then
   rm -rf ${forwarder.keys} && mkdir -p ${forwarder.keys}
-  /opt/ren/iron-proxy generate-ca --outdir ${forwarder.keys} --name "Ren sandbox forwarder" --alg rsa4096 >/dev/null
+  ${forwarder.program} generate-ca --outdir ${forwarder.keys} --name "Ren sandbox forwarder" --alg rsa4096 >/dev/null
   chown -R ${forwarder.user} ${forwarder.keys} && chmod 0700 ${forwarder.keys} && chmod 0644 ${forwarder.keys}/ca.crt
 fi
 mkdir -p ${forwarder.folder} && chown ${user}:${forwarder.user} ${forwarder.folder} && chmod 0770 ${forwarder.folder}
@@ -287,11 +433,16 @@ const seedDecryptList = async (renUrl: string | undefined) => {
   )
 }
 
-const startForwarder = async (home: string, egress: string, renUrl: string | undefined) => {
+const startForwarder = async (
+  home: string,
+  egress: string,
+  renUrl: string | undefined,
+  supervisor: ReturnType<typeof supervising>,
+) => {
   if ((await Bun.$`sudo -n true`.nothrow().quiet()).exitCode !== 0)
     throw new Error("Split mode needs sudo for the forwarder")
-  const ca = await Bun.$`sudo -n sh -c ${makeForwarderCA(userInfo().username)}`.nothrow().quiet()
-  if (ca.exitCode !== 0) throw new Error(`Making the forwarder's CA failed: ${ca.stderr.toString()}`)
+  const ca = await Bun.$`sudo -n sh -c ${setUpForwarder(userInfo().username)}`.nothrow().quiet()
+  if (ca.exitCode !== 0) throw new Error(`Setting up the forwarder failed: ${ca.stderr.toString()}`)
   await Bun.write(join(home, ".ren", "egress-ca.pem"), ca.stdout)
   await seedDecryptList(renUrl)
   const command = [
@@ -299,7 +450,7 @@ const startForwarder = async (home: string, egress: string, renUrl: string | und
     "-n",
     "-u",
     forwarder.user,
-    "/opt/ren/iron-proxy",
+    forwarder.program,
     "forward",
     "--port",
     forwarder.port,
@@ -314,10 +465,8 @@ const startForwarder = async (home: string, egress: string, renUrl: string | und
     "--ca-key",
     `${forwarder.keys}/ca.key`,
   ]
-  void supervise(
-    "forwarder",
-    async () => spawnLogged(command, { log: join(home, ".ren", "forwarder.log"), env: { PATH: process.env.PATH } }),
-    home,
+  void supervisor.run("forwarder", async () =>
+    spawnLogged(command, { log: join(home, ".ren", "forwarder.log"), env: { PATH: process.env.PATH } }),
   )
   if (!(await waitForPort(forwarder.port, 100))) throw new Error("The forwarder did not listen within 10 s")
   const rules = await Bun.$`sudo -n nft -f - < ${new Response(redirectRules)}`.nothrow().quiet()
@@ -365,20 +514,39 @@ const spawnLogged = (
   return child
 }
 
-// oxlint-disable-next-line ren/no-comments -- Runs the process once; the next delay is 1 s after a run of a minute or more, else double the last one, up to 30 s.
-const runOnce = async (name: string, start: () => Promise<Bun.Subprocess>, home: string, delay: number) => {
-  const startedAt = Date.now()
-  const code = await (await start()).exited
-  await Bun.write(join(home, ".ren", `${name}.exit`), String(code))
-  const next = Date.now() - startedAt >= 60_000 ? 1000 : Math.min(delay * 2, 30_000)
-  await Bun.sleep(next)
-  return next
-}
+const stopWithin = 10_000
 
-const supervise = async (name: string, start: () => Promise<Bun.Subprocess>, home: string) => {
-  let delay = 500
-  // oxlint-disable-next-line no-await-in-loop -- a supervisor runs its process again for the life of the machine
-  for (;;) delay = await runOnce(name, start, home, delay)
+const supervising = (home: string) => {
+  const running = new Map<string, Bun.Subprocess>()
+  const isReplaced = async () => {
+    if (!(await exists(join(home, ".ren/current/previous")))) return false
+    const current = (await readText(versionFile(home, "starter"))) || (await fallbackOf(home)).version
+    return current !== "" && current !== basename(import.meta.dir)
+  }
+  const runOnce = async (name: string, start: () => Promise<Bun.Subprocess>, delay: number) => {
+    const startedAt = Date.now()
+    const child = await start()
+    running.set(name, child)
+    await Bun.write(join(home, ".ren", `${name}.exit`), String(await child.exited))
+    const next = Date.now() - startedAt >= 60_000 ? 1000 : Math.min(delay * 2, 30_000)
+    if (!(await isReplaced())) await Bun.sleep(next)
+    return next
+  }
+  return {
+    run: async (name: string, start: () => Promise<Bun.Subprocess>) => {
+      let delay = 500
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      while (!(await isReplaced())) delay = await runOnce(name, start, delay)
+    },
+    stop: async (name: string) => {
+      const child = running.get(name)
+      if (!child) return
+      child.kill("SIGTERM")
+      const limit = setTimeout(() => child.kill("SIGKILL"), stopWithin)
+      await child.exited
+      clearTimeout(limit)
+    },
+  }
 }
 
 // oxlint-disable-next-line ren/no-comments -- A brain that does not answer /ren/state for a minute is stopped with SIGKILL, so its supervisor starts it again; brain.stuck tells Ren why it ended.
@@ -407,22 +575,48 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   const ren = join(home, ".ren")
   await mkdir(join(home, "workspace"), { recursive: true })
   await mkdir(ren, { recursive: true })
+  const mode = modeOf(env)
+  const needed = Bundle.needs[mode === "hand" ? "hand" : "brain"]
+  const bundles = decodeDownloads(env.REN_BUNDLES)
+  const supervisor = supervising(home)
   const forwarderFolder = env.REN_EGRESS_FORWARD
-    ? await startForwarder(home, env.REN_EGRESS_FORWARD, env.REN_URL)
+    ? await startForwarder(home, env.REN_EGRESS_FORWARD, env.REN_URL, supervisor)
     : undefined
   const trusted = await trustEgress(home)
-  await prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES))
+  await prepare(
+    home,
+    bundles.filter((bundle) => needed.includes(bundle.kind)),
+  )
+  if (mode === "hand") {
+    const path = join(ren, "brain.env")
+    const receive = async () => {
+      const line = /^REN_BUNDLES='(.*)'$/mu.exec(await readText(path))?.at(1)
+      if (!line) return
+      const parts = decodeDownloads(line.replaceAll(`'"'"'`, "'"))
+      if (!Bundle.complete(parts, Bundle.needs.hand) && !Bundle.complete(parts, legacyHand)) return
+      await prepare(home, parts)
+    }
+    const changed = () =>
+      void receive().catch(() => process.stderr.write("The executor update failed; Ren can retry it\n"))
+    watchFile(path, { interval: 500 }, changed)
+    if (!(await readText(versionFile(home, "starter")))) changed()
+  }
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
   const base = { ...Object.fromEntries(Object.entries(env).filter((entry) => entry[0] !== "REN_BUNDLES")), ...trusted }
-  const mode = modeOf(env)
   const tools = await toolsOf(home)
   const executor = async () => {
-    const tree = await readText(join(ren, "executor.version"))
+    const versions = await versionsIn(home)
+    const tree = versions.executor ?? ""
+    const starter = versions.starter ?? ""
+    const receipt = join(ren, "executor.ready")
+    await rm(receipt, { force: true })
     const own = {
       ...tools.env,
       PORT: env.EXECUTOR_PORT ?? "4100",
       EXECUTOR_HOST: mode === "hand" ? "0.0.0.0" : "127.0.0.1",
       EXECUTOR_WORKSPACE: join(home, "workspace"),
+      REN_EXECUTOR_VERSION: Bundle.executorVersion(tree, starter),
+      ...(mode === "brain" && { REN_EXECUTOR_RECEIPT: receipt }),
       ...(forwarderFolder && { REN_FORWARD_DIR: forwarderFolder }),
     }
     const child = spawnLogged([...tools.prefix, "bun", join(ren, "code", "executor", tree, Entrypoints.executor)], {
@@ -433,13 +627,17 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
         ...ExecutorVariables.hiding([...ExecutorVariables.hiddenIn(env), ...Object.keys(own)]),
       },
     })
-    await Bun.write(join(ren, "executor.pid"), String(child.pid))
+    await writeAtomic(join(ren, "executor.running"), Schema.encodeSync(Running)({ pid: child.pid, tree, starter }))
+    await writeAtomic(join(ren, "executor.pid"), String(child.pid))
     return child
   }
   const port = env.BRAIN_PORT ?? "4800"
   const brain = async () => {
-    const tree = await readText(join(ren, "brain.version"))
-    const child = spawnLogged(["bun", join(ren, "code", "brain", tree, Entrypoints.brain)], {
+    const versions = await versionsIn(home)
+    const running = Object.fromEntries(
+      restarting("brain").flatMap((kind) => (versions[kind] ? [[kind, versions[kind]]] : [])),
+    )
+    const child = spawnLogged(["bun", join(ren, "code", inCode(versions, "brain"), Entrypoints.brain)], {
       log: join(ren, "brain.log"),
       cwd: join(home, "workspace"),
       env: {
@@ -448,7 +646,10 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
         ...(tools.prefix.length > 0 && { REN_TOOLS_PREFIX: JSON.stringify(tools.prefix) }),
         REN_HOME: home,
         PORT: port,
-        REN_BRAIN_VERSION: tree,
+        REN_BRAIN_VERSION: versions.brain,
+        REN_BRAIN_PARTS: Schema.encodeSync(Schema.fromJsonString(Bundle.Versions))(running),
+        REN_START_SCRIPT: import.meta.path,
+        ...(versions.claude && { REN_CLAUDE: join(ren, "code", inCode(versions, "claude"), "claude") }),
         ...(forwarderFolder && { REN_FORWARD_DIR: forwarderFolder }),
       },
     })
@@ -456,15 +657,22 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     return child
   }
   await Promise.all([
-    ...(mode === "brain-remote" ? [] : [supervise("executor", executor, home)]),
-    ...(mode === "hand" ? [] : [supervise("brain", brain, home)]),
+    ...(mode === "brain-remote" ? [] : [supervisor.run("executor", executor)]),
+    ...(mode === "hand" ? [] : [supervisor.run("brain", brain).then(() => supervisor.stop("executor"))]),
   ])
+  await supervisor.stop("forwarder")
+}
+
+const decodeDownloads = (text: string | undefined) => {
+  const decoded = Schema.decodeUnknownOption(Bundle.Downloads)(text)
+  if (Option.isNone(decoded)) throw new Error("Invalid machine downloads")
+  return decoded.value
 }
 
 if (import.meta.main) {
   const home = process.env.HOME ?? "/home/user"
   if (process.argv[2] === "prepare") {
-    const isPrepared = await prepare(home, Schema.decodeUnknownSync(Bundle.Downloads)(process.argv[3])).then(
+    const isPrepared = await prepare(home, decodeDownloads(process.argv[3])).then(
       () => true,
       (error: unknown) => {
         process.stderr.write(`${String(error)}\n`)
@@ -474,4 +682,5 @@ if (import.meta.main) {
     process.exit(isPrepared ? 0 : 1)
   }
   await main(process.env)
+  process.exit(0)
 }

@@ -34,7 +34,6 @@ RUN version=v0.38.1 arch="$(dpkg --print-architecture)" \
   && rm -rf /var/lib/apt/lists/* \
   && chown -R user:user /home/user/.agent-browser
 
-# Ren's code is not in the image: start.js downloads it as bundles.
 RUN echo '[Slice]' >/etc/systemd/system/ren-tools.slice \
   && echo 'MemoryMax=75%' >>/etc/systemd/system/ren-tools.slice
 
@@ -42,9 +41,7 @@ RUN echo '[Slice]' >/etc/systemd/system/ren-tools.slice \
 RUN useradd --system --no-create-home --shell /usr/sbin/nologin ren-forward
 
 COPY start.sh /opt/ren/
-COPY start.js /opt/ren/
-COPY iron-proxy /opt/ren/
-RUN chmod 0755 /opt/ren/start.sh /opt/ren/iron-proxy \
+RUN chmod 0755 /opt/ren/start.sh \
   && git config --system url."https://github.com/".insteadOf "git@github.com:"
 
 # Every client trusts the system store, which start.js extends with the egress CA.

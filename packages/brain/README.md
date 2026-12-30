@@ -4,14 +4,14 @@ The brain: it runs a chat's agent. It serves the Brain API to Ren and the Chat A
 
 ## Folders
 
-| Folder                  | Contents                                                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `src/process/`          | Starts a brain as a normal program: `main.ts`, with its SQLite storage, jobs, machine health and telemetry        |
-| `src/durable-object/`   | Starts a brain on Cloudflare: the worker, the class `BrainObject`, and what OpenCode needs there                  |
-| `src/harness/opencode/` | The code for OpenCode, behind the `Harness` interface of `src/harness/harness.ts`                                 |
-| `src/hand/`             | How a brain reaches its hand through the Hand API                                                                 |
-| `src/`                  | Shared code. It knows neither Cloudflare nor E2B                                                                  |
-| `machine/`, `e2b/`      | `start.js`, which runs the brain and the executor on a machine, the bundles that machines download, and the image |
+| Folder                  | Contents                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `src/process/`          | Starts a brain as a normal program: `main.ts`, with its SQLite storage, jobs, machine health and telemetry |
+| `src/durable-object/`   | Starts a brain on Cloudflare: the worker, the class `BrainObject`, and what OpenCode needs there           |
+| `src/harness/opencode/` | The code for OpenCode, behind the `Harness` interface of `src/harness/harness.ts`                          |
+| `src/hand/`             | How a brain reaches its hand through the Hand API                                                          |
+| `src/`                  | Shared code. It knows neither Cloudflare nor E2B                                                           |
+| `machine/`, `e2b/`      | `start.sh` and `start.js`, which start a machine, the bundles that machines download, and the image        |
 
 Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and imports, and only the OpenCode code uses `@opencode/*`.
 
@@ -48,7 +48,22 @@ The next alarm is set before the wait for running turns, so a brain that dies du
 
 ## Machines
 
-A machine starts `start.js` from its image. It downloads the bundles of the brain, the executor and their dependencies, and runs both. The image can be older or newer than the bundles, so the file that starts a bundle keeps its path (`machine/entrypoints.ts`).
+The image has only Linux and tools. Everything that Ren writes, and every npm package, is a download, in five parts (`@ren/schema/bundle`):
+
+| Part           | Contents                                             | A new version restarts  |
+| -------------- | ---------------------------------------------------- | ----------------------- |
+| `starter`      | `start.js` and the forwarder                         | the brain, the executor |
+| `dependencies` | the npm packages that the brain and the executor use | the brain, the executor |
+| `claude`       | the program of the Claude Agent SDK                  | the brain               |
+| `brain`        | the source of the brain                              | the brain               |
+| `executor`     | the source of the executor                           | the executor            |
+
+- `start.sh`, in the image, downloads the starter and runs its `start.js`. That downloads the other parts and runs the brain and the executor. After an update to a newer starter, `start.js` ends and `start.sh` runs the new one.
+- The versions change only when all parts are there and match their checksums, so a failed download leaves the old code running.
+- The template's tag is a hash of the Dockerfiles, `start.sh`, the version of Bun and the size. A new tag replaces every machine at its next wake, so nothing that a machine downloads belongs in it. The image also has a copy of the big parts, only to save time.
+- `dependencies` is an install of only the packages whose code a machine runs (`machine/bundle.ts`), so a package of the apps never reaches a machine.
+- A starter can be older or newer than the bundles, so the file that starts a bundle keeps its path (`machine/entrypoints.ts`).
+- `packages/core/script/publish-bundles.ts` uploads the parts and then names them in `current.json`.
 
 ## Tests
 
