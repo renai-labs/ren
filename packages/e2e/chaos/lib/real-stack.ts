@@ -16,6 +16,7 @@ import { Brain } from "@ren/schema/brain"
 import { Access } from "@ren/core/access"
 import { Agent } from "@ren/core/agent"
 import { BrainHost } from "@ren/core/brain-host"
+import { Cloudflare } from "@ren/core/machine-provider/cloudflare"
 import { Machines } from "@ren/core/machines"
 import { Billing } from "@ren/core/billing"
 import { Brains } from "@ren/core/brains"
@@ -284,7 +285,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         Layer.fresh(Brains.layer).pipe(
           Layer.provide(CredentialEnv.layerNone),
           Layer.provide(Billing.layerNone),
-          Layer.provide(BrainHost.layerCloudflare),
+          Layer.provideMerge(BrainHost.layerCloudflare),
           Layer.provide(DurableRunner.layerMemory),
           Layer.provide([BrainClient.layer.pipe(Layer.provide(Signer.layerLocal)), Settings.layer]),
           Layer.provide(ChaosModels.layer),
@@ -301,7 +302,11 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
               .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
               .pipe(Layer.provide(Machines.layer(ChaosHands.providers))),
           ),
-          Layer.provideMerge(Machines.layer([])),
+          Layer.provideMerge(
+            Machines.layer([Cloudflare.provider]).pipe(
+              Layer.provide(BrainClient.layer.pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))),
+            ),
+          ),
           Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(

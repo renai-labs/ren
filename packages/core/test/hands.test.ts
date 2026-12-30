@@ -50,6 +50,7 @@ import { HandChoices } from "../src/hand-choices.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
+import { BrainProviders } from "./lib/brain-providers.js"
 import { testEffect } from "./lib/effect.js"
 import { TestBundles } from "./lib/bundles.js"
 import { TestProvider } from "./lib/hand-provider.js"
@@ -1899,7 +1900,7 @@ describe("Hands", () => {
           .where(eq(Database.Schema.space.id, second.spaceId))
         const brainId = yield* BrainRegistry.Service.use((registry) =>
           registry.assign({ ...second, sessionId: Session.ID.make(`ses_${Identifier.suffix(machineId)}`) }),
-        ).pipe(Effect.provide(BrainRegistry.layer))
+        ).pipe(Effect.provide(BrainRegistry.layer.pipe(Layer.provide(BrainProviders.none))))
         expect(Machine.ofBrain(brainId)).toBe(machineId)
         yield* Deferred.succeed(made, undefined)
         yield* Fiber.join(starting)

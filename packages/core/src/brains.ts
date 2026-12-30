@@ -304,7 +304,10 @@ export const layer = Layer.effect(
         return yield* new BrainRejectedError({
           message: "The space is shutting down. Send the message again when it has finished.",
         })
-      if (row?.phase === "stopped") yield* brainHost.retry(brainId)
+      if (row?.phase !== "stopped") return
+      // oxlint-disable-next-line ren/no-comments -- A managed brain applies the settings of its space when its new machine starts.
+      if (!brainHost.isManaged) yield* compute.applySettings(brainId, { machine: "none" }).pipe(Effect.orDie)
+      yield* brainHost.retry(brainId)
     })
 
     const inBrain = Effect.fnUntraced(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {

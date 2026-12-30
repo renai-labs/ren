@@ -1,5 +1,6 @@
 export * as Machines from "./machines.js"
 
+import type { Brain } from "@ren/schema/brain"
 import type { Machine } from "@ren/schema/machine"
 import { Context, Effect, Layer, Option, Schema } from "effect"
 import type { MachineProvider } from "./machine-provider.js"
@@ -71,6 +72,15 @@ export const defaultBrain = Effect.flatMap(Registry, (registry) =>
     onSome: Effect.succeed,
   }),
 )
+
+// oxlint-disable-next-line ren/no-comments -- A brain that runs no tools itself serves one chat, whatever the space's setting: the setting counts again on a provider that can share.
+export const scopeOf = (
+  registry: Pick<Providers, "providers" | "defaultBrain">,
+  space: { readonly provider: string | null; readonly scope: Brain.Scope },
+): Brain.Scope => {
+  const provider = space.provider ? brain(registry, space.provider) : registry.defaultBrain
+  return Option.exists(provider, (found) => found.brain._tag === "NeedsHand") ? "session" : space.scope
+}
 
 // oxlint-disable-next-line ren/no-comments -- What a caller gets for a machine that it wants to use now. `since` is when the machine entered its phase.
 export type Access<Target> =

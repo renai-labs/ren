@@ -43,6 +43,7 @@ import { HandChoices } from "../../src/hand-choices.js"
 import { Hands } from "../../src/hands.js"
 import { MachineEgress } from "../../src/machine-egress.js"
 import { MachineNetwork } from "../../src/machine-network.js"
+import { Cloudflare } from "../../src/machine-provider/cloudflare.js"
 import { Machines } from "../../src/machines.js"
 import { MoveProgress } from "../../src/move-progress.js"
 import { ObjectStorage } from "../../src/object-storage.js"
@@ -277,7 +278,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         hand: () => Effect.asSome(own),
       }),
     ),
-  ).pipe(Layer.provide(BrainHost.layerCloudflare))
+  ).pipe(Layer.provide(BrainHost.layerCloudflare.pipe(Layer.provide(Machines.layer([Cloudflare.provider])))))
 
   const layer = Layer.fresh(SessionMoves.layer).pipe(
     Layer.provide(Layer.succeed(SessionMoves.OfflineWait, "2 seconds")),

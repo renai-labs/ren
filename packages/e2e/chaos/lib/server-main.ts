@@ -1,4 +1,5 @@
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun"
+import { Cloudflare } from "@ren/core/machine-provider/cloudflare"
 import { Machines } from "@ren/core/machines"
 import { MachineEgress } from "@ren/core/machine-egress"
 import { MachineNetwork } from "@ren/core/machine-network"
@@ -139,7 +140,12 @@ const server = routed.pipe(
     Integrations.layer.pipe(Layer.provide(Signer.layerLocal)),
   ]),
   Layer.provide(Layer.mergeAll(EgressControl.layerNone, Signer.layerLocal, GitHubApp.layerNone, SlackApp.layerNone)),
-  Layer.provide([Machines.layer(ChaosHands.providers), ArtifactWorkerd.layer]),
+  Layer.provide([
+    Machines.layer([...ChaosHands.providers, Cloudflare.provider]).pipe(
+      Layer.provide(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
+    ),
+    ArtifactWorkerd.layer,
+  ]),
   Layer.provide([AuthDatabase.layer, Database.layer]),
   Layer.provide([FetchHttpClient.layer, BunServices.layer, Postgres.layer]),
   Layer.provide(
