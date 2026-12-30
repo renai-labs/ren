@@ -61,6 +61,7 @@ import { MachineRows } from "./machine-rows.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
 import { MachineEgress } from "./machine-egress.js"
 import { MachineProvider } from "./machine-provider.js"
+import { Setting } from "./setting.js"
 import { Signer } from "./signer.js"
 
 interface Subject {
@@ -243,12 +244,15 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const config = yield* Config.all({
-      lifetime: Config.Duration("ENVIRONMENT_TOKEN_LIFETIME").pipe(Config.withDefault(Duration.minutes(15))),
+      lifetime: Setting.renamed(
+        { name: "HAND_TOKEN_LIFETIME", old: "ENVIRONMENT_TOKEN_LIFETIME" },
+        Config.Duration,
+      ).pipe(Config.withDefault(Duration.minutes(15))),
     })
     const longest = Duration.seconds(HandToken.lifetimeSeconds.hand)
     if (Duration.isGreaterThan(config.lifetime, longest))
       yield* Effect.logWarning(
-        `ENVIRONMENT_TOKEN_LIFETIME is ${Duration.format(config.lifetime)}; Ren signs hand tokens for ${Duration.format(longest)}, because a hand refuses a retired brain only for that long`,
+        `HAND_TOKEN_LIFETIME is ${Duration.format(config.lifetime)}; Ren signs hand tokens for ${Duration.format(longest)}, because a hand refuses a retired brain only for that long`,
       )
     const lifetime = Duration.min(config.lifetime, longest)
     const database = yield* Database.Service
