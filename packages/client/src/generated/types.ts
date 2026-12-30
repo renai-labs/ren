@@ -605,6 +605,7 @@ export type MemoryFiles = { [x: string]: string }
 export type InfraSpaceHand =
   | { placement: "colocated" }
   | { placement: "remote"; machine: string; environment?: never }
+  | { placement: "standard" }
   | { placement: "none" }
 
 export type InfraLock = { organization: string; resources: { [x: string]: string } }
@@ -2199,6 +2200,7 @@ export type SpaceInfo = {
   hand: SpaceHand
   defaultHand: SessionHandChoice
   isDefaultDeviceGone: boolean
+  handProblem?: string
   compute: SpaceCompute
   memberCount: number
   membershipId: SpaceMembershipID | null
@@ -11441,6 +11443,7 @@ export type InfraPullInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -11859,6 +11862,7 @@ export type InfraPullInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -12277,6 +12281,7 @@ export type InfraPullInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -12700,6 +12705,7 @@ export type InfraPlanInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -13118,6 +13124,7 @@ export type InfraPlanInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -13536,6 +13543,7 @@ export type InfraPlanInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -13959,6 +13967,7 @@ export type InfraApplyInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -14379,6 +14388,7 @@ export type InfraApplyInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -14799,6 +14809,7 @@ export type InfraApplyInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -15219,6 +15230,7 @@ export type InfraApplyInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -15639,6 +15651,7 @@ export type InfraApplyInput = {
           readonly hand?:
             | { readonly placement: "colocated" }
             | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
+            | { readonly placement: "standard" }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {

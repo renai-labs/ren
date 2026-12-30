@@ -151,6 +151,10 @@ export const Info = Schema.Struct({
     description:
       "The default was a device that its owner removed, or that the space can no longer use. Until someone picks another default, new chats get `defaultHand`.",
   }),
+  handProblem: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "Why a new chat with the default hand has no file and shell tools. Omitted when it has them, or when the space picked none.",
+  }),
   compute: Compute,
   memberCount: Schema.Int,
   membershipId: Schema.NullOr(MembershipID),

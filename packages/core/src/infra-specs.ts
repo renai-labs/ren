@@ -7,7 +7,7 @@ import type { ChannelMapping } from "@ren/schema/channel-mapping"
 import { Factory } from "@ren/schema/factory"
 import { Infra } from "@ren/schema/infra"
 import { Settings } from "@ren/schema/settings"
-import type { MachineProvider } from "@ren/schema/machine-provider"
+import { MachineProvider } from "@ren/schema/machine-provider"
 import type { SessionHand } from "@ren/schema/session-hand"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import { and, asc, eq, isNull } from "drizzle-orm"
@@ -244,8 +244,13 @@ export const layer = Layer.effect(
           ...(runtime.brain.machine && { machine: runtime.brain.machine }),
         },
       }),
-      ...(!("placement" in runtime.hand && runtime.hand.placement === "colocated") && { hand: runtime.hand }),
+      ...(!Equal.equals(runtime.hand, defaultHandOf(runtime.brain.provider)) && { hand: runtime.hand }),
     })
+
+    const defaultHandOf = (provider: string | null) =>
+      MachineProvider.defaultHand(
+        Option.getOrElse(StandardHand.brainKindOf(registry, provider), () => "HasOwnHand" as const),
+      )
 
     // oxlint-disable-next-line ren/no-comments -- What space.yaml holds: a default device is in deploy.yaml.
     const spaceRuntimeOf = (runtime: Runtime) => {
@@ -263,7 +268,9 @@ export const layer = Layer.effect(
         provider: declaration.brain?.provider ?? deploymentProvider,
         ...(declaration.brain?.machine && { machine: declaration.brain.machine }),
       },
-      hand: bindings?.hand ? InfraDevices.canonical(bindings.hand) : (declaration.hand ?? { placement: "colocated" }),
+      hand: bindings?.hand
+        ? InfraDevices.canonical(bindings.hand)
+        : (declaration.hand ?? defaultHandOf(declaration.brain?.provider ?? deploymentProvider)),
     })
 
     const liveRuntime = (space: LiveSpace, live: Live): Runtime => {
@@ -271,9 +278,8 @@ export const layer = Layer.effect(
       const name = (id: string) => names.get(id) ?? id
       const handOf = (hand: SessionHand.Choice): Runtime["hand"] => {
         if (hand.placement === "remote") return { placement: "remote", machine: name(hand.machineTemplateId) }
-        if (hand.placement === "none") return { placement: "none" }
-        const bound = hand.placement === "device" ? InfraDevices.boundTo(live.devices, hand.deviceId) : undefined
-        return bound ?? { placement: "colocated" }
+        if (hand.placement !== "device") return hand
+        return InfraDevices.boundTo(live.devices, hand.deviceId) ?? defaultHandOf(space.brain.provider)
       }
       return {
         brainScope: space.brainScope,
@@ -685,11 +691,13 @@ export const layer = Layer.effect(
       const runtimes = spaceMatches.map((match) => {
         const wanted = declaredRuntime(match.declaration, input.bindings.spaces[match.slug])
         const folderRuntime = runtimeOf(wanted)
-        const renRuntime = match.live ? runtimeOf(liveRuntime(match.live, live)) : {}
+        const current = match.live && liveRuntime(match.live, live)
+        const renRuntime = current ? runtimeOf(current) : {}
         const fields = changed({
           brainScope: !Equal.equals(folderRuntime.brainScope, renRuntime.brainScope),
           brain: !Equal.equals(folderRuntime.brain, renRuntime.brain),
-          hand: !Equal.equals(folderRuntime.hand, renRuntime.hand),
+          // oxlint-disable-next-line ren/no-comments -- A file that names no hand means the default of its brain, which another brain changes.
+          hand: !Equal.equals(wanted.hand, current?.hand ?? defaultHandOf(deploymentProvider)),
         })
         return {
           match,
@@ -740,18 +748,22 @@ export const layer = Layer.effect(
               ]
             : []
         }),
-        ...changedRuntimes.flatMap((changed) =>
-          "placement" in changed.wanted.hand &&
-          changed.wanted.hand.placement === "colocated" &&
-          Option.exists(changed.brain, (found) => found.brain._tag !== "HasOwnHand")
-            ? [
-                {
-                  path: `${changed.path}/hand`,
-                  message: `The brain provider “${changed.wanted.brain.provider}” cannot run tools on the brain’s machine. Pick a remote hand or none.`,
-                },
-              ]
-            : [],
-        ),
+        ...changedRuntimes.flatMap((changed) => {
+          const hand = changed.wanted.hand
+          if (!("placement" in hand)) return []
+          const kind = StandardHand.brainKindOf(registry, changed.wanted.brain.provider)
+          const path = `${changed.path}/hand`
+          if (Option.exists(kind, (found) => !MachineProvider.handChoices(found).includes(hand.placement)))
+            return [
+              {
+                path,
+                message: `The brain of this space needs a hand: “standard” or “remote”, not “${hand.placement}”.`,
+              },
+            ]
+          return hand.placement === "standard" && !StandardHand.isAvailable(registry)
+            ? [{ path, message: "This deployment has no standard machine. Use a “remote” hand." }]
+            : []
+        }),
         ...changedRuntimes.flatMap((changed) => {
           const unready = changed.wanted.brain.machine && machines.unready(changed.wanted.brain.machine)
           return unready ? [{ path: `${changed.path}/brain`, message: unready }] : []

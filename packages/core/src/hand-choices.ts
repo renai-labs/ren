@@ -113,14 +113,14 @@ const placements: Readonly<Record<MachineProvider.Placement, string>> = {
 }
 
 export const checkPlacement = (
-  kind: Option.Option<MachineProvider.BrainKind>,
+  registry: Machines.Registry["Service"],
+  brainProvider: string | null,
   placement: MachineProvider.Placement,
 ) => {
-  if (
-    (placement !== "standard" || StandardHand.isAvailable()) &&
-    Option.exists(kind, (found) => MachineProvider.handChoices(found).includes(placement))
-  )
-    return Effect.void
+  if (placement === "standard" && !StandardHand.isAvailable(registry))
+    return Effect.fail(new Primitive.Invalid({ message: StandardHand.missing, field: "hand" }))
+  const kind = StandardHand.brainKindOf(registry, brainProvider)
+  if (Option.exists(kind, (found) => MachineProvider.handChoices(found).includes(placement))) return Effect.void
   return Effect.fail(
     new Primitive.Invalid({
       message: Option.isNone(kind)
@@ -161,7 +161,7 @@ export const checkPick = Effect.fnUntraced(function* (
   hand: SessionHand.Choice,
 ) {
   const space = yield* spaceOf(transaction, chat.spaceId)
-  yield* checkPlacement(StandardHand.brainKindOf(registry, space.provider), hand.placement)
+  yield* checkPlacement(registry, space.provider, hand.placement)
   if (hand.placement === "remote")
     yield* checkTemplate(transaction, chat.organizationId, hand.machineTemplateId, "hand")
   if (hand.placement === "colocated" && !(yield* isOwnHandReady(transaction, chat.spaceId)))

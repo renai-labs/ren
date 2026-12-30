@@ -5,6 +5,7 @@ import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { eq } from "drizzle-orm"
 import { DateTime, Effect, Predicate, Schema } from "effect"
+import { StandardHand } from "./standard-hand.js"
 
 const moves = Database.Schema.session_move
 const templates = Database.Schema.machine_template
@@ -28,7 +29,7 @@ export const nameOf = Effect.fnUntraced(function* (
   choice: SessionHand.Choice,
 ) {
   if (choice.placement === "colocated") return "Space device"
-  if (choice.placement === "standard") return "Ren cloud device"
+  if (choice.placement === "standard") return StandardHand.name
   if (choice.placement === "none") return "No device"
   const found =
     choice.placement === "device"

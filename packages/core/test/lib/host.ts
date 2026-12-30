@@ -340,6 +340,8 @@ export const cloudflareLayerWith =
     hands: Layer.Layer<Hands.Service, E, R>,
     credentialEnv: Layer.Layer<CredentialEnv.Service> = CredentialEnv.layerNone,
     egress: Layer.Layer<MachineEgress.Service, unknown, Database.Service> = MachineEgress.layerNone,
+    // oxlint-disable-next-line ren/no-comments -- The providers of hands. One of them can have Ren's standard machine.
+    handProviders: ReadonlyArray<Effect.Effect<MachineProvider.Provider>> = [],
   ) =>
     Layer.fresh(Brains.layer).pipe(
       Layer.provide(credentialEnv),
@@ -347,7 +349,7 @@ export const cloudflareLayerWith =
       Layer.provideMerge(BrainHost.layerCloudflare),
       Layer.provide(egress),
       Layer.provideMerge(runner),
-      Layer.provideMerge(Machines.layer([Cloudflare.provider])),
+      Layer.provideMerge(Machines.layer([Cloudflare.provider, ...handProviders])),
       Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
       Layer.provide(Settings.layer),
       Layer.provide(models),

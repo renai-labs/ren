@@ -124,6 +124,7 @@ export const SpaceHand = Schema.Union([
     machine: MachineName,
     environment: renamedKey("environment"),
   }),
+  Schema.Struct({ placement: Schema.Literal("standard") }),
   Schema.Struct({ placement: Schema.Literal("none") }),
 ]).annotate({ identifier: "Infra.SpaceHand", description: "Space.Hand, with the template by name." })
 export type SpaceHand = typeof SpaceHand.Type
@@ -131,7 +132,9 @@ export type SpaceHand = typeof SpaceHand.Type
 const Runtime = {
   brainScope: Schema.optionalKey(Brain.Scope.annotate({ description: "Without it, space." })),
   brain: Schema.optionalKey(SpaceBrain),
-  hand: Schema.optionalKey(SpaceHand.annotate({ description: "Without it, colocated." })),
+  hand: Schema.optionalKey(
+    SpaceHand.annotate({ description: "Without it, colocated, or standard for a brain that cannot run tools itself." }),
+  ),
 }
 
 const Machines = Schema.Record(MachineName, MachineDeclaration).annotate({

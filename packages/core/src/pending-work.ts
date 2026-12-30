@@ -11,6 +11,7 @@ import { DateTime, Duration, Effect, Option, Schema, Struct } from "effect"
 import { DurableRunner } from "./durable-runner.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
+import { StandardHand } from "./standard-hand.js"
 
 const hands = Database.Schema.session_hand
 const chats = Database.Schema.agent_session
@@ -145,15 +146,19 @@ const tellLeft = Effect.fnUntraced(function* (
   const from = (yield* transaction
     .select({ name: templates.name })
     .from(machines)
-    .innerJoin(templates, eq(templates.id, machines.template_id))
-    .where(and(eq(machines.id, machineId), eq(machines.kind, "hand")))).at(0)?.name
+    .leftJoin(templates, eq(templates.id, machines.template_id))
+    .where(and(eq(machines.id, machineId), eq(machines.kind, "hand")))).at(0)
   const left = yield* transaction
     .select({ sessionId: chats.id, senderId: chats.created_by })
     .from(chats)
     .where(inArray(chats.id, [...sessionIds]))
   yield* SessionNotes.noteLeftFiles(
     transaction,
-    left.map((chat) => ({ sessionId: chat.sessionId, senderId: chat.senderId, from: from ?? "Space device" })),
+    left.map((chat) => ({
+      sessionId: chat.sessionId,
+      senderId: chat.senderId,
+      from: from ? (from.name ?? StandardHand.name) : "Space device",
+    })),
   )
 })
 

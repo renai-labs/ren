@@ -278,14 +278,22 @@ export const version = (environmentTemplateId: MachineTemplate.ID): Machine.OldV
 })
 
 // oxlint-disable-next-line ren/no-comments -- Gives the chat a hand on a machine of the template, at the seeded version unless the test names another.
+// oxlint-disable-next-line ren/no-comments -- Null: Ren's standard machine.
 export const bind = Effect.fnUntraced(function* (
   chat: { readonly sessionId: Session.ID },
-  machineTemplateId: MachineTemplate.ID,
-  target: Machine.Version = Machine.versionOf(version(machineTemplateId)),
+  machineTemplateId: MachineTemplate.ID | null,
+  target?: Machine.Version,
 ) {
   const database = yield* Database.Service
   yield* database.transaction((transaction) =>
-    HandChoices.give(transaction, [chat.sessionId], { placement: "remote", machineTemplateId }, { version: target }),
+    machineTemplateId
+      ? HandChoices.give(
+          transaction,
+          [chat.sessionId],
+          { placement: "remote", machineTemplateId },
+          { version: target ?? Machine.versionOf(version(machineTemplateId)) },
+        )
+      : HandChoices.give(transaction, [chat.sessionId], { placement: "standard" }),
   )
 })
 

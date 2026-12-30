@@ -24742,6 +24742,17 @@
             "properties": {
               "placement": {
                 "type": "string",
+                "enum": ["standard"]
+              }
+            },
+            "required": ["placement"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "placement": {
+                "type": "string",
                 "enum": ["none"]
               }
             },
@@ -24749,7 +24760,7 @@
             "additionalProperties": false
           }
         ],
-        "description": "Without it, colocated."
+        "description": "Without it, colocated, or standard for a brain that cannot run tools itself."
       },
       "Infra.Spec": {
         "type": "object",
@@ -33229,6 +33240,10 @@
           "isDefaultDeviceGone": {
             "type": "boolean",
             "description": "The default was a device that its owner removed, or that the space can no longer use. Until someone picks another default, new chats get `defaultHand`."
+          },
+          "handProblem": {
+            "type": "string",
+            "description": "Why a new chat with the default hand has no file and shell tools. Omitted when it has them, or when the space picked none."
           },
           "compute": {
             "$ref": "#/components/schemas/Space.Compute"
