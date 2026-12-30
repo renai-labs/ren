@@ -46,7 +46,9 @@ The CLI's OAuth client ID is `Auth.cliClient.client_id` in `@ren/schema`. The se
 2. A signed-in person compares the code, ticks that the computer is theirs, and approves it.
 3. The terminal shows the organization and the person, and asks if this is right. After a no or Ctrl+C, Ren removes the device again.
 
-The device token is in `~/.ren/device.json`, mode `0600`. The command does not run as root, and it never writes the code to a pipe or a file. To connect the same computer again makes a new device in place of the one before.
+Then `ren` downloads the program for this computer, checks it against the checksum from Ren, starts it and stays in the terminal. Ctrl+C disconnects the computer and ends the commands that chats started. The next `ren device connect` needs no code. `--new-code` connects the computer with a new code, and Ren removes the device from before. `--root <folder>` changes `~/.ren/chats`, where each chat gets its folder.
+
+The device token is in `~/.ren/device.json`, mode `0600`. The command does not run as root, writes the code to no pipe and no file, and takes no program from a server without HTTPS on another computer. Only one runs at a time. How the program is built, updated and checked is in `packages/executor/README.md`.
 
 ## Output
 
