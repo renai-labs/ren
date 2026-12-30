@@ -155,26 +155,22 @@ const machineProviders = Layer.unwrap<
   }),
 )
 
-const host = Layer.unwrap(
-  Effect.map(MachineProviders.selected, (providers) =>
-    providers.includes("cloudflare")
-      ? BrainHost.layerCloudflare.pipe(Layer.provide(machineEgress))
-      : BrainHost.layerManaged.pipe(
-          Layer.provide(
-            BrainLifecycle.layer.pipe(
-              Layer.provide(machineEgress),
-              Layer.provide(Bundles.layer),
-              Layer.provide(machineNetwork),
-            ),
-          ),
-        ),
-  ),
-).pipe(
-  Layer.merge(MachineUsage.layer.pipe(Layer.provide(Usage.layer))),
-  Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))),
+const lifecycle = BrainLifecycle.layer.pipe(
+  Layer.provide(machineEgress),
+  Layer.provide(Bundles.layer),
+  Layer.provide(machineNetwork),
 )
 
 const sessionMoves = SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer]))
+
+const host = Layer.unwrap(
+  Effect.map(Effect.andThen(ProviderCheck.run.pipe(Effect.orDie), MachineProviders.selected), (providers) => {
+    if (!providers.includes("cloudflare")) return BrainHost.layerManaged.pipe(Layer.provide(lifecycle))
+    return MachineProviders.makesBrains(providers)
+      ? BrainHost.layerEach.pipe(Layer.provide([lifecycle, machineEgress]))
+      : BrainHost.layerCloudflare.pipe(Layer.provide(machineEgress))
+  }),
+).pipe(Layer.merge(MachineUsage.layer.pipe(Layer.provide(Usage.layer))))
 
 const artifactProvider = Layer.unwrap(
   Effect.map(
