@@ -694,8 +694,7 @@ describe("MachineLifecycle", () => {
       const memory = yield* kind
       memory.switches.boots = true
       const id = memory.add({ phase: "capacity" })
-      yield* memory.machines.ensure(id).pipe(Effect.timeout("1 second"), Effect.forkChild)
-      yield* TestClock.adjust(Duration.seconds(1))
+      yield* memory.machines.ensure(id)
       expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1 })
     }),
   )
