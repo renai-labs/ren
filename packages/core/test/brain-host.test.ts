@@ -18,6 +18,7 @@ import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Session } from "@ren/schema/session"
+import { SessionMessage } from "@ren/schema/session/message"
 import { Space } from "@ren/schema/space"
 import { Signature } from "@ren/schema/signature"
 import { eq, sql } from "drizzle-orm"
@@ -25,6 +26,7 @@ import {
   Clock,
   ConfigProvider,
   Context,
+  Deferred,
   Duration,
   Effect,
   Fiber,
@@ -35,6 +37,7 @@ import {
   Redacted,
   Schedule,
   Schema,
+  Struct,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { SqlClient, Statement } from "effect/sql"
@@ -348,6 +351,121 @@ describe("BrainHost pull", () => {
       })
       expect((yield* brain.pull(caller, request)).channels).toEqual(["slack"])
     }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
+  )
+
+  const noted = Effect.gen(function* () {
+    const subject = yield* seeded
+    const database = yield* Database.Service
+    const continuing = SessionMessage.ID.create()
+    const parked = SessionMessage.ID.create()
+    yield* database.db.insert(Database.Schema.session_note).values([
+      {
+        id: continuing,
+        session_id: subject.sessionId,
+        note: { type: "brainReplaced", stoppedSubagents: ["Fix the tests"], isFilesLost: true },
+        continues: true,
+      },
+      {
+        id: parked,
+        session_id: subject.sessionId,
+        note: { type: "turnStopped", reason: "machineLostTwice" },
+        continues: false,
+      },
+    ])
+    return {
+      ...subject,
+      continuing,
+      parked,
+      caller: {
+        brainId: Brain.ofSession(subject.sessionId),
+        organizationId: subject.owner.organizationId,
+        spaceId: subject.owner.spaceId,
+        generation: 1,
+      },
+      left: Effect.map(
+        database.db
+          .select({ id: Database.Schema.session_note.id })
+          .from(Database.Schema.session_note)
+          .where(eq(Database.Schema.session_note.session_id, subject.sessionId)),
+        (rows) => new Set(rows.map((row) => row.id)),
+      ),
+    }
+  })
+
+  it.live(
+    "a brain that takes notes gets every note of its chats at each pull, until it saves them, and no message",
+    () =>
+      Effect.gen(function* () {
+        const requests: Array<string> = []
+        const answering = yield* serve((request) => {
+          requests.push(new URL(request.url).pathname)
+          return Response.json({ messageId: Session.MessageID.create() })
+        })
+        const subject = yield* noted
+        const database = yield* Database.Service
+        const request = { version: "test", keyIds: [], sessions: [], chatsNeeded: [], features: ["notes", "later"] }
+        const pull = Effect.flatMap(Brains.Service, (brain) => brain.pull(subject.caller, request)).pipe(
+          Effect.provide(cloudflareBrain(answering.url.origin)),
+        )
+        const first = (yield* pull).notes ?? []
+        expect(first.map((note) => Struct.pick(note, ["id", "sessionId", "continues", "description"]))).toEqual([
+          {
+            id: subject.continuing,
+            sessionId: subject.sessionId,
+            continues: true,
+            description: "Ren replaced the device",
+          },
+          {
+            id: subject.parked,
+            sessionId: subject.sessionId,
+            continues: false,
+            description: "The device was lost twice. Ren stopped to avoid a loop.",
+          },
+        ])
+        expect(first.at(0)?.text).toContain("Fix the tests")
+        expect((yield* pull).notes).toEqual(first)
+        expect(yield* subject.left).toEqual(new Set([subject.continuing, subject.parked]))
+        expect(requests).toEqual([])
+        expect(
+          (yield* database.db
+            .select({ features: Database.Schema.brain.features })
+            .from(Database.Schema.brain)
+            .where(eq(Database.Schema.brain.id, subject.caller.brainId))).at(0)?.features,
+        ).toEqual(["notes", "later"])
+      }),
+  )
+
+  it.live("an older brain names no features: it gets the message of before that continues the chat, and no notes", () =>
+    Effect.gen(function* () {
+      const sent = yield* Deferred.make<unknown>()
+      const answering = yield* serve(async (request) => {
+        const body = await request.json()
+        Effect.runSync(Deferred.succeed(sent, { path: new URL(request.url).pathname, body }))
+        return Response.json({ messageId: Session.MessageID.create() })
+      })
+      const subject = yield* noted
+      yield* Effect.gen(function* () {
+        const brain = yield* Brains.Service
+        const reply = yield* brain.pull(subject.caller, { version: "test", keyIds: [], sessions: [] })
+        expect(reply).not.toHaveProperty("notes")
+        expect(yield* Deferred.await(sent)).toEqual({
+          path: `/ren/sessions/${subject.sessionId}/messages`,
+          body: {
+            messageId: subject.continuing,
+            prompt: {
+              text: "Ren replaced your sandbox with a new one. The command that was running did not finish, and its output is lost. Files that were only on the old sandbox can be gone. Check what is there before you continue.",
+            },
+            delivery: "steer",
+            sender: { userId: subject.owner.createdBy },
+            synthetic: { description: "Ren replaced the sandbox", source: "brain" },
+          },
+        })
+        yield* subject.left.pipe(
+          Effect.repeat({ until: (left) => left.size === 0, schedule: Schedule.spaced("10 millis") }),
+          Effect.timeout("10 seconds"),
+        )
+      }).pipe(Effect.provide(cloudflareBrain(answering.url.origin)))
+    }),
   )
 
   it.live("a pull tells each chat the hand its brain applied, not the space's newer setting", () =>

@@ -1,0 +1,253 @@
+export * as SessionNotes from "./session-notes.js"
+
+import type { CallingBrain, PullNote } from "@ren/brain-api/ren-api"
+import { Database } from "@ren/db/database"
+import type { Auth } from "@ren/schema/auth"
+import type { Brain } from "@ren/schema/brain"
+import type { Session } from "@ren/schema/session"
+import { SessionMessage } from "@ren/schema/session/message"
+import { SessionNote } from "@ren/schema/session-note"
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import type { AnyPgColumn } from "drizzle-orm/pg-core"
+import { Effect, Option, Schema } from "effect"
+import { OpenCodeStore } from "./session/opencode-store.js"
+
+const notes = Database.Schema.session_note
+const chats = Database.Schema.agent_session
+const brains = Database.Schema.brain
+const machines = Database.Schema.machine
+
+const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) =>
+  client.select({ id: chats.id }).from(chats).where(eq(chats.brain_id, brainId))
+
+// oxlint-disable-next-line ren/no-comments -- The chats of a brain that runs its own hand have their files on the machine that is replaced.
+const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'colocated') = 'colocated'`
+
+interface Written {
+  readonly sessionId: Session.ID
+  readonly senderId: Auth.UserID | null
+  readonly note: SessionNote.Info
+  readonly continues: boolean
+  readonly id?: SessionMessage.ID
+}
+
+// oxlint-disable-next-line ren/no-comments -- A chat that already waits to continue keeps its first note, so a step that runs twice writes nothing more.
+const write = Effect.fnUntraced(function* (transaction: Database.Transaction, written: ReadonlyArray<Written>) {
+  if (written.length === 0) return
+  yield* transaction
+    .insert(notes)
+    .values(
+      written.map((each) => ({
+        id: each.id ?? SessionMessage.ID.create(),
+        session_id: each.sessionId,
+        sender_id: each.senderId,
+        note: each.note,
+        continues: each.continues,
+      })),
+    )
+    .onConflictDoNothing()
+})
+
+const busyOf = (transaction: Database.Transaction, brainId: Brain.ID) =>
+  transaction
+    .select({
+      id: chats.id,
+      rootId: chats.root_id,
+      isRoot: sql<boolean>`${isNull(chats.parent_id)}`,
+      createdBy: chats.created_by,
+      title: OpenCodeStore.state.title,
+      losesFiles,
+    })
+    .from(chats)
+    .innerJoin(OpenCodeStore.chat, OpenCodeStore.join)
+    .innerJoin(brains, eq(brains.id, chats.brain_id))
+    .where(and(eq(chats.brain_id, brainId), isNotNull(OpenCodeStore.state.timeSuspended)))
+    .orderBy(asc(chats.created_at), asc(chats.id))
+
+// oxlint-disable-next-line ren/no-comments -- Each top chat in a turn gets one note that continues it on the new machine. A waiting item alone gives no note: a person's queued message waits behind a turn, so its chat is busy, and Ren's own notices wait until a turn reads them.
+export const noteBusyChats = Effect.fn("SessionNotes.noteBusyChats")(function* (
+  transaction: Database.Transaction,
+  brainId: Brain.ID,
+) {
+  const busy = yield* busyOf(transaction, brainId)
+  yield* write(
+    transaction,
+    busy.flatMap((chat) =>
+      chat.isRoot
+        ? [
+            {
+              sessionId: chat.id,
+              senderId: chat.createdBy,
+              continues: true,
+              note: {
+                type: "brainReplaced",
+                stoppedSubagents: busy.flatMap((each) =>
+                  each.rootId === chat.id && !each.isRoot ? [each.title ?? "Untitled"] : [],
+                ),
+                isFilesLost: chat.losesFiles,
+              },
+            },
+          ]
+        : [],
+    ),
+  )
+})
+
+// oxlint-disable-next-line ren/no-comments -- A shutdown is a person's wish: no chat continues by itself after it.
+export const dropContinuing = (transaction: Database.Transaction, brainId: Brain.ID) =>
+  transaction
+    .delete(notes)
+    .where(and(notes.continues, inArray(notes.session_id, ofBrain(transaction, brainId))))
+    .returning({ sessionId: notes.session_id, senderId: notes.sender_id })
+
+// oxlint-disable-next-line ren/no-comments -- A chat whose note from the first loss still waits was cut off by both losses. Its new turn can be what stops the machine, so it must not start a third time.
+const stopTurns = Effect.fnUntraced(function* (transaction: Database.Transaction, brainId: Brain.ID) {
+  const busy = yield* busyOf(transaction, brainId)
+  const waiting = yield* dropContinuing(transaction, brainId)
+  const found = new Map(
+    [
+      ...waiting,
+      ...busy.flatMap((chat) => (chat.isRoot ? [{ sessionId: chat.id, senderId: chat.createdBy }] : [])),
+    ].map((chat) => [chat.sessionId, chat]),
+  )
+  yield* write(
+    transaction,
+    [...found.values()].map((chat) => ({
+      sessionId: chat.sessionId,
+      senderId: chat.senderId,
+      continues: false,
+      note: { type: "turnStopped", reason: "machineLostTwice" },
+    })),
+  )
+  return waiting.map((chat) => chat.sessionId)
+})
+
+// oxlint-disable-next-line ren/no-comments -- A brain's machine is replaced: writes the notes of its busy chats and ends their turns. Call it in the transaction that raises the machine's generation or marks it replacing, after the machine's row is locked, so no late save of the old brain comes between. Returns the chats that ended.
+export const interruptChats = Effect.fn("SessionNotes.interruptChats")(function* (
+  transaction: Database.Transaction,
+  brainId: Brain.ID,
+  options: { readonly at: Date; readonly outcome: "interrupted" | "failed" },
+) {
+  const waiting = options.outcome === "failed" ? yield* stopTurns(transaction, brainId) : []
+  if (options.outcome === "interrupted") yield* noteBusyChats(transaction, brainId)
+  const ended = yield* OpenCodeStore.endBusyTurns(transaction, brainId, options.at, options.outcome, waiting)
+  return ended.map((chat) => chat.id)
+})
+
+export const isContinuing = (brainId: AnyPgColumn): SQL =>
+  sql`exists (select 1 from ${notes} inner join ${chats} on ${chats.id} = ${notes.session_id} where ${chats.brain_id} = ${brainId} and ${notes.continues})`
+
+const decode = Schema.decodeUnknownOption(SessionNote.Info)
+
+// oxlint-disable-next-line ren/no-comments -- Only for the generation that asks, and only once Ren stopped replacing it: the old brain would take a note that is for the next one. The generation is read with the notes, because the caller was checked before.
+const forCaller = (caller: Pick<CallingBrain["Service"], "brainId" | "generation">) =>
+  and(eq(brains.id, caller.brainId), eq(machines.generation, caller.generation), ne(machines.phase, "replacing"))
+
+export const waiting = Effect.fn("SessionNotes.waiting")(function* (
+  db: Database.Interface["db"],
+  caller: Pick<CallingBrain["Service"], "brainId" | "generation">,
+) {
+  const rows = yield* db
+    .select({
+      id: notes.id,
+      sessionId: notes.session_id,
+      senderId: sql<Auth.UserID>`coalesce(${notes.sender_id}, ${chats.created_by})`,
+      note: notes.note,
+      continues: notes.continues,
+    })
+    .from(notes)
+    .innerJoin(chats, eq(chats.id, notes.session_id))
+    .innerJoin(brains, eq(brains.id, chats.brain_id))
+    .innerJoin(machines, eq(machines.id, brains.machine_id))
+    .where(forCaller(caller))
+    .orderBy(asc(notes.created_at), asc(notes.id))
+    .pipe(Effect.orDie)
+  // oxlint-disable-next-line ren/no-comments -- A newer Ren can have written a note that this one does not know, before a revert.
+  return rows.flatMap((row) =>
+    Option.match(decode(row.note), {
+      onNone: () => [],
+      onSome: (note) => [{ ...row, note, ...SessionNote.describe(note) }],
+    }),
+  )
+})
+
+export const pullNote = (note: Effect.Success<ReturnType<typeof waiting>>[number]): PullNote => ({
+  sessionId: note.sessionId,
+  id: note.id,
+  text: note.text,
+  description: note.description,
+  note: note.note,
+  continues: note.continues,
+})
+
+export const remove = (db: Pick<Database.Interface["db"], "delete">, ids: ReadonlyArray<SessionMessage.ID>) =>
+  db.delete(notes).where(inArray(notes.id, [...ids]))
+
+// oxlint-disable-next-line ren/no-comments -- Call it in the transaction of a save, after its messages and its inbox are written. A brain that dies before the save gets the note again.
+export const acknowledge = (transaction: Database.Transaction, sessionId: Session.ID) => {
+  const messages = Database.Schema.opencode_message
+  const inbox = Database.Schema.opencode_inbox
+  return transaction
+    .delete(notes)
+    .where(
+      and(
+        eq(notes.session_id, sessionId),
+        or(
+          inArray(
+            sql`${notes.id}`,
+            transaction.select({ id: messages.id }).from(messages).where(eq(messages.session_id, sessionId)),
+          ),
+          inArray(
+            sql`${notes.id}`,
+            transaction.select({ id: inbox.id }).from(inbox).where(eq(inbox.session_id, sessionId)),
+          ),
+        ),
+      ),
+    )
+}
+
+// oxlint-disable-next-line ren/no-comments -- A Ren from before session_note can still run during a deploy and mark chats. The note keeps the mark's message id, so the brain takes one of the two. A chat that something else holds waits for the next sweep, so this never waits for a replace that waits for it.
+export const adoptMarks = (database: Database.Interface) =>
+  database
+    .transaction((transaction) =>
+      Effect.gen(function* () {
+        const marked = yield* transaction
+          .select({
+            id: chats.id,
+            messageId: chats.continue_message_id,
+            createdBy: chats.created_by,
+            losesFiles,
+          })
+          .from(chats)
+          .innerJoin(brains, eq(brains.id, chats.brain_id))
+          .where(isNotNull(chats.continue_message_id))
+          .for("update", { of: chats, skipLocked: true })
+        if (marked.length === 0) return
+        yield* write(
+          transaction,
+          marked.flatMap((chat) =>
+            chat.messageId
+              ? [
+                  {
+                    id: SessionMessage.ID.make(chat.messageId),
+                    sessionId: chat.id,
+                    senderId: chat.createdBy,
+                    continues: true,
+                    note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: chat.losesFiles },
+                  },
+                ]
+              : [],
+          ),
+        )
+        yield* transaction
+          .update(chats)
+          .set({ continue_message_id: null })
+          .where(
+            inArray(
+              chats.id,
+              marked.map((chat) => chat.id),
+            ),
+          )
+      }),
+    )
+    .pipe(Effect.orDie, Effect.withSpan("SessionNotes.adoptMarks"))
