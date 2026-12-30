@@ -249,13 +249,13 @@ export const make = Effect.fnUntraced(function* (options: {
       )
   })
 
-  const stop = Effect.fnUntraced(function* (refusal: HandApi.RefuseInput) {
-    yield* Effect.forEach(
-      [...processes.values()].filter((entry) => entry.brain === refusal.brain && entry.iat <= refusal.before),
-      release,
-      { concurrency: "unbounded", discard: true },
+  const releaseAll = (matches: (entry: Entry) => boolean) =>
+    Effect.suspend(() =>
+      Effect.forEach([...processes.values()].filter(matches), release, { concurrency: "unbounded", discard: true }),
     )
-  })
 
-  return { spawn, output, writeStdin, heartbeat, kill, stop }
+  const stop = (refusal: HandApi.RefuseInput) =>
+    releaseAll((entry) => entry.brain === refusal.brain && entry.iat <= refusal.before)
+
+  return { spawn, output, writeStdin, heartbeat, kill, stop, stopAll: releaseAll(() => true) }
 })

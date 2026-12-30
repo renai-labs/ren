@@ -406,6 +406,30 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
   )
 
   it(
+    "an agent whose device stays away while its command runs is told that the command may have run",
+    Effect.gen(function* () {
+      const { host, computer } = yield* newComputer
+      const proxy = yield* behindProxy(host, computer)
+      const laptop = yield* laptopOnline(computer)
+      const agent = yield* Agent.start(callUrl(host, computer), computer, laptop.root)
+      const process = yield* agent.shell("echo ran >> runs; exec sleep 600")
+      yield* agent.asked
+      yield* Queue.take(laptop.openedAnswers)
+      yield* proxy.refuse(true)
+      yield* proxy.cut
+      yield* Queue.take(laptop.endedAnswers)
+      const lost = Bun.inspect(yield* agent.advanceUntil(Effect.flip(process.exitCode).pipe(Effect.orDie)), {
+        depth: 12,
+      })
+      expect(lost).toContain("The command may have run. Check before you run it again.")
+      expect(lost).not.toContain("did not run")
+      yield* proxy.refuse(false)
+      yield* laptop.online
+      expect(new TextDecoder().decode((yield* agent.files.read("runs")).bytes)).toBe("ran\n")
+    }),
+  )
+
+  it(
     "a line that drops after the device took a call, and before its result, is told to the brain",
     Effect.gen(function* () {
       const { host, computer } = yield* newComputer
@@ -633,7 +657,14 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
     Effect.gen(function* () {
       const { host, computer } = yield* newComputer
       const spare = yield* TestRen.connectTokens(computer)
-      const laptop = yield* laptopOnline(computer)
+      const command = { pid: 0, ranAfterRemoval: false }
+      const laptop = yield* laptopOnline(computer, {
+        onStatus: (status) => {
+          if (status.type === "removed") command.ranAfterRemoval = Processes.running(command.pid)
+        },
+      })
+      const { client } = yield* brainOn(host, computer)
+      command.pid = (yield* client["process.spawn"]({ command: "sleep", arguments: ["600"] })).pid
       const other = yield* TestRen.computer("", "")
       const url = `${host.url}${RelayApi.paths.disconnect(computer.device)}`
       expect((yield* post(url, yield* TestRen.relayToken(computer, other.device))).status).toBe(401)
@@ -641,6 +672,7 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
       expect((yield* post(url, relayToken)).status).toBe(204)
       expect((yield* post(url, relayToken)).status).toBe(204)
       expect(yield* laptop.ended).toMatchObject({ type: "removed" })
+      expect(command.ranAfterRemoval).toBe(false)
       expect(refusalOf(yield* call(host, computer))).toMatchObject({ status: 410, reason: "deviceRemoved" })
       expect((yield* RawDevice.open(computer, spare).pipe(Effect.exit))._tag).toBe("Failure")
     }),

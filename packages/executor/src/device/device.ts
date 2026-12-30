@@ -88,6 +88,7 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
   })
 
   return yield* attempt.pipe(
+    Effect.tap((status) => (status.type === "removed" ? executor.stopAll : Effect.void)),
     Effect.tap(options.onStatus),
     Effect.tap((status) => (isFinal(status) ? Effect.void : waitForNext)),
     Effect.repeat({ until: isFinal }),

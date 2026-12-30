@@ -22,6 +22,7 @@ export const start = Effect.fnUntraced(function* (
     readonly home?: string
     readonly clockIsAheadMs?: number
     readonly afterSpawn?: Effect.Effect<void>
+    readonly onStatus?: (status: DeviceExecutor.Status) => void
   } = {},
 ) {
   const home = options.home ?? (yield* folder("home"))
@@ -66,6 +67,7 @@ export const start = Effect.fnUntraced(function* (
     browsers: [],
     onStatus: (status) => {
       if (status.type === "offline") reasons.push(status.reason)
+      options.onStatus?.(status)
       return Queue.offer(statuses, status)
     },
   }).pipe(

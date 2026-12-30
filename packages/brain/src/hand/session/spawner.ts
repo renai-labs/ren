@@ -1,6 +1,7 @@
 export * as HandSpawner from "./spawner.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
+import { HandClient } from "@ren/hand-api/hand-client"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Credential } from "@ren/schema/credential"
 import {
@@ -62,6 +63,12 @@ export const childProcessError = (method: string) => (error: unknown) => {
   })
 }
 
+// oxlint-disable-next-line ren/no-comments -- The command runs already: what the relay says about a later call says nothing about the command.
+const errorAfterSpawn = (method: string) => (error: unknown) =>
+  childProcessError(method)(
+    HandClient.refusalOf(error) ? HandError.failed("lineDropped", "The connection to the device dropped.") : error,
+  )
+
 export type KilledBySignal = (signal: Signal.Name) => unknown
 
 export interface SpawnOptions {
@@ -108,7 +115,7 @@ export const make = (
             while: (error) => error._tag === "StdinFullError",
             schedule: Schedule.spaced(stdinRetryAfter),
           }),
-          Effect.mapError(childProcessError("stdin")),
+          Effect.mapError(errorAfterSpawn("stdin")),
         )
       const stdoutChunks = yield* Queue.unbounded<Uint8Array, Cause.Done>()
       const stderrChunks = yield* Queue.unbounded<Uint8Array, Cause.Done>()
@@ -232,7 +239,7 @@ export const make = (
             }),
           }).pipe(
             Effect.catchTag("ProcessNotFoundError", () => Effect.void),
-            Effect.mapError(childProcessError("kill")),
+            Effect.mapError(errorAfterSpawn("kill")),
             Effect.andThen(Deferred.await(exitResult).pipe(Effect.ignore)),
           ),
         stdin: Sink.forEachArray((chunks: ReadonlyArray<Uint8Array>) =>
