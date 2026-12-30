@@ -686,7 +686,9 @@ describe("brain runs", () => {
     const current = await runs.ren()
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
     await runs.reaches(found.brainId, "ready")
-    const problems = await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.stop(found.brainId)))
+    const problems = await current.runPromise(
+      BrainLifecycle.Service.use((lifecycle) => lifecycle.stop(found.brainId, "shutdown")),
+    )
     const listed = await current.runPromise(
       Machines.defaultBrain.pipe(
         Effect.flatMap(MachineProvider.managed),

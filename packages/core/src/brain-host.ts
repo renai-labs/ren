@@ -127,7 +127,7 @@ export const layerManaged = Layer.effect(
       unavailable: lifecycle.check,
       retry: lifecycle.retry,
       notify: (brainId) => pushTo(client, brainId, lifecycle.awake(brainId)),
-      stop: lifecycle.stop,
+      stop: (brainId) => lifecycle.stop(brainId, "shutdown"),
       onInterrupted: lifecycle.onInterrupted,
     })
   }),

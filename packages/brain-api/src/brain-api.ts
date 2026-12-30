@@ -59,6 +59,17 @@ export const UpdateBody = Schema.Struct({
 }).annotate({ identifier: "Brain.UpdateBody" })
 
 export const Synced = Schema.Struct({ drained: Schema.Boolean }).annotate({ identifier: "Brain.Synced" })
+
+export const StopReason = Schema.Literals(["shutdown", "move"]).annotate({ identifier: "Brain.StopReason" })
+export type StopReason = typeof StopReason.Type
+
+export interface Stopped extends Schema.Schema.Type<typeof Stopped> {}
+export const Stopped = Schema.Struct({
+  ...Synced.fields,
+  interrupted: Schema.optionalKey(Schema.Array(Session.ID)).annotate({
+    description: "The root chats whose turn this stop cut off. An older brain leaves it out.",
+  }),
+}).annotate({ identifier: "Brain.Stopped" })
 export type Synced = typeof Synced.Type
 
 const BrainGroup = HttpApiGroup.make("brain")
@@ -159,12 +170,15 @@ const BrainGroup = HttpApiGroup.make("brain")
     ),
   )
   .add(
-    HttpApiEndpoint.post("brain.stop", "/ren/stop", { success: Synced }).annotateMerge(
+    HttpApiEndpoint.post("brain.stop", "/ren/stop", {
+      query: { reason: Schema.optionalKey(StopReason) },
+      success: Stopped,
+    }).annotateMerge(
       OpenApi.annotations({
         identifier: "brain.stop",
-        summary: "Stop the brain for a shutdown",
+        summary: "Stop the brain",
         description:
-          "Ren calls this when a person shuts down the brain’s space. The brain refuses new turns and Chat API changes, interrupts every turn, and syncs its sessions to Ren. `drained` is false when a session did not sync. Ren then destroys the machine. A brain that does not have this call answers 404.",
+          "Ren calls this before it destroys or replaces the brain’s machine. The brain refuses new turns and Chat API changes, interrupts every turn, and syncs its sessions to Ren. After `shutdown`, the default, no turn continues; after `move`, each interrupted turn continues on the next machine. `drained` is false when a session did not sync. A second call gives the same answer. A brain that does not have this call answers 404.",
       }),
     ),
   )
