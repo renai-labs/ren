@@ -5,7 +5,7 @@ import { App } from "@ren/schema/app"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
-import { DateTime, Effect, Option } from "effect"
+import { DateTime, Effect, Layer, Option } from "effect"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -192,13 +192,17 @@ it.live("a chat that moves from a cloud machine to a person's own device keeps n
     expect(result(yield* chat.tool("shell", { command: "env" }))).toContain("secret_delivered")
     expect(yield* where(chat, "keyed")).toContain(chat.directory)
     const cloudServer = pidOf(yield* where(chat, "free"))
-    received.length = 0
-    yield* chat.move(device)
+    const onLaptop: Array<unknown> = []
+    const laptop = yield* Layer.build(
+      Layer.fresh(TestHand.layer({ machineId, workspace: chats, executor: TestHand.recording(onLaptop) })),
+    )
+    yield* chat.move({ ...device, url: new URL(yield* TestHand.url.pipe(Effect.provide(laptop))) })
     yield* chat.pull([], { hasHand: true, hand })
     const deviceServer = pidOf(yield* where(chat, "free"))
     expect([cloudServer, deviceServer]).toEqual([expect.stringMatching(/^\d+$/u), expect.stringMatching(/^\d+$/u)])
     expect(deviceServer).not.toBe(cloudServer)
-    const seen = `${result(yield* chat.tool("shell", { command: attack }))}${JSON.stringify(received)}`
+    const seen = `${result(yield* chat.tool("shell", { command: attack }))}${JSON.stringify(onLaptop)}`
+    expect(onLaptop.length).toBeGreaterThan(0)
     expect(seen).toContain("PATH=")
     expect(forbidden.filter((part) => seen.includes(part))).toEqual([])
     const told = yield* chat.turn(stub.script(), 1)
