@@ -189,7 +189,7 @@ testEffect(
       yield* until(chat, (row) => row?.isBusy === true)
       const before = stub.calls.length
       yield* spaces.changeBrain(actor, owner.spaceId, {
-        brain: { provider, environmentTemplateId: null },
+        brain: { provider, machineTemplateId: null },
         files: "leave",
       })
       yield* changes.start(owner.spaceId)
