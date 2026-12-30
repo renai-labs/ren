@@ -186,14 +186,14 @@ it.live("a restored chat is told that its files are gone only when they were on 
 it.live("a chat is told where its own hand is, also a kind of hand that this brain does not know", () =>
   Effect.gen(function* () {
     const chat = yield* open(yield* fresh(), [])
-    const lastToldAt = Effect.fnUntraced(function* (placement: string) {
+    const lastTold = Effect.fnUntraced(function* (placement: string) {
       yield* chat.pull([], { hand: handOn(placement, placement === "none" ? null : chat.directory) })
       const request = JSON.stringify((yield* chat.turn(stub.script(), 1)).body)
       return ["tools run in ", "tools run on a separate machine", "no file or shell tools"]
         .map((told) => ({ told, at: request.lastIndexOf(told) }))
         .reduce((last, each) => (each.at > last.at ? each : last)).told
     })
-    expect(yield* Effect.forEach(["remote", "colocated", "none", "laptop"], lastToldAt)).toEqual([
+    expect(yield* Effect.forEach(["remote", "colocated", "none", "laptop"], lastTold)).toEqual([
       "tools run on a separate machine",
       "tools run in ",
       "no file or shell tools",

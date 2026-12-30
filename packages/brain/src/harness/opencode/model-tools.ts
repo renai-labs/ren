@@ -215,6 +215,18 @@ const bind = (editor: ToolEditor, input: Input) => {
 
 export const register = (editor: ToolEditor, input: Input) => {
   bind(editor, input)
+  // oxlint-disable-next-line ren/no-comments -- OpenCode's own tools ask this for a file outside the chat's folder, and the limits of a cloud hand answer it.
+  const reach = (file: string, call: Pick<Tool.Context, "sessionID" | "agent">) => {
+    const isInside = path.relative(input.directory, file).split("/").at(0) !== ".."
+    return isInside
+      ? Effect.void
+      : input.permission.assert({
+          action: "external_directory",
+          resources: [path.join(path.dirname(file), "*")],
+          sessionID: call.sessionID,
+          agent: call.agent,
+        })
+  }
   const transcribes = usesOf(input, ["audio_transcription"])
   if (transcribes)
     editor.add({
@@ -232,8 +244,10 @@ export const register = (editor: ToolEditor, input: Input) => {
             sessionID: context.sessionID,
             agent: context.agent,
           })
+          const source = path.resolve(input.directory, args.file)
+          yield* reach(source, context)
           const files = yield* input.files
-          const { bytes } = yield* files.read(path.resolve(input.directory, args.file))
+          const { bytes } = yield* files.read(source)
           // oxlint-disable-next-line ren/no-comments -- MP4 and WebM name the container: a voice recording in one looks like a video.
           const mime = Mime.detectMedia(bytes)?.replace(/^video\//u, "audio/")
           if (!mime?.startsWith("audio/"))
@@ -274,6 +288,7 @@ export const register = (editor: ToolEditor, input: Input) => {
           })
           const stem = path.resolve(input.directory, `.ren/audio/speech_${crypto.randomUUID()}`)
           const asked = args.path && path.resolve(input.directory, args.path)
+          if (asked) yield* reach(asked, context)
           yield* input.permission.assert({
             action: "edit",
             resources: [asked ?? `${stem}.${args.format ?? "mp3"}`],
