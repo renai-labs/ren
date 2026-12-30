@@ -85,7 +85,6 @@ const localHarness = Effect.gen(function* () {
         workspaces: Context.get(services, Workspace.Service),
         resumeVideo: () => Effect.die(new Error("The tool parity host resumes no videos")),
         hasHandConnections: false,
-        isRemoteHand: false,
         directoryOf: (sessionId) => join(root, sessionId),
         makeDirectory: (path) => Effect.promise(() => mkdir(path, { recursive: true })),
         activate: () => Effect.void,

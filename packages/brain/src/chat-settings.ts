@@ -7,6 +7,7 @@ import { Session } from "@ren/schema/session"
 import { SessionSettings } from "@ren/schema/session/settings"
 import { Context, Effect, Layer, Option, Ref, Result, Schema } from "effect"
 import { BrainStorage } from "./brain-storage.js"
+import { ChatHand } from "./chat-hand.js"
 
 const layersKey = "ren:settings-layers"
 const chatsKey = "ren:chats"
@@ -84,7 +85,7 @@ export const layer = Layer.effect(
               agent: chat.agent,
               model,
               drives: chat.drives,
-              hasHand: chat.hasHand,
+              hasHand: ChatHand.of(chat).hasTools,
             },
             lookup,
           ),

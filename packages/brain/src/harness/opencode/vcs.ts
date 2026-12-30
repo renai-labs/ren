@@ -1,7 +1,6 @@
 export * as RenVcs from "./vcs.js"
 
 import { Location } from "@opencode/core/location"
-import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { Vcs } from "@opencode/core/vcs"
 import { VcsPatch } from "@opencode/core/vcs/patch"
 import type { FileDiff } from "@opencode/schema/file-diff"
@@ -10,7 +9,7 @@ import type { Workspace } from "@opencode/schema/workspace"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Effect, Layer, Option } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 
 // oxlint-disable-next-line ren/no-comments -- One run on the hand answers both the branches and the diff. Output: "git" (or "error" and a message, or nothing outside a repository), the current branch, the default branch, each ended by NUL, then the patch. A copy of the index takes the untracked files as intent-to-add, so a diff against the working tree shows them as added and the chat's own index stays as it is.
 const script = `
@@ -113,14 +112,13 @@ export const projects = Effect.fn("RenVcs.projects")(function* (spawner: Spawner
 })
 
 // oxlint-disable-next-line ren/no-comments -- OpenCode runs git only in a local environment, which a chat's workspace never is.
-const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => Spawner) =>
+const layer = (handSpawnerOf: (workspaceId: Workspace.ID) => Spawner) =>
   Layer.effect(
     Vcs.Service,
     Effect.gen(function* () {
       const location = yield* Location.Service
-      const host = yield* ChildProcessSpawner.ChildProcessSpawner
       const repository = Option.map(Option.fromNullishOr(location.workspaceID), (workspaceId) =>
-        make(handSpawnerOf ? handSpawnerOf(workspaceId) : host, location.directory),
+        make(handSpawnerOf(workspaceId), location.directory),
       )
       return Vcs.Service.of({
         transform: () => Effect.succeed({ dispose: Effect.void }),
@@ -136,10 +134,10 @@ const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => Spawner) =>
     }),
   )
 
-export const node = (handSpawnerOf?: (workspaceId: Workspace.ID) => Spawner) =>
+export const node = (handSpawnerOf: (workspaceId: Workspace.ID) => Spawner) =>
   LayerNode.make({
     service: Vcs.Service,
     tag: tags.values.location,
     layer: layer(handSpawnerOf),
-    deps: [Location.node, CrossSpawnSpawner.node],
+    deps: [Location.node],
   })

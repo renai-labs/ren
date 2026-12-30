@@ -6,6 +6,7 @@ import type { Credential } from "@opencode/schema/credential"
 import { Agent, Model, Provider } from "@opencode/client/effect"
 import { SessionID } from "@opencode/schema/session-id"
 import { Tool } from "@opencode/schema/tool"
+import type { Environment } from "@opencode/core/environment/index"
 import { Wildcard } from "@opencode/core/util/wildcard"
 import { HandConnections } from "../../hand/connections.js"
 import { HandError } from "../../hand/error.js"
@@ -339,6 +340,7 @@ export const make = (
   ) => Effect.Effect<ReadonlyArray<{ readonly action: string; readonly resource: string }>, Harness.NotFound>,
   boundaryOf: (location: Plugin.Context["location"]) => OpenCodeExecution.Boundary,
   directoryOf: (sessionId: string) => string,
+  filesOf: (sessionId: string) => Effect.Effect<Environment.Files, Harness.NotFound>,
   sources: GitSources.Interface,
   ren: Option.Option<OpenCodeMcp.Ren>,
   modelRequest: {
@@ -761,7 +763,7 @@ export const make = (
           current: applied,
           sessionId,
           directory: folder,
-          connections: Option.filter(connections, () => Boolean(workspaceID)),
+          files: Effect.suspend(() => filesOf(sessionId)),
           keyFor: refreshKey,
           permission: context.permission,
           transcribe: context.experimental.generate.transcription,

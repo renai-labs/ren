@@ -1,8 +1,8 @@
 export * as OpenCodeModelTools from "./model-tools.js"
 
-import { NodeFileSystem } from "@effect/platform-node-shared"
 import { AI, ai } from "@opencode/ai/effect"
 import { openaiCompatible } from "@opencode/ai/providers/openai-compatible"
+import type { Environment } from "@opencode/core/environment/index"
 import { Mime } from "@opencode/core/mime"
 import { Model } from "@opencode/core/model"
 import { ClassifyTool } from "@opencode/core/tool/plugin/classify"
@@ -12,15 +12,12 @@ import type { Plugin } from "@opencode/plugin/effect"
 import type { ToolEditor } from "@opencode/plugin/effect/tool"
 import { TranscriptionResult } from "@opencode/schema/generate"
 import { Provider } from "@opencode/schema/provider"
-import type { HandConnections } from "../../hand/connections.js"
 import { Tool } from "@opencode/schema/tool"
 import { ModelTypes } from "@ren/schema/model-types"
-import { Session } from "@ren/schema/session"
-import { Effect, Layer, Option, Redacted, Ref, Result, Schema, Struct } from "effect"
+import { Effect, Option, Redacted, Ref, Result, Schema, Struct } from "effect"
 import { Base64 } from "effect/encoding"
 import { HttpClientRequest } from "effect/http"
 import path from "node:path"
-import { WorkspaceFiles } from "../../workspace-files.js"
 import type { HarnessConfig } from "../config.js"
 import type { Harness } from "../harness.js"
 
@@ -33,7 +30,7 @@ export interface Input {
   readonly current: Ref.Ref<HarnessConfig.Snapshot>
   readonly sessionId: string
   readonly directory: string
-  readonly connections: Option.Option<HandConnections.Interface>
+  readonly files: Effect.Effect<Environment.Files, Harness.NotFound>
   readonly keyFor: Harness.Refresh
   readonly permission: Plugin.Context["permission"]
   readonly transcribe: Plugin.Context["experimental"]["generate"]["transcription"]
@@ -218,13 +215,6 @@ const bind = (editor: ToolEditor, input: Input) => {
 
 export const register = (editor: ToolEditor, input: Input) => {
   bind(editor, input)
-  const files = Layer.provide(
-    Option.match(input.connections, {
-      onNone: () => WorkspaceFiles.layerLocal(input.directory),
-      onSome: (connections) => WorkspaceFiles.layerHand(connections, Session.ID.make(input.sessionId)),
-    }),
-    NodeFileSystem.layer,
-  )
   const transcribes = usesOf(input, ["audio_transcription"])
   if (transcribes)
     editor.add({
@@ -242,8 +232,8 @@ export const register = (editor: ToolEditor, input: Input) => {
             sessionID: context.sessionID,
             agent: context.agent,
           })
-          const workspace = yield* WorkspaceFiles.Service
-          const bytes = yield* workspace.read(path.resolve(input.directory, args.file))
+          const files = yield* input.files
+          const { bytes } = yield* files.read(path.resolve(input.directory, args.file))
           // oxlint-disable-next-line ren/no-comments -- MP4 and WebM name the container: a voice recording in one looks like a video.
           const mime = Mime.detectMedia(bytes)?.replace(/^video\//u, "audio/")
           if (!mime?.startsWith("audio/"))
@@ -263,11 +253,7 @@ export const register = (editor: ToolEditor, input: Input) => {
                 Effect.mapError((error) => (error instanceof Error ? error : new Error(String(error)))),
               ),
           }
-        }).pipe(
-          Effect.provide(files),
-          Effect.scoped,
-          Effect.mapError((error) => new Tool.Error({ message: error.message, error })),
-        ),
+        }).pipe(Effect.mapError((error) => new Tool.Error({ message: error.message, error }))),
     })
   const speaks = usesOf(input, ["audio_speech"])
   if (speaks)
@@ -310,12 +296,11 @@ export const register = (editor: ToolEditor, input: Input) => {
           const bytes = yield* ai.bytes(spoken.audio)
           const mime = Mime.detectMedia(bytes) ?? spoken.audio.mediaType
           const target = asked ?? `${stem}.${audioExtensions[mime] ?? args.format ?? "mp3"}`
-          const workspace = yield* WorkspaceFiles.Service
-          yield* workspace.write(target, bytes)
+          const files = yield* input.files
+          yield* files.write(target, bytes)
           return { output: { path: target, mime } }
         }).pipe(
-          Effect.provide([files, AI.layerFetch]),
-          Effect.scoped,
+          Effect.provide(AI.layerFetch),
           Effect.mapError((error) => new Tool.Error({ message: error.message, error })),
         ),
     })
