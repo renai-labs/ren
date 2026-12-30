@@ -12,6 +12,7 @@ The relay: the meeting point between a brain and a device, such as a person's la
 - `src/routes.ts`: the HTTP routes of a call, `disconnect` and `refuse`, for both versions.
 - `src/server.ts`: `RelayServer`, the version that a Bun server mounts at `/relay`. It keeps every line in memory, so it needs one copy of the server.
 - `src/worker.ts`, `src/relay-object.ts`, `wrangler.jsonc`: the version for Cloudflare, with one Durable Object for each device.
+- `cloudflare/`: builds and deploys that version. The `relay` job of the deploy workflow runs it; `infra/aws/README.md` has what an administrator sets.
 
 ## Notes
 
@@ -23,6 +24,7 @@ The relay: the meeting point between a brain and a device, such as a person's la
 - The Durable Object hibernates while its line is quiet. The runtime answers the pings, and an alarm looks at the time of the last one. Its memory is empty after it wakes, so what must stay is in its storage.
 - To mount `RelayServer`: provide `Relay.Keys`, `Presence.Service`, `RelayServer.relay` and `RelayServer.withoutHttpSpans`, give the HTTP server `RelayServer.websocket`, and build `RelayServer.reconnectBeforeStop` after the HTTP server. The spans must be off, because a device sends its report token in a header.
 - workerd holds back what a request sends after its caller went away, for up to 10 seconds. So a call that a brain cancels can end on the device that much later. Without credit it sends at most 256 KiB in that time.
+- Cloudflare gives no warning before it resets an object, such as about 5 minutes after a deploy while calls are open. The device connects again at once. An open call of a brain gets no end then, only silence, so it ends at the brain's own time limit. A quiet line survives a deploy, and even the removal of the worker.
 
 ## Configuration of the worker
 
@@ -30,6 +32,8 @@ The relay: the meeting point between a brain and a device, such as a person's la
 | ------------------ | ----------------------------------------------- |
 | `HAND_PUBLIC_KEYS` | Ren's public keys, as JSON.                     |
 | `REN_URL`          | Where the relay reports a device's connections. |
+
+`bun run deploy:cloudflare` reads both from its environment, with `DEVICE_RELAY_URL` and the login of Wrangler. It tags the worker with a hash of its code and settings, and does nothing when the live worker has that tag. A change of a variable by hand is undone at the next deploy.
 
 ## Dependencies
 
