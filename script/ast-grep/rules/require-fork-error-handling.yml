@@ -7,6 +7,7 @@ files:
   - packages/server/src/**
   - packages/brain/src/**
   - packages/executor/src/**
+  - packages/relay/src/**
 rule:
   any:
     - all:
