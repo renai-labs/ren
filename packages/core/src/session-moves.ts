@@ -258,6 +258,12 @@ const byOf = (asker: SessionHand.Asker) => {
   return asker.type
 }
 
+// oxlint-disable-next-line ren/no-comments -- Ren reserves a place on a machine for the chat, of a template or its own standard one.
+const isOnNewMachine = (
+  to: SessionHand.Choice,
+): to is Extract<SessionHand.Choice, { readonly placement: "remote" | "standard" }> =>
+  to.placement === "remote" || to.placement === "standard"
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -422,7 +428,7 @@ export const layer = Layer.effect(
     const reachNew = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       const to = MoveProgress.decodeChoice(row.to_hand)
       const name = yield* MoveProgress.nameOf(database, to)
-      if (to.placement === "remote" && !row.to_machine_id) return yield* new Failed({ reason: `${name} is gone.` })
+      if (isOnNewMachine(to) && !row.to_machine_id) return yield* new Failed({ reason: `${name} is gone.` })
       const found = yield* reach(chat, placeOf(to, row.to_machine_id), name, "new")
       return { ...found, name, side: "new" as const }
     })
@@ -520,14 +526,12 @@ export const layer = Layer.effect(
 
     const arrive = Effect.fnUntraced(function* (row: Row, chat: Chat, to: SessionHand.Choice) {
       const name = yield* MoveProgress.nameOf(database, to)
-      if (to.placement === "none" || to.placement === "standard")
-        return yield* new Failed({ reason: `This Ren cannot move a chat to ${name} yet.` })
-      const machineId =
-        to.placement === "remote"
-          ? yield* handService
-              .reserve(row.id, to.machineTemplateId)
-              .pipe(Effect.catchTag("Hands.NotFound", (error) => Effect.fail(new Failed({ reason: error.message }))))
-          : Option.some(null)
+      if (to.placement === "none") return yield* new Failed({ reason: `This Ren cannot move a chat to ${name} yet.` })
+      const machineId = isOnNewMachine(to)
+        ? yield* handService
+            .reserve(row.id, to.placement === "remote" ? to.machineTemplateId : null)
+            .pipe(Effect.catchTag("Hands.NotFound", (error) => Effect.fail(new Failed({ reason: error.message }))))
+        : Option.some(null)
       if (Option.isNone(machineId)) return Option.none()
       const target = yield* reachNew({ ...row, to_machine_id: machineId.value }, chat)
       yield* checkCode(target)
@@ -604,8 +608,6 @@ export const layer = Layer.effect(
       if (Option.isNone(arrived)) return
       const target = arrived.value
       const old = yield* handOf(row.session_id)
-      if (old.placement === "standard")
-        return yield* failedOn("old", "This Ren cannot move the files of this device yet.")
       if (yield* isBack(row)) return yield* useFiles(row, { step: "check" })
       if (isCopy(row))
         return yield* advance(row, { ...(yield* takeCopy(row)), step: "prepare", to_folder: target.folder })
@@ -905,7 +907,7 @@ export const layer = Layer.effect(
         if (device.value.phase === "offline") return yield* wentOffline("new", name)
         return { placement: to.placement, device_id: to.deviceId, machine_id: device.value.machineId }
       }
-      if (to.placement !== "remote") return { placement: to.placement }
+      if (!isOnNewMachine(to)) return { placement: to.placement }
       const machine = row.to_machine_id
         ? (yield* transaction
             .select({ target: machines.target })
@@ -916,7 +918,7 @@ export const layer = Layer.effect(
       if (!machine) return yield* new Failed({ reason: `${name} is gone.` })
       return {
         placement: to.placement,
-        template_id: to.machineTemplateId,
+        template_id: to.placement === "remote" ? to.machineTemplateId : null,
         machine_id: row.to_machine_id,
         target: machine.target,
       }
@@ -1037,7 +1039,7 @@ export const layer = Layer.effect(
               ...arrival,
               // oxlint-disable-next-line ren/no-comments -- A computer that got no files has no folder of the chat until its first command.
               folder: to.placement === "device" && !row.pack_key ? null : (placed?.folder ?? null),
-              reserved_until: to.placement === "remote" ? MachineLifecycle.later(at, Hands.reservation) : null,
+              reserved_until: isOnNewMachine(to) ? MachineLifecycle.later(at, Hands.reservation) : null,
               created_at: at,
             })
             yield* SessionNotes.noteHand(transaction, {
@@ -1057,7 +1059,7 @@ export const layer = Layer.effect(
       // oxlint-disable-next-line ren/no-comments -- The step runs again.
       if (!isDone) return
       // oxlint-disable-next-line ren/no-comments -- A brain with a list of hosts must reach the new machine.
-      if (to.placement === "remote") yield* brainHost.refreshNetwork(chat.brainId)
+      if (isOnNewMachine(to)) yield* brainHost.refreshNetwork(chat.brainId)
       yield* brainHost.notify(chat.brainId)
     })
 

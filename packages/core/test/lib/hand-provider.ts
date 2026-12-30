@@ -6,7 +6,10 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import { MachineProvider } from "../../src/machine-provider.js"
 
 const Config = Schema.Struct({
-  label: Schema.NonEmptyString.annotate({ title: "Label", description: "A name for the test environments." }),
+  // oxlint-disable-next-line ren/no-comments -- As E2B's config, {} is a machine without a template.
+  label: Schema.NonEmptyString.annotate({ title: "Label", description: "A name for the test environments." }).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("standard")),
+  ),
 }).annotate({ title: "Test" })
 
 interface Probe {
@@ -59,6 +62,8 @@ export const make = (
     readonly egress?: boolean
     readonly canMount?: boolean
     readonly canColocate?: boolean
+    // oxlint-disable-next-line ren/no-comments -- Its machines run a brain that cannot run tools itself.
+    readonly needsHand?: boolean
     readonly canLimitHosts?: boolean
     readonly machineHosts?: ReadonlyArray<string>
     readonly root?: string
@@ -117,6 +122,7 @@ export const make = (
           ownHand: () => ({ url: "http://own.test/", renUrl: "http://own.test/", root: "/workspace" }),
         },
       }),
+      ...(options.needsHand && { brain: { _tag: "NeedsHand" as const } }),
       hand: handOf(options),
       ...(options.canLimitHosts && { updateNetwork: () => Effect.void }),
       ...(options.systemImage && { systemImage: options.systemImage }),

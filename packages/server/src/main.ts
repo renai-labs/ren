@@ -23,6 +23,7 @@ import { Bundles } from "@ren/core/bundles"
 import { ProviderCheck } from "@ren/core/provider-check"
 import { Brains } from "@ren/core/brains"
 import { SpaceShutdown } from "@ren/core/space-shutdown"
+import { StandardHand } from "@ren/core/standard-hand"
 import { ChannelNotice } from "@ren/core/channel-notice"
 import { ChannelSecrets } from "@ren/core/channel-secrets"
 import { ChannelProvider } from "@ren/core/channel-provider"
@@ -248,6 +249,7 @@ servers.pipe(
         Brains.layer,
         BrainPush.layer,
         SpaceShutdown.layer,
+        StandardHand.layer,
         DeviceWaits.layer,
         sessionMoves,
         WorkMoves.layer,

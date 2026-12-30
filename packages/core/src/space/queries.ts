@@ -12,6 +12,7 @@ import { Effect, Option } from "effect"
 import type { Access } from "../access.js"
 import { Actor } from "../actor.js"
 import { SessionPolicy } from "../session/policy.js"
+import { StandardHand } from "../standard-hand.js"
 import { SpacePolicy } from "./policy.js"
 
 export const membership = alias(Database.Schema.space_member, "membership")
@@ -55,6 +56,7 @@ type HandRow = Pick<
 
 // oxlint-disable-next-line ren/no-comments -- The hand of a new chat for which nobody picks one. A default that is gone reads as the default of the brain's provider, or as the brain's own machine when this Ren does not know the provider.
 export const defaultHand = (row: HandRow, brain: Option.Option<MachineProvider.BrainKind>): SessionHand.Choice => {
+  if (StandardHand.placementFor(brain, row.hand_placement) === "standard") return { placement: "standard" }
   if (row.hand_placement === "remote" && row.hand_template_id)
     return { placement: "remote", machineTemplateId: row.hand_template_id }
   if (row.hand_placement === "device" && row.hand_device_id && !row.isDefaultDeviceGone)

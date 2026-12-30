@@ -26,8 +26,11 @@ import { Seed } from "./lib/seed.js"
 
 const it = testEffect(Testing.layer)
 
-const compute = Effect.gen(function* () {
-  const probe = yield* TestProvider.make()
+const computeWith = Effect.fnUntraced(function* (
+  brains: ReadonlyArray<Parameters<typeof TestProvider.make>[0]>,
+  hands: Parameters<typeof TestProvider.make>[0] = {},
+) {
+  const probe = yield* TestProvider.make(hands)
   const context = yield* Layer.build(
     Layer.fresh(SpaceCompute.layer).pipe(
       Layer.provide(
@@ -38,11 +41,17 @@ const compute = Effect.gen(function* () {
           Layer.provide(Machines.layer([Effect.succeed(probe.provider)])),
         ),
       ),
-      Layer.provide(Machines.layer([])),
+      Layer.provide(
+        Machines.layer(
+          [...brains, hands].map((options) => Effect.map(TestProvider.make(options), (made) => made.provider)),
+        ),
+      ),
     ),
   )
   return Context.get(context, SpaceCompute.Service)
 })
+
+const compute = computeWith([])
 
 // oxlint-disable-next-line ren/no-comments -- A space with one brain and two top chats on it. Their hands are `hands`; a chat without one is from an older Ren.
 const seeded = Effect.fnUntraced(function* (options: {
@@ -93,6 +102,71 @@ const seeded = Effect.fnUntraced(function* (options: {
     return { revision, hands }
   })
   return { ...owner, brainId, chats, template, desire, build, state }
+})
+
+describe("the chats that an older Ren started, with Ren's standard machine", () => {
+  const own = { id: "own", canColocate: true }
+  const cloud = { id: "cloud", needsHand: true }
+  const standard = { systemImage: "ren:1" }
+
+  it.live("a brain that needs a hand and had none gives them the standard machine", () =>
+    Effect.gen(function* () {
+      const service = yield* computeWith([], standard)
+      yield* Effect.forEach(
+        ["none", "colocated"] as const,
+        Effect.fnUntraced(function* (placement) {
+          const subject = yield* seeded({ applied: () => ({ placement }) })
+          yield* subject.desire({ placement })
+          yield* service.giveHands(subject.brainId)
+          expect((yield* subject.state).hands).toEqual([
+            ["standard", null],
+            ["standard", null],
+          ])
+        }),
+      )
+    }),
+  )
+
+  it.live("a brain on its own machine keeps that machine as their hand, with the files on it", () =>
+    Effect.gen(function* () {
+      const cases = [
+        { brains: [own], provider: "own", space: undefined },
+        { brains: [own, cloud], provider: undefined, space: undefined },
+        // oxlint-disable-next-line ren/no-comments -- The space moved to a brain that needs a hand. This brain still runs on its own machine until its next wake.
+        { brains: [cloud, own], provider: "own", space: "cloud" },
+        // oxlint-disable-next-line ren/no-comments -- A server that lost the setting of its provider.
+        { brains: [cloud], provider: "own", space: "own" },
+      ]
+      yield* Effect.forEach(
+        cases,
+        Effect.fnUntraced(function* (each) {
+          const service = yield* computeWith(each.brains, standard)
+          const subject = yield* seeded({
+            applied: () => ({ placement: "colocated" }),
+            ...(each.provider && { provider: each.provider }),
+          })
+          yield* subject.desire({ placement: "colocated" }, each.space)
+          yield* service.giveHands(subject.brainId)
+          expect((yield* subject.state).hands).toEqual([
+            ["colocated", null],
+            ["colocated", null],
+          ])
+        }),
+      )
+    }),
+  )
+
+  it.live("a Ren without a standard machine leaves them without tools, as before", () =>
+    Effect.gen(function* () {
+      const service = yield* compute
+      const subject = yield* seeded({ applied: () => ({ placement: "none" }) })
+      yield* service.giveHands(subject.brainId)
+      expect((yield* subject.state).hands).toEqual([
+        ["none", null],
+        ["none", null],
+      ])
+    }),
+  )
 })
 
 describe("SpaceCompute", () => {

@@ -584,10 +584,15 @@ describe("BrainHost pull", () => {
           brain.pull(caller, { version: "test", keyIds: [], sessions: [] }),
           (reply) => reply.chats.find((chat) => chat.id === sessionId)?.hasHand,
         )
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      yield* database.db
+        .update(Database.Schema.space)
+        .set({ hand_placement: "remote", hand_template_id: machineTemplateId })
+        .where(eq(Database.Schema.space.id, subject.owner.spaceId))
       const before = yield* hasHand(subject.sessionId)
       yield* database.db
         .update(Database.Schema.space)
-        .set({ hand_placement: "none" })
+        .set({ hand_placement: "none", hand_template_id: null })
         .where(eq(Database.Schema.space.id, subject.owner.spaceId))
       const later = yield* Seed.session({ ...subject.owner, brainId })
       expect([before, yield* hasHand(subject.sessionId), yield* hasHand(later)]).toEqual([true, true, false])
@@ -1280,9 +1285,10 @@ describe("BrainHost hands", () => {
   const hostWith = Effect.fnUntraced(function* (
     brainUrl: string,
     signing?: Effect.Success<ReturnType<typeof Signature.generate>>,
+    hand: Parameters<typeof TestProvider.make>[0] = {},
   ) {
     const keys = signing ?? (yield* Signature.generate("env"))
-    const probe = yield* TestProvider.make()
+    const probe = yield* TestProvider.make(hand)
     const hands = yield* Layer.build(
       Layer.fresh(
         Hands.layer.pipe(
@@ -1308,7 +1314,11 @@ describe("BrainHost hands", () => {
     )
     const context = Context.merge(
       hands,
-      yield* Layer.build(Host.cloudflareLayer({ CELL_URL: brainUrl }, fixed, Layer.succeedContext(hands))),
+      yield* Layer.build(
+        Host.cloudflareLayer({ CELL_URL: brainUrl }, fixed, Layer.succeedContext(hands), undefined, undefined, [
+          Effect.succeed(probe.provider),
+        ]),
+      ),
     )
     return context
   })
@@ -1353,6 +1363,57 @@ describe("BrainHost hands", () => {
     })
 
   const remote = (machineTemplateId: MachineTemplate.ID) => ({ placement: "remote", machineTemplateId }) as const
+
+  it.live("a new space needs no template: its first chat gets a folder, and its first tool call Ren's machine", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const recording = yield* recordingBrain()
+      const context = yield* hostWith(recording.url, undefined, { systemImage: "ren:1" })
+      const subject = yield* seeded
+      const caller = { ...subject.owner, brainId: Brain.ofSession(subject.sessionId), generation: 1 }
+      const machines = database.db
+        .select({
+          template: Database.Schema.machine.template_id,
+          image: Database.Schema.machine.image,
+          phase: Database.Schema.machine.phase,
+        })
+        .from(Database.Schema.machine)
+        .where(eq(Database.Schema.machine.kind, "hand"))
+      const brains = Context.get(context, Brains.Service)
+      const device = Effect.map(brains.handInfo(subject.sessionId), (info) => [
+        info.hand.placement,
+        info.name,
+        info.state.status,
+      ])
+      expect(yield* device).toEqual(["standard", "Ren cloud device", "asleep"])
+      yield* startOn(context, subject, { placement: "colocated" })
+      expect(yield* device).toEqual(["standard", "Ren cloud device", "asleep"])
+      const directory = `/workspace/${subject.sessionId}`
+      expect(recording.starts.map((start) => start.directory)).toEqual([directory])
+      expect(yield* machines).toEqual([])
+      const access = yield* brains.accessHand(caller, subject.sessionId)
+      expect(access.directory).toBe(directory)
+      expect(yield* device).toEqual(["standard", "Ren cloud device", "ready"])
+      expect(yield* machines).toEqual([{ template: null, image: "ren:1", phase: "ready" }])
+      expect(yield* database.db.select().from(Database.Schema.machine_template)).toEqual([])
+    }),
+  )
+
+  it.live("a chat that had no hand before this release works on Ren's machine without a new start", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const context = yield* hostWith((yield* recordingBrain()).url, undefined, { systemImage: "ren:1" })
+      const subject = yield* seeded
+      const caller = { ...subject.owner, brainId: Brain.ofSession(subject.sessionId), generation: 1 }
+      yield* database.db.update(Database.Schema.space).set({ hand_placement: "none" })
+      yield* database.db.update(Database.Schema.brain).set({ hand: { placement: "none" } })
+      const brains = Context.get(context, Brains.Service)
+      expect(Option.getOrNull(yield* brains.directoryOf(caller, subject.sessionId))).toBe(
+        `/workspace/${subject.sessionId}`,
+      )
+      expect((yield* brains.accessHand(caller, subject.sessionId)).generation).toBe(1)
+    }),
+  )
 
   it.live("both hand token forms require the generation that authenticated, even if it changes during assignment", () =>
     Effect.gen(function* () {

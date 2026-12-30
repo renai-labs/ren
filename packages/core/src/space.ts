@@ -127,12 +127,16 @@ const checkMachines = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   actor: Actor.Info,
   spaceId: Space.ID,
-  machines: { readonly brain: SpaceQueries.BrainMachine; readonly hand: SessionHand.Choice },
+  machines: {
+    readonly brain: SpaceQueries.BrainMachine
+    readonly hand: SessionHand.Choice
+    readonly isHandPicked: boolean
+  },
 ) {
-  const provider = yield* checkBrain(registry, transaction, actor, machines.brain)
+  yield* checkBrain(registry, transaction, actor, machines.brain)
   const hand = machines.hand
-  if (Option.isSome(provider))
-    yield* HandChoices.checkPlacement(StandardHand.brainKindOf(registry, machines.brain.provider), hand.placement)
+  if (machines.isHandPicked || hand.placement !== "standard")
+    yield* HandChoices.checkPlacement(registry, machines.brain.provider, hand.placement)
   if (hand.placement === "remote")
     yield* HandChoices.checkTemplate(transaction, actor.organizationId, hand.machineTemplateId, "hand")
   if (hand.placement === "device" && Option.isNone(yield* HandChoices.deviceIn(transaction, spaceId, hand.deviceId)))
@@ -196,6 +200,8 @@ export const layer = Layer.effect(
           hand: SpaceQueries.oldHand(hand),
           defaultHand: hand,
           isDefaultDeviceGone: row.isDefaultDeviceGone,
+          ...(hand.placement === "standard" &&
+            !StandardHand.isAvailable(registry) && { handProblem: StandardHand.missing }),
           compute: {
             isPending: row.isComputePending,
             shutdown: row.space.shutdown_state,
@@ -256,10 +262,15 @@ export const layer = Layer.effect(
       const current = SpaceQueries.brainMachine(row.space, deploymentProvider)
       const brain = input.brain ? SpaceQueries.brainMachineOf(input.brain) : current
       const hand = input.hand && Space.choiceOf(input.hand)
-      yield* checkMachines(registry, transaction, actor, row.space.id, { brain, hand: hand ?? defaultHandOf(row) })
+      yield* checkMachines(registry, transaction, actor, row.space.id, {
+        brain,
+        hand: hand ?? defaultHandOf(row),
+        isHandPicked: Boolean(hand),
+      })
+      const provider = input.brain ? brain.provider : row.space.brain_provider
       return {
         ...(input.brain && SpaceQueries.brainColumns(brain)),
-        ...(hand && SpaceQueries.handColumns(hand)),
+        ...(hand && SpaceQueries.handColumns(StandardHand.storedFor(registry, provider, hand))),
         ...(!Equal.equals(brain, current) && {
           compute_revision: sql`${Database.Schema.space.compute_revision} + 1`,
         }),

@@ -597,6 +597,30 @@ describe("a chat that moves", () => {
   )
 
   it.live(
+    "a chat goes to Ren's standard machine with its files, and from there to a machine of a template",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* chat.move("standard")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({
+          placement: "standard",
+          template: null,
+          folder: chat.folderOn("third"),
+        })
+        expect(yield* read(join(chat.folderOn("third"), "work.txt"))).toBe("unpushed\n")
+        expect((yield* chat.access).directory).toBe(chat.folderOn("third"))
+        yield* turn.next
+        yield* chat.ended
+        yield* chat.move("second")
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
     "a preview counts the work, and says that it does not know when the machine gives no answer",
     () =>
       Effect.gen(function* () {
