@@ -107,7 +107,14 @@ it.live("answers a bad token before it decodes the payload, and gives a client t
 
 it.effect("only an expired hand token for this machine gets the executor clock in the 401", () =>
   Effect.gen(function* () {
-    const claims = { machine: TestServer.machineId, generation: 1, brain: TestServer.brain, exp: 60 }
+    const claims = {
+      machine: TestServer.machineId,
+      generation: 1,
+      brain: TestServer.brain,
+      brainGeneration: 1,
+      iat: 0,
+      exp: 60,
+    }
     const token = yield* HandToken.sign(TestHand.keys.privateKey, claims)
     const hello = TestServer.rpc("executor.hello", null)
     expect((yield* TestServer.post(hello, `Bearer ${token}`)).status).toBe(200)
