@@ -242,10 +242,12 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
 export const isUnstarted = (row: Pick<Row<string>, "phase_since" | "last_active_at">) =>
   !row.last_active_at || row.phase_since.getTime() - row.last_active_at.getTime() > unstartedAfterMs
 
-const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
-  creating: "new",
-  booting: "new",
-  replacing: "replace",
+const startKindOf = (row: Pick<Row<string>, "phase" | "binding" | "lost_at">, at: Date) => {
+  if (row.phase === "replacing") return "replace"
+  if (row.phase === "creating" && row.lost_at)
+    return at.getTime() - row.lost_at.getTime() < MachineState.limitsMs.relapse ? "replace" : "new"
+  if (row.phase === "creating" || row.phase === "booting") return "new"
+  return row.binding ? "resume" : "new"
 }
 
 const now = Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis))
@@ -932,12 +934,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     if (Option.isNone(found) || found.value.run_epoch !== epoch) return
     const first = found.value
     // oxlint-disable-next-line ren/no-comments -- An older server starts the run of a machine that sleeps and leaves its phase to the run.
-    if (first.phase === "ready" && !isAwake(first, yield* now)) yield* workArrived(first)
+    const at = yield* now
+    if (first.phase === "ready" && !isAwake(first, at)) yield* workArrived(first)
     yield* Effect.yieldNow.pipe(Effect.andThen(advance(id, epoch)), Effect.repeat({ until: (isDone) => isDone }))
-    yield* Effect.annotateCurrentSpan(
-      `ren.${names.annotation}.start_kind`,
-      startKinds[first.phase] ?? (first.binding ? "resume" : "new"),
-    )
+    yield* Effect.annotateCurrentSpan(`ren.${names.annotation}.start_kind`, startKindOf(first, at))
   })
 
   const start = (id: Id) => Effect.flatMap(read(id), definition.start)
