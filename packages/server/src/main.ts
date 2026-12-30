@@ -156,7 +156,7 @@ const machineProviders = Layer.unwrap<
 const host = Layer.unwrap(
   Effect.map(MachineProviders.selected, (providers) =>
     providers.includes("cloudflare")
-      ? BrainHost.layerCloudflare
+      ? BrainHost.layerCloudflare.pipe(Layer.provide(machineEgress))
       : BrainHost.layerManaged.pipe(
           Layer.provide(
             BrainLifecycle.layer.pipe(

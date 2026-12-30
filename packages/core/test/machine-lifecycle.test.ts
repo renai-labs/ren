@@ -251,6 +251,7 @@ const kindWith = (options: {
       kind: options.kind ?? "hand",
       egress: {
         enabled: Boolean(options.egress),
+        entryFor: () => Effect.succeedNone,
         trafficFor: (machine, machineCan) =>
           Effect.suspend(() => {
             machineCans.push(machineCan)

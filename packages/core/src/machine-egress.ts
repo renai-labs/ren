@@ -22,6 +22,11 @@ export interface Interface {
     machine: { readonly workload: Workload.Info; readonly organizationId: Auth.OrganizationID },
     machineCan: MachineCan,
   ) => Effect.Effect<MachineProvider.EgressTraffic, ForwardUnavailable | CredentialCallers.Retired>
+  // oxlint-disable-next-line ren/no-comments -- For a machine that Ren gives no network settings, and that calls the forward entry itself. A refused login is replaced. None: this Ren has no forward entry.
+  readonly entryFor: (
+    machine: { readonly workload: Workload.Info; readonly organizationId: Auth.OrganizationID },
+    refused: Option.Option<string>,
+  ) => Effect.Effect<Option.Option<MachineProvider.ForwardEntry>, CredentialCallers.Retired>
   readonly retire: (workload: Workload.Info) => Effect.Effect<void>
   readonly enabled: boolean
 }
@@ -32,6 +37,7 @@ export const layerNone = Layer.succeed(
   Service,
   Service.of({
     trafficFor: () => Effect.succeed(MachineProvider.noEgressTraffic),
+    entryFor: () => Effect.succeedNone,
     retire: () => Effect.void,
     enabled: false,
   }),
@@ -77,17 +83,28 @@ export const layer = Layer.effect(
     const retire = Effect.fn("MachineEgress.retire")(function* (workload: Workload.Info) {
       yield* forget((yield* callers.revoke(workload)).logins)
     })
+    const issue = (caller: CredentialCallers.Caller, egressMode: CredentialCallers.EgressMode) =>
+      callers.issue(caller, { egressMode }).pipe(Effect.tap((issued) => forget(issued.replaced)))
     return Service.of({
       enabled: true,
       retire,
+      entryFor: Effect.fn("MachineEgress.entryFor")(function* (machine, refused) {
+        if (Option.isNone(forwardUrl)) return Option.none()
+        const kept = Option.filter(
+          yield* callers.placement(machine),
+          (found) => !Option.contains(refused, found.username),
+        )
+        const login = Option.isSome(kept)
+          ? kept.value
+          : yield* issue(machine, "split").pipe(Effect.tap(forget(Option.toArray(refused))))
+        return Option.some({ url: forwardUrl.value.origin, username: login.username, password: login.password })
+      }),
       trafficFor: Effect.fn("MachineEgress.trafficFor")(function* (machine, machineCan) {
         if (!machineCan.egress) return MachineProvider.noEgressTraffic
         const kept = yield* callers.placement(machine)
         const placement = Option.isSome(kept)
           ? kept.value
-          : yield* callers
-              .issue(machine, { egressMode: mode === "split" && machineCan.forward ? "split" : "proxy" })
-              .pipe(Effect.tap((issued) => forget(issued.replaced)))
+          : yield* issue(machine, mode === "split" && machineCan.forward ? "split" : "proxy")
         const login = { username: placement.username, password: placement.password }
         if (placement.egressMode === "proxy")
           return { _tag: "All", proxy: { address, ...login, ca } } satisfies MachineProvider.EgressTraffic

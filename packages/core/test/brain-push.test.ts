@@ -190,6 +190,7 @@ describe("BrainPush (HR10, HR12)", () => {
             stop: () => Effect.die(new Error("a push never stops a brain")),
             unavailable: () => Effect.void,
             retry: () => Effect.void,
+            egressLogin: () => Effect.succeedNone,
             cleanup: Effect.void,
             onInterrupted: () => Effect.void,
           }),

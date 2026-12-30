@@ -136,7 +136,7 @@ export const servicesWith = (models: Layer.Layer<Models.Service>) =>
       SpaceShutdown.layer,
       SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
     ).pipe(
-      Layer.provideMerge(BrainHost.layerCloudflare),
+      Layer.provideMerge(BrainHost.layerCloudflare.pipe(Layer.provide(MachineEgress.layerNone))),
       Layer.provideMerge(
         ClusterWorkflowEngine.layer.pipe(
           Layer.provideMerge(

@@ -343,11 +343,13 @@ export const cloudflareLayerWith =
     models: Layer.Layer<Models.Service>,
     hands: Layer.Layer<Hands.Service, E, R>,
     credentialEnv: Layer.Layer<CredentialEnv.Service> = CredentialEnv.layerNone,
+    egress: Layer.Layer<MachineEgress.Service, unknown, Database.Service> = MachineEgress.layerNone,
   ) =>
     Layer.fresh(Brains.layer).pipe(
       Layer.provide(credentialEnv),
       Layer.provide(Billing.layerNone),
       Layer.provideMerge(BrainHost.layerCloudflare),
+      Layer.provide(egress),
       Layer.provideMerge(runner),
       Layer.provideMerge(Machines.layer([Cloudflare.provider])),
       Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),

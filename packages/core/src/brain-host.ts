@@ -1,11 +1,11 @@
 export * as BrainHost from "./brain-host.js"
 
 import { Database } from "@ren/db/database"
-import type { CallingBrain, PullRequest } from "@ren/brain-api/ren-api"
+import { type CallingBrain, type EgressLogin, Feature, type PullRequest } from "@ren/brain-api/ren-api"
 import type { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
-import { and, eq, isNull, lt, notExists, sql } from "drizzle-orm"
+import { and, eq, isNull, lt, ne, notExists, sql } from "drizzle-orm"
 import { Cache, Cause, Context, DateTime, Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
@@ -13,6 +13,7 @@ import { BrainErase } from "./brain-erase.js"
 import { BrainLifecycle } from "./brain-lifecycle.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Hands } from "./hands.js"
+import { MachineEgress } from "./machine-egress.js"
 import { MachineRows } from "./machine-rows.js"
 import { Machines } from "./machines.js"
 import { SessionNotes } from "./session-notes.js"
@@ -42,6 +43,11 @@ export interface Interface {
   readonly notify: (brainId: Brain.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Stops the brain until new work. After a shutdown no turn continues; after a move each turn that it cut off continues on the next brain. Returns what it could not confirm.
   readonly stop: (brainId: Brain.ID, reason: BrainLifecycle.StopReason) => Effect.Effect<ReadonlyArray<string>>
+  // oxlint-disable-next-line ren/no-comments -- The egress login of a brain that calls the forward entry itself, because Ren cannot send the traffic of its machine there. It also decides whether the apps of the brain can sign in. A managed brain has none: its machine has the login.
+  readonly egressLogin: (
+    brain: BrainClient.Subject,
+    asked: Pick<PullRequest, "features" | "refusedLogin">,
+  ) => Effect.Effect<Option.Option<EgressLogin>>
   // oxlint-disable-next-line ren/no-comments -- Runs each day: removes the brains and the hands that nothing uses.
   readonly cleanup: Effect.Effect<void>
   readonly onInterrupted: (
@@ -100,6 +106,7 @@ export const layerCloudflare = Layer.effect(
     const database = yield* Database.Service
     const client = yield* BrainClient.Service
     const hands = yield* Hands.Service
+    const egress = yield* MachineEgress.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const machines = Database.Schema.machine
     const objects = yield* BrainErase.make
@@ -123,7 +130,7 @@ export const layerCloudflare = Layer.effect(
         organizationId: row.organizationId,
         url: (yield* life.address({ kind: "brain", id: brainId, ...row }).pipe(Effect.orDie)).url,
         keyIds: row.keyIds,
-        // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no egress in front of it: it always holds its own keys.
+        // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no egress in front of it: it always holds its own token and model keys, also when it calls the egress itself for its apps.
         egress: false,
       } satisfies BrainClient.Target
       return { target, isStopped: row.phase === "stopped" }
@@ -304,11 +311,32 @@ export const layerCloudflare = Layer.effect(
         if (reason === "move") yield* markMoving(brainId)
         const answer = yield* askToStop(current.target, reason)
         const retired = yield* retire(current.target, reason, answer.interrupted)
+        yield* egress.retire({ kind: "brain", id: brainId, generation: current.target.generation })
         const erased = yield* objects.erase(retired).pipe(
           Effect.as<ReadonlyArray<string>>([]),
           Effect.catchTag("MachineProvider.Failed", (error) => Effect.succeed([`${error.message}. Ren tries again`])),
         )
         return [...answer.problems, ...erased]
+      }),
+      egressLogin: Effect.fn("BrainHost.egressLogin")(function* (brain, asked) {
+        const workload = { kind: "brain", id: brain.brainId, generation: brain.generation } as const
+        const login = asked.features?.includes(Feature.egress)
+          ? yield* egress
+              .entryFor({ workload, organizationId: brain.organizationId }, Option.fromUndefinedOr(asked.refusedLogin))
+              .pipe(Effect.catchTag("CredentialCallers.Retired", () => Effect.succeedNone))
+          : Option.none()
+        yield* database.db
+          .update(machines)
+          .set({ egress: Option.isSome(login) })
+          .where(
+            and(
+              eq(machines.id, Machine.ofBrain(brain.brainId)),
+              eq(machines.generation, brain.generation),
+              ne(machines.egress, Option.isSome(login)),
+            ),
+          )
+          .pipe(Effect.orDie)
+        return login
       }),
       cleanup,
       onInterrupted: () => Effect.void,
@@ -340,6 +368,7 @@ export const layerManaged = Layer.effect(
       retry: lifecycle.retry,
       notify: (brainId) => pushTo(client, brainId, lifecycle.awake(brainId)),
       stop: lifecycle.stop,
+      egressLogin: () => Effect.succeedNone,
       cleanup: lifecycle.cleanup,
       onInterrupted: lifecycle.onInterrupted,
     })
