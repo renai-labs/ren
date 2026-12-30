@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import { Database } from "bun:sqlite"
 import { testEffect } from "@ren/executor/testing"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { SessionID } from "@opencode/schema/session-id"
@@ -753,6 +754,51 @@ it.live("a chat that Ren changed while OpenCode did not hold it gets the change 
     yield* client.session.prompt({ sessionID, text: `${script.marker} go` }).pipe(Effect.orDie)
     yield* client.experimental.session.wait({ sessionID }).pipe(Effect.orDie)
     expect(script.calls[0]?.system).toContain("While not held.")
+  }),
+)
+
+it.live("a failed removal fails the pull until the chat is gone, and a duplicate deletion succeeds", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    const id = Session.ID.create()
+    yield* opened.start(id)
+    const harness = yield* opened.harness.get
+    const db = new Database(join(opened.directory, "opencode.db"))
+    yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
+    db.run("create trigger block_removal before delete on session_v2 begin select raise(abort, 'blocked'); end")
+    opened.answer(undefined, { deleted: [id] })
+    expect(yield* opened.reload.pull).toBe(false)
+    expect(yield* harness.transcript.has(id)).toBe(true)
+    db.run("drop trigger block_removal")
+    expect(yield* opened.reload.pull).toBe(true)
+    expect(yield* harness.transcript.has(id)).toBe(false)
+    expect(yield* opened.reload.pull).toBe(true)
+  }),
+)
+
+it.live("an archived chat restored from its start input keeps the initial prompt without starting a turn", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    const sessionId = Session.ID.create()
+    yield* opened.holdInFlight(sessionId)
+    opened.answer(undefined, { chats: [{ id: sessionId, agent: null, archived: true }] })
+    yield* opened.reload.pull
+    const harness = yield* opened.harness.get
+    const script = Shared.stub().script()
+    const messageId = Session.MessageID.create()
+    yield* harness.transcript.start({
+      sessionId,
+      harness: "opencode",
+      interactive: true,
+      initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
+    })
+    const client = yield* OpenCodeServer.client(harness.fetch)
+    const sessionID = SessionID.make(sessionId)
+    yield* client.experimental.session.wait({ sessionID })
+    expect(script.calls).toHaveLength(0)
+    expect(yield* client.session.inbox.list({ sessionID })).toMatchObject([
+      { id: messageId, payload: { text: script.marker } },
+    ])
   }),
 )
 

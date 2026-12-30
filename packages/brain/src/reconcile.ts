@@ -48,11 +48,15 @@ export const layer = Layer.effect(
     const interval = Duration.millis(info.vars.ALARM_INTERVAL_MS)
 
     const recovered = new WeakSet<Harness.Instance>()
+    // oxlint-disable-next-line ren/no-comments -- OpenCode sweeps all claims at once. A stop must record its intent first, even while it opens the harness or verifies a child belongs to the chat.
+    const mayRecover = Effect.gen(function* () {
+      return Option.isNone(yield* fence.closed) && (yield* Ref.get(activity.interrupting)) === 0
+    })
     const recover = Effect.fn("Reconcile.recover")(function* (opened: Harness.Instance) {
-      if (Option.isSome(yield* fence.closed) || !(yield* reload.pull)) return
+      if (!(yield* mayRecover) || !(yield* reload.pull)) return
       yield* fence.dispatch(
         Effect.gen(function* () {
-          if (Option.isSome(yield* fence.closed)) return
+          if (!(yield* mayRecover)) return
           yield* opened.continueTurns
           recovered.add(opened)
           yield* Ref.set(activity.dirty, true)

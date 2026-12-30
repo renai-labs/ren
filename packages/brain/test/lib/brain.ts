@@ -66,6 +66,9 @@ export const make = Effect.fnUntraced(function* (
     readonly unreadableEvent?: string
     readonly stored?: Map<string, string>
     readonly archived?: ReadonlyArray<string>
+    readonly cold?: boolean
+    readonly opening?: Effect.Effect<void>
+    readonly restoring?: Effect.Effect<void>
   } = {},
 ) {
   const vars = Schema.decodeUnknownSync(Env.Vars)({ ...Shared.vars(Shared.stub().url), ...options.vars })
@@ -77,6 +80,7 @@ export const make = Effect.fnUntraced(function* (
   const id = options.id ?? Session.ID.create()
   const alarm: { at: number | null } = { at: null }
   const pulls = yield* SubscriptionRef.make(0)
+  const onPull = yield* Ref.make(Effect.void)
   const services = yield* Layer.build(
     Layer.mergeAll(
       ModelRefresh.layer(issuer.url).pipe(
@@ -87,7 +91,10 @@ export const make = Effect.fnUntraced(function* (
       Layer.succeed(
         HotReload.Service,
         HotReload.Service.of({
-          pull: SubscriptionRef.update(pulls, (count) => count + 1).pipe(Effect.as(true)),
+          pull: SubscriptionRef.update(pulls, (count) => count + 1).pipe(
+            Effect.andThen(Effect.flatten(Ref.get(onPull))),
+            Effect.as(true),
+          ),
           ensureChat: () => Effect.succeed(true),
         }),
       ),
@@ -107,7 +114,15 @@ export const make = Effect.fnUntraced(function* (
         setAlarm: (at: number | Date) => Promise.resolve(void (alarm.at = Number(at))),
         deleteAlarm: () => Promise.resolve(void (alarm.at = null)),
       }),
-      Layer.effect(Sync.Service, Sync.make(Option.none())),
+      Layer.effect(
+        Sync.Service,
+        Effect.map(Sync.make(Option.none()), (sync) =>
+          Sync.Service.of({
+            ...sync,
+            restore: (input) => Effect.andThen(options.restoring ?? Effect.void, sync.restore(input)),
+          }),
+        ),
+      ),
       ChatSettings.layer,
       ModelCatalog.layer,
     ).pipe(Layer.provideMerge(ModelsTest.storage(options.stored))),
@@ -177,7 +192,11 @@ export const make = Effect.fnUntraced(function* (
         }
       : host,
     [],
-  )
+    Option.none(),
+    Option.none(),
+    Option.none(),
+    Context.get(services, Fence.Service),
+  ).pipe(Effect.provide(services))
   const brain = Context.merge(
     services,
     yield* Layer.build(
@@ -186,11 +205,11 @@ export const make = Effect.fnUntraced(function* (
         Layer.provideMerge(Reconcile.layer),
         Layer.provideMerge(CodeUpdate.layerNone),
         Layer.provideMerge(Layer.succeedContext(services)),
-        Layer.provideMerge(Harness.layer(Effect.succeed(harness))),
+        Layer.provideMerge(Harness.layer(Effect.as(options.opening ?? Effect.void, harness))),
       ),
     ),
   )
-  if (harness.needsRecovery) yield* Effect.scoped(Context.get(brain, Brain.CheckUp).open)
+  if (harness.needsRecovery && !options.cold) yield* Effect.scoped(Context.get(brain, Brain.CheckUp).open)
   const client = yield* HttpApiTest.groups(BrainApi, ["brain"]).pipe(
     Effect.provide(BrainRoutes.handlers.pipe(Layer.provide(Layer.succeedContext(brain)))),
     Effect.provide(HttpServer.layerServices),
@@ -270,6 +289,10 @@ export const make = Effect.fnUntraced(function* (
       checkUp: "timed" as const,
     })).pipe(Effect.andThen(Context.get(brain, Brain.CheckUp).checkUp)),
     pulls: SubscriptionRef.get(pulls),
+    onPull: (work: Effect.Effect<void>) => Ref.set(onPull, work),
+    settings,
+    fence: Context.get(brain, Fence.Service),
+    opened: Context.get(brain, Harness.Service),
     pulledAgain: (before: number) =>
       SubscriptionRef.changes(pulls).pipe(
         Stream.filter((count) => count > before),
