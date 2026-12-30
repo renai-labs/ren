@@ -4,7 +4,6 @@ import { Environment } from "@opencode/core/environment/index"
 import { execDefaults, execSpawnToFile } from "@opencode/core/environment/exec-defaults"
 import { WorkspaceConnector } from "@opencode/core/environment/workspace-connector"
 import { EnvironmentFiles } from "@opencode/core/environment/files"
-import { FileSystem } from "@opencode/core/filesystem"
 import { Location } from "@opencode/core/location"
 import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
 import { Snapshot } from "@opencode/core/snapshot"
@@ -24,7 +23,6 @@ import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
 import { Effect, Layer } from "effect"
 import { posix } from "node:path"
-import { RenFileSystem } from "./filesystem.js"
 import { RenSnapshot } from "./snapshot.js"
 import { RenToolOutput } from "./tool-output.js"
 import { RenVcs } from "./vcs.js"
@@ -112,11 +110,9 @@ export const replacements = (
   options: { readonly isRemoteHand?: boolean } = {},
 ): LayerNode.Replacements => {
   const handOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
-  const filesOf = (workspaceId: Workspace.ID) => handOf(workspaceId).overrides
   const handSpawnerOf = (workspaceId: Workspace.ID) => handOf(workspaceId).spawner
   return [
-    ToolOutput.node.replace(RenToolOutput.node(filesOf)),
-    FileSystem.node.replace(RenFileSystem.node(filesOf)),
+    ToolOutput.node.replace(RenToolOutput.node(handOf)),
     Vcs.node.replace(RenVcs.node(handSpawnerOf)),
     // oxlint-disable-next-line ren/no-comments -- OpenCode captures a snapshot before the model answers. Opening a hand here would wake it even for a text-only turn.
     Snapshot.node.replace(RenSnapshot.node(options.isRemoteHand ? handSpawnerOf : undefined)),
