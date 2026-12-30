@@ -369,6 +369,7 @@ export const layer = Layer.effect(
                 MachineRows.isOf("brain", row),
               )
               if (!isReplaced) return false
+              yield* SessionNotes.noteLostMessages(transaction, row.id)
               yield* SessionNotes.interruptChats(transaction, row.id, { at, outcome: "interrupted" })
               return true
             }),
@@ -850,6 +851,7 @@ export const layer = Layer.effect(
                 retry_at: null,
               })
               yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, brainId))
+              yield* SessionNotes.noteLostMessages(transaction, brainId)
               yield* SessionNotes.dropContinuing(transaction, brainId)
               return Option.some(row)
             }),

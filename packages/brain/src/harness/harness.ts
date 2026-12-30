@@ -28,6 +28,7 @@ interface SessionState extends Reconcile.Snapshot {
   readonly root: boolean
   readonly progress: string
   readonly background: boolean
+  readonly seq: number
   readonly resend: (id: string) => Effect.Effect<void>
   readonly interrupt: Effect.Effect<void>
 }
