@@ -118,12 +118,15 @@ it.live("a move ends the running turn, loses nothing, and the turn continues on 
     yield* Effect.promise(() => running.called())
 
     expect(yield* host.stop(chat.brainId, "move")).toEqual([])
-    const before = running.calls.length
-    running.set({ reply: "continued" })
     yield* brains.retry(chat.sessionId)
     yield* Host.ready(brains.access(chat.sessionId, { userId: chat.owner.createdBy, memberId: chat.owner.memberId }))
-    const call = yield* Effect.promise(() => running.called(before + 1))
-    expect(JSON.stringify(call.body.messages)).toContain(running.marker)
+    // oxlint-disable-next-line ren/no-comments -- The next brain asks the model again with the note of Ren, which has no marker of its own.
+    yield* Effect.promise(() =>
+      stub.waitFor((call) => {
+        const messages = JSON.stringify(call.body.messages)
+        return messages.includes(running.marker) && messages.includes("Ren replaced your device with a new one.")
+      }),
+    )
   }),
 )
 
