@@ -239,11 +239,13 @@ describe("brain runs", () => {
     )
     const archivedChats = brains[0]
     const archivedSpace = brains[1]
+    await runs.busy(archivedChats.sessionId)
     await runs.archive("session", archivedChats)
     await runs.archive("space", archivedSpace)
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.cleanup))
     expect(pids.map(BrainRuns.isAlive)).toEqual([false, false, true])
     expect((await runs.row(archivedChats.brainId)).binding).toBeNull()
+    expect(await runs.continuing(archivedChats.sessionId)).toEqual([])
     expect((await runs.row(archivedSpace.brainId)).binding).toBeNull()
     await current.dispose()
   })

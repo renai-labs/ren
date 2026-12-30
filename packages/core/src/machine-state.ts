@@ -185,6 +185,7 @@ export const release = (state: State, event: { readonly generation: number; read
         }),
         actions: [
           { _tag: "RetireLogin", generation: state.generation },
+          { _tag: "InterruptChats", outcome: "shutdown" },
           { _tag: "Destroy", generation: state.generation },
         ],
       }
