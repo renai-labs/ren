@@ -1,11 +1,10 @@
 export * as DriveCopy from "./drive-copy.js"
 
-import type { FilesApi } from "@ren/brain-api/files-api"
-import type { DriveApi } from "@ren/hand-api/drive-api"
-import { HandClient } from "@ren/hand-api/hand-client"
 import type { Drive } from "@ren/schema/drive"
 import type { Space } from "@ren/schema/space"
 import { Duration, Effect, Exit, Option, Schedule, Schema, Scope, Semaphore, Stream } from "effect"
+import type { DriveApi } from "./drive-api.js"
+import { HandClient } from "./hand-client.js"
 
 // oxlint-disable-next-line ren/no-comments -- Ren gives no link. `isFinal`: the same question gets the same answer, such as for a file that is too large.
 export class NoLink extends Schema.TaggedError<NoLink>()("DriveCopy.NoLink", {
@@ -15,12 +14,29 @@ export class NoLink extends Schema.TaggedError<NoLink>()("DriveCopy.NoLink", {
 
 export class Failed extends Schema.TaggedError<Failed>()("DriveCopy.Failed", { message: Schema.String }) {}
 
+export type Wanted =
+  | { readonly direction: "download"; readonly kind: Drive.Kind; readonly path: string }
+  | {
+      readonly direction: "upload"
+      readonly kind: Drive.Kind
+      readonly path: string
+      readonly sizeBytes: number
+      readonly sha256: string
+      readonly basedOn: string | null
+    }
+
+// oxlint-disable-next-line ren/no-comments -- `saved`: the drive has this file already, because an earlier upload arrived and only its answer was lost.
+export type Reply =
+  | { readonly type: "link"; readonly link: Required<DriveApi.Link> & { readonly saveAs?: string } }
+  | { readonly type: "saved"; readonly tag: string; readonly saveAs?: string }
+
+// oxlint-disable-next-line ren/no-comments -- What gives the links: Ren itself, or a brain that asks Ren.
 export interface Ren {
   readonly list: (input: {
     readonly kind: Drive.Kind
     readonly cursor?: string
-  }) => Effect.Effect<FilesApi.Page, NoLink>
-  readonly link: (input: typeof FilesApi.LinkInput.Type) => Effect.Effect<typeof FilesApi.LinkReply.Type, NoLink>
+  }) => Effect.Effect<{ readonly files: ReadonlyArray<DriveApi.File>; readonly next: string | null }, NoLink>
+  readonly link: (input: Wanted) => Effect.Effect<Reply, NoLink>
   readonly remove: (input: {
     readonly kind: Drive.Kind
     readonly path: string

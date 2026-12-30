@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { DriveCopy } from "@ren/brain/hand/drive-copy"
+import { DriveCopy } from "@ren/hand-api/drive-copy"
 import { TestDevice } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"

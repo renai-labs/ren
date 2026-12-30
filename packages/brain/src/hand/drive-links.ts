@@ -4,7 +4,7 @@ import type { Session } from "@ren/schema/session"
 import { Effect, Option } from "effect"
 import { CurrentToken } from "../current-token.js"
 import { RenAddress } from "../ren-address.js"
-import { DriveCopy } from "./drive-copy.js"
+import { DriveCopy } from "@ren/hand-api/drive-copy"
 
 const refused = (error: { readonly _tag: string; readonly message: string }) =>
   new DriveCopy.NoLink({ message: error.message, isFinal: error._tag === "LinkRefusedError" })

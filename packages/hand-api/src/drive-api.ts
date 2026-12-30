@@ -93,6 +93,16 @@ export type Answer = typeof Answer.Type
 
 export const maxAtOnce = 4
 
+// oxlint-disable-next-line ren/no-comments -- The folder of all drives on a device, from the folder of one of its chats. The brain names each drive in it, and the executor takes only those, so both must find the same one, also on a computer whose chats are not in ~/.ren/chats.
+export const rootOf = (chat: Hand.Directory) => `${Hand.sharedDirectoryOf({ directory: chat })}/drive`
+
+const folderNames: Record<Drive.Kind, (spaceId: string) => string> = {
+  space: (spaceId) => spaceId,
+  org: (spaceId) => `${spaceId}-organization`,
+}
+
+export const folderOf = (chat: Hand.Directory, ref: Ref) => `${rootOf(chat)}/${folderNames[ref.kind](ref.spaceId)}`
+
 const Name = { ...Ref.fields, path: Drive.Path }
 
 export const Rpcs = RpcGroup.make(
