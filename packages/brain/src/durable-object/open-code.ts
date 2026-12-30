@@ -16,7 +16,8 @@ export const layer = (storage: DurableObjectStorage) =>
       storage,
       app: { name: "ren-brain", version: manifest.version },
       config: { content: config },
-      models: { fetch: false },
+      // oxlint-disable-next-line ren/no-comments -- Ren gives the models. OpenCode's own list takes 10 MB of the 128 MB that a Durable Object has.
+      models: { fetch: false, snapshot: false },
     }
     return OpenCodeServer.make(
       (replacements) =>

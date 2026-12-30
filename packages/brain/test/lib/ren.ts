@@ -176,7 +176,9 @@ export const start = (
   const renewed = Effect.fnUntraced(function* (brainId: Brain.ID) {
     if (state.rotate) state.revoked.add(presented.token)
     state.issued += 1
-    return Redacted.make(yield* Effect.promise(() => brainToken(brainId, 7200 + state.issued)))
+    return Redacted.make(
+      yield* Effect.promise(() => brainToken(brainId, 7200 + state.issued, { generation: state.generation })),
+    )
   })
   const presented = { token: "" }
   const listeners = new Set<() => void>()

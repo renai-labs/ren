@@ -157,7 +157,9 @@ class SyncStorageObject extends BrainObject {
           .filter((entry) => entry[0].startsWith("ren:"))
           .map((entry) => this.ctx.storage.put(entry[0], entry[1])),
       )
-      await this.runtime.runPromise(
+      await (
+        await this.brain
+      ).runtime.runPromise(
         Effect.flatMap(Harness.Service, (harness) =>
           harness.close.pipe(
             Effect.andThen(harness.state),
@@ -165,7 +167,9 @@ class SyncStorageObject extends BrainObject {
           ),
         ),
       )
-      const isKept = await this.runtime.runPromise(
+      const isKept = await (
+        await this.brain
+      ).runtime.runPromise(
         Effect.scoped(Effect.flatMap(Harness.Service, (harness) => harness.get)).pipe(
           Effect.andThen(
             Effect.sync(
@@ -178,7 +182,9 @@ class SyncStorageObject extends BrainObject {
     }
     if (url.pathname === "/test/migrate")
       return Response.json(
-        await this.runtime.runPromise(LossyMigration.run(this.ctx.storage, String(url.searchParams.get("table")))),
+        await (
+          await this.brain
+        ).runtime.runPromise(LossyMigration.run(this.ctx.storage, String(url.searchParams.get("table")))),
       )
     if (url.pathname === "/test/watch") return new Response(null, { status: 204 })
     if (url.pathname === "/test/read") return Response.json(read(this.ctx.storage.sql, sessionId))
@@ -193,7 +199,9 @@ class SyncStorageObject extends BrainObject {
   }
 
   override async alarm() {
-    const state = await this.runtime.runPromise(
+    const state = await (
+      await this.brain
+    ).runtime.runPromise(
       Effect.gen(function* () {
         const harness = yield* Harness.Service
         return yield* harness.state

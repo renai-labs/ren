@@ -23,21 +23,22 @@ export const withCors = (response: Response) => {
 }
 
 interface Checked {
-  readonly brain: Brain.ID
+  readonly claims: BrainToken.RenClaims | BrainToken.ClientClaims
   readonly request: Request
 }
 
 const unauthorized = () =>
   Response.json({ _tag: "UnauthorizedError", message: "Authentication required" }, { status: 401 })
 
-const forbidden = (message: string) => Response.json({ _tag: "ForbiddenError", message }, { status: 403 })
+export const forbidden = (message: string) => Response.json({ _tag: "ForbiddenError", message }, { status: 403 })
 
 const authorize = Effect.fnUntraced(function* (
   request: Request,
   options: {
     readonly keys: Effect.Effect<ReadonlyArray<Signature.PublicKey>>
     readonly brain: Option.Option<Brain.ID>
-    readonly generation: number
+    // oxlint-disable-next-line ren/no-comments -- None on Cloudflare: only the brain's object knows its generation.
+    readonly generation: Option.Option<number>
   },
 ) {
   const token = Token.read(request.headers.get("authorization"))
@@ -45,7 +46,8 @@ const authorize = Effect.fnUntraced(function* (
   if (Option.isNone(claims) || claims.value.scope === "host") return unauthorized()
   if (Option.isSome(options.brain) && claims.value.brain !== options.brain.value)
     return forbidden("The token is for another brain")
-  if (claims.value.gen !== options.generation) return forbidden("The token is for another generation of this brain")
+  if (Option.isSome(options.generation) && claims.value.gen !== options.generation.value)
+    return forbidden("The token is for another generation of this brain")
   if (claims.value.scope !== "server" && !Chat.owns(new URL(request.url).pathname))
     return forbidden("A client token reaches only the Chat API")
   return claims.value
@@ -75,7 +77,7 @@ export const check = Effect.fn("Entry.check")(function* (
   options: {
     readonly keys: Effect.Effect<ReadonlyArray<Signature.PublicKey>>
     readonly brain: Option.Option<Brain.ID>
-    readonly generation: number
+    readonly generation: Option.Option<number>
   },
 ) {
   const claims = yield* authorize(request, options)
@@ -100,7 +102,7 @@ export const check = Effect.fn("Entry.check")(function* (
   const body = yield* bounded(request.body, Number(headers.get("content-length")))
   if (Option.isNone(body)) return new Response(null, { status: 413 })
   return {
-    brain: claims.brain,
+    claims,
     request: new Request(request.url, { method: request.method, headers, body: body.value, signal: request.signal }),
   } satisfies Checked
 })
