@@ -444,16 +444,18 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     test("the alarm syncs a turn with a tool call to Postgres, and again after the brain dies during a pass, with no request to the brain", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo synced" })).toBe("synced\n")
-      expect((await session.synced()).messages.some((row) => row.endsWith(" idle"))).toBe(true)
-      const batch = stack().renProxy.inject(
-        { operation: new RegExp(`^POST /host/sync/sessions/${session.sessionId}/uploads/\\d+/messages$`) },
-        { type: "hold" },
+      const before = await session.synced()
+      expect(before.messages.some((row) => row.endsWith(" idle"))).toBe(true)
+      const commit = stack().renProxy.inject(
+        { operation: new RegExp(`^POST /host/sync/sessions/${session.sessionId}/uploads/\\d+/commit$`) },
+        { type: "hold-request" },
       )
       await session.opencode.session.update({ sessionID: session.sessionId, title: "Renamed" })
       const expected = await session.local()
-      await batch.committed
+      await commit.entered
+      expect(await session.synced(before)).toEqual(before)
       await stack().restartBrain()
-      batch.release()
+      commit.release()
       expect((await session.synced(expected)).title).toBe("Renamed")
     }, 600_000)
 
