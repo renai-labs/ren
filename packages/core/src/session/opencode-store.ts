@@ -32,7 +32,14 @@ export const state = {
   updatedAt: chat.time_updated,
 }
 
-const data = sql`${Database.Schema.opencode_message.data}::jsonb`
+// oxlint-disable-next-line ren/no-comments -- The JSON escapes of a zero byte and of half an emoji, which Postgres refuses in jsonb. An even number of backslashes before one is text, so `\\u0000` stays.
+const refusedEscape = String.raw`(?<!\\)((?:\\\\)*)\\u(?:0000|d[89a-f][0-9a-f]{2})`
+
+const text = Database.Schema.opencode_message.data
+
+// oxlint-disable-next-line ren/no-comments -- Each refused character is read as U+FFFD. Without this, one such message fails every query that reads it. Only a message with such an escape pays for the replacement.
+const data = sql`(case when strpos(${text}, ${String.raw`\u0000`}) > 0 or strpos(${text}, ${String.raw`\ud`}) > 0
+  then regexp_replace(${text}, ${refusedEscape}, ${String.raw`\1\\ufffd`}, 'g') else ${text} end)::jsonb`
 
 const filesResetSource = "ren.files-reset"
 

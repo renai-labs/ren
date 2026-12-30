@@ -421,6 +421,34 @@ describe("Session", () => {
     }),
   )
 
+  it.live("search works, and finds the text beside it, when a message has a zero byte or half an emoji", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const asked = yield* chat(owner, "2026-01-01")
+      const answered = yield* chat(owner, "2026-01-02")
+      const row = (sessionId: Session.ID, type: string, data: object) => ({
+        id: SessionMessage.ID.create(),
+        session_id: sessionId,
+        type,
+        seq: 0,
+        data: JSON.stringify(data),
+      })
+      yield* database.db
+        .insert(Database.Schema.opencode_message)
+        .values([
+          row(asked, "user", { text: "deploy \u0000\u0000 C:\\u0000 \ud83d\ud83d 🚀 failed" }),
+          row(answered, "assistant", { content: [{ type: "text", text: "\ude80 the deploy works\\\u0000" }] }),
+        ])
+      const actor = actorOf(owner)
+      expect((yield* listed(actor, { search: "deploy" })).ids).toEqual([answered, asked])
+      expect((yield* listed(actor, { search: "failed" })).ids).toEqual([asked])
+      expect((yield* listed(actor, { search: "C:\\u0000" })).ids).toEqual([asked])
+      expect((yield* listed(actor, { search: "🚀" })).ids).toEqual([asked])
+      expect((yield* listed(actor, { search: "works\\" })).ids).toEqual([answered])
+    }),
+  )
+
   it.live("the list reads an index for the chats of a person and of a space, and for the messages it searches", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

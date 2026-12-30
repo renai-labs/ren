@@ -446,6 +446,20 @@ const threadOf = Effect.fnUntraced(function* (subject: Effect.Success<typeof Cha
 })
 
 describe("ChannelTurns", () => {
+  it.live("the end of a turn reaches the channel when the person's message has a zero byte or half an emoji", () =>
+    Effect.gen(function* () {
+      const subject = yield* ChannelFixture.routed
+      const thread = yield* threadOf(subject)
+      const text = "the deploy failed \u0000 \ud83d"
+      yield* turnEnded(subject, thread.sessionId, {
+        idle: 1,
+        outcome: "succeeded",
+        messages: [{ ...fromChannel, data: { ...fromChannel.data, text } }, answered],
+      })
+      expect((yield* ChannelFixture.accepted(2)).filter((delivered) => delivered.synthetic)).toHaveLength(1)
+    }),
+  )
+
   it.live("a reminder never earns another reminder, but a new channel message can", () =>
     Effect.gen(function* () {
       const subject = yield* ChannelFixture.routed
