@@ -3351,8 +3351,30 @@ export type DevicePairingFindOutput = DevicePairingRequest
 
 export type DevicePairingApproveInput = {
   readonly id: { readonly id: string }["id"]
-  readonly isOwnComputer: { readonly isOwnComputer: true; readonly organizationId: string }["isOwnComputer"]
-  readonly organizationId: { readonly isOwnComputer: true; readonly organizationId: string }["organizationId"]
+  readonly isOwnComputer: {
+    readonly isOwnComputer: true
+    readonly organizationId: string
+    readonly keepsCheckpoints: boolean
+    readonly letsAgentsMove: boolean
+  }["isOwnComputer"]
+  readonly organizationId: {
+    readonly isOwnComputer: true
+    readonly organizationId: string
+    readonly keepsCheckpoints: boolean
+    readonly letsAgentsMove: boolean
+  }["organizationId"]
+  readonly keepsCheckpoints: {
+    readonly isOwnComputer: true
+    readonly organizationId: string
+    readonly keepsCheckpoints: boolean
+    readonly letsAgentsMove: boolean
+  }["keepsCheckpoints"]
+  readonly letsAgentsMove: {
+    readonly isOwnComputer: true
+    readonly organizationId: string
+    readonly keepsCheckpoints: boolean
+    readonly letsAgentsMove: boolean
+  }["letsAgentsMove"]
 }
 
 export type DevicePairingApproveOutput = DeviceInfo

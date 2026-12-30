@@ -34,6 +34,15 @@ export const Code = Schema.String.check(Schema.isPattern(/^[A-HJ-NP-Z]{4}-[2-9]{
   description: "The short code of a pairing, such as KTRW-2948. It is valid for 10 minutes.",
 })
 
+const KeepsCheckpoints = Schema.Boolean.annotate({
+  description:
+    "Ren keeps a copy of work that is not pushed yet, so a chat can go on while the device is offline. Ignored files and `.env` files are not in it. Keys in other files of the repository are.",
+})
+
+const LetsAgentsMove = Schema.Boolean.annotate({
+  description: "An agent can move its chat to or from this device. When it is off, only a person can.",
+})
+
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: ID,
@@ -54,8 +63,8 @@ export const Info = Schema.Struct({
   spaceIds: Schema.Array(Space.ID).annotate({
     description: "For a caller who is not the owner: only the caller’s spaces.",
   }),
-  keepsCheckpoints: Schema.Boolean,
-  letsAgentsMove: Schema.Boolean,
+  keepsCheckpoints: KeepsCheckpoints,
+  letsAgentsMove: LetsAgentsMove,
   isRelayBehind: Schema.Boolean.annotate({
     description:
       "Ren could not tell the relay about a removal yet, and tries again. The owner sees an error until then.",
@@ -84,8 +93,12 @@ export const UpdateInput = Schema.Struct({
     description:
       "All spaces that can use it. It replaces the list. Only a person in the browser, who sees the warning, can add a space.",
   }),
-  keepsCheckpoints: Schema.optional(Schema.Boolean),
-  letsAgentsMove: Schema.optional(Schema.Boolean),
+  keepsCheckpoints: Schema.optional(Schema.Boolean).annotate({
+    description: "Only a person in the browser, who sees what Ren keeps, can turn it on.",
+  }),
+  letsAgentsMove: Schema.optional(Schema.Boolean).annotate({
+    description: "Only a person in the browser can turn it on, so that no agent can.",
+  }),
 }).annotate({ identifier: "Device.UpdateInput" })
 
 export const definition = Primitive.define({
@@ -143,6 +156,8 @@ export const ApproveInput = Schema.Struct({
   organizationId: Auth.OrganizationID.annotate({
     description: "The organization that the page showed. Ren refuses the call when another one is active now.",
   }),
+  keepsCheckpoints: KeepsCheckpoints,
+  letsAgentsMove: LetsAgentsMove,
 }).annotate({ identifier: "Device.ApproveInput" })
 
 export const Claimed = Schema.Union([
