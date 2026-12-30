@@ -124,6 +124,7 @@ export const environment = (baseURL = config.BETTER_AUTH_URL, overrides?: Readon
   )
 
 export const services = Layer.mergeAll(
+  DurableRunner.layerMemory,
   Layer.merge(Brains.layer, SpaceShutdown.layer).pipe(
     Layer.provideMerge(BrainHost.layerCell),
     Layer.provideMerge(

@@ -121,6 +121,11 @@ services:
       # Google sign-in is off; the server needs a value.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-none}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-none}
+      APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
+      APPLE_APP_BUNDLE_IDENTIFIER: ${APPLE_APP_BUNDLE_IDENTIFIER:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       SELF_HOST_LOG_EMAILS: "true"
       POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
       EMAIL_FROM: ${EMAIL_FROM:-Ren <ren@localhost>}

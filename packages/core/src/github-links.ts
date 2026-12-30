@@ -44,6 +44,7 @@ const notRecent = new NotRecent({
 const methodOf: Readonly<Record<string, GitHubAccount.SignInMethod>> = {
   credential: "password",
   google: "google",
+  apple: "apple",
   github: "github",
   slack: "slack",
 }

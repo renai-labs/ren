@@ -491,6 +491,7 @@
         "drizzle-orm": "catalog:",
         "effect": "catalog:",
         "free-email-domains": "catalog:",
+        "jose": "catalog:",
         "tldts": "catalog:",
       },
       "devDependencies": {
@@ -501,7 +502,6 @@
         "@types/bun": "catalog:",
         "auth": "catalog:",
         "e2b": "2.19.4",
-        "jose": "catalog:",
         "oxfmt": "catalog:",
         "tsrs": "catalog:",
       },

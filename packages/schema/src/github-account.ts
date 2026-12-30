@@ -4,7 +4,7 @@ import { Schema } from "effect"
 import { Auth } from "./auth.js"
 import { Pagination } from "./pagination.js"
 
-export const SignInMethod = Schema.Literals(["password", "google", "github", "slack", "email"]).annotate({
+export const SignInMethod = Schema.Literals(["password", "google", "apple", "github", "slack", "email"]).annotate({
   identifier: "GitHubAccount.SignInMethod",
 })
 export type SignInMethod = typeof SignInMethod.Type

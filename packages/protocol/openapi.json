@@ -19241,7 +19241,7 @@
       },
       "Auth.SignInProvider": {
         "type": "string",
-        "enum": ["google", "github", "slack"]
+        "enum": ["google", "apple", "github", "slack"]
       },
       "Auth.SignInProviders": {
         "type": "object",
@@ -22112,7 +22112,7 @@
       },
       "GitHubAccount.SignInMethod": {
         "type": "string",
-        "enum": ["password", "google", "github", "slack", "email"]
+        "enum": ["password", "google", "apple", "github", "slack", "email"]
       },
       "GitHubAccount.Status": {
         "type": "object",

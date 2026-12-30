@@ -1,5 +1,6 @@
 import { useState } from "react"
-import type { GitHubAccountSignInMethod } from "@ren/client"
+import { AuthForm } from "@ren/client"
+import { IconBrandAppleFilled } from "@tabler/icons-react"
 import type { Channel } from "@ren/schema/channel"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "@ren/ui/button"
@@ -19,12 +20,6 @@ import { ChannelMark } from "./channel-mark.js"
 import { errorMessage } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 import { useMe } from "../lib/use-me.js"
-
-const socialTitles: Readonly<Partial<Record<GitHubAccountSignInMethod, string>>> = {
-  google: "Google",
-  github: "GitHub",
-  slack: "Slack",
-}
 
 export function useIdentityCheck(provider: Channel.Provider) {
   const { api, platform } = RouterContext.useRouterContext()
@@ -77,10 +72,7 @@ export function ConfirmIdentityDialog(props: {
       .catch((error: unknown) => setFailed(errorMessage(error)))
       .finally(() => setBusy(false))
   }
-  const socials = methods.flatMap((method) => {
-    const title = socialTitles[method]
-    return title && (method === "google" || method === "github" || method === "slack") ? [{ method, title }] : []
-  })
+  const socials = methods.filter((method) => method !== "password" && method !== "email")
   return (
     <Dialog open={props.open} onOpenChange={(open) => (busy ? undefined : props.onOpenChange(open))}>
       <DialogContent>
@@ -90,21 +82,24 @@ export function ConfirmIdentityDialog(props: {
             Sign in again before you change how you sign in to Ren. You’ll come back to this page.
           </DialogDescription>
         </DialogHeader>
-        {socials.map((social) => (
+        {socials.map((method) => (
           <Button
-            key={social.method}
+            key={method}
             variant="secondary"
             disabled={busy}
             onClick={() =>
               void auth.signIn.social({
-                provider: social.method,
+                provider: method,
                 callbackURL: props.returnTo,
                 errorCallbackURL: props.returnTo,
               })
             }
           >
-            {social.method === "google" ? null : <ChannelMark provider={social.method} data-icon="inline-start" />}
-            Continue with {social.title}
+            {method === "apple" ? <IconBrandAppleFilled data-icon="inline-start" aria-hidden /> : null}
+            {method === "slack" || method === "github" ? (
+              <ChannelMark provider={method} data-icon="inline-start" />
+            ) : null}
+            Continue with {AuthForm.providerTitle(method)}
           </Button>
         ))}
         {methods.includes("password") ? (

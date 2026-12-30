@@ -1,7 +1,8 @@
-import { AuthForm, type AuthError } from "@ren/client"
+import { AuthForm, type AuthError, type AuthSignInProvider } from "@ren/client"
 import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { IconAlertCircle, IconChevronLeft, IconEye, IconEyeOff } from "@tabler/icons-react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useLocation } from "@tanstack/react-router"
+import { IconAlertCircle, IconBrandAppleFilled, IconChevronLeft, IconEye, IconEyeOff } from "@tabler/icons-react"
 import { Alert, AlertDescription } from "@ren/ui/alert"
 import { Button } from "@ren/ui/button"
 import { Link } from "@ren/ui/link"
@@ -162,57 +163,66 @@ export function BackButton(props: { onClick: () => void; children?: ReactNode | 
   )
 }
 
-export function GoogleButton(props: { destination: Destination; before?: () => Promise<unknown> }) {
-  const { auth } = RouterContext.useRouterContext()
-  const platform = Platform.usePlatform()
-  const afterAuth = `${platform.appUrl}${destinationHref({ ...props.destination, join: true })}`
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      className="h-10 w-full"
-      onClick={() =>
-        void Promise.resolve(props.before?.()).then(() => {
-          platform.markSignedIn?.(true)
-          return auth.signIn.social({ provider: "google", callbackURL: afterAuth, newUserCallbackURL: afterAuth })
-        })
-      }
-    >
-      <GoogleMark data-icon="inline-start" className="size-4" />
-      Continue with {AuthForm.providerTitle("google")}
-    </Button>
-  )
-}
+const socialIcons = { google: GoogleMark, apple: IconBrandAppleFilled, github: GitHubMark, slack: SlackMark }
 
-const socialIcons = { github: GitHubMark, slack: SlackMark } as const
-
-export function SocialButton(props: { provider: "github" | "slack"; destination: Destination }) {
+export function SocialButtons(props: {
+  destination: Destination
+  providers?: ReadonlyArray<AuthSignInProvider>
+  before?: () => Promise<unknown>
+}) {
   const { api, auth } = RouterContext.useRouterContext()
   const platform = Platform.usePlatform()
-  const offered = useQuery({
-    ...api["sign-in"]["sign-in-provider"].list.queryOptions(),
-    select: (providers) => providers.items.includes(props.provider),
+  const here = useLocation({ select: (location) => location.href })
+  const back = new URL(`${platform.appUrl}${here}`)
+  const error = back.searchParams.get("error")
+  back.searchParams.delete("error")
+  back.searchParams.delete("error_description")
+  const offered = useQuery(api["sign-in"]["sign-in-provider"].list.queryOptions())
+  const start = useMutation({
+    mutationFn: async (provider: AuthSignInProvider) => {
+      const destination =
+        provider === "slack"
+          ? { ...props.destination, redirect: props.destination.redirect ?? "/settings/channels/slack?connect=true" }
+          : props.destination
+      const afterAuth = `${platform.appUrl}${destinationHref({ ...destination, join: true })}`
+      await props.before?.()
+      const result = await auth.signIn.social({
+        provider,
+        callbackURL: afterAuth,
+        newUserCallbackURL: afterAuth,
+        errorCallbackURL: back.href,
+      })
+      if (result.error) throw new Error(result.error.message)
+      platform.markSignedIn?.(true)
+    },
   })
-  if (offered.data === false || offered.isError) return null
-  const destination =
-    props.provider === "slack"
-      ? { ...props.destination, redirect: props.destination.redirect ?? "/settings/channels/slack?connect=true" }
-      : props.destination
-  const afterAuth = `${platform.appUrl}${destinationHref({ ...destination, join: true })}`
-  const Icon = socialIcons[props.provider]
+  const failed =
+    start.isError || (start.isIdle && error && error !== "user_cancelled_authorize" && error !== "access_denied")
   return (
-    <Button
-      type="button"
-      variant="secondary"
-      className="h-10 w-full"
-      onClick={() => {
-        platform.markSignedIn?.(true)
-        void auth.signIn.social({ provider: props.provider, callbackURL: afterAuth, newUserCallbackURL: afterAuth })
-      }}
-    >
-      <Icon data-icon="inline-start" />
-      Continue with {AuthForm.providerTitle(props.provider)}
-    </Button>
+    <>
+      {(offered.data?.items ?? (["google"] as const)).map((provider) => {
+        if (props.providers && !props.providers.includes(provider)) return null
+        const Icon = socialIcons[provider]
+        return (
+          <Button
+            key={provider}
+            type="button"
+            variant="secondary"
+            className="h-10 w-full"
+            disabled={start.isPending}
+            onClick={() => start.mutate(provider)}
+          >
+            {start.isPending && start.variables === provider ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <Icon data-icon="inline-start" aria-hidden className="size-4" />
+            )}
+            Continue with {AuthForm.providerTitle(provider)}
+          </Button>
+        )
+      })}
+      {failed ? <FormError>Couldn’t sign in. Try again or use another sign-in method.</FormError> : null}
+    </>
   )
 }
 

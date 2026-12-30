@@ -554,11 +554,11 @@ export type ChannelMappingID = string
 
 export type ChannelTriggerID = string
 
-export type GitHubAccountSignInMethod = "password" | "google" | "github" | "slack" | "email"
+export type GitHubAccountSignInMethod = "password" | "google" | "apple" | "github" | "slack" | "email"
 
 export type GitHostKind = "github"
 
-export type AuthSignInProvider = "google" | "github" | "slack"
+export type AuthSignInProvider = "google" | "apple" | "github" | "slack"
 
 export type InfraProfileDeclaration = { name: string; allSpaces?: boolean }
 

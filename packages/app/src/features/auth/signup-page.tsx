@@ -9,9 +9,8 @@ import {
   AuthLayout,
   EmailSummary,
   FormError,
-  GoogleButton,
   PasswordInput,
-  SocialButton,
+  SocialButtons,
 } from "../../components/auth-layout.js"
 import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -228,9 +227,7 @@ export function SignupPage() {
       }
     >
       <div className="flex flex-col gap-2">
-        <GoogleButton destination={destination} />
-        <SocialButton provider="github" destination={destination} />
-        <SocialButton provider="slack" destination={destination} />
+        <SocialButtons destination={destination} />
       </div>
       <DetailsStep
         name={name}

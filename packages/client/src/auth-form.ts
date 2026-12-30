@@ -9,10 +9,11 @@ export const description = "Self-improving software"
 
 export const signUpAgreement = "By creating an account, you agree to the "
 
-export const providers: ReadonlyArray<Auth.SignInProvider> = ["google", "github", "slack"]
+export const providers = ["google", "github", "slack"] as const satisfies ReadonlyArray<Auth.SignInProvider>
 
 const providerTitles: Readonly<Record<Auth.SignInProvider, string>> = {
   google: "Google",
+  apple: "Apple",
   github: "GitHub",
   slack: "Slack",
 }

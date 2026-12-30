@@ -51,6 +51,7 @@ test("an admin shares an invite link, and a new person signs up through it and l
   await expect(newcomer.getByRole("heading", { level: 1, name: `Join ${organization}` })).toBeVisible()
   await expect(newcomer.getByText("You’ll join General Space, Design")).toBeVisible()
   await expect(newcomer.getByRole("button", { name: "Continue with Google" })).toBeVisible()
+  await expect(newcomer.getByRole("button", { name: "Continue with Apple" })).toBeVisible()
   await expect(newcomer.getByRole("link", { name: "Sign in" })).toBeVisible()
   if (shots) await newcomer.screenshot({ path: `${shots}/4-join-signed-out.png` })
 
