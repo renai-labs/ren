@@ -25,6 +25,7 @@ const built = new Map<string, Array<string>>()
 const builds = { status: "ready" as "ready" | "error" }
 // oxlint-disable-next-line ren/no-comments -- The next create answers 429, as E2B does when the team has no room.
 const full = { next: false }
+const bootError = { text: "" }
 // oxlint-disable-next-line ren/no-comments -- As E2B answers: a failed status has the reason's message only, and its log's first page; the logs endpoint gives the last lines.
 const buildLog = [
   "Building template e2b_tpl/bld_1",
@@ -60,6 +61,7 @@ const answers: Readonly<Record<string, () => Response>> = {
   "/sandboxes/sbx_running": () => Response.json({ sandboxID: "sbx_running", state: "running" }),
   "/sandboxes/sbx_odd": () => Response.json({ sandboxID: "sbx_odd", state: "snapshotting" }),
   "/sandboxes/sbx_plain": () => Response.json({ sandboxID: "sbx_plain" }),
+  "/sandboxes/sbx_1": () => Response.json({ sandboxID: "sbx_1", envdAccessToken: "envd", state: "running" }),
   "/sandboxes/sbx_1/connect": () => Response.json({ sandboxID: "sbx_1" }),
   "/sandboxes/sbx_1/network": () => new Response(null, { status: 204 }),
   "/v3/templates": () => {
@@ -103,8 +105,19 @@ const answerOf = (url: URL) => {
 
 // oxlint-disable-next-line ren/no-comments -- E2B's sandbox list: a paused sandbox for brn_paused, none for any other brain, and two Rens' sandboxes without a filter.
 const listed = (metadata: string) => {
+  if (metadata.includes("brain=brn_replay")) {
+    const earlier = seen.find((request) => request.path === "/sandboxes" && request.method === "POST")
+    return earlier ? [{ sandboxID: "sbx_1", state: "running", metadata: JSON.parse(earlier.body).metadata }] : []
+  }
   if (metadata.includes("brain=brn_paused"))
-    return [{ sandboxID: "sbx_1", state: "paused", metadata: { owner: "ren-test-a", brain: "brn_paused" } }]
+    return [
+      {
+        sandboxID: "sbx_1",
+        templateID: "original-image",
+        state: "paused",
+        metadata: { owner: "ren-test-a", brain: "brn_paused", kind: "brain", generation: "1" },
+      },
+    ]
   if (metadata.includes("brain=")) return []
   return [
     { sandboxID: "sbx_mine", state: "running", metadata: { owner: "ren-test-a", brain: "brn_01", generation: "1" } },
@@ -127,6 +140,11 @@ const e2b = Bun.serve({
     })
     if (url.pathname === "/v2/sandboxes") return Response.json(listed(url.searchParams.get("metadata") ?? ""))
     if (url.pathname === "/sandboxes" && request.method === "POST") return created()
+    if (url.searchParams.get("path") === "/home/user/.ren/boot.error") {
+      expect(request.method).toBe("GET")
+      expect(request.headers.get("x-access-token")).toBe("envd")
+      return new Response(bootError.text, { status: bootError.text ? 200 : 404 })
+    }
     if (url.pathname === "/files") return Response.json([{ path: url.searchParams.get("path") }])
     const answer = answerOf(url)
     if (answer) return answer()
@@ -240,6 +258,66 @@ describe("E2BSandbox that does not run", () => {
 })
 
 describe("E2BSandbox with an egress", () => {
+  it.live("a hand's first update uses the original configuration path with the sandbox's current access token", () =>
+    Effect.gen(function* () {
+      const provider = yield* BrainProvider.first
+      if (!provider.bootstrapHand) return yield* Effect.die(new Error("No first update"))
+      seen.length = 0
+      yield* provider.bootstrapHand(
+        { sandboxId: "sbx_1", domain: "e2b.test", port: 4100 },
+        { REN_HAND: "1", REN_BUNDLES: "[]" },
+      )
+      const config = seen.find((request) => request.method === "POST" && request.path === "/files")
+      expect(config?.query.get("path")).toBe("/home/user/.ren/brain.env")
+      expect(config?.body).toContain("REN_BUNDLES='[]'")
+    }),
+  )
+  it.live("a fatal startup report gives Ren a safe reason, never arbitrary text from the machine", () =>
+    Effect.gen(function* () {
+      const provider = yield* BrainProvider.first
+      const binding = { sandboxId: "sbx_1", domain: "e2b.test", port: 4800 }
+      if (!provider.bootError) return yield* Effect.die(new Error("No boot error reader"))
+      expect(yield* provider.bootError(binding)).toEqual(Option.none())
+      bootError.text = "starter\n"
+      expect(Option.getOrThrow(yield* provider.bootError(binding))).toContain("starter")
+      bootError.text = "https://store.test/archive?signature=private"
+      expect(Option.getOrThrow(yield* provider.bootError(binding))).not.toContain("private")
+      bootError.text = ""
+    }),
+  )
+  it.live(
+    "replaying a create after publication recovers the original image and versions without putting links in metadata",
+    () =>
+      Effect.gen(function* () {
+        const provider = yield* BrainProvider.first
+        seen.length = 0
+        const create = (image: string, version: string) =>
+          provider.create({
+            labels: { kind: "brain", id: Brain.ID.make("brn_replay"), generation: 1, ...owner },
+            config: {},
+            image: Option.some(image),
+            network: MachineProvider.unrestricted,
+            variables: {
+              REN_BUNDLES: JSON.stringify(
+                ["starter", "brain", "dependencies", "executor", "claude"].map((kind) => ({
+                  kind,
+                  version,
+                  sha256: "0".repeat(64),
+                  tree: version,
+                  url: "https://storage.test/check?signature=private",
+                })),
+              ),
+            },
+          })
+        const first = yield* create("base:a", "a".repeat(16))
+        const replay = yield* create("base:b", "b".repeat(16))
+        expect(replay.binding).toEqual(first.binding)
+        expect(replay.binding).toMatchObject({ launch: { image: "base:a", versions: { starter: "a".repeat(16) } } })
+        const posts = seen.filter((request) => request.path === "/sandboxes" && request.method === "POST")
+        expect(posts).toHaveLength(1)
+        expect(posts.at(0)?.body).not.toContain("signature")
+      }),
+  )
   it.live("create, resume and every network update carry the proxy login (C38), and the CA reaches the sandbox", () =>
     Effect.gen(function* () {
       const provider = yield* BrainProvider.first
@@ -301,12 +379,17 @@ describe("E2BSandbox with an egress", () => {
     Effect.gen(function* () {
       const provider = yield* BrainProvider.first
       seen.length = 0
-      yield* provider.create({
+      const recovered = yield* provider.create({
         labels: { kind: "brain", id: Brain.ID.make("brn_paused"), generation: 1, ...owner },
         config: {},
-        variables: {},
+        variables: { REN_BUNDLES: "[]" },
         image: Option.none(),
         network: { egressTraffic: { _tag: "All", proxy }, hosts: Option.none() },
+      })
+      expect(MachineProvider.launchOf(recovered.binding)).toEqual({
+        image: "original-image",
+        format: "legacy",
+        versions: {},
       })
       expect(
         seen
@@ -527,10 +610,11 @@ describe("E2BSandbox hands", () => {
       const edge = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch: (request) =>
-          new URL(request.url).pathname.startsWith("/gone/")
-            ? Response.json({ message: "The sandbox was not found", code: 502 }, { status: 502 })
-            : Response.json({ _tag: "UnauthorizedError", message: "Authentication required" }, { status: 401 }),
+        fetch: (request) => {
+          const status = Number(new URL(request.url).pathname.split("/").at(1))
+          if (status) return new Response(null, { status })
+          return Response.json({ _tag: "UnauthorizedError", message: "Authentication required" }, { status: 401 })
+        },
       })
       yield* Effect.addFinalizer(() => Effect.promise(() => edge.stop(true)))
       const http = yield* HttpClient.HttpClient
@@ -539,7 +623,13 @@ describe("E2BSandbox hands", () => {
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         )
-      expect([yield* answers("/gone/"), yield* answers("/")]).toEqual([false, true])
+      expect(yield* Effect.forEach(["/502/", "/404/", "/200/", "/401/", "/"], answers)).toEqual([
+        false,
+        false,
+        false,
+        false,
+        true,
+      ])
     }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
   )
 })

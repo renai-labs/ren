@@ -10,6 +10,7 @@ const Config = Schema.Struct({
 }).annotate({ title: "Test" })
 
 interface Probe {
+  readonly downloads: Ref.Ref<ReadonlyArray<string>>
   readonly provisions: Ref.Ref<ReadonlyArray<Machine.ID>>
   readonly destroyed: Ref.Ref<ReadonlyArray<Machine.ID>>
   readonly gone: Ref.Ref<ReadonlySet<Machine.ID>>
@@ -31,17 +32,23 @@ export const make = (
     readonly canLimitHosts?: boolean
     readonly machineHosts?: ReadonlyArray<string>
     readonly systemImage?: string
+    readonly canBootstrap?: boolean
     readonly images?: {
       readonly start: (config: typeof Config.Type) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
       readonly status: (id: string) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
     }
     readonly endpoint?: (machineId: Machine.ID) => Effect.Effect<{ readonly url: string }, MachineProvider.Gone>
     // oxlint-disable-next-line ren/no-comments -- Where a create puts the machine; the endpoint then reaches it there. The endpoint by default.
-    readonly place?: (machineId: Machine.ID) => Effect.Effect<{ readonly url: string }>
+    readonly place?: (
+      machineId: Machine.ID,
+      variables: Readonly<Record<string, string>>,
+      generation: number,
+    ) => Effect.Effect<{ readonly url: string }>
     readonly creating?: Effect.Effect<void>
   } = {},
 ) =>
   Effect.gen(function* () {
+    const downloads = yield* Ref.make<ReadonlyArray<string>>([])
     const provisions = yield* Ref.make<ReadonlyArray<Machine.ID>>([])
     const destroyed = yield* Ref.make<ReadonlyArray<Machine.ID>>([])
     const gone = yield* Ref.make<ReadonlySet<Machine.ID>>(new Set())
@@ -67,6 +74,7 @@ export const make = (
             ),
       )
     const built = options.images
+    const place = options.place
     const provider = MachineProvider.make({
       id: MachineProvider.ID.make(options.id ?? "test"),
       title: "Test",
@@ -79,6 +87,11 @@ export const make = (
       ...(options.systemImage && { systemImage: options.systemImage }),
       config: Config,
       binding: Schema.Struct({ machineId: Machine.ID }),
+      ...(place &&
+        options.canBootstrap && {
+          bootstrapHand: (binding: { readonly machineId: Machine.ID }, variables: Readonly<Record<string, string>>) =>
+            place(binding.machineId, variables, Number(variables.EXECUTOR_ENVIRONMENT_GENERATION)),
+        }),
       create: (input) =>
         Effect.gen(function* () {
           if (options.creating) yield* options.creating
@@ -87,6 +100,7 @@ export const make = (
           // oxlint-disable-next-line ren/no-comments -- A new machine for this id is not the one that was gone.
           yield* Ref.update(gone, (all) => new Set([...all].filter((id) => id !== machineId)))
           yield* Ref.update(provisions, (all) => [...all, machineId])
+          yield* Ref.update(downloads, (all) => [...all, input.variables.REN_BUNDLES ?? "[]"])
           yield* Ref.update(images, (all) => [...all, Option.getOrNull(input.image)])
           yield* Ref.update(made, (all) => [
             ...all,
@@ -98,7 +112,7 @@ export const make = (
             },
           ])
           yield* Ref.update(networks, (all) => [...all, input.network])
-          const found = yield* (options.place ?? endpoint)(machineId).pipe(
+          const found = yield* (options.place ?? endpoint)(machineId, input.variables, input.labels.generation).pipe(
             Effect.mapError((error) => new MachineProvider.Failed({ message: error.message })),
           )
           return { binding: { machineId }, url: found.url }
@@ -139,10 +153,24 @@ export const make = (
           return yield* new HttpClientError.HttpClientError({
             reason: new HttpClientError.TransportError({ request, description: "no executor answers" }),
           })
-        return HttpClientResponse.fromWeb(request, new Response(null, { status: 401 }))
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({ _tag: "UnauthorizedError", message: "Authentication required" }, { status: 401 }),
+        )
       }),
     )
-    return { provisions, destroyed, gone, failing, networks, keptAlive, images, provider, executor } satisfies Probe
+    return {
+      downloads,
+      provisions,
+      destroyed,
+      gone,
+      failing,
+      networks,
+      keptAlive,
+      images,
+      provider,
+      executor,
+    } satisfies Probe
   })
 
 // oxlint-disable-next-line ren/no-comments -- The executors of the machines of several test providers: the first one that knows the machine answers.
