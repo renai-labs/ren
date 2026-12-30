@@ -10,6 +10,7 @@ test("a deployment names its machine providers in order, and keeps its old setti
     "e2b",
     "docker",
   ])
+  expect(await Effect.runPromise(selected({ MACHINE_PROVIDERS: "e2b,cloudflare" }))).toEqual(["e2b", "cloudflare"])
   expect(await Effect.runPromise(selected({ SANDBOX_PROVIDER: "cell" }))).toEqual(["cloudflare", "docker"])
   expect(await Effect.runPromise(selected({ MACHINE_PROVIDERS: "", SANDBOX_PROVIDER: "e2b" }))).toEqual(["e2b"])
   expect(await Effect.runPromise(selected({}))).toEqual(["local", "docker"])
@@ -24,12 +25,9 @@ test("with a list, a wrong old setting that nothing reads does not stop the star
   expect((await Effect.runPromise(selected({ SANDBOX_PROVIDER: "gone" }).pipe(Effect.flip)))._tag).toBe("ConfigError")
 })
 
-test.each(["e2b,unknown", "e2b,e2b", "e2b,cloudflare", "docker"])(
-  "a list that Ren cannot run stops the start: %p",
-  async (listed) => {
-    const error = await Effect.runPromise(
-      selected({ MACHINE_PROVIDERS: listed, SANDBOX_PROVIDER: "e2b" }).pipe(Effect.flip),
-    )
-    expect(error._tag).toBe("ConfigError")
-  },
-)
+test.each(["e2b,unknown", "e2b,e2b", "docker"])("a list that Ren cannot run stops the start: %p", async (listed) => {
+  const error = await Effect.runPromise(
+    selected({ MACHINE_PROVIDERS: listed, SANDBOX_PROVIDER: "e2b" }).pipe(Effect.flip),
+  )
+  expect(error._tag).toBe("ConfigError")
+})
