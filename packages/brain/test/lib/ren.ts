@@ -17,6 +17,7 @@ import {
   StaleUploadError,
   UnauthorizedError,
 } from "@ren/brain-api/errors"
+import { FilesApi } from "@ren/brain-api/files-api"
 import { CallingBrain, BrainAuthentication, type PullChat, type PullRequest, RenApi } from "@ren/brain-api/ren-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Auth } from "@ren/schema/auth"
@@ -211,6 +212,10 @@ export const start = (
     }
   })
   const renew = (id: Session.ID) => Effect.map(CallingBrain, (caller) => record("hands.renew", caller.brainId, id, 204))
+  const noDevice = new FilesApi.LinkRefusedError({
+    reason: "notAllowed",
+    message: "This chat has no device that this space can use.",
+  })
   const handlers = Layer.mergeAll(
     HttpApiBuilder.group(RenApi, "artifacts", (group) =>
       Effect.succeed(
@@ -311,6 +316,14 @@ export const start = (
           .handle("hands.renew", (request) => renew(request.params.id))
           .handle("environments.access", (request) => access(request.params.id).pipe(Effect.mapError(legacyHandError)))
           .handle("environments.release", (request) => renew(request.params.id)),
+      ),
+    ),
+    HttpApiBuilder.group(RenApi, "files", (group) =>
+      Effect.succeed(
+        group
+          .handle("files.list", () => Effect.fail(noDevice))
+          .handle("files.link", () => Effect.fail(noDevice))
+          .handle("files.remove", () => Effect.fail(noDevice)),
       ),
     ),
     HttpApiBuilder.group(RenApi, "token", (group) =>

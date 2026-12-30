@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { BunHttpServer } from "@effect/platform-bun"
-import { Seed, testEffect } from "@ren/core/testing"
+import { DeviceChat, Seed, testEffect } from "@ren/core/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { BrainToken } from "@ren/brain-api/brain-token"
@@ -70,6 +70,52 @@ describe("Ren API: brain token checks", () => {
           [403, "GenerationRetiredError"],
         ])
       }),
+  )
+
+  it.live("a brain gets links to the drive only for its own chat on a device", () =>
+    Effect.gen(function* () {
+      const chat = yield* DeviceChat.make()
+      const other = yield* DeviceChat.make()
+      const http = yield* HttpClient.HttpClient
+      const token = yield* brainToken(chat.caller.brainId, chat.owner.organizationId)
+      const link = Effect.fnUntraced(function* (sessionId: string, bearer: string, body: unknown) {
+        const request = HttpClientRequest.post(`/host/sessions/${sessionId}/drive/links`).pipe(
+          HttpClientRequest.bearerToken(bearer),
+          HttpClientRequest.bodyJsonUnsafe(body),
+        )
+        const response = yield* http.execute(request)
+        return { status: response.status, body: yield* response.json.pipe(Effect.orElseSucceed(() => null)) }
+      })
+      const pulled = yield* http.execute(
+        HttpClientRequest.post("/host/pull").pipe(
+          HttpClientRequest.bearerToken(token),
+          HttpClientRequest.bodyJsonUnsafe({ version: "1", keyIds: [], sessions: [], chatsNeeded: [chat.sessionId] }),
+        ),
+      )
+      expect(yield* pulled.json).toMatchObject({
+        chats: [{ id: chat.sessionId, deviceDrives: { spaceId: chat.owner.spaceId } }],
+      })
+      const file = {
+        direction: "upload",
+        kind: "space",
+        path: "a.txt",
+        sizeBytes: 1,
+        sha256: "a".repeat(64),
+        basedOn: null,
+      }
+      const given = yield* link(chat.sessionId, token, file)
+      expect(given).toMatchObject({
+        status: 200,
+        body: { type: "link", link: { headers: { "if-none-match": "*", "x-amz-meta-sha256": "a".repeat(64) } } },
+      })
+      expect(yield* link(other.sessionId, token, file)).toMatchObject({
+        status: 422,
+        body: { _tag: "LinkRefusedError", reason: "notAllowed" },
+      })
+      expect((yield* link(chat.sessionId, "wrong", file)).status).toBe(401)
+      expect((yield* link(chat.sessionId, token, { ...file, path: "../other/a.txt" })).status).toBe(400)
+      expect((yield* link(chat.sessionId, token, { ...file, kind: "org" })).status).toBe(422)
+    }),
   )
 
   it.live("a valid brain token gets a fresh brain token and model access for its brain", () =>
