@@ -15,26 +15,26 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/Fence") {}
 
-export const layer = Layer.effect(
-  Service,
-  Effect.gen(function* () {
-    const retired = yield* Deferred.make<string>()
-    const closing = yield* Ref.make(Option.none<string>())
-    const dispatch = yield* Semaphore.make(1)
-    return Service.of({
-      dispatch: dispatch.withPermits(1),
-      retired,
-      retire: (reason) =>
-        Effect.logError("Ren retired this brain's generation; the brain fences itself").pipe(
-          Effect.annotateLogs({ reason }),
-          Effect.andThen(Ref.update(closing, (found) => (Option.isSome(found) ? found : Option.some(reason)))),
-          Effect.andThen(Deferred.succeed(retired, reason)),
-          Effect.asVoid,
-          dispatch.withPermits(1),
-        ),
-      isRetired: Deferred.isDone(retired),
-      close: (reason) => dispatch.withPermit(Ref.set(closing, Option.some(reason))),
-      closed: Ref.get(closing),
-    })
-  }),
-)
+export const make = Effect.gen(function* () {
+  const retired = yield* Deferred.make<string>()
+  const closing = yield* Ref.make(Option.none<string>())
+  const dispatch = yield* Semaphore.make(1)
+  return Service.of({
+    dispatch: dispatch.withPermits(1),
+    retired,
+    retire: (reason) =>
+      Effect.logError("Ren retired this brain's generation; the brain fences itself").pipe(
+        Effect.annotateLogs({ reason }),
+        Effect.andThen(Ref.update(closing, (found) => (Option.isSome(found) ? found : Option.some(reason)))),
+        Effect.andThen(Deferred.succeed(retired, reason)),
+        Effect.asVoid,
+        (retire) =>
+          Effect.flatMap(Ref.get(closing), (closed) => (Option.isSome(closed) ? retire : dispatch.withPermit(retire))),
+      ),
+    isRetired: Deferred.isDone(retired),
+    close: (reason) => Ref.set(closing, Option.some(reason)).pipe(Effect.andThen(dispatch.withPermit(Effect.void))),
+    closed: Ref.get(closing),
+  })
+})
+
+export const layer = Layer.effect(Service, make)

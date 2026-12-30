@@ -207,15 +207,18 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             const fence = yield* Fence.Service
             const harness = yield* Harness.Service
             const sync = yield* Sync.Service
-            yield* fence.close("The space is shutting down. Send the message again when it has finished.")
-            const opened = yield* harness.getIfOpen
-            if (Option.isSome(opened))
-              yield* Effect.forEach(
-                yield* opened.value.sessions,
-                (session) => (session.active ? session.interrupt : Effect.void),
-                { discard: true },
-              )
-            const drained = yield* sync.flush.pipe(
+            const drained = yield* Effect.gen(function* () {
+              yield* fence.close("The space is shutting down. Send the message again when it has finished.")
+              const opened = yield* harness.getIfOpen
+              if (Option.isSome(opened))
+                yield* Effect.forEach(
+                  yield* opened.value.sessions,
+                  (session) => (session.active ? session.interrupt : Effect.void),
+                  { discard: true },
+                )
+              return yield* sync.flush
+            }).pipe(
+              Effect.scoped,
               Effect.timeout(stopWithin),
               Effect.orElseSucceed(() => false),
             )

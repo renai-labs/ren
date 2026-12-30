@@ -14,7 +14,7 @@ class Unavailable extends Schema.TaggedError<Unavailable>()("Restore.Unavailable
 export interface Interface {
   readonly ensure: (
     chat: Session.ID,
-    options?: { readonly isStarting?: boolean },
+    options?: { readonly isStarting?: boolean; readonly isStopping?: boolean },
   ) => Effect.Effect<void, Unavailable | BrainRejectedError>
 }
 
@@ -37,12 +37,13 @@ export const layer = Layer.effect(
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,
-        options: { readonly isStarting?: boolean } = {},
+        options: { readonly isStarting?: boolean; readonly isStopping?: boolean } = {},
       ) {
         yield* Effect.scoped(
           Effect.gen(function* () {
             yield* Brain.holdInFlight(chat)
-            const harness = yield* Brain.acquire
+            const harness = options.isStopping ? yield* Brain.acquireForStop : yield* Brain.acquire
+            if (options.isStopping && (yield* harness.transcript.has(chat))) return
             const isLoaded = yield* Ref.make(false)
             yield* sync.restore({
               sessionId: chat,
@@ -51,7 +52,7 @@ export const layer = Layer.effect(
                 options.isStarting && input.sessionId === chat
                   ? Effect.void
                   : settled(input.sessionId).pipe(
-                      Effect.andThen(harness.transcript.start(input)),
+                      Effect.andThen(harness.transcript.start(input, options)),
                       Effect.andThen(Ref.set(isLoaded, true)),
                     ),
               import: (data) =>
@@ -60,7 +61,7 @@ export const layer = Layer.effect(
                   Effect.andThen(Ref.set(isLoaded, true)),
                 ),
             })
-            if (yield* Ref.get(isLoaded)) yield* Brain.checkUpNow
+            if (!options.isStopping && (yield* Ref.get(isLoaded))) yield* Brain.checkUpNow
           }),
         ).pipe(
           Effect.provide(context),

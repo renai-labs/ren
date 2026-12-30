@@ -1,6 +1,7 @@
 export * as Chat from "./chat.js"
 
 import { ChatAccess, ChatApi } from "@ren/protocol/chat"
+import { SyncUnavailableError } from "@ren/brain-api/errors"
 import {
   ConflictError,
   ForbiddenError,
@@ -256,8 +257,11 @@ const rejected = <A, E, R>(effect: Effect.Effect<A, E | Harness.Rejected, R>) =>
 const harnessed = Effect.map(
   Effect.context<Services>(),
   (context) =>
-    <A, E, R>(use: (harness: Harness.Instance) => Effect.Effect<A, E, R>) =>
-      Effect.flatMap(Brain.acquire, use).pipe(Effect.scoped, Effect.provide(context)),
+    <A, E, R>(use: (harness: Harness.Instance) => Effect.Effect<A, E, R>, options?: { readonly isStopping: boolean }) =>
+      Effect.flatMap(options?.isStopping ? Brain.acquireForStop : Brain.acquire, use).pipe(
+        Effect.scoped,
+        Effect.provide(context),
+      ),
 )
 
 // oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its reservation on its hand.
@@ -271,9 +275,10 @@ const access = Layer.effect(
   Effect.gen(function* () {
     const run = yield* harnessed
     const restore = yield* Restore.Service
+    const activity = yield* Brain.Activity
     const fence = yield* Effect.serviceOption(Fence.Service)
     return ChatAccess.of(
-      Effect.fnUntraced(function* (httpEffect) {
+      Effect.fnUntraced(function* (httpEffect, route) {
         // oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown still answers reads, and refuses each change, so no new work starts on a machine that is about to go.
         const closed = Option.isSome(fence) ? yield* fence.value.closed : Option.none<string>()
         if (Option.isSome(closed) && (yield* HttpServerRequest.HttpServerRequest).method !== "GET")
@@ -281,29 +286,63 @@ const access = Layer.effect(
         const scope = yield* scopeOf
         const target = (yield* HttpRouter.params).sessionID
         if (!target) return yield* httpEffect
-        yield* restore.ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target))).pipe(
-          Effect.catchTags({
-            "Restore.Unavailable": (error) =>
+        const isStopping = route.endpoint.identifier === "session.interrupt"
+        const serve = Effect.gen(function* () {
+          yield* restore.ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target)), { isStopping }).pipe(
+            Effect.catchTags({
+              "Restore.Unavailable": (error) =>
+                Effect.fail(
+                  new UnavailableError({
+                    message: `Ren could not restore the chat: ${error.message}`,
+                    retryAfterMs: 2000,
+                  }),
+                ),
+              BrainRejectedError: (error) =>
+                Effect.logError("A restored chat could not start again", error).pipe(
+                  Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
+                ),
+            }),
+          )
+          if (Option.isNone(scope.sid)) return yield* httpEffect
+          const root = scope.sid.value
+          if (yield* run((harness) => isWithin(harness, root, target), { isStopping })) return yield* httpEffect
+          return yield* new ForbiddenError({ message: "The token is for another chat" })
+        })
+        if (!isStopping) return yield* serve
+        return yield* Effect.acquireUseRelease(
+          Ref.update(activity.interrupting, (count) => count + 1),
+          () => serve,
+          () => Ref.update(activity.interrupting, (count) => count - 1),
+        ).pipe(
+          Effect.timeoutOrElse({
+            duration: "30 seconds",
+            orElse: () =>
               Effect.fail(
                 new UnavailableError({
-                  message: `Ren could not restore the chat: ${error.message}`,
+                  message: "Ren could not confirm the stop. Try stopping the turn again.",
                   retryAfterMs: 2000,
                 }),
               ),
-            BrainRejectedError: (error) =>
-              Effect.logError("A restored chat could not start again", error).pipe(
-                Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
-              ),
           }),
         )
-        if (Option.isNone(scope.sid)) return yield* httpEffect
-        const root = scope.sid.value
-        if (yield* run((harness) => isWithin(harness, root, target))) return yield* httpEffect
-        return yield* new ForbiddenError({ message: "The token is for another chat" })
       }),
     )
   }),
 )
+
+const submit = Effect.fnUntraced(function* <A, E>(
+  sessionId: Session.ID,
+  send: (root: string) => Effect.Effect<A, E | SyncUnavailableError>,
+) {
+  const hotReload = yield* HotReload.Service
+  yield* hotReload.pull
+  const scope = yield* scopeOf
+  return yield* send(Option.getOrElse(scope.sid, () => sessionId)).pipe(
+    Effect.catchIf(Schema.is(SyncUnavailableError), (error) =>
+      Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 5000 })),
+    ),
+  )
+})
 
 const handlers = Layer.mergeAll(
   HttpApiBuilder.group(ChatApi, "event", (group) =>
@@ -378,9 +417,10 @@ const handlers = Layer.mergeAll(
         .handle("session.prompt", (request) =>
           run((harness) =>
             Effect.gen(function* () {
-              const hotReload = yield* HotReload.Service
-              yield* hotReload.pull
-              yield* harness.chat.prompt(request.params.sessionID, { ...request.payload, sender: yield* sender })
+              const author = yield* sender
+              yield* submit(request.params.sessionID, (root) =>
+                harness.chat.prompt(request.params.sessionID, { ...request.payload, root, sender: author }),
+              )
               return { id: request.payload.id }
             }).pipe(
               notFound,
@@ -395,8 +435,12 @@ const handlers = Layer.mergeAll(
           run((harness) => harness.chat.compact(request.params.sessionID, request.payload.id).pipe(notFound, conflict)),
         )
         .handle("session.interrupt", (request) =>
-          run((harness) =>
-            harness.chat.interrupt(request.params.sessionID, { resume: request.query.resume === true }).pipe(notFound),
+          run(
+            (harness) =>
+              harness.chat
+                .interrupt(request.params.sessionID, { resume: request.query.resume === true })
+                .pipe(notFound),
+            { isStopping: true },
           ),
         )
         .handle("session.background", (request) =>
@@ -429,7 +473,11 @@ const handlers = Layer.mergeAll(
           ),
         )
         .handle("session.command", (request) =>
-          run((harness) => harness.chat.command(request.params.sessionID, request.payload).pipe(notFound, rejected)),
+          run((harness) =>
+            submit(request.params.sessionID, (root) =>
+              harness.chat.command(request.params.sessionID, { ...request.payload, root }),
+            ).pipe(notFound, rejected),
+          ),
         )
         .handle("session.model.switch", (request) =>
           run((harness) =>
