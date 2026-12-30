@@ -111,8 +111,9 @@ export const layer = Layer.effect(
           (yield* Clock.currentTimeMillis) >= (yield* Ref.get(activity.saveAt))
         )
           yield* scheduler.trigger("save")
+        // oxlint-disable-next-line ren/no-comments -- A request that was open when this began can have started a turn after the chats were read.
         const isDone = yield* Ref.modify(activity.usage, (usage) =>
-          isIdle && usage.open === 0 && usage.requests === before.requests
+          isIdle && before.open === 0 && usage.open === 0 && usage.requests === before.requests
             ? [true, { ...usage, checkUp: "none" as const }]
             : [false, usage],
         )
