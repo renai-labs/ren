@@ -119,7 +119,8 @@ export interface TemplateConfig {
 // oxlint-disable-next-line ren/no-comments -- What the owner wants for its machine now: the provider config of a new machine, a template's image (none: the provider's own), and the hosts it may reach (none: any).
 export interface DesiredSetup {
   readonly config: Schema.Json
-  readonly image: Option.Option<{ readonly name: string; readonly template: TemplateConfig }>
+  // oxlint-disable-next-line ren/no-comments -- The template that the machine must match, with the image that was built from it. No name: its provider builds no images, so only the config counts.
+  readonly image: Option.Option<{ readonly name: string | null; readonly template: TemplateConfig }>
   readonly hosts: Option.Option<ReadonlyArray<string>>
 }
 
@@ -195,10 +196,11 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   // oxlint-disable-next-line ren/no-comments -- The kind's wake call after a resume. It ends within the time with true, or with whether the machine still answers.
   readonly wake: (target: Target, within: Duration.Duration) => Effect.Effect<boolean, E>
   readonly answers: (target: Target) => Effect.Effect<boolean>
-  // oxlint-disable-next-line ren/no-comments -- Whether the machine's code is current when it wakes: `update` in place, `bootstrap` for a hand that its provider updates, or `replace` when it cannot keep its machine.
+  // oxlint-disable-next-line ren/no-comments -- Whether the machine's code is current when it wakes: `update` in place, `bootstrap` for a hand that its provider updates, or `replace` when it cannot keep its machine. With `hasSteps` it must also run steps of its template.
   readonly changeAtWake: (
     row: R,
     format: Format,
+    options: { readonly hasSteps: boolean },
   ) => Effect.Effect<"current" | "update" | "replace" | "bootstrap", MachineProvider.Failed>
   // oxlint-disable-next-line ren/no-comments -- The in-place update of a woken machine: Ren's code when it is out of date, then the steps to its template's new config. None when it worked, or the reason it did not. A kind without it is replaced for any change.
   readonly updateInPlace?: (
@@ -360,13 +362,27 @@ const waitingFor = (row: Pick<Row<string>, "phase" | "phase_since" | "retry_at">
 }
 
 const desiredImage = (desired: DesiredSetup, provider: MachineProvider.Provider) =>
-  Option.match(desired.image, { onNone: () => provider.systemImage ?? null, onSome: (image) => image.name })
+  Option.getOrUndefined(desired.image)?.name ?? provider.systemImage ?? null
+
+const imageOf = (desired: DesiredSetup, provider: MachineProvider.Provider) => ({
+  image: desiredImage(desired, provider),
+  image_template: Option.getOrNull(Option.map(desired.image, (image) => image.template)),
+})
+
+// oxlint-disable-next-line ren/no-comments -- The template changed, but nothing that the machine must run: it counts as the new image at once.
+const movedImage = (row: Pick<Row<string>, "image">, desired: DesiredSetup, provider: MachineProvider.Provider) =>
+  row.image && Option.exists(desired.image, (image) => Boolean(image.name) && image.name !== row.image)
+    ? imageOf(desired, provider)
+    : {}
 
 // oxlint-disable-next-line ren/no-comments -- The steps that bring a machine to the image its owner wants, in place: none needed, the steps between two configs of its template on one system image, or none possible (a replace).
 const stepsInPlace = <Id extends string>(row: Row<Id>, desired: DesiredSetup, provider: MachineProvider.Provider) => {
   const image = desiredImage(desired, provider)
-  if (!image || !row.image || row.image === image) return Option.some<ReadonlyArray<MachineProvider.Step>>([])
   const from = row.image_template
+  const hasOtherConfig =
+    from && Option.exists(desired.image, (found) => !found.name && !Equal.equals(from.config, found.template.config))
+  if (!hasOtherConfig && (!image || !row.image || row.image === image))
+    return Option.some<ReadonlyArray<MachineProvider.Step>>([])
   return Option.flatMap(
     Option.filter(
       desired.image,
@@ -724,7 +740,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
           spaceId: row.space_id,
         },
         config: desired.config,
-        image: Option.map(desired.image, (image) => image.name),
+        image: Option.flatMap(desired.image, (image) => Option.fromNullishOr(image.name)),
         bundleFormat: format,
         variables: variablesFor(startup.variables, traffic),
         network: { egressTraffic: traffic, hosts: desired.hosts },
@@ -893,8 +909,11 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     provider: MachineProvider.Provider,
     steps: Option.Option<ReadonlyArray<MachineProvider.Step>>,
   ) {
-    const code = yield* definition.changeAtWake(row, runningFormat(row, provider))
-    if (code === "replace" || Option.isNone(steps)) return "replace" as const
+    if (Option.isNone(steps)) return "replace" as const
+    const code = yield* definition.changeAtWake(row, runningFormat(row, provider), {
+      hasSteps: steps.value.length > 0,
+    })
+    if (code === "replace") return "replace" as const
     if (steps.value.length > 0 && !definition.updateInPlace) return "replace" as const
     if (code === "bootstrap") return "bootstrap" as const
     return code === "current" && steps.value.length === 0 ? ("none" as const) : ("update" as const)
@@ -925,18 +944,24 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     // oxlint-disable-next-line ren/no-comments -- Stored now, because a stop that arrives during the next calls must reach the machine.
     yield* update(row, values, row)
     const running = yield* reconcile({ ...row, ...values })
-    const change = yield* changeOf(running, provider, stepsInPlace(running, desired, provider))
+    const steps = stepsInPlace(running, desired, provider)
+    const change = yield* changeOf(running, provider, steps)
     if (change === "bootstrap") {
       const installed = yield* within(
         MachineState.limitsMs.updateWithDownload,
         "update",
         bootstrap(running, binding, provider, traffic.value),
       )
-      return yield* resumed(row, "none", { ...values, ...installed })
+      const hasSteps = Option.exists(steps, (found) => found.length > 0)
+      return yield* resumed(row, hasSteps ? "update" : "none", {
+        ...values,
+        ...installed,
+        ...(!hasSteps && movedImage(row, desired, provider)),
+      })
     }
     if (change === "replace")
       yield* Effect.logInfo(`${noun} ${row.id} runs code or an image that cannot update in place; Ren replaces it`)
-    yield* resumed(row, change, values)
+    yield* resumed(row, change, { ...values, ...(change === "none" && movedImage(row, desired, provider)) })
   })
 
   const wake = Effect.fnUntraced(function* (row: R) {
@@ -961,15 +986,15 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       steps.value,
       runningFormat(row, provider),
     )
-    if (Option.isSome(failure)) return yield* updateFailed(row, failure.value)
-    yield* update(
-      row,
-      {
-        image: desiredImage(desired, provider),
-        image_template: Option.match(desired.image, { onNone: () => null, onSome: (image) => image.template }),
-      },
-      row,
-    )
+    if (Option.isSome(failure)) {
+      // oxlint-disable-next-line ren/no-comments -- After the last try the machine goes on with the code that it runs. That can also be the new one, which came up late. Its wake decides whether it still answers.
+      if (row.failures + 1 >= MachineState.limitsMs.tries)
+        yield* reconcile(row).pipe(
+          Effect.catch((error) => Effect.logWarning(`${noun} ${row.id} did not say which release it runs`, error)),
+        )
+      return yield* updateFailed(row, failure.value)
+    }
+    yield* update(row, imageOf(desired, provider), row)
     yield* wake(row)
   })
 
