@@ -920,7 +920,7 @@ describe("brain runs", () => {
     },
   )
 
-  test("an older worker marked a launch ready without recording the downloads; the next wake verifies and recovers them", async () => {
+  test("an older worker marked a launch ready without recording the downloads; the next wake recovers them, also when the first probe gets an error", async () => {
     const scope = await Effect.runPromise(Scope.make())
     const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
     const parts = Bundle.kinds.map((kind, index) => ({
@@ -946,6 +946,7 @@ describe("brain runs", () => {
         }
         if (new URL(request.url).pathname !== "/ren/state") return new Response(null, { status: 204 })
         probes++
+        if (probes === 1) return new Response(null, { status: 500 })
         const version = updates.length
           ? Bundle.treeOf(parts, "brain")
           : `${Bundle.treeOf(parts, "brain")}-${versions.starter}-${versions.claude}-${Bundle.treeOf(parts, "executor")}-${versions.starter}`
