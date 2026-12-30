@@ -109,10 +109,12 @@ export const moments: Record<CaseList.Moment, (stack: ProcessStack.Instance) => 
 export const report = (name: string, recoveredMs: number) =>
   process.stderr.write(`chaos: ${name}: recovered in ${(recoveredMs / 1000).toFixed(1)} s\n`)
 
-const disconnected = /environment disconnected|does not answer: HttpError/u
-const refused = /Authentication required|refused the access token/u
-const aborted = /Tool execution interrupted: shell/u
-const unavailable = /The environment at http:\/\/127\.0\.0\.1:\d+\/ does not answer: HttpError:/u
+const check = "The command may have run\\. Check before you run it again\\."
+const unavailable = /The device does not answer\. The command did not run\. Try again now\./u
+const stopped = new RegExp(`The device's worker restarted\\. The command was stopped\\. ${check}`, "u")
+const wrongClock = /The device clock is wrong\. The command did not run\. Do not retry\./u
+const wrongClockDuring = new RegExp(`The device clock is wrong\\. ${check}`, "u")
+export const aborted = new RegExp(`Ren restarted while the command ran\\. ${check}`, "u")
 const interrupted: Readonly<Record<string, RegExp>> = {
   "crash of hand, idle": unavailable,
   "crash of hand, starting": unavailable,
@@ -120,14 +122,14 @@ const interrupted: Readonly<Record<string, RegExp>> = {
   "restart of hand, starting": unavailable,
   "crash of brain, command running": aborted,
   "restart of brain, command running": aborted,
-  "crash of hand, command running": disconnected,
-  "restart of hand, command running": disconnected,
-  "crash of hand, model streaming": disconnected,
-  "restart of hand, model streaming": disconnected,
-  "clock jump of hand, idle": refused,
-  "clock jump of hand, starting": refused,
-  "clock jump of hand, model streaming": refused,
-  "clock jump of hand, command running": refused,
+  "crash of hand, command running": stopped,
+  "restart of hand, command running": stopped,
+  "crash of hand, model streaming": unavailable,
+  "restart of hand, model streaming": unavailable,
+  "clock jump of hand, idle": wrongClock,
+  "clock jump of hand, starting": wrongClock,
+  "clock jump of hand, model streaming": wrongClock,
+  "clock jump of hand, command running": wrongClockDuring,
   "clock jump of brain, model streaming": /Ren does not answer: the brain has no valid token/u,
   "cut of brain to ren, model streaming": /Ren does not answer: Transport error/u,
   "cut of ren to postgres, model streaming": /Ren does not answer: Decode: undeclared status code \(500 POST/u,
