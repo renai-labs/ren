@@ -34,6 +34,8 @@ export const brain = pgTable(
     // oxlint-disable-next-line ren/no-comments -- The hand the brain's chats use now, and the space's compute_revision it came from. Both change only at the brain's start or wake; null on a brain that has not applied one yet.
     hand: jsonb().$type<Space.AppliedHand>(),
     compute_revision: integer().notNull().default(0),
+    // oxlint-disable-next-line ren/no-comments -- The parts of a pull's reply that the brain understood at its last pull. Empty for an older brain.
+    features: jsonb().$type<ReadonlyArray<string>>().notNull().default([]),
     last_pulled_at: timestamp(),
     progress: jsonb().$type<Readonly<Record<string, string>>>(),
     created_at: timestamp().defaultNow().notNull(),
