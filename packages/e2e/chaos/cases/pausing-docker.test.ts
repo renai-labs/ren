@@ -26,16 +26,16 @@ const machine = Effect.gen(function* () {
     organizationId: Auth.OrganizationID.create(),
     spaceId: Space.ID.create(),
   }
-  const created = yield* provider.create({
+  const created = yield* provider.life.create({
     labels,
     config: yield* provider.check({ image: yield* Effect.promise(Image.build), memoryMiB: 256 }),
     variables: ExecutorVariables.make(labels.id, [TestHand.keys.publicKey]),
     image: Option.none(),
     network: MachineProvider.unrestricted,
   })
-  yield* Effect.addFinalizer(() => provider.destroy(created.binding).pipe(Effect.ignore))
+  yield* Effect.addFinalizer(() => provider.life.destroy(created.binding).pipe(Effect.ignore))
   const connect = Effect.gen(function* () {
-    const connected = yield* provider.resume(created.binding, MachineProvider.unrestricted)
+    const connected = yield* provider.life.resume(created.binding, MachineProvider.unrestricted)
     yield* MachineProvider.waitForExecutor(yield* HttpClient.HttpClient, new URL(connected.url), Duration.seconds(30))
     const token = yield* Effect.promise(() => ExecutorAdapter.token(labels.id, Brain.ID.create()))
     return yield* Effect.acquireRelease(
@@ -44,7 +44,7 @@ const machine = Effect.gen(function* () {
     )
   })
   const reaches = (status: MachineProvider.Status) =>
-    provider
+    provider.life
       .status(created.binding)
       .pipe(
         Effect.repeat({ until: (found) => found === status, schedule: Schedule.spaced("50 millis") }),
@@ -89,7 +89,7 @@ describe.skipIf(Platform.docker !== undefined)("the local stand-in for a sandbox
           )
           expect(ExecutorDriver.errorTag(silent)).toBe("TimeoutError")
           const resumed = yield* made.connect
-          expect(yield* made.provider.status(made.binding)).toBe("running")
+          expect(yield* made.provider.life.status(made.binding)).toBe("running")
           const kept = yield* Effect.promise(() => resumed.ok(resumed.client["files.read"]({ path: "kept" })))
           expect(new TextDecoder().decode(kept.bytes)).toBe("1")
           yield* Effect.promise(() =>
@@ -112,14 +112,14 @@ describe.skipIf(Platform.docker !== undefined)("the local stand-in for a sandbox
           )
           yield* Effect.sync(() => Bun.spawnSync(["docker", "rm", "--force", container.containerId]))
           expect(yield* Fiber.join(lost)).toMatchObject([{ kind: "hand", id: made.labels.id, generation: 1 }])
-          expect(yield* made.provider.status(made.binding)).toBe("gone")
-          expect((yield* made.provider.resume(made.binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
-            "MachineProvider.Gone",
-          )
+          expect(yield* made.provider.life.status(made.binding)).toBe("gone")
+          expect(
+            (yield* made.provider.life.resume(made.binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag,
+          ).toBe("MachineProvider.Gone")
           expect((yield* made.provider.keepAlive(made.binding, Duration.minutes(1)).pipe(Effect.flip))._tag).toBe(
             "MachineProvider.Gone",
           )
-          expect(yield* made.provider.list).toEqual([])
+          expect(yield* made.provider.life.list).toEqual([])
         }),
       ),
     180_000,
