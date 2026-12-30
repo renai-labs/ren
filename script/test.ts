@@ -57,6 +57,8 @@ const environment = {
   XDG_STATE_HOME: path.join(home, ".local", "state"),
   TMPDIR: temporary,
   DOCKER_CONFIG: dockerConfig,
+  // oxlint-disable-next-line ren/no-comments -- Go keeps its modules under HOME and makes them read-only, so the removal of this home would fail on Linux.
+  GOFLAGS: `${process.env.GOFLAGS ?? ""} -modcacherw`.trim(),
   REN_TEST_HOME_ROOT: home,
 }
 
