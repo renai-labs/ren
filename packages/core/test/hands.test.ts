@@ -1,12 +1,13 @@
 import { Machines } from "../src/machines.js"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse, HttpServer } from "effect/http"
-import { TestHand } from "@ren/executor/testing"
+import { Executor, TestHand } from "@ren/executor/testing"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Bundles } from "../src/bundles.js"
 import { describe, expect } from "bun:test"
+import { HandApi } from "@ren/hand-api/hand-api"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { Signature } from "@ren/schema/signature"
 import { Database } from "@ren/db/database"
@@ -19,7 +20,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
-import { eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import {
   ConfigProvider,
   Context,
@@ -36,6 +37,7 @@ import {
   Schedule,
   Schema,
   Scope,
+  Struct,
 } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import { TestClock } from "effect/testing"
@@ -72,6 +74,10 @@ const handsWith = Effect.fnUntraced(function* (
     readonly hasEgress?: boolean
     readonly runningVersion?: string
     readonly onInstall?: (machineId: Machine.ID, version: string) => Effect.Effect<void>
+    readonly onUpdate?: (
+      input: HandApi.UpdateInput,
+      running: string,
+    ) => Effect.Effect<string, HandApi.UpdateFailedError>
     readonly network?: Layer.Layer<MachineNetwork.Service>
     readonly http?: typeof FetchHttpClient.layer
   } = {},
@@ -91,11 +97,36 @@ const handsWith = Effect.fnUntraced(function* (
           const version =
             ren.runningVersion ??
             Bundle.executorVersion(Bundle.treeOf(parts, "executor"), Bundle.versionsOf(parts).starter)
+          const running = { version }
+          const onUpdate = ren.onUpdate
+          const executor = Layer.effect(
+            Executor.Service,
+            Effect.gen(function* () {
+              const service = yield* Executor.Service
+              const update = (input: HandApi.UpdateInput) =>
+                onUpdate
+                  ? Effect.map(onUpdate(input, running.version), (updated) => {
+                      running.version = updated
+                    })
+                  : service.update(input)
+              return Executor.Service.of({
+                ...service,
+                get hello() {
+                  return Struct.assign(service.hello, {
+                    version: running.version,
+                    ...(onUpdate && { abilities: ["update"] }),
+                  })
+                },
+                update,
+              })
+            }),
+          ).pipe(Layer.provide(Executor.layer))
           const context = yield* Layer.build(
             TestHand.layer({
               machineId,
               workspace,
               version,
+              executor,
               generation,
               publicKeys: [keys[0].publicKey, keys[1].publicKey],
             }),
@@ -141,6 +172,30 @@ const contended = Effect.gen(function* () {
     and (wait_event_type = 'Lock' or (state = 'idle' and lower(query) = 'rollback'))) as observed`.pipe(
     Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.observed) }),
   )
+})
+
+const builds = Effect.fnUntraced(function* (
+  template: MachineTemplate.ID,
+  built: { readonly image: string; readonly label: string; readonly system?: string },
+) {
+  const database = yield* Database.Service
+  yield* database.db
+    .update(Database.Schema.machine_template)
+    .set({
+      image: built.image,
+      config: { label: built.label },
+      image_config: { label: built.label },
+      image_system: built.system ?? null,
+    })
+    .where(eq(Database.Schema.machine_template.id, template))
+})
+
+const sleeps = Effect.gen(function* () {
+  const database = yield* Database.Service
+  yield* database.db
+    .update(Database.Schema.machine)
+    .set({ keep_alive_until: new Date(0) })
+    .where(eq(Database.Schema.machine.kind, "hand"))
 })
 
 const handsOf = Effect.fnUntraced(function* (environmentTemplateId: MachineTemplate.ID) {
@@ -937,12 +992,9 @@ describe("Hands", () => {
       const subject = yield* handsWith(bucket.config, { systemImage: "base:new" }, { runningVersion: "0.0.0" })
       const organizationId = yield* Seed.organization()
       const session = yield* subjectIn(organizationId)
-      yield* subject.hands.bind(session, {
-        environmentTemplateId: yield* Seed.machineTemplate(organizationId),
-        config: { label: "seeded" },
-        image: "custom:old",
-        system: "base:old",
-      })
+      const template = yield* Seed.machineTemplate(organizationId)
+      yield* builds(template, { image: "custom:old", label: "seeded", system: "base:old" })
+      yield* subject.hands.bind(session, Seed.version(template))
       const first = yield* subject.hands.access(session, { _tag: "Remote" })
       yield* database.db
         .update(Database.Schema.machine)
@@ -1245,49 +1297,206 @@ describe("Hands", () => {
   )
 
   it.live(
-    "a chat whose brain applied a new template version gets a machine of that version, another chat keeps the old one until its brain does, and a replaced machine runs its own version",
+    "a changed template replaces the machine of its chats at the next wake, and every chat of the machine moves together",
     () =>
       Effect.gen(function* () {
-        const database = yield* Database.Service
         const subject = yield* handsWith()
         const organizationId = yield* Seed.organization()
         const template = yield* Seed.machineTemplate(organizationId)
-        const versionOf = (image: string) => ({
-          environmentTemplateId: template,
-          image,
-          config: { label: "seeded" },
-          system: null,
-        })
-        const [first, second] = yield* Effect.all([subjectIn(organizationId), subjectIn(organizationId)])
-        yield* Effect.forEach([first, second], (session) => subject.hands.bind(session, versionOf("image-1")))
-        yield* Effect.forEach([first, second], (session) => subject.hands.access(session, { _tag: "Remote" }))
-        const applies = (session: typeof first, image: string) =>
-          database.db
-            .update(Database.Schema.session_hand)
-            .set({ target: Machine.versionOf(versionOf(image)) })
-            .where(eq(Database.Schema.session_hand.session_id, session.sessionId))
-        yield* applies(first, "image-2")
-        yield* subject.hands.access(first, { _tag: "Remote" })
-        const split = [(yield* bindingOf(first)).machineId, (yield* bindingOf(second)).machineId]
-        yield* applies(second, "image-2")
-        yield* subject.hands.access(second, { _tag: "Remote" })
-        const joined = (yield* bindingOf(second)).machineId
-        yield* database.db
-          .update(Database.Schema.machine_template)
-          .set({ image: "image-3", image_config: { label: "seeded" } })
-          .where(eq(Database.Schema.machine_template.id, template))
-        const newer = split[0]
-        if (!newer) return yield* Effect.die(new Error("The chat has no machine"))
-        yield* Ref.set(subject.probe.gone, new Set([newer]))
-        yield* subject.hands.access(first, { _tag: "Remote" }, { unreachable: true })
+        yield* builds(template, { image: "image-1", label: "one" })
+        const sessions = yield* Effect.all([subjectIn(organizationId), subjectIn(organizationId)])
+        const accessAll = Effect.forEach(sessions, (session) => subject.hands.access(session, { _tag: "Remote" }))
+        yield* Effect.forEach(sessions, (session) => subject.hands.bind(session, Seed.version(template)))
+        yield* accessAll
+        yield* builds(template, { image: "image-2", label: "two" })
+        const awake = yield* accessAll
+        yield* sleeps
+        const woke = yield* accessAll
+        expect([awake, woke].map((each) => each.map((access) => access.generation))).toEqual([
+          [1, 1],
+          [2, 2],
+        ])
         const machines = yield* Ref.get(subject.probe.provisions)
-        expect({ split, joined, images: yield* Ref.get(subject.probe.images) }).toEqual({
-          split: [machines[1] ?? null, machines[0] ?? null],
-          joined: machines[1] ?? null,
-          images: ["image-1", "image-2", "image-2"],
-        })
+        expect(new Set(machines).size).toBe(1)
+        expect(yield* Ref.get(subject.probe.images)).toEqual(["image-1", "image-2"])
       }),
   )
+
+  it.live(
+    "a server from before this one finds each hand by the version of its template, also after the hand moved to it",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const hand = Database.Schema.session_hand
+        const machine = Database.Schema.machine
+        const bucket = yield* TestBundles.bucket
+        yield* bucket.publish(Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) })))
+        const subject = yield* handsWith(
+          bucket.config,
+          {
+            systemImage: "base:new",
+            stepsBetween: (_, to) => {
+              if (to.label === "added") return Option.some([{ command: "true", user: "user" as const }])
+              return to.label === "sorted" ? Option.some([]) : Option.none()
+            },
+          },
+          { onUpdate: (_, running) => Effect.succeed(running) },
+        )
+        const organizationId = yield* Seed.organization()
+        const template = yield* Seed.machineTemplate(organizationId)
+        yield* builds(template, { image: "image-1", label: "one", system: "base:new" })
+        const sessions = yield* Effect.all([subjectIn(organizationId), subjectIn(organizationId)])
+        const versionOf = (image: string, label: string) => ({
+          machineTemplateId: template,
+          image,
+          config: { label },
+          system: "base:new",
+        })
+        yield* Effect.forEach(sessions, (session) =>
+          subject.hands.bind(session, {
+            environmentTemplateId: template,
+            image: "image-1",
+            config: { label: "one" },
+            system: "base:new",
+          }),
+        )
+        const accessAll = Effect.forEach(sessions, (session) => subject.hands.access(session, { _tag: "Remote" }))
+        yield* accessAll
+        const found = database.db
+          .select({ hand: hand.target, machine: machine.target })
+          .from(hand)
+          .innerJoin(machine, and(eq(machine.id, hand.machine_id), eq(machine.target, hand.target)))
+        const both = (version: ReturnType<typeof versionOf>) => [
+          { hand: version, machine: version },
+          { hand: version, machine: version },
+        ]
+        expect(yield* found).toEqual(both(versionOf("image-1", "one")))
+        for (const change of [
+          { image: "image-2", label: "added" },
+          { image: "image-2-sorted", label: "sorted" },
+          { image: "image-3", label: "other" },
+        ]) {
+          yield* builds(template, { ...change, system: "base:new" })
+          yield* sleeps
+          yield* accessAll
+          expect(yield* found).toEqual(both(versionOf(change.image, change.label)))
+        }
+      }),
+  )
+
+  it.live("a changed config of a template without images replaces its machines at the next wake, one time", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId)
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(template))
+      const wake = sleeps.pipe(
+        Effect.andThen(subject.hands.access(session, { _tag: "Remote" })),
+        Effect.map((access) => access.generation),
+      )
+      const before = [yield* wake, yield* wake]
+      yield* database.db
+        .update(Database.Schema.machine_template)
+        .set({ config: { label: "other" } })
+        .where(eq(Database.Schema.machine_template.id, template))
+      expect([...before, yield* wake, yield* wake]).toEqual([1, 1, 2, 2])
+    }),
+  )
+
+  describe("an update in place", () => {
+    const parts = (version: string) =>
+      Bundle.kinds.map((kind) => ({ kind, version: version.repeat(16), sha256: "a".repeat(64) }))
+    const versionOf = (input: HandApi.UpdateInput) =>
+      Bundle.executorVersion(Bundle.treeOf(input.parts, "executor"), Bundle.versionsOf(input.parts).starter)
+    const added = [{ command: "apt-get install -y ffmpeg", user: "root" as const }]
+
+    it.live("a hand takes new code and the added steps of its template at its wake, and keeps its machine", () =>
+      Effect.gen(function* () {
+        const bucket = yield* TestBundles.bucket
+        yield* bucket.publish(parts("1"))
+        const updates: Array<readonly [string, number]> = []
+        const subject = yield* handsWith(
+          bucket.config,
+          { systemImage: "base:new", stepsBetween: () => Option.some(added) },
+          {
+            onUpdate: (input) =>
+              Effect.sync(() => {
+                updates.push([versionOf(input), input.steps.length])
+                return versionOf(input)
+              }),
+          },
+        )
+        const organizationId = yield* Seed.organization()
+        const template = yield* Seed.machineTemplate(organizationId)
+        yield* builds(template, { image: "image-1", label: "one", system: "base:new" })
+        const session = yield* subjectIn(organizationId)
+        yield* subject.hands.bind(session, Seed.version(template))
+        const wake = sleeps.pipe(
+          Effect.andThen(subject.hands.access(session, { _tag: "Remote" })),
+          Effect.map((access) => access.generation),
+        )
+        yield* wake
+        yield* bucket.publish(parts("2"))
+        yield* wake
+        yield* builds(template, { image: "image-2", label: "two", system: "base:new" })
+        yield* wake
+        expect(yield* wake).toBe(1)
+        const second = Bundle.executorVersion(Bundle.treeOf(parts("2"), "executor"), "2".repeat(16))
+        expect(updates).toEqual([
+          [second, 0],
+          [second, 1],
+        ])
+        expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+      }),
+    )
+
+    it.live(
+      "a hand that cannot update keeps its old code and its files, and tries again at a wake after the wait",
+      () =>
+        Effect.gen(function* () {
+          const bucket = yield* TestBundles.bucket
+          yield* bucket.publish(parts("1"))
+          const health = { isBroken: true, tries: 0 }
+          const subject = yield* handsWith(
+            bucket.config,
+            {},
+            {
+              onUpdate: (input) =>
+                Effect.suspend(() => {
+                  health.tries++
+                  return health.isBroken
+                    ? Effect.fail(new HandApi.UpdateFailedError({ message: "no space left" }))
+                    : Effect.succeed(versionOf(input))
+                }),
+            },
+          )
+          const database = yield* Database.Service
+          const organizationId = yield* Seed.organization()
+          const session = yield* subjectIn(organizationId)
+          yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+          yield* subject.hands.access(session, { _tag: "Remote" })
+          yield* bucket.publish(parts("2"))
+          const running = sleeps.pipe(
+            Effect.andThen(subject.hands.access(session, { _tag: "Remote" })),
+            Effect.andThen(
+              database.db.select().from(Database.Schema.machine).where(eq(Database.Schema.machine.kind, "hand")),
+            ),
+            Effect.map((rows) => [rows.at(0)?.generation, rows.at(0)?.bundles?.executor, health.tries]),
+          )
+          expect(yield* running).toEqual([1, "1".repeat(16), 3])
+          health.isBroken = false
+          expect(yield* running).toEqual([1, "1".repeat(16), 3])
+          yield* database.db
+            .update(Database.Schema.machine)
+            .set({ retry_at: new Date(0) })
+            .where(eq(Database.Schema.machine.kind, "hand"))
+          expect(yield* running).toEqual([1, "2".repeat(16), 4])
+          expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+        }),
+    )
+  })
 
   it.live(
     "the daily cleanup destroys a machine that no chat holds and that runs no work, and keeps a held one and an awake one",
