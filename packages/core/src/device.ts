@@ -1,0 +1,174 @@
+export * as Device from "./device.js"
+
+import { Database } from "@ren/db/database"
+import { Device } from "@ren/schema/device"
+import type { Space } from "@ren/schema/space"
+import { and, asc, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm"
+import { Context, Effect, Layer, Option } from "effect"
+import { Access } from "./access.js"
+import type { Actor } from "./actor.js"
+import { Deployment } from "./deployment.js"
+import { DevicePolicy } from "./device/policy.js"
+import { DeviceQueries } from "./device/queries.js"
+import { DeviceRemoval } from "./device/removal.js"
+import { OAuthToken } from "./oauth-token.js"
+import { Primitive } from "./primitive.js"
+
+export interface Interface extends Primitive.Interface<typeof Device.definition> {
+  readonly authenticate: (token: string) => Effect.Effect<Option.Option<Device.ID>>
+  // oxlint-disable-next-line ren/no-comments -- The person at the computer says no to the connection: the same as a removal by the owner.
+  readonly leave: (id: Device.ID) => Effect.Effect<void>
+}
+
+export class Service extends Context.Service<Service, Interface>()("@ren/core/Device") {}
+
+const device = Database.Schema.device
+const shared = Database.Schema.device_space
+const spaces = Database.Schema.space
+const members = Database.Schema.space_member
+const actions = DevicePolicy.actions
+
+const notFound = new Primitive.NotFound({ message: "Device not found." })
+
+export const layer = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const database = yield* Database.Service
+    const access = yield* Access.Service
+    const relay = yield* Deployment.deviceRelay
+
+    const visibleTo = (actor: Actor.Info) =>
+      DeviceQueries.inOrganization(
+        actor,
+        and(isNull(device.removed_at), Access.where(access.plan(actor, actions.list), DeviceQueries.facts(actor))),
+      )
+
+    const lock = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      actor: Actor.Info,
+      id: Device.ID,
+      action: string,
+    ) {
+      const row = (yield* DeviceQueries.select(transaction, actor)
+        .where(DeviceQueries.inOrganization(actor, eq(device.id, id)))
+        .for("update", { of: device })).at(0)
+      if (!row) return yield* notFound
+      const resource = DevicePolicy.resource(actor, {
+        isOwner: row.isOwner,
+        isSpaceMember: row.spaceIds.length > 0,
+      })
+      if (access.isAllowed({ actor, action, resource })) return row
+      if (!access.isAllowed({ actor, action: actions.get, resource })) return yield* notFound
+      return yield* new Primitive.Forbidden({ message: "Only the owner can change this device." })
+    })
+
+    const find = Effect.fnUntraced(function* (transaction: Database.Transaction, actor: Actor.Info, id: Device.ID) {
+      const row = (yield* DeviceQueries.select(transaction, actor).where(eq(device.id, id))).at(0)
+      if (!row) return yield* notFound
+      return DeviceQueries.toInfo(row)
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- The memberships stay locked until the list is saved, so an owner who leaves a space at the same time does not keep sharing with it.
+    const share = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      actor: Actor.Info,
+      id: Device.ID,
+      spaceIds: ReadonlyArray<Space.ID>,
+    ) {
+      const wanted = [...new Set(spaceIds)]
+      const joined =
+        wanted.length === 0
+          ? []
+          : yield* transaction
+              .select({ id: spaces.id })
+              .from(spaces)
+              .innerJoin(members, eq(members.space_id, spaces.id))
+              .where(
+                and(
+                  inArray(spaces.id, wanted),
+                  eq(spaces.organization_id, actor.organizationId),
+                  isNull(spaces.archived_at),
+                  eq(members.user_id, actor.userId),
+                  isNull(members.archived_at),
+                ),
+              )
+              .for("share")
+      if (joined.length !== wanted.length)
+        return yield* new Primitive.Invalid({ message: "Choose spaces that you are in.", field: "spaceIds" })
+      yield* DeviceRemoval.unshare(transaction, and(eq(shared.device_id, id), notInArray(shared.space_id, wanted)))
+      if (wanted.length > 0)
+        yield* transaction
+          .insert(shared)
+          .values(wanted.map((spaceId) => ({ device_id: id, space_id: spaceId })))
+          .onConflictDoNothing()
+    })
+
+    return Service.of({
+      list: Effect.fn("Device.list")(function* (actor: Actor.Info, input: Device.ListInput) {
+        const where = and(visibleTo(actor), input.owned ? eq(device.owner_user_id, actor.userId) : undefined)
+        return yield* database.transaction((transaction) =>
+          Effect.gen(function* () {
+            const rows = yield* DeviceQueries.select(transaction, actor)
+              .where(where)
+              .orderBy(asc(device.created_at), asc(device.id))
+              .limit(input.pageSize)
+              .offset((input.page - 1) * input.pageSize)
+            const totals = yield* transaction.select({ total: count() }).from(device).where(where)
+            return {
+              items: rows.map(DeviceQueries.toInfo),
+              page: input.page,
+              pageSize: input.pageSize,
+              total: totals.at(0)?.total ?? 0,
+              canConnect: Option.isSome(relay),
+            }
+          }),
+        )
+      }),
+      get: Effect.fn("Device.get")(function* (actor: Actor.Info, id: string) {
+        const row = (yield* DeviceQueries.select(database.db, actor)
+          .where(and(visibleTo(actor), sql`${device.id} = ${id}`))
+          .pipe(Effect.orDie)).at(0)
+        if (!row) return yield* notFound
+        return DeviceQueries.toInfo(row)
+      }),
+      update: Effect.fn("Device.update")(function* (actor: Actor.Info, id: Device.ID, input: Device.UpdateInput) {
+        return yield* database.transaction((transaction) =>
+          Effect.gen(function* () {
+            const current = (yield* lock(transaction, actor, id, actions.update)).device
+            if (current.removed_at) return yield* notFound
+            if (input.spaceIds) yield* share(transaction, actor, id, input.spaceIds)
+            yield* transaction
+              .update(device)
+              .set({
+                name: input.name ?? current.name,
+                keeps_checkpoints: input.keepsCheckpoints ?? current.keeps_checkpoints,
+                lets_agents_move: input.letsAgentsMove ?? current.lets_agents_move,
+              })
+              .where(eq(device.id, id))
+            return yield* find(transaction, actor, id)
+          }),
+        )
+      }),
+      archive: Effect.fn("Device.archive")(function* (actor: Actor.Info, id: Device.ID) {
+        return yield* database.transaction((transaction) =>
+          Effect.gen(function* () {
+            yield* lock(transaction, actor, id, actions.archive)
+            yield* DeviceRemoval.remove(transaction, eq(device.id, id))
+            return yield* find(transaction, actor, id)
+          }),
+        )
+      }),
+      authenticate: Effect.fn("Device.authenticate")(function* (token: string) {
+        const rows = yield* database.db
+          .select({ id: device.id })
+          .from(device)
+          .where(and(eq(device.token_hash, OAuthToken.sha256(token, "hex")), isNull(device.removed_at)))
+          .pipe(Effect.orDie)
+        return Option.map(Option.fromNullishOr(rows.at(0)), (row) => row.id)
+      }),
+      leave: Effect.fn("Device.leave")(function* (id: Device.ID) {
+        yield* database.transaction((transaction) => DeviceRemoval.remove(transaction, eq(device.id, id)))
+      }),
+    })
+  }),
+)
