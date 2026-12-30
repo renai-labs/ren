@@ -1,6 +1,7 @@
 export * as E2BSandbox from "./e2b.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
+import { Bundle } from "@ren/schema/bundle"
 import { Packages } from "@ren/schema/packages"
 import { Auth } from "@ren/schema/auth"
 import { Identifier } from "@ren/schema/identifier"
@@ -72,6 +73,7 @@ const Binding = Schema.Struct({
   sandboxId: Schema.NonEmptyString,
   domain: Schema.NonEmptyString,
   port: Schema.Int,
+  launch: Schema.optionalKey(MachineProvider.Launch),
 })
 type Binding = typeof Binding.Type
 
@@ -84,6 +86,7 @@ const Created = Schema.Struct({
 const Listed = Schema.Array(
   Schema.Struct({
     sandboxID: Schema.String,
+    templateID: Schema.optionalKey(Schema.String),
     state: Schema.optional(Schema.String),
     metadata: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Schema.String))),
   }),
@@ -321,6 +324,18 @@ export const provider = Effect.gen(function* () {
     yield* strict("network", response)
   })
 
+  const access = Effect.fnUntraced(function* (binding: Binding) {
+    const response = yield* send("info", HttpClientRequest.get(`/sandboxes/${binding.sandboxId}`))
+    if (response.status !== 200)
+      return yield* new MachineProvider.Failed({ message: "Could not read the sandbox configuration" })
+    const info = yield* response.json.pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Created)),
+      Effect.mapError(() => new MachineProvider.Failed({ message: "Invalid sandbox details" })),
+    )
+    if (!info.envdAccessToken || info.sandboxID !== binding.sandboxId)
+      return yield* new MachineProvider.Failed({ message: "No access to configure this sandbox" })
+    return info.envdAccessToken
+  })
   return MachineProvider.make({
     id: MachineProvider.ID.make("e2b"),
     title: "E2B",
@@ -335,13 +350,60 @@ export const provider = Effect.gen(function* () {
     binding: Binding,
     stepsBetween,
     updateNetwork,
+    bootstrapHand: Effect.fn("E2BSandbox.bootstrapHand")(
+      function* (binding, variables) {
+        if (binding.port !== HandApi.port || !variables.REN_HAND)
+          return yield* new MachineProvider.Failed({ message: "Expected a hand" })
+        yield* configure(binding, Option.some(yield* access(binding)), variables, Option.none())
+        return { url: urlOf(binding) }
+      },
+      Effect.timeoutOrElse({
+        duration: "30 seconds",
+        orElse: () => Effect.fail(new MachineProvider.Failed({ message: "Configuring the hand timed out" })),
+      }),
+    ),
+    bootError: Effect.fn("E2BSandbox.bootError")(
+      function* (binding) {
+        const token = yield* access(binding)
+        const file = yield* http.execute(
+          HttpClientRequest.get(
+            `https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?path=%2Fhome%2Fuser%2F.ren%2Fboot.error&username=user`,
+          ).pipe(HttpClientRequest.setHeader("x-access-token", token)),
+        )
+        if (file.status !== 200) return Option.none<string>()
+        const reason = (yield* file.text).trim()
+        switch (reason) {
+          case "starter":
+            return Option.some("The machine could not install its starter. Check storage and the archive checksum.")
+          case "downloads":
+            return Option.some("The machine refused its download list. Check the published release.")
+          case "variables":
+            return Option.some("The machine did not receive its startup variables in time. Retry the start.")
+          default:
+            return Option.some("The machine could not start. Check its downloads and startup log.")
+        }
+      },
+      Effect.timeout("5 seconds"),
+      Effect.orElseSucceed(() => Option.none<string>()),
+    ),
     create: Effect.fn("E2BSandbox.create")(function* (input) {
       // oxlint-disable-next-line ren/no-comments -- The kind label keeps hands apart from brains; Ren reaches a brain at its port and a remote hand at its executor's.
       const metadata = { brain: input.labels.id, generation: String(input.labels.generation), kind: input.labels.kind }
       const port = input.labels.kind === "hand" ? HandApi.port : config.port
+      const bindingOf = (sandboxId: string, domain: string, launch: MachineProvider.Launch | undefined) => ({
+        sandboxId,
+        domain,
+        port,
+        ...(launch && { launch }),
+      })
       const existing = (yield* list(metadata, "running,paused")).at(0)
       if (existing) {
-        const binding = { sandboxId: existing.sandboxID, domain: config.domain, port }
+        const original = existing.metadata?.launch
+        // oxlint-disable-next-line ren/no-comments -- Older creates have no launch record. Bind the actual sandbox for an authenticated boot probe; never attribute the retry's image or downloads to it.
+        const launch = original
+          ? yield* decode("launch", MachineProvider.Launch)(original)
+          : { image: existing.templateID ?? null, format: "legacy" as const, versions: {} }
+        const binding = bindingOf(existing.sandboxID, config.domain, launch)
         // oxlint-disable-next-line ren/no-comments -- E2B refuses a network update of a paused sandbox, so a sandbox that paused after an earlier create resumes first.
         if (existing.state === "paused")
           yield* body(
@@ -358,15 +420,32 @@ export const provider = Effect.gen(function* () {
         )
         return { binding, url: urlOf(binding) }
       }
+      const image = Option.getOrElse(input.image, () => config.template)
+      const downloads = input.variables.REN_BUNDLES
+      const launch = downloads
+        ? {
+            image,
+            versions: Object.fromEntries(
+              Schema.decodeUnknownSync(Bundle.Downloads)(downloads).map((part) => [part.kind, part.version]),
+            ),
+            format: input.bundleFormat ?? ("current" as const),
+          }
+        : undefined
       const response = yield* send(
         "create",
         HttpClientRequest.post("/sandboxes").pipe(
           HttpClientRequest.bodyJsonUnsafe({
-            templateID: Option.getOrElse(input.image, () => config.template),
+            templateID: image,
             timeout: Duration.toSeconds(createTimeout),
             autoPause: true,
             secure: true,
-            metadata: { owner, ...metadata, organization: input.labels.organizationId, space: input.labels.spaceId },
+            metadata: {
+              owner,
+              ...metadata,
+              organization: input.labels.organizationId,
+              space: input.labels.spaceId,
+              ...(launch && { launch: JSON.stringify(launch) }),
+            },
             ...Option.match(networkOf(input.network), { onNone: () => ({}), onSome: (network) => ({ network }) }),
           }),
         ),
@@ -376,7 +455,7 @@ export const provider = Effect.gen(function* () {
           Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(text).pipe(Effect.mapError(failed("create"))),
         ),
       )
-      const binding = { sandboxId: created.sandboxID, domain: created.domain ?? config.domain, port }
+      const binding = bindingOf(created.sandboxID, created.domain ?? config.domain, launch)
       yield* configure(
         binding,
         Option.fromNullishOr(created.envdAccessToken),

@@ -1,6 +1,7 @@
 export * as MachineProvider from "./machine-provider.js"
 
 import { HandClient } from "@ren/hand-api/hand-client"
+import { HandApi } from "@ren/hand-api/hand-api"
 import type { Packages } from "@ren/schema/packages"
 import type { Auth } from "@ren/schema/auth"
 import type { Hand } from "@ren/schema/hand"
@@ -67,6 +68,7 @@ interface CreateInput<Config> {
   readonly config: Config
   // oxlint-disable-next-line ren/no-comments -- A template's image; none for the provider's own image.
   readonly image: Option.Option<string>
+  readonly bundleFormat?: "current" | "legacy"
   readonly variables: Readonly<Record<string, string>>
   readonly network: Network
 }
@@ -95,6 +97,16 @@ export interface Created {
   readonly binding: Schema.Json
   readonly url: string
 }
+
+export interface Launch extends Schema.Schema.Type<typeof Launch> {}
+export const Launch = Schema.Struct({
+  image: Schema.NullOr(Schema.NonEmptyString),
+  versions: Schema.Record(Schema.String, Schema.String),
+  format: Schema.optionalKey(Schema.Literals(["current", "legacy"])),
+})
+
+const decodeLaunch = Schema.decodeUnknownOption(Schema.Struct({ launch: Launch }))
+export const launchOf = (binding: Schema.Json) => Option.getOrUndefined(decodeLaunch(binding))?.launch
 
 export interface Hand {
   readonly url: string
@@ -164,6 +176,11 @@ interface Definition<Config, Binding> {
   readonly stepsBetween?: (from: Config, to: Config) => Option.Option<ReadonlyArray<Step>>
   readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
   readonly status?: (binding: Binding) => Effect.Effect<Status, Failed>
+  readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<string>>
+  readonly bootstrapHand?: (
+    binding: Binding,
+    variables: Readonly<Record<string, string>>,
+  ) => Effect.Effect<{ readonly url: string }, Failed>
   readonly samples?: (binding: Binding) => Effect.Effect<Option.Option<Sample>, Failed>
   // oxlint-disable-next-line ren/no-comments -- The brain's own machine as its tools' hand. A provider with it can run a brain and its tools on one machine.
   readonly hand?: (binding: Binding) => Hand
@@ -192,6 +209,11 @@ export interface Provider {
   readonly stepsBetween: (from: Schema.Json, to: Schema.Json) => Option.Option<ReadonlyArray<Step>>
   readonly keepAlive: (binding: Schema.Json, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
   readonly status: (binding: Schema.Json) => Effect.Effect<Status, Failed>
+  readonly bootError?: (binding: Schema.Json) => Effect.Effect<Option.Option<string>>
+  readonly bootstrapHand?: (
+    binding: Schema.Json,
+    variables: Readonly<Record<string, string>>,
+  ) => Effect.Effect<{ readonly url: string }, Failed>
   readonly samples: Option.Option<(binding: Schema.Json) => Effect.Effect<Option.Option<Sample>, Failed>>
   readonly hand: Option.Option<(binding: Schema.Json) => Effect.Effect<Hand, Failed>>
   readonly list: Effect.Effect<ReadonlyArray<Listed>, Failed>
@@ -226,6 +248,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
         Effect.mapError((error) => new Failed({ message: `${definition.id} ${name}: ${error.message}` })),
       )
   const storedBinding = stored(binding, "binding")
+  const bootstrapHand = definition.bootstrapHand
   const storedConfig = stored(config, "config")
   const encode = (value: Binding) => Schema.encodeEffect(binding)(value).pipe(Effect.orDie)
   return {
@@ -252,10 +275,24 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
       storedConfig(input.config).pipe(
         Effect.flatMap((decoded) => definition.create({ ...input, config: decoded })),
         Effect.flatMap((created) =>
-          Effect.map(encode(created.binding), (encoded) => ({ binding: encoded, url: created.url })),
+          Effect.map(encode(created.binding), (encoded) => ({
+            binding: encoded,
+            url: created.url,
+          })),
         ),
       ),
     resume: (value, network) => storedBinding(value).pipe(Effect.flatMap((found) => definition.resume(found, network))),
+    ...(bootstrapHand && {
+      bootstrapHand: (value: Schema.Json, variables: Readonly<Record<string, string>>) =>
+        storedBinding(value).pipe(Effect.flatMap((found) => bootstrapHand(found, variables))),
+    }),
+    ...(definition.bootError && {
+      bootError: (value: Schema.Json) =>
+        storedBinding(value).pipe(
+          Effect.flatMap((binding) => definition.bootError?.(binding) ?? Effect.succeedNone),
+          Effect.orElseSucceed(() => Option.none<string>()),
+        ),
+    }),
     destroy: (value) => storedBinding(value).pipe(Effect.flatMap(definition.destroy)),
     updateNetwork: Option.map(
       Option.fromUndefinedOr(definition.updateNetwork),
@@ -316,7 +353,9 @@ export const executorAnswers = (http: HttpClient.HttpClient, url: URL) =>
     .execute(HttpClientRequest.post(HandClient.rpcUrl(url)))
     .pipe(
       Effect.flatMap((response) =>
-        response.status < 500 ? Effect.void : Effect.fail(new Error(`${url} answered ${response.status}`)),
+        response.status === 401
+          ? response.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(HandApi.UnauthorizedError)), Effect.asVoid)
+          : Effect.fail(new Error(`The executor answered ${response.status}`)),
       ),
     )
 
