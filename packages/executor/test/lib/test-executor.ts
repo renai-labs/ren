@@ -42,7 +42,7 @@ export const mebibyte = 1024 * 1024
 
 export const run = Effect.fnUntraced(function* (input: HandApi.SpawnInput) {
   const executor = yield* Executor.Service
-  const spawned = yield* executor.spawn(brain, input)
+  const spawned = yield* executor.spawn({ brain, iat: 0 }, input)
   return { executor, id: spawned.id, pid: spawned.pid, events: yield* executor.output(brain, spawned.id) }
 })
 

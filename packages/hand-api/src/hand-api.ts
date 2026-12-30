@@ -293,7 +293,9 @@ export class ProcessNotFoundError extends Schema.TaggedError<ProcessNotFoundErro
   override readonly [ErrorReporter.ignore] = true
 }
 
-export class Caller extends Context.Service<Caller, { readonly brain: Brain.ID }>()("@ren/hand-api/Caller") {}
+export class Caller extends Context.Service<Caller, { readonly brain: Brain.ID; readonly iat: number }>()(
+  "@ren/hand-api/Caller",
+) {}
 
 export class Authentication extends RpcMiddleware.Service<
   Authentication,

@@ -54,7 +54,7 @@ it.live("writes stdout and stderr in their order to the output file, in a new fo
 it.live("gives a reader with a window only the last bytes it keeps, and counts the bytes and lines it left out", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "seq", arguments: ["1", "100000"] })
+    const spawned = yield* executor.spawn({ brain, iat: 0 }, { command: "seq", arguments: ["1", "100000"] })
     const events = yield* Stream.runCollect(
       yield* executor.output(brain, spawned.id, 0, { maxBytes: 1000, intervalMs: 100 }),
     )
@@ -82,7 +82,7 @@ it.live("refuses a spawn whose output file cannot be made, with the file system'
     const marker = join(workspace, `${crypto.randomUUID()}.ran`)
     const executor = yield* Executor.Service
     const error = yield* executor
-      .spawn(brain, { command: "touch", arguments: [marker], outputFile: join(blocker, "sh_1.out") })
+      .spawn({ brain, iat: 0 }, { command: "touch", arguments: [marker], outputFile: join(blocker, "sh_1.out") })
       .pipe(Effect.flip)
     expect([error._tag, existsSync(marker)]).toEqual(["SpawnFailedError", false])
     expect(error.message).toMatch(/ENOTDIR|EEXIST/)
@@ -271,8 +271,8 @@ it.live("keeps an exited process, so a reader that comes back after the exit sti
 it.effect("forgets an exited process 45 seconds after its last read or exit, and not while it is read again", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const unread = yield* executor.spawn(brain, { command: "true", arguments: [] })
-    const spawned = yield* executor.spawn(brain, { command: "true", arguments: [] })
+    const unread = yield* executor.spawn({ brain, iat: 0 }, { command: "true", arguments: [] })
+    const spawned = yield* executor.spawn({ brain, iat: 0 }, { command: "true", arguments: [] })
     yield* Stream.runDrain(yield* executor.output(brain, spawned.id))
     yield* Processes.exits(unread.pid)
     yield* TestClock.adjust(Duration.seconds(44))
@@ -294,7 +294,10 @@ it.live("keeps at most 64 MiB of exited output across brains and forgets the old
     const executor = yield* Executor.Service
     const finish = Effect.fnUntraced(function* () {
       const owner = Brain.ID.create()
-      const spawned = yield* executor.spawn(owner, { command: "head", arguments: ["-c", "2097152", "/dev/zero"] })
+      const spawned = yield* executor.spawn(
+        { brain: owner, iat: 0 },
+        { command: "head", arguments: ["-c", "2097152", "/dev/zero"] },
+      )
       yield* Processes.exits(spawned.pid)
       yield* Stream.runDrain(Stream.take(yield* executor.output(owner, spawned.id, 2_097_152), 1))
       return { owner, id: spawned.id }
@@ -314,10 +317,13 @@ it.live("keeps at most 64 MiB of exited output across brains and forgets the old
 it.live("replays output from a cursor, and gives each chunk its offset", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, {
-      command: "sh",
-      arguments: ["-c", "printf abc; sleep 0.3; printf def"],
-    })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      {
+        command: "sh",
+        arguments: ["-c", "printf abc; sleep 0.3; printf def"],
+      },
+    )
     const chunks = (events: ReadonlyArray<HandApi.ProcessEvent>) =>
       events.flatMap((event) =>
         event.type === "stdout" ? [{ offset: event.offset, text: decoder.decode(event.bytes) }] : [],
@@ -341,7 +347,10 @@ it.live("replays output from a cursor, and gives each chunk its offset", () =>
 it.live("keeps the last 2 MiB of a process nobody reads, and starts a late reader at the oldest byte it kept", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "head", arguments: ["-c", "5000000", "/dev/zero"] })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      { command: "head", arguments: ["-c", "5000000", "/dev/zero"] },
+    )
     yield* Stream.runDrain(yield* executor.output(brain, spawned.id, 5_000_000))
     const events = yield* Stream.runCollect(yield* executor.output(brain, spawned.id))
     const chunks = events.flatMap((event) => (event.type === "stdout" ? [event] : []))
@@ -358,7 +367,7 @@ it.live("keeps the last 2 MiB of a process nobody reads, and starts a late reade
 it.effect("kills a process that nobody reads or names for 30 seconds, and a read or a name resets the count", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "sleep", arguments: ["120"] })
+    const spawned = yield* executor.spawn({ brain, iat: 0 }, { command: "sleep", arguments: ["120"] })
     yield* TestClock.adjust(Duration.seconds(29))
     expect(Processes.running(spawned.pid)).toBe(true)
     yield* executor.kill(brain, spawned.id, "SIGCONT")
@@ -374,7 +383,7 @@ it.effect("kills a process that nobody reads or names for 30 seconds, and a read
 it.effect("kills a command 30 seconds after its last heartbeat, even while a reader holds it open", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "sleep", arguments: ["120"] })
+    const spawned = yield* executor.spawn({ brain, iat: 0 }, { command: "sleep", arguments: ["120"] })
     yield* Stream.unwrap(executor.output(brain, spawned.id)).pipe(Stream.runDrain, Effect.forkScoped)
     yield* executor.heartbeat(brain, spawned.id)
     yield* Effect.forEach(
@@ -763,7 +772,10 @@ it.live("refuses to pack a folder with a link or over its limits, and uploads no
 it.effect("kills the whole group of a process that nobody reads or names for 30 seconds", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "sh", arguments: ["-c", "sleep 60 & echo $!; wait"] })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      { command: "sh", arguments: ["-c", "sleep 60 & echo $!; wait"] },
+    )
     const first = yield* Stream.unwrap(executor.output(brain, spawned.id)).pipe(Stream.take(1), Stream.runCollect)
     const event = first.at(0)
     const grandchild = Number(event?.type === "stdout" ? decoder.decode(event.bytes) : Number.NaN)
@@ -777,10 +789,13 @@ it.effect("kills the whole group of a process that nobody reads or names for 30 
 it.live("gives every reader every event", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, {
-      command: "sh",
-      arguments: ["-c", "sleep 0.3; echo one; echo two >&2; exit 4"],
-    })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      {
+        command: "sh",
+        arguments: ["-c", "sleep 0.3; echo one; echo two >&2; exit 4"],
+      },
+    )
     const readers = yield* Effect.all([executor.output(brain, spawned.id), executor.output(brain, spawned.id)])
     const expected = { stdout: "one\n", stderr: "two\n", exit: { type: "exit" as const, exitCode: 4, signal: null } }
     expect(yield* Effect.all(readers.map(collect), { concurrency: "unbounded" })).toEqual([expected, expected])
@@ -843,7 +858,10 @@ it.live("kills every process group when it shuts down", () =>
   Effect.gen(function* () {
     const scope = yield* Scope.make()
     const own = Context.get(yield* Layer.buildWithScope(Layer.fresh(executor), scope), Executor.Service)
-    const spawned = yield* own.spawn(brain, { command: "sh", arguments: ["-c", "sleep 60 & echo $!; wait"] })
+    const spawned = yield* own.spawn(
+      { brain, iat: 0 },
+      { command: "sh", arguments: ["-c", "sleep 60 & echo $!; wait"] },
+    )
     const first = yield* Stream.unwrap(own.output(brain, spawned.id)).pipe(Stream.take(1), Stream.runCollect)
     const event = first.at(0)
     const grandchild = Number(event?.type === "stdout" ? decoder.decode(event.bytes) : Number.NaN)
@@ -857,7 +875,9 @@ it.live("kills every process group when it shuts down", () =>
 it.live("fails to spawn a command that does not exist", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const error = yield* executor.spawn(brain, { command: "ren-no-such-command", arguments: [] }).pipe(Effect.flip)
+    const error = yield* executor
+      .spawn({ brain, iat: 0 }, { command: "ren-no-such-command", arguments: [] })
+      .pipe(Effect.flip)
     expect(error._tag).toBe("SpawnFailedError")
   }),
 )
@@ -865,7 +885,10 @@ it.live("fails to spawn a command that does not exist", () =>
 it.effect("a reader that stops reading holds a command back only until it stalls, then the command runs on", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "head", arguments: ["-c", "10000000", "/dev/zero"] })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      { command: "head", arguments: ["-c", "10000000", "/dev/zero"] },
+    )
     const reached = yield* Deferred.make<void>()
     yield* Stream.unwrap(executor.output(brain, spawned.id)).pipe(
       Stream.tap(() => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never))),
@@ -910,10 +933,10 @@ it.live("fails to spawn in a directory that does not exist, and leaves no proces
     const executor = yield* Executor.Service
     const marker = `ren-f5-${crypto.randomUUID()}`
     const sleeping = (directory: string) => ({ command: "sh", arguments: ["-c", "sleep 30; true", marker], directory })
-    const error = yield* executor.spawn(brain, sleeping("no-such-directory")).pipe(Effect.flip)
+    const error = yield* executor.spawn({ brain, iat: 0 }, sleeping("no-such-directory")).pipe(Effect.flip)
     expect(error._tag).toBe("SpawnFailedError")
     expect(Processes.matching(marker)).toEqual([])
-    const control = yield* executor.spawn(brain, sleeping("."))
+    const control = yield* executor.spawn({ brain, iat: 0 }, sleeping("."))
     expect(Processes.matching(marker)).not.toEqual([])
     yield* executor.kill(brain, control.id, "SIGKILL")
   }),
@@ -926,12 +949,15 @@ it.live("passes each argument as it is without a shell, and leaves quoting to th
     const split = (stdout: string) => stdout.split("\0").slice(0, -1)
     const direct = yield* run({ command: "printf", arguments: ["%s\\0", ...args], variables: { HOME: "/nowhere" } })
     expect(split((yield* collect(direct.events)).stdout)).toEqual(args)
-    const shelled = yield* executor.spawn(brain, {
-      command: `printf '%s\\0' "$GREETING" 'a b' "it's" $GREETING`,
-      arguments: [],
-      variables: { GREETING: "x  y" },
-      shell: true,
-    })
+    const shelled = yield* executor.spawn(
+      { brain, iat: 0 },
+      {
+        command: `printf '%s\\0' "$GREETING" 'a b' "it's" $GREETING`,
+        arguments: [],
+        variables: { GREETING: "x  y" },
+        shell: true,
+      },
+    )
     expect(split((yield* collect(yield* executor.output(brain, shelled.id))).stdout)).toEqual([
       "x  y",
       "a b",
@@ -945,9 +971,11 @@ it.live("passes each argument as it is without a shell, and leaves quoting to th
 it.live("fails with a typed error for an argument of 1 MiB or with a NUL byte, and keeps spawning", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const huge = yield* executor.spawn(brain, { command: "echo", arguments: ["a".repeat(mebibyte)] }).pipe(Effect.flip)
+    const huge = yield* executor
+      .spawn({ brain, iat: 0 }, { command: "echo", arguments: ["a".repeat(mebibyte)] })
+      .pipe(Effect.flip)
     expect(huge._tag).toBe("SpawnFailedError")
-    const nul = yield* executor.spawn(brain, { command: "echo", arguments: ["a\0b"] }).pipe(Effect.flip)
+    const nul = yield* executor.spawn({ brain, iat: 0 }, { command: "echo", arguments: ["a\0b"] }).pipe(Effect.flip)
     expect(nul._tag).toBe("SpawnFailedError")
     const process = yield* run({ command: "echo", arguments: ["still serving"] })
     expect((yield* collect(process.events)).stdout).toBe("still serving\n")
@@ -981,7 +1009,7 @@ it.live("fails to spawn a command file with no execute permission with a typed e
     const executor = yield* Executor.Service
     yield* Effect.promise(() => writeFile(join(workspace, "no-execute.sh"), "#!/bin/sh\necho hi\n", { mode: 0o644 }))
     const error = yield* executor
-      .spawn(brain, { command: join(workspace, "no-execute.sh"), arguments: [] })
+      .spawn({ brain, iat: 0 }, { command: join(workspace, "no-execute.sh"), arguments: [] })
       .pipe(Effect.flip)
     expect(error._tag).toBe("SpawnFailedError")
     expect(error.message).toContain("PermissionDenied")
@@ -1008,7 +1036,7 @@ it.live("refuses stdin at once for a process that exited", () =>
       Array.from({ length: 3 }),
       () =>
         Effect.gen(function* () {
-          const spawned = yield* executor.spawn(brain, { command: "true", arguments: [], hasStdin: true })
+          const spawned = yield* executor.spawn({ brain, iat: 0 }, { command: "true", arguments: [], hasStdin: true })
           yield* Stream.runDrain(yield* executor.output(brain, spawned.id))
           return (yield* executor
             .writeStdin(brain, spawned.id, { data: encoder.encode("late"), end: false })
@@ -1202,7 +1230,10 @@ it.live("reaps the children of 100 commands that each start a child, and leaves 
 it.effect("stops a command while the producer waits for a stalled reader, and the reader gets the exit", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "head", arguments: ["-c", "10000000", "/dev/zero"] })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      { command: "head", arguments: ["-c", "10000000", "/dev/zero"] },
+    )
     const reached = yield* Deferred.make<void>()
     yield* Stream.unwrap(executor.output(brain, spawned.id)).pipe(
       Stream.tap(() => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never))),
@@ -1226,7 +1257,10 @@ it.effect("stops a command while the producer waits for a stalled reader, and th
 it.effect("holds a command back for a stalled reader at 14 seconds, and runs on without it at 16", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const spawned = yield* executor.spawn(brain, { command: "head", arguments: ["-c", "10000000", "/dev/zero"] })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      { command: "head", arguments: ["-c", "10000000", "/dev/zero"] },
+    )
     const reached = yield* Deferred.make<void>()
     yield* Stream.unwrap(executor.output(brain, spawned.id)).pipe(
       Stream.tap(() => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never))),
@@ -1256,7 +1290,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const executor = yield* Executor.Service
-      const spawned = yield* executor.spawn(brain, { command: "head", arguments: ["-c", "10000000", "/dev/zero"] })
+      const spawned = yield* executor.spawn(
+        { brain, iat: 0 },
+        { command: "head", arguments: ["-c", "10000000", "/dev/zero"] },
+      )
       const reached = yield* Deferred.make<void>()
       yield* Stream.unwrap(executor.output(brain, spawned.id)).pipe(
         Stream.tap(() => Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never))),
@@ -1326,9 +1363,9 @@ it.live("gives a reader that comes back after the exit, or while it exits, the r
 it.effect("ends the stream of a reader whose command the sweep stops, and does not leave it waiting", () =>
   Effect.gen(function* () {
     const executor = yield* Executor.Service
-    const unread = yield* executor.spawn(brain, { command: "sleep", arguments: ["120"] })
+    const unread = yield* executor.spawn({ brain, iat: 0 }, { command: "sleep", arguments: ["120"] })
     const held = yield* executor.output(brain, unread.id)
-    const heartbeating = yield* executor.spawn(brain, { command: "sleep", arguments: ["120"] })
+    const heartbeating = yield* executor.spawn({ brain, iat: 0 }, { command: "sleep", arguments: ["120"] })
     yield* executor.heartbeat(brain, heartbeating.id)
     const attached = yield* Stream.unwrap(executor.output(brain, heartbeating.id)).pipe(
       Stream.runDrain,
