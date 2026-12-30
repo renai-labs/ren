@@ -718,7 +718,13 @@ describe("brain runs", () => {
     })
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(brainId)))
     expect(await runs.reaches(brainId, "ready")).toMatchObject({ generation: 1, bundles: null })
-    const versions = { dependencies: "1111111111111111", brain: "2222222222222222", executor: "3333333333333333" }
+    const versions = {
+      starter: "4444444444444444",
+      dependencies: "1111111111111111",
+      claude: "5555555555555555",
+      brain: "2222222222222222",
+      executor: "3333333333333333",
+    }
     await Effect.runPromise(
       bucket.publish(Bundle.kinds.map((kind) => ({ kind, version: versions[kind], sha256: "a".repeat(64) }))),
     )

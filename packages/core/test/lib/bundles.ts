@@ -4,6 +4,7 @@ import {
   CreateBucketCommand,
   DeleteBucketCommand,
   DeleteObjectsCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -39,8 +40,14 @@ export const bucket = Effect.acquireRelease(
       },
       put,
       // oxlint-disable-next-line ren/no-comments -- What a deploy does last: it makes these bundles current.
-      publish: (bundles: ReadonlyArray<Bundle.Info>) =>
-        put(Bundle.manifestKey, Schema.encodeSync(Schema.fromJsonString(Bundle.Manifest))({ bundles })),
+      publish: (parts: ReadonlyArray<Bundle.Info>) =>
+        put(Bundle.manifestKey, Schema.encodeSync(Schema.fromJsonString(Bundle.Manifest))({ parts })),
+      text: (key: string) =>
+        Effect.promise(() =>
+          s3
+            .send(new GetObjectCommand({ Bucket: name, Key: `bundles/${key}` }))
+            .then((object) => object.Body?.transformToString()),
+        ),
     }
   }),
   (found) =>
