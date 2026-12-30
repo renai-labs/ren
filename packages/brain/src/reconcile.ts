@@ -1,6 +1,6 @@
 export * as Reconcile from "./reconcile.js"
 
-import { Duration, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
+import { Clock, Duration, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
 import { Brain } from "./brain.js"
 import { ChatSettings } from "./chat-settings.js"
 import { Fence } from "./fence.js"
@@ -106,7 +106,11 @@ export const layer = Layer.effect(
         )
         const retired = yield* fence.isRetired
         if (retired) yield* Scope.close(activity.boot, Exit.void)
-        else if (yield* Ref.get(activity.dirty)) yield* scheduler.trigger("save")
+        else if (
+          (yield* Ref.get(activity.dirty)) &&
+          (yield* Clock.currentTimeMillis) >= (yield* Ref.get(activity.saveAt))
+        )
+          yield* scheduler.trigger("save")
         const isDone = yield* Ref.modify(activity.usage, (usage) =>
           isIdle && usage.open === 0 && usage.requests === before.requests
             ? [true, { ...usage, checkUp: "none" as const }]
