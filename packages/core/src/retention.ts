@@ -7,6 +7,7 @@ import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm"
 import { Clock, Context, DateTime, Duration, Effect, Layer, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { WorkflowEngine } from "effect/workflow"
+import { Checkpoints } from "./checkpoints.js"
 import { DevicePairing } from "./device/pairing.js"
 import { Drives } from "./drives.js"
 import { DurableRunner } from "./durable-runner.js"
@@ -39,6 +40,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
+    const checkpoints = yield* Checkpoints.Service
     const drives = yield* Drives.Service
     const storage = yield* ObjectStorage.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
@@ -88,6 +90,7 @@ export const layer = Layer.effect(
         .where(lt(Database.Schema.device_pairing.expires_at, new Date(now)))
         .pipe(Effect.orDie)
       yield* drives.sweep(cutoff)
+      yield* checkpoints.sweep(new Date(now - Duration.toMillis(Checkpoints.uploadsEndWithin)))
       const kept = DateTime.toDateUtc(Usage.keptFrom(DateTime.makeUnsafe(now)))
       const days = yield* database.db
         .selectDistinct({
@@ -164,4 +167,4 @@ export const layer = Layer.effect(
 
     return Service.of({ run })
   }),
-).pipe(Layer.provide(ObjectStorage.layer))
+).pipe(Layer.provide([ObjectStorage.layer, Checkpoints.layer]))

@@ -308,7 +308,7 @@ export const layer = Layer.effect(
         messageId: Session.MessageID.create(),
         prompt: { text: planned.plan.text },
         task: planned.plan.task,
-        sender: { userId: actor.userId, memberId: yield* Actor.memberOf(database.db, actor) },
+        sender: yield* Actor.senderOf(database.db, actor),
       }
       const sessionId = planned.plan.sessionId ?? Session.ID.create()
       yield* planned.plan.sessionId

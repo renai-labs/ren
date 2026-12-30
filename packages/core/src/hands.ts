@@ -1263,6 +1263,7 @@ export const layer = Layer.effect(
           isRemoved: isNotNull(devices.removed_at).mapWith(Boolean),
           isAllowed: isNotNull(allowed.space_id).mapWith(Boolean),
           waitingSince: sessions.waiting_since,
+          keepsCopies: devices.keeps_checkpoints,
         })
         .from(sessions)
         .innerJoin(chats, eq(chats.id, sessions.session_id))
@@ -1657,7 +1658,7 @@ export const layer = Layer.effect(
 
     const describeDevice = Effect.fnUntraced(function* (
       sessionId: Session.ID,
-    ): Effect.fn.Return<Pick<SessionHand.Info, "hand" | "name" | "folder" | "state">> {
+    ): Effect.fn.Return<Pick<SessionHand.Info, "hand" | "name" | "folder" | "state" | "checkpoint">> {
       const device = (yield* devicesOf([sessionId])).at(0)
       if (!device)
         return {
@@ -1665,8 +1666,21 @@ export const layer = Layer.effect(
           name: "Removed device",
           folder: null,
           state: { status: "removed", reason: "device" },
+          checkpoint: null,
         }
+      const copies = Database.Schema.session_checkpoint
+      const copy = device.keepsCopies
+        ? (yield* database.db
+            .select({ at: copies.taken_at, failure: copies.failure })
+            .from(copies)
+            .innerJoin(sessions, and(eq(sessions.id, copies.hand_id), current))
+            .where(eq(copies.session_id, sessionId))
+            .pipe(Effect.orDie)).at(0)
+        : undefined
       return {
+        checkpoint: device.keepsCopies
+          ? { at: copy?.at ? DateTime.fromDateUnsafe(copy.at) : null, failure: copy?.failure ?? null }
+          : null,
         hand: { placement: "device", deviceId: device.deviceId },
         name: device.name,
         folder: folderOf(device),

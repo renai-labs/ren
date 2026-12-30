@@ -116,6 +116,34 @@ export class SessionMovingError extends Schema.TaggedError<SessionMovingError>()
   override readonly [ErrorReporter.ignore] = true
 }
 
+export class MoveRefusedError extends Schema.TaggedError<MoveRefusedError>()(
+  "MoveRefusedError",
+  {
+    message: Schema.String,
+    reason: Schema.Literals([
+      "agentMovesOff",
+      "noPerson",
+      "notInMenu",
+      "deviceOnline",
+      "noCheckpoint",
+      "toDevice",
+      "ambiguous",
+      "running",
+    ]),
+  },
+  { httpApiStatus: 422 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
+export class LinkRefusedError extends Schema.TaggedError<LinkRefusedError>()(
+  "LinkRefusedError",
+  { message: Schema.String, reason: Schema.Literals(["tooLarge", "driveFull", "notFound", "notAllowed"]) },
+  { httpApiStatus: 422 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
 export const legacyHandError = (
   error:
     | HandNotFoundError

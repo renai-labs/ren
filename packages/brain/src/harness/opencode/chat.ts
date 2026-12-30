@@ -235,6 +235,7 @@ export const make = (
                   userID: sender.userId,
                   ...(sender.memberId && { memberID: sender.memberId }),
                   ...(sender.name && { userName: sender.name }),
+                  ...(sender.byAgent && { byAgent: true }),
                 }),
               }),
             }

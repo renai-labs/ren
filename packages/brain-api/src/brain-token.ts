@@ -26,6 +26,7 @@ export const ClientClaims = Schema.Struct({
   sub: Schema.String,
   member: Schema.optionalKey(Auth.MemberID),
   name: Schema.optionalKey(Schema.String),
+  byAgent: Schema.optionalKey(Schema.Literal(true)),
   exp: Schema.Int,
 }).annotate({ identifier: "BrainToken.ClientClaims" })
 export type ClientClaims = typeof ClientClaims.Type

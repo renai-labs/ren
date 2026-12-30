@@ -41,6 +41,7 @@ export const Resolved = Schema.Struct({
   deviceDrives: Schema.optionalKey(Drive.OnDevice),
   hasHand: Schema.optionalKey(Schema.Boolean),
   device: Schema.optionalKey(OwnDevice),
+  canMove: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "BrainSettings.Resolved" })
 
 export interface Chat extends Schema.Schema.Type<typeof ChatSettings> {}
@@ -68,6 +69,7 @@ export interface Placement {
   readonly deviceDrives?: Drive.OnDevice | undefined
   readonly hasHand?: boolean | undefined
   readonly hand?: { readonly name: string; readonly machineId: string | null; readonly canGetKeys: boolean } | undefined
+  readonly canMove?: boolean | undefined
 }
 
 export type Lookup = (model: Session.Model) => Option.Option<{ readonly variants: ReadonlyArray<string> }>
@@ -100,8 +102,11 @@ const available = (lookup: Lookup, model: Session.Model | undefined): Option.Opt
   })
 }
 
-const ownDevice = (hand: Placement["hand"]): Pick<Resolved, "device"> =>
-  hand?.canGetKeys === false ? { device: { name: hand.name, machineId: hand.machineId } } : {}
+const handSettings = (chat: Placement): Pick<Resolved, "hasHand" | "device" | "canMove"> => ({
+  ...(chat.hasHand === false && { hasHand: false }),
+  ...(chat.hand?.canGetKeys === false && { device: { name: chat.hand.name, machineId: chat.hand.machineId } }),
+  ...(chat.canMove && { canMove: true }),
+})
 
 export const resolve = (
   layers: Layers,
@@ -185,8 +190,7 @@ export const resolve = (
     ).toSorted((left, right) => left.alias.localeCompare(right.alias)),
     ...(chat.drives && { drives: chat.drives }),
     ...(chat.deviceDrives && { deviceDrives: chat.deviceDrives }),
-    ...(chat.hasHand === false && { hasHand: false }),
-    ...ownDevice(chat.hand),
+    ...handSettings(chat),
   })
 }
 

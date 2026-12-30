@@ -82,7 +82,10 @@ const handsWith = (
   )
 
 const opening = (open: HandAccess.Interface["open"]) =>
-  Layer.succeed(HandAccess.Service, HandAccess.Service.of({ open, renew: () => Effect.void }))
+  Layer.succeed(
+    HandAccess.Service,
+    HandAccess.Service.of({ open, ...TestAccess.withoutCheckpoints, renew: () => Effect.void }),
+  )
 
 const machine = (options: Parameters<typeof TestHand.layer>[0]) =>
   Layer.build(Layer.fresh(TestHand.layer(options))).pipe(
@@ -434,6 +437,7 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
     Layer.succeed(
       HandAccess.Service,
       HandAccess.Service.of({
+        ...TestAccess.withoutCheckpoints,
         renew: () => Effect.void,
         open: () =>
           Effect.gen(function* () {
@@ -763,6 +767,7 @@ for (const code of ["noToken", "startFailed"] as const)
           HandAccess.Service,
           HandAccess.Service.of({
             open: () => Effect.flatMap(Ref.get(isFailing), (failing) => (failing ? failure : Effect.succeed(access))),
+            ...TestAccess.withoutCheckpoints,
             renew: () => failure,
           }),
         ),

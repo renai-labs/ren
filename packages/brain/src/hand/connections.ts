@@ -26,6 +26,7 @@ import {
 import { HttpClient } from "effect/http"
 import { CurrentToken } from "../current-token.js"
 import { HandAccess } from "./access.js"
+import { HandCheckpoints } from "./checkpoints.js"
 import { HandError } from "./error.js"
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("HandConnections.Unavailable", {
@@ -109,6 +110,8 @@ export interface Interface {
   readonly release: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Ends each connection of a chat that moves, also the one of work that goes on after its turn. The next call asks Ren again.
   readonly drop: (sessionId: Session.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Copies the chat's unpushed work to Ren in the background, if its hand is a person's device. It opens no connection: a chat that did not use its device since the last release has nothing new there.
+  readonly checkpoint: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Closes every connection after Ren applied another hand at the brain's start or wake; the next call of each session asks Ren for its access again.
   readonly reset: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep.
@@ -148,6 +151,7 @@ const answersWithin = Duration.seconds(3)
 
 interface Entry {
   readonly connection: Connection
+  readonly access: Hand.Access
   readonly checkAccess: Effect.Effect<void, Unavailable>
   readonly hold: Effect.Effect<void>
 }
@@ -159,6 +163,8 @@ interface Borrowed {
 
 interface SessionEntries {
   current?: Scope.Closeable
+  // oxlint-disable-next-line ren/no-comments -- The access of the current connection, once it is open.
+  access?: Hand.Access
   revision: number
   readonly borrowed: Set<Borrowed>
 }
@@ -174,6 +180,8 @@ export const layer = Layer.effect(
     const unanswered = new Set<Session.ID>()
     // oxlint-disable-next-line ren/no-comments -- The chats whose hand can sleep, as Ren said with their last access.
     const canSleep = new Set<Session.ID>()
+    const setCanSleep = (sessionId: Session.ID, options: { readonly isSleeper: boolean }) =>
+      options.isSleeper ? canSleep.add(sessionId) : canSleep.delete(sessionId)
     const used = new Set<Session.ID>()
     const holding: { turns: ReadonlySet<Session.ID> } = { turns: new Set() }
     const openAccess = Effect.fn("HandConnections.openAccess")(function* (
@@ -200,6 +208,7 @@ export const layer = Layer.effect(
         const attempt = yield* Scope.fork(entryScope)
         const entries: SessionEntries = sessions.get(sessionId) ?? { revision: 0, borrowed: new Set() }
         entries.current = attempt
+        delete entries.access
         sessions.set(sessionId, entries)
         const isCurrent = () => sessions.get(sessionId) === entries && entries.current === attempt
         const invalidateSelf = Effect.suspend(() =>
@@ -356,8 +365,7 @@ export const layer = Layer.effect(
           unanswered.delete(sessionId)
           yield* Ref.set(ready, true)
           const isSleeper = access.abilities?.includes(Machine.Ability.awake) ?? false
-          if (isSleeper) canSleep.add(sessionId)
-          else canSleep.delete(sessionId)
+          setCanSleep(sessionId, { isSleeper })
           const heldAtMs = yield* Ref.make(Number.NEGATIVE_INFINITY)
           const hold = Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
@@ -369,6 +377,7 @@ export const layer = Layer.effect(
               Effect.logWarning(`The device of session ${sessionId} can go to sleep`, cause),
             ),
           )
+          if (isCurrent()) entries.access = access
           return {
             hold,
             connection: {
@@ -380,6 +389,7 @@ export const layer = Layer.effect(
               abilities: access.abilities,
             },
             checkAccess: Effect.asVoid(freshAccess),
+            access,
           }
         }).pipe(
           Scope.provide(attempt),
@@ -392,6 +402,7 @@ export const layer = Layer.effect(
       yield* entry.checkAccess
       return entry
     })
+    const copy = yield* HandCheckpoints.make(handAccess)
     return Service.of({
       answers: Effect.fn("HandConnections.answers")(function* (sessionId: Session.ID) {
         if (unanswered.has(sessionId)) return false
@@ -409,6 +420,17 @@ export const layer = Layer.effect(
           ),
           Effect.scoped,
           Effect.orElseSucceed(() => false),
+        )
+      }),
+      checkpoint: Effect.fn("HandConnections.checkpoint")(function* (sessionId: Session.ID) {
+        const live = sessions.get(sessionId)
+        if (!live?.current || !live.access || !HandCheckpoints.isNeeded(live.access)) return
+        const held = yield* Scope.fork(layerScope)
+        yield* RcMap.get(connections, sessionId).pipe(
+          Scope.provide(held),
+          Effect.flatMap((entry) => copy(sessionId, { access: entry.access, client: entry.connection.client, held })),
+          Effect.onError(() => Scope.close(held, Exit.void)),
+          Effect.ignore,
         )
       }),
       reset: Effect.gen(function* () {

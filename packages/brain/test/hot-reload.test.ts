@@ -44,6 +44,7 @@ import { RenAddress } from "../src/ren-address.js"
 import { Jobs } from "../src/jobs.js"
 import { ProcessScheduler } from "../src/process/scheduler.js"
 import { Scheduler } from "../src/scheduler.js"
+import { TestAccess } from "./lib/access.js"
 import { FakeRen } from "./lib/ren.js"
 import { TestSettings } from "./lib/settings.js"
 import { TestToken } from "./lib/token.js"
@@ -236,6 +237,7 @@ const open = Effect.fnUntraced(function* (
         HandAccess.Service,
         HandAccess.Service.of({
           open: () => Effect.fail(HandError.failed("noHand", "This chat has no device.")),
+          ...TestAccess.withoutCheckpoints,
           renew: () => Effect.void,
         }),
       ),

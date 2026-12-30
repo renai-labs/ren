@@ -81,6 +81,7 @@ const open = Effect.fnUntraced(function* (
   const counted = Layer.succeed(
     HandAccess.Service,
     HandAccess.Service.of({
+      ...TestAccess.withoutCheckpoints,
       renew: () => Effect.void,
       open: (sessionId, options) =>
         Ref.update(opens, (count) => count + 1).pipe(

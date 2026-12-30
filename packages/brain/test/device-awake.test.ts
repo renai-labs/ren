@@ -16,6 +16,7 @@ import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { HandAccess } from "../src/hand/access.js"
+import { TestAccess } from "./lib/access.js"
 import { HandConnections } from "../src/hand/connections.js"
 
 const it = testEffect(TestClock.layer())
@@ -111,7 +112,12 @@ const handsOf = Effect.fnUntraced(function* (abilities: Machine.Abilities) {
   const hands = Context.get(
     yield* Layer.build(
       HandConnections.layer.pipe(
-        Layer.provide(Layer.succeed(HandAccess.Service, HandAccess.Service.of({ open, renew: () => Effect.void }))),
+        Layer.provide(
+          Layer.succeed(
+            HandAccess.Service,
+            HandAccess.Service.of({ open, ...TestAccess.withoutCheckpoints, renew: () => Effect.void }),
+          ),
+        ),
         Layer.provide(FetchHttpClient.layer),
       ),
     ),

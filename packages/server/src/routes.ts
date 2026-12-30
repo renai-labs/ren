@@ -10,11 +10,13 @@ import { Agent } from "@ren/core/agent"
 import { App } from "@ren/core/app"
 import { AppRegistry } from "@ren/core/app/registry"
 import { McpInspect } from "@ren/core/mcp-inspect"
+import { AgentMoves } from "@ren/core/agent-moves"
 import { AgentMembership } from "@ren/core/agent/membership"
 import { Billing } from "@ren/core/billing"
 import { Limits } from "@ren/core/limits"
 import { Brains } from "@ren/core/brains"
 import { BrainRegistry } from "@ren/core/brain-registry"
+import { Checkpoints } from "@ren/core/checkpoints"
 import { ChannelInstalls } from "@ren/core/channel-installs"
 import { ChannelMappings } from "@ren/core/channel-mappings"
 import { SlackBot } from "@ren/core/slack-bot"
@@ -127,6 +129,7 @@ import { BrainHandsHandler } from "./handlers/ren-api/hand.js"
 import { ArtifactHandler } from "./handlers/api/artifact.js"
 import { BrainArtifactsHandler } from "./handlers/ren-api/artifacts.js"
 import { BrainFilesHandler } from "./handlers/ren-api/files.js"
+import { BrainCheckpointsHandler } from "./handlers/ren-api/checkpoints.js"
 import { BrainModelsHandler } from "./handlers/ren-api/models.js"
 import { BrainPullHandler } from "./handlers/ren-api/pull.js"
 import { BrainTokenHandler } from "./handlers/ren-api/token.js"
@@ -364,9 +367,11 @@ export const layer = Layer.mergeAll(
         BrainHandsHandler,
         BrainArtifactsHandler,
         BrainFilesHandler,
+        BrainCheckpointsHandler,
         BrainTokenHandler,
       ]),
       Layer.provide(Brains.brainAuthentication),
+      Layer.provide([Checkpoints.layer, AgentMoves.layer]),
       Layer.provide(Artifacts.layer),
       Layer.provide(DeviceDrive.layer),
     ),

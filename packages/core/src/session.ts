@@ -210,8 +210,8 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
-    const memberOf = (actor: Actor.Info) =>
-      Actor.memberOf(database.db, actor).pipe(Effect.catchTag("Primitive.Forbidden", () => Effect.fail(notFound)))
+    const senderOf = (actor: Actor.Info) =>
+      Actor.senderOf(database.db, actor).pipe(Effect.catchTag("Primitive.Forbidden", () => Effect.fail(notFound)))
     const access = yield* Access.Service
     const sessions = yield* SessionRunner.Service
     const brain = yield* Brains.Service
@@ -484,7 +484,7 @@ export const layer = Layer.effect(
             initialMessage: {
               messageId: Session.MessageID.make(input.message.id),
               prompt: { text: input.message.text, ...(input.message.files && { files: input.message.files }) },
-              sender: { userId: actor.userId, memberId: yield* memberOf(actor) },
+              sender: yield* senderOf(actor),
             },
           }),
         }
@@ -705,7 +705,7 @@ export const layer = Layer.effect(
         const initialMessage = message && {
           messageId: Session.MessageID.make(message.id),
           prompt: { text: message.text, ...(message.files && { files: message.files }) },
-          sender: { userId: actor.userId, memberId: yield* memberOf(actor) },
+          sender: yield* senderOf(actor),
         }
         // oxlint-disable-next-line ren/no-comments -- The new message takes the place of the first one, so a start that Ren repeats later does not bring that one back.
         if (initialMessage && row.session.start_input)
@@ -747,8 +747,7 @@ export const layer = Layer.effect(
         return yield* brain.access(
           id,
           {
-            userId: actor.userId,
-            memberId: yield* memberOf(actor),
+            ...(yield* senderOf(actor)),
             ...(user && { name: user.name.trim() ? `${user.name.trim()} (${user.email})` : user.email }),
           },
           options,
