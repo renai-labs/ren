@@ -51,6 +51,7 @@ const kindWith = (options: {
       full: false,
       changeAtWake: "current" as "current" | "update" | "replace",
       updates: true,
+      wakes: true,
       wanted: { config: {}, image: Option.none(), hosts: Option.none() } as MachineLifecycle.DesiredSetup,
       applied: Option.none<ReadonlyArray<string>>(),
       system: "system",
@@ -231,7 +232,7 @@ const kindWith = (options: {
               boots.push(Duration.toSeconds(within))
               return switches.boots ? Option.none() : Option.some("The machine did not answer")
             }),
-      wake: () => Effect.succeed(true),
+      wake: () => Effect.sync(() => switches.wakes),
       running: (_, row) => Option.getOrElse(switches.release, () => Effect.succeed(row.bundles ?? {})),
       changeAtWake: (_, format) =>
         Effect.sync(() => {
@@ -360,7 +361,7 @@ describe("MachineLifecycle", () => {
       expect(memory.destroyed).toEqual([])
     }),
   )
-  it.effect("a fatal report ends each boot before the download deadline", () =>
+  it.effect("a machine that says it cannot start is the only one until the wait is over or a person tries again", () =>
     Effect.gen(function* () {
       const memory = yield* kind
       memory.switches.launch = Option.some({ image: "system", versions: { dependencies: "a".repeat(16) } })
@@ -370,6 +371,14 @@ describe("MachineLifecycle", () => {
       yield* TestClock.adjust(Duration.seconds(30))
       yield* Fiber.join(run)
       expect(yield* memory.read(id)).toMatchObject({ phase: "failed", failure: "The starter failed", failures: 3 })
+      expect([memory.images.length, memory.destroyed]).toEqual([1, [1]])
+      yield* memory.machines.access(id)
+      expect(memory.images).toHaveLength(1)
+      memory.switches.fatal = Option.none()
+      memory.switches.boots = true
+      yield* memory.machines.retry(id)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready" })
+      expect(memory.images).toHaveLength(2)
     }),
   )
   it.effect("on create replay a machine is recorded with its original launch, never the release of the retry", () =>
@@ -868,26 +877,51 @@ describe("MachineLifecycle updates", () => {
       }),
   )
 
-  it.effect("an update that fails 3 times keeps a hand and its files on the old version, and replaces a brain", () =>
-    Effect.gen(function* () {
-      const generationOf = Effect.fnUntraced(function* (kindOf: Machine.Kind) {
-        const memory = yield* kindWith({ canUpdateInPlace: true, kind: kindOf })
-        memory.switches.boots = true
-        const id = memory.add()
+  for (const kindOf of ["hand", "brain"] as const) {
+    const failing = Effect.gen(function* () {
+      const memory = yield* kindWith({ canUpdateInPlace: true, kind: kindOf })
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      yield* TestClock.adjust(Duration.minutes(11))
+      memory.switches.changeAtWake = "update"
+      memory.switches.updates = false
+      const tries = () => memory.leases.filter((seconds) => seconds > 600).length
+      return { memory, id, tries }
+    })
+
+    it.effect(
+      `a ${kindOf} whose update fails 3 times goes on with its old code and files, and waits longer each time`,
+      () =>
+        Effect.gen(function* () {
+          const { memory, id, tries } = yield* failing
+          const wakeAfter = (minutes: number) =>
+            TestClock.adjust(Duration.minutes(minutes)).pipe(
+              Effect.andThen(memory.machines.access(id)),
+              Effect.andThen(memory.read(id)),
+              Effect.map((row) => [row.phase, row.generation, tries()]),
+            )
+          expect(yield* wakeAfter(0)).toEqual(["ready", 1, 3])
+          yield* memory.update({ id }, { keep_alive_until: null })
+          expect(yield* wakeAfter(9)).toEqual(["ready", 1, 3])
+          expect(yield* wakeAfter(11)).toEqual(["ready", 1, 6])
+          expect(yield* wakeAfter(20)).toEqual(["ready", 1, 6])
+          memory.switches.updates = true
+          expect(yield* wakeAfter(11)).toEqual(["ready", 1, 7])
+          expect([memory.updated, memory.destroyed]).toEqual([[id], []])
+        }),
+    )
+
+    it.effect(`a ${kindOf} that does not answer after its failed update is replaced`, () =>
+      Effect.gen(function* () {
+        const { memory, id } = yield* failing
+        memory.switches.wakes = false
         yield* memory.machines.access(id)
-        yield* TestClock.adjust(Duration.minutes(11))
-        memory.switches.changeAtWake = "update"
-        memory.switches.updates = false
-        yield* memory.machines.access(id)
-        const row = yield* memory.read(id)
-        expect(row.phase).toBe("ready")
-        expect(memory.leases.filter((seconds) => seconds > 600)).toHaveLength(3)
-        return [row.generation, memory.destroyed.length]
-      })
-      expect(yield* generationOf("hand")).toEqual([1, 0])
-      expect(yield* generationOf("brain")).toEqual([2, 1])
-    }),
-  )
+        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2 })
+        expect(memory.destroyed).toEqual([1])
+      }),
+    )
+  }
 
   it.effect("a brain keeps its machine and its files when its provider fails three times during an update", () =>
     Effect.gen(function* () {

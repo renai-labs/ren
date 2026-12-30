@@ -103,7 +103,9 @@ const checkDeadlines = (state: MachineState.State, options: { movesWork: boolean
 }
 
 const checkKept = (state: MachineState.State, event: MachineState.Event, result: MachineState.Next) => {
-  if (event._tag !== "Failed" || state.stopping || !["resuming", "updating"].includes(state.phase)) return
+  const isKept =
+    (state.phase === "resuming" && event._tag === "Failed") || (state.phase === "updating" && event._tag !== "Gone")
+  if (!isKept || state.stopping) return
   expect(result.state).toMatchObject({ generation: state.generation, isBound: state.isBound })
   expect(result.state.phase).not.toBe("replacing")
 }
@@ -304,13 +306,16 @@ test("a provider that fails while a machine wakes keeps the machine, and a later
   expect(gone.state).toMatchObject({ phase: "replacing" })
 })
 
-test("a provider that fails during an update keeps the brain, and only a silent brain is replaced", () => {
+test("a provider that fails during an update keeps the brain, and only a brain that is silent at its wake is replaced", () => {
   const updating = { ...initial, phase: "updating", isBound: true, failures: 2 } as const
   const event = { generation: 1, attempt: updating.attempt, at: 5, reason: "429" } as const
   const failed = MachineState.next(updating, { _tag: "Failed", ...event })
   expect(failed.state).toMatchObject({ phase: "failed", generation: 1, isBound: true, retryAt: 600_005 })
   expect(failed.actions).toEqual([{ _tag: "Report", reason: "429" }, { _tag: "TellChats" }])
-  expect(MachineState.next(updating, { _tag: "NoAnswer", ...event }).state.phase).toBe("replacing")
+  const waking = MachineState.next(updating, { _tag: "NoAnswer", ...event }).state
+  expect(waking).toMatchObject({ phase: "waking", generation: 1, isBound: true })
+  const silent = MachineState.next(waking, { _tag: "NoAnswer", ...event, attempt: waking.attempt, at: 6 })
+  expect(silent.state.phase).toBe("replacing")
 })
 
 test("a second loss within thirty minutes fails the turn instead of continuing it again", () => {
