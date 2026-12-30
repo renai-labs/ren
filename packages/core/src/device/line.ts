@@ -103,9 +103,7 @@ export const layer = Layer.effect(
       if (!row?.behindSince) return
       const told = row.removedAt
         ? relay.value.disconnect(id)
-        : Effect.flatMap(refusals(database.db, id).pipe(Effect.orDie), (refused) =>
-            Effect.forEach(refused, (refusal) => relay.value.refuse(id, refusal), { concurrency: 4, discard: true }),
-          )
+        : Effect.flatMap(refusals(database.db, id).pipe(Effect.orDie), (refused) => relay.value.refuse(id, refused))
       yield* told.pipe(
         Effect.andThen(
           database.db

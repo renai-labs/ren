@@ -3,6 +3,7 @@ export * as Relay from "./relay.js"
 import { DeviceToken } from "@ren/hand-api/device-token"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandToken } from "@ren/hand-api/hand-token"
+import type { RelayApi } from "@ren/hand-api/relay-api"
 import { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Device } from "@ren/schema/device"
 import { Signature } from "@ren/schema/signature"
@@ -60,7 +61,7 @@ export interface Interface {
   readonly refuse: (
     device: Device.ID,
     authorization: string | undefined,
-    input: HandApi.RefuseInput,
+    input: RelayApi.RefuseInput,
   ) => Effect.Effect<boolean>
   readonly stop: Effect.Effect<void>
 }
@@ -566,34 +567,39 @@ export const layer = Layer.effect(
     )
 
     const refuse = Effect.fn("Relay.refuse")(
-      (device: Device.ID, authorization: string | undefined, input: HandApi.RefuseInput) =>
+      (device: Device.ID, authorization: string | undefined, input: RelayApi.RefuseInput) =>
         byRen(
           device,
           authorization,
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
-            const before = yield* records.modify(device, (stored) => {
+            const latest = yield* records.modify(device, (stored) => {
               const info = withoutExpired(stored, now)
-              const latest = Math.max(
-                input.before,
-                ...info.refusals.flatMap((refused) => (refused.brain === input.brain ? [refused.before] : [])),
-              )
-              const refused = { brain: input.brain, before: latest, untilMs: now + Duration.toMillis(refusedFor) }
-              return [
-                latest,
-                { ...info, refusals: [...info.refusals.filter((each) => each.brain !== input.brain), refused] },
-              ]
+              const known = new Map(info.refusals.map((refused) => [refused.brain, refused]))
+              const untilMs = now + Duration.toMillis(refusedFor)
+              for (const { brain, before } of input.refusals)
+                known.set(brain, { brain, before: Math.max(before, known.get(brain)?.before ?? 0), untilMs })
+              return [known, { ...info, refusals: [...known.values()] }]
             })
-            yield* failCalls(
-              device,
-              "brainRefused",
-              (each) => each.claims.brain === input.brain && each.claims.iat <= before,
-            )
+            yield* failCalls(device, "brainRefused", (each) => {
+              const refused = latest.get(each.claims.brain)
+              return Boolean(refused) && each.claims.iat <= (refused?.before ?? 0)
+            })
             const line = yield* lines.current(device)
-            if (Option.isSome(line))
-              yield* line.value.socket.send(
-                JSON.stringify({ type: "stopBrain", brain: input.brain, before } satisfies RelayFrames.FromRelay),
-              )
+            if (Option.isNone(line)) return
+            const brains = new Set(input.refusals.map((refused) => refused.brain))
+            yield* Effect.forEach(
+              brains,
+              (brain) =>
+                line.value.socket.send(
+                  JSON.stringify({
+                    type: "stopBrain",
+                    brain,
+                    before: latest.get(brain)?.before ?? 0,
+                  } satisfies RelayFrames.FromRelay),
+                ),
+              { discard: true },
+            )
           }),
         ),
     )
