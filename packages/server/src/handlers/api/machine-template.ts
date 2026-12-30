@@ -1,6 +1,6 @@
 import { Machines } from "@ren/core/machines"
 import { MachineTemplates } from "@ren/core/machine-templates"
-import { Effect } from "effect"
+import { Effect, Struct } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
 import { Primitive } from "../../primitive.js"
@@ -16,6 +16,21 @@ export const MachineTemplateHandler = HttpApiBuilder.group(Api, "environment-tem
       .handle("environment-template.archive", Primitive.archive(templates.archive))
       .handle("environment-template.retryBuild", Primitive.action(templates.retryBuild))
       .handle("environment-template.affectedSpaces", Primitive.action(templates.affectedSpaces))
+  }),
+)
+
+export const MachineTemplatePreviewHandler = HttpApiBuilder.group(Api, "machineTemplate", (handlers) =>
+  Effect.gen(function* () {
+    const templates = yield* MachineTemplates.Service
+    return handlers.handle("machineTemplate.previewUpdate", (request) =>
+      Effect.flatMap(Primitive.currentActor, (actor) =>
+        templates.previewUpdate(actor, request.params.id, request.payload),
+      ).pipe(
+        Effect.catchTags(
+          Struct.pick(Primitive.failures, ["Primitive.NotFound", "Primitive.Forbidden", "Primitive.Invalid"]),
+        ),
+      ),
+    )
   }),
 )
 

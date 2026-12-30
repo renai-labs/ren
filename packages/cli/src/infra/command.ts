@@ -84,6 +84,21 @@ const named = (change: Infra.Change, options: { readonly force: boolean }) => {
   return change.action
 }
 
+const counted = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`)
+
+const consequence = (found: Infra.Consequence) => {
+  switch (found.type) {
+    case "machinesReplaced":
+      return `${counted(found.machines, "machine is", "machines are")} replaced. ${found.files === "deleted" ? "Files that are not on GitHub are deleted." : "Unpushed work moves. Ignored files such as `.env` do not."}`
+    case "machinesUpdated":
+      return `${counted(found.machines, "machine runs", "machines run")} the added steps and ${found.machines === 1 ? "keeps its" : "keep their"} files.`
+    case "brainSwitches":
+      return `${counted(found.chats, "chat switches", "chats switch")} from ${found.from} to ${found.to}. ${found.working} are working and pause for a moment.`
+    case "filesMove":
+      return `${counted(found.chats, "chat moves its", "chats move their")} files to “${found.to}”.`
+  }
+}
+
 const block = (change: Infra.Change, options: { readonly force: boolean }) => {
   const toFolder = change.status === "changed" || change.status === "new"
   return [
@@ -92,6 +107,7 @@ const block = (change: Infra.Change, options: { readonly force: boolean }) => {
       change.from ? ` (from ${change.from})` : "",
       change.fields.length > 0 ? `: ${change.fields.join(", ")}` : "",
     ].join(""),
+    ...(toFolder ? [] : (change.consequences ?? []).map((found) => `    ${consequence(found)}`)),
     ...(change.values ?? []).flatMap((value) =>
       [
         `    ${value.field}:`,
@@ -117,12 +133,28 @@ export type Gate =
   | { readonly kind: "confirm" }
   | { readonly kind: "apply" }
 
+// oxlint-disable-next-line ren/no-comments -- What the plan would take away that its flag did not allow. In a terminal, a person reads the plan and confirms it.
+const unapprovedLoss = (
+  changes: ReadonlyArray<Infra.Change>,
+  options: { readonly allowArchive: boolean; readonly allowFileLoss: boolean },
+) => {
+  const archives = changes.filter((change) => change.action === "archive").length
+  if (archives > 0 && !options.allowArchive)
+    return `The plan archives ${counted(archives, "row", "rows")}. Pass --allow-archive to apply it.`
+  if (!Infra.losesFiles(changes) || options.allowFileLoss) return
+  const replaced = changes
+    .flatMap((change) => change.consequences ?? [])
+    .reduce((sum, found) => sum + (found.type === "machinesReplaced" ? found.machines : 0), 0)
+  return `This replaces ${counted(replaced, "machine", "machines")} and deletes files that are not on GitHub. Pass --allow-file-loss to apply it.`
+}
+
 export const gate = (
   plan: Infra.Plan,
   options: {
     readonly interactive: boolean
     readonly digest?: string
     readonly allowArchive: boolean
+    readonly allowFileLoss: boolean
     readonly force: boolean
   },
 ): Gate => {
@@ -141,12 +173,8 @@ export const gate = (
       kind: "refuse",
       message: `The plan has changed since digest ${options.digest}. Run ren infra plan again.`,
     }
-  const archives = plan.changes.filter((change) => change.action === "archive" && applies(change)).length
-  if (archives > 0 && !options.allowArchive)
-    return {
-      kind: "refuse",
-      message: `The plan archives ${archives} ${archives === 1 ? "row" : "rows"}. Pass --allow-archive to apply it.`,
-    }
+  const loss = unapprovedLoss(plan.changes.filter(applies), options)
+  if (loss) return { kind: "refuse", message: loss }
   return { kind: "apply" }
 }
 
@@ -198,6 +226,7 @@ export const apply = Effect.fn("InfraCommand.apply")(function* (
   const decision = gate(result.plan, {
     interactive: output.interactive,
     allowArchive: input.allowArchive,
+    allowFileLoss: input.allowFileLoss,
     force: input.force,
     ...(Option.isSome(input.plan) ? { digest: input.plan.value } : {}),
   })
