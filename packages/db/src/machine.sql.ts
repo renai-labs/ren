@@ -61,6 +61,7 @@ export const machine = pgTable(
     last_active_at: timestamp(),
     last_progress_at: timestamp(),
     unanswered_since: timestamp(),
+    offline_since: timestamp(),
     failures: integer().notNull().default(0),
     failure: text(),
     retry_at: timestamp(),
