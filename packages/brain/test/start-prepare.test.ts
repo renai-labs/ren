@@ -7,6 +7,7 @@ import { createHash } from "node:crypto"
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
+import { Entrypoints } from "../machine/entrypoints.js"
 import { MachineStart } from "../machine/start.js"
 
 const start = join(import.meta.dir, "../machine/start.ts")
@@ -445,15 +446,16 @@ describe("start.js", () => {
     expect(pids[0]).toBe(pids[1])
   })
 
-  test("a brain made for remote hands starts no executor of its own", async () => {
+  test("a brain in a space with remote hands also runs the executor, for the chats that use its own machine", async () => {
     const home = await mkdtemp(join(work, "home-"))
     await started(
       home,
       { REN_HAND_PLACEMENT: "remote" },
       `#!/bin/sh\ncurl -s --data "$1" "$REPORTS/start"\nexec sleep 30\n`,
     )
-    const seen = (await reported(home, "start", 1)).join()
-    expect(seen).toEndWith("cell/src/bun.ts")
+    const seen = (await reported(home, "start", 2)).join(" ")
+    expect(seen).toContain(Entrypoints.brain)
+    expect(seen).toContain(Entrypoints.executor)
   })
 })
 

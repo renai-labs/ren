@@ -173,15 +173,17 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
     })
 
-    const expectedVersion = (row: Row, parts: Bundle.Versions) =>
+    const expectedVersion = (parts: Bundle.Versions) =>
       Bundle.brainVersion(
         `${parts.brain}-${parts.dependencies}`,
         parts.starter ?? "",
         parts.claude ?? "",
-        row.hand_placement === "remote"
-          ? ""
-          : Bundle.executorVersion(`${parts.executor}-${parts.dependencies}`, parts.starter ?? ""),
+        Bundle.executorVersion(`${parts.executor}-${parts.dependencies}`, parts.starter ?? ""),
       )
+
+    // oxlint-disable-next-line ren/no-comments -- A brain that was made for a remote hand before every brain ran the executor names none. Its next update brings one.
+    const isWhole = (row: Row, version: string, parts: Bundle.Versions) =>
+      (row.hand_placement === "remote" && !parts.executor) || version === expectedVersion(parts)
 
     const targetOf = (row: Row): Option.Option<BrainClient.Target> =>
       row.url
@@ -389,9 +391,8 @@ export const layer = Layer.effect(
         compute.applySettings(row.id, { machine: "running" }).pipe(Effect.map((plan) => plan._tag === "Apply")),
       startup: Effect.fnUntraced(function* (row, format) {
         const bundles = yield* code[format]
-        // oxlint-disable-next-line ren/no-comments -- A new machine applies the space's hand before it starts, so its first pull already has it. A brain for a remote hand runs OpenCode's tool output, files and git on the hand for the life of its process.
-        const plan = yield* compute.applySettings(row.id, { machine: "new" })
-        const isRemote = plan._tag === "Apply" && plan.hand.placement === "remote"
+        // oxlint-disable-next-line ren/no-comments -- A new machine applies the space's hand before it starts, so its first pull already has it.
+        yield* compute.applySettings(row.id, { machine: "new" })
         const variables = {
           REN_URL: client.renUrl,
           REN_BRAIN_ID: row.id,
@@ -404,7 +405,6 @@ export const layer = Layer.effect(
             "ren.brain.generation": String(row.generation),
           }),
           ...(yield* hands.executorVariables(Machine.ofBrain(row.id), row.generation)),
-          ...(isRemote && { REN_HAND_PLACEMENT: "remote" }),
           ...(Option.isSome(bundles) && {
             REN_BUNDLES: Schema.encodeSync(Bundle.Downloads)(yield* code.downloads(bundles.value)),
           }),
@@ -439,9 +439,9 @@ export const layer = Layer.effect(
           return yield* new MachineProvider.Failed({
             message: "A different brain or generation answered the release probe",
           })
-        if (row.bundles && found.version === expectedVersion(row, row.bundles)) return row.bundles
+        if (row.bundles && found.version === expectedVersion(row.bundles)) return row.bundles
         const parts = Bundles.reported("brain", found.version)
-        if (parts && found.version === expectedVersion(row, parts))
+        if (parts && isWhole(row, found.version, parts))
           return { ...parts, executor: parts.executor || row.bundles?.executor || "" }
         if (row.provider === "local" && row.bundles) return row.bundles
         return yield* new MachineProvider.Failed({
@@ -451,7 +451,7 @@ export const layer = Layer.effect(
       boot: Effect.fnUntraced(function* (target, within, row) {
         const api = yield* client.brain(target)
         // oxlint-disable-next-line ren/no-comments -- Local runs the checkout directly. A legacy image reports only the source and dependencies tree.
-        const wanted = row.bundles?.brain && row.provider !== "local" ? expectedVersion(row, row.bundles) : undefined
+        const wanted = row.bundles?.brain && row.provider !== "local" ? expectedVersion(row.bundles) : undefined
         // oxlint-disable-next-line ren/no-comments -- Ready means the brain answers and has reached Ren with a pull, so a brain whose path to Ren is broken (egress, CA, DNS) fails with that reason instead of looking ready. The last try's reason is the one reported. An older brain does not report pulledAt.
         const booted = yield* api.brain["brain.state"]().pipe(
           Effect.mapError(() => `The brain did not answer within ${Duration.format(within)}`),
@@ -514,7 +514,7 @@ export const layer = Layer.effect(
         const isLong = steps.length > 0 || bigParts.some((kind) => row.bundles?.[kind] !== versions[kind])
         const api = yield* client.brain(target)
         const tree = Bundle.treeOf(bundles, "brain")
-        const wanted = expectedVersion(row, versions)
+        const wanted = expectedVersion(versions)
         const install = Effect.fnUntraced(function* (
           parts: ReadonlyArray<Bundle.Info>,
           commands: typeof steps,
