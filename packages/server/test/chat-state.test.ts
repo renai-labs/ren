@@ -74,7 +74,8 @@ describe("chat.state", () => {
         expect((yield* database.db.select().from(table).where(eq(table.id, machineId))).at(0)).toEqual(row)
         return { row, state: answer.state }
       })
-      const starting = yield* seen({ phase: "booting" })
+      expect((yield* seen({ phase: "creating", last_active_at: new Date(0) })).state).toEqual({ status: "asleep" })
+      const starting = yield* seen({ phase: "booting", last_active_at: new Date() })
       expect(starting.state).toEqual({ status: "starting", since: DateTime.makeUnsafe(starting.row?.phase_since ?? 0) })
       expect((yield* seen({ phase: "capacity", retry_at: later })).state).toEqual({
         status: "capacity",
@@ -86,8 +87,6 @@ describe("chat.state", () => {
       ).toEqual({ status: "failed", reason: "it failed 3 times in a row", retryAt: DateTime.makeUnsafe(later) })
       expect((yield* seen({ phase: "ready", keep_alive_until: later })).state).toEqual({ status: "ready" })
       expect((yield* seen({ phase: "ready", keep_alive_until: new Date(0) })).state).toEqual({ status: "asleep" })
-      yield* database.db.update(Database.Schema.session_hand).set({ reserved_until: new Date(0) })
-      expect((yield* seen({ phase: "creating" })).state).toEqual({ status: "asleep" })
       yield* database.db.update(Database.Schema.machine_template).set({ archived_at: new Date() })
       expect((yield* seen({ phase: "creating" })).state).toEqual({ status: "removed", reason: "type" })
     }),

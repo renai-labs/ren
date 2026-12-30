@@ -21,10 +21,7 @@ export class Contended extends Schema.TaggedError<Contended>()("MachineRows.Cont
   }
 }
 
-export type Values = Omit<
-  PgUpdateSetSource<typeof table>,
-  "id" | "kind" | "phase_since" | "template_id" | "image_template"
-> &
+export type Values = Omit<PgUpdateSetSource<typeof table>, "id" | "kind" | "template_id" | "image_template"> &
   Pick<typeof table.$inferInsert, "image_template">
 
 export const workloadId = (row: Pick<typeof table.$inferSelect, "id" | "old_id">) => row.old_id ?? row.id
