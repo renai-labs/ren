@@ -1,6 +1,6 @@
 export * as Hands from "./hands.js"
 
-import { HandProvider } from "./hand-provider.js"
+import { Machines } from "./machines.js"
 import { Observability } from "@ren/schema/observability"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandToken } from "@ren/hand-api/hand-token"
@@ -254,14 +254,13 @@ export const layer = Layer.effect(
             .where(and(eq(chats.id, sessions.session_id), eq(chats.organization_id, subject.organizationId))),
         ),
       )
-    const registry = yield* HandProvider.Registry
+    const registry = yield* Machines.Registry
     // oxlint-disable-next-line ren/no-comments -- A remote hand goes through the egress as a brain does, with its own proxy login, so its processes get placeholders that work.
     const machineEgress = yield* MachineEgress.Service
     const isBehindEgress = (provider: MachineProvider.Provider) => machineEgress.enabled && provider.egress.length > 0
     const machineVariables = yield* Deployment.machineVariables
-    const handOf = (provider: string) =>
-      Option.filter(registry.get(provider), (found): found is HandProvider.Provider => Boolean(found.hand))
-    const directoryOf = (provider: HandProvider.Provider, sessionId: Session.ID) => `${provider.hand.root}/${sessionId}`
+    const handOf = (provider: string | null) => Machines.hand(registry, provider)
+    const directoryOf = (provider: Machines.HandProvider, sessionId: Session.ID) => `${provider.hand.root}/${sessionId}`
     const signer = yield* Signer.Service
     const signingKeys = signer.publicKeys("hand").pipe(
       Effect.map((publicKeys) => ({ publicKeys })),
@@ -321,7 +320,7 @@ export const layer = Layer.effect(
         .from(templates)
         .where(and(eq(templates.id, machineTemplateId), isAvailable(placement.organizationId)))
         .for("share", { noWait: true })
-      const provider = Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) => handOf(row.provider))
+      const provider = handOf(rows.at(0)?.provider ?? null)
       if (Option.isNone(provider))
         return yield* new NotFound({
           reason: "typeRemoved",
@@ -487,11 +486,7 @@ export const layer = Layer.effect(
         ),
       ).pipe(Effect.orDie)
 
-    const providerOf = (row: Row) =>
-      Option.match(row.provider ? registry.get(row.provider) : Option.none(), {
-        onNone: () => Effect.die(new Error(`Hand ${row.id} runs on ${row.provider}, which this Ren does not register`)),
-        onSome: Effect.succeed,
-      })
+    const providerOf = (row: Row) => registry.get(row.provider ?? "").pipe(Effect.orDie)
 
     const workloadOf = (row: Row) => ({
       kind: "hand" as const,
@@ -740,7 +735,7 @@ export const layer = Layer.effect(
             id: MachineRows.workloadId(machine),
             generation: machine.generation,
           })
-          const provider = Option.flatMap(Option.fromNullishOr(machine.provider), registry.get)
+          const provider = handOf(machine.provider)
           if (!machine.binding || Option.isNone(provider) || provider.value.life._tag !== "Managed") return []
           return yield* provider.value.life.destroy(machine.binding).pipe(
             Effect.as([]),
@@ -753,38 +748,42 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- An access waits up to startingAfter for the machine's run that it started, then reads the machine again.
     const ready = Effect.fnUntraced(function* (machineId: Machine.ID) {
       const first = yield* hands.access(machineId)
-      if (first._tag === "Ready") return first.target
-      const row = yield* read(machineId)
-      if (first._tag === "Starting" && row.phase !== "capacity") {
+      if (first._tag === "Starting") {
+        const row = yield* read(machineId)
         yield* DurableRunner.join(HandRun, runOf(machineId, row.run_epoch)).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
           Effect.timeoutOption(startingAfter),
         )
-        const next = yield* hands.access(machineId)
-        if (next._tag === "Ready") return next.target
       }
-      const current = first._tag === "Starting" ? yield* read(machineId) : row
-      if (current.phase === "capacity" && current.retry_at)
-        return yield* new Unavailable({
-          reason: "capacity",
-          message: "No device is available right now.",
-          retryAt: DateTime.makeUnsafe(current.retry_at),
-        })
-      if (current.phase === "stopped")
-        return yield* new Unavailable({ reason: "failed", message: "The device is stopped.", retryAt: null })
-      if (current.phase === "failed")
-        return yield* new Unavailable({
-          reason: "failed",
-          message:
-            current.failures > 1
-              ? `The device failed to start after ${current.failures} attempts.`
-              : "The device failed to start.",
-          retryAt: current.retry_at ? DateTime.makeUnsafe(current.retry_at) : null,
-        })
-      return yield* new Starting({
-        message: "The device is still starting.",
-        since: DateTime.makeUnsafe(current.phase_since),
-      })
+      const found = first._tag === "Starting" ? yield* hands.access(machineId) : first
+      switch (found._tag) {
+        case "Ready":
+          return found.target
+        case "Capacity":
+          return yield* new Unavailable({
+            reason: "capacity",
+            message: "No device is available right now.",
+            retryAt: DateTime.makeUnsafe(found.retryAt),
+          })
+        case "Stopped":
+          return yield* new Unavailable({ reason: "failed", message: "The device is stopped.", retryAt: null })
+        case "Offline":
+          return yield* new Unavailable({ reason: "failed", message: "The device is offline.", retryAt: null })
+        case "Failed": {
+          const failures = (yield* read(machineId)).failures
+          return yield* new Unavailable({
+            reason: "failed",
+            message:
+              failures > 1 ? `The device failed to start after ${failures} attempts.` : "The device failed to start.",
+            retryAt: found.retryAt && DateTime.makeUnsafe(found.retryAt),
+          })
+        }
+        case "Starting":
+          return yield* new Starting({
+            message: "The device is still starting.",
+            since: DateTime.makeUnsafe(found.since),
+          })
+      }
     })
 
     const ownAccess = Effect.fnUntraced(function* (subject: Caller, hand: Hand) {
@@ -820,7 +819,7 @@ export const layer = Layer.effect(
         .innerJoin(templates, eq(templates.id, sessions.template_id))
         .where(and(current, eq(sessions.session_id, subject.sessionId)))
         .pipe(Effect.orDie)
-      const provider = Option.flatMap(Option.fromNullishOr(templateRows.at(0)), (row) => handOf(row.provider))
+      const provider = handOf(templateRows.at(0)?.provider ?? null)
       if (Option.isNone(provider))
         return yield* new NotFound({
           reason: templateRows.length ? "typeRemoved" : "noHand",
@@ -927,7 +926,7 @@ export const layer = Layer.effect(
                 .pipe(Effect.orDie)
         return new Map(
           bound.flatMap((row) =>
-            Option.match(Option.flatMap(Option.fromNullishOr(row.provider), registry.get), {
+            Option.match(handOf(row.provider), {
               onNone: () => [],
               onSome: (provider) => [
                 [row.sessionId, { canMount: provider.canMount, egress: isBehindEgress(provider) }] as const,
@@ -1015,7 +1014,7 @@ export const layer = Layer.effect(
           .where(eq(templates.id, machineTemplateId))
           .pipe(Effect.orDie)).at(0)
         const name = template?.name ?? "Device"
-        if (!template || template.archivedAt || Option.isNone(registry.get(template.provider)))
+        if (!template || template.archivedAt || Option.isNone(handOf(template.provider)))
           return { name, state: { status: "removed", reason: "type" } }
         const held = (yield* database.db
           .select({ machine: table })

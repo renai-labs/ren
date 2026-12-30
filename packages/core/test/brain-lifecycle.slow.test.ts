@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { eq, inArray } from "drizzle-orm"
 import { SqlClient } from "effect/sql"
@@ -29,7 +29,7 @@ setDefaultTimeout(120_000)
 const runs = await BrainRuns.make()
 
 const pause = (binding: Schema.Json) =>
-  Effect.flatMap(BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed)), (provider) =>
+  Effect.flatMap(Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed)), (provider) =>
     (provider.keepAlive?.(binding, Duration.millis(1)) ?? Effect.void).pipe(
       Effect.orDie,
       Effect.andThen(
@@ -75,7 +75,7 @@ describe("brain runs", () => {
   test("cleanup destroys a provider sandbox whose brain row does not exist", async () => {
     const current = await runs.ren()
     const created = await current.runPromise(
-      BrainProvider.first.pipe(
+      Machines.defaultBrain.pipe(
         Effect.flatMap(MachineProvider.managed),
         Effect.flatMap((provider) =>
           provider.life.create({
@@ -144,7 +144,7 @@ describe("brain runs", () => {
     const ready = await runs.reaches(brainId, "ready")
     expect(ready.binding).toEqual(booting.binding)
     const sandboxes = await second.runPromise(
-      BrainProvider.first.pipe(
+      Machines.defaultBrain.pipe(
         Effect.flatMap(MachineProvider.managed),
         Effect.flatMap((provider) => provider.life.list),
       ),
@@ -351,13 +351,13 @@ describe("brain runs", () => {
     const waiting = await lifecycle((each) =>
       each.access(second.brainId).pipe(
         Effect.repeat({
-          until: (access) => access._tag === "Starting" && access.phase === "waiting for capacity",
+          until: (access) => access._tag === "Capacity",
           schedule: Schedule.spaced("50 millis"),
         }),
         Effect.timeout("20 seconds"),
       ),
     )
-    expect(waiting).toMatchObject({ _tag: "Starting", phase: "waiting for capacity" })
+    expect(waiting).toMatchObject({ _tag: "Capacity" })
     expect((await runs.row(second.brainId)).failures).toBe(0)
     process.kill(-BrainRuns.pidOf(running.binding), "SIGKILL")
     await runs.reaches(second.brainId, "ready")
@@ -601,7 +601,7 @@ describe("brain runs", () => {
     expect((await runs.row(awake.brainId)).keep_alive_until).toEqual(before.keep_alive_until)
     expect(
       await runtime.runPromise(
-        BrainProvider.first.pipe(
+        Machines.defaultBrain.pipe(
           Effect.flatMap(MachineProvider.managed),
           Effect.flatMap((provider) => Effect.orDie(provider.life.status(pausedBinding))),
         ),
@@ -688,7 +688,7 @@ describe("brain runs", () => {
     await runs.reaches(found.brainId, "ready")
     const problems = await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.stop(found.brainId)))
     const listed = await current.runPromise(
-      BrainProvider.first.pipe(
+      Machines.defaultBrain.pipe(
         Effect.flatMap(MachineProvider.managed),
         Effect.flatMap((provider) => provider.life.list.pipe(Effect.orDie)),
       ),
@@ -1161,7 +1161,7 @@ describe.skipIf(!process.env.E2B_API_KEY)("an E2B brain", () => {
   test("E2B: a template tag that E2B does not have fails with the tag in the reason, and the third failure gives failed (G4, E81)", async () => {
     const found = await runs.seeded()
     const current = await runs.ren({
-      sandbox: BrainProvider.layer([E2BSandbox.provider]),
+      sandbox: Machines.layer([E2BSandbox.provider]),
       config: {
         E2B_API_KEY: process.env.E2B_API_KEY ?? "",
         E2B_TEMPLATE: "ren-brain-dev:0000000000000000",

@@ -1,4 +1,4 @@
-import { HandProvider } from "../src/hand-provider.js"
+import { Machines } from "../src/machines.js"
 import { FetchHttpClient } from "effect/http"
 import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
@@ -135,7 +135,7 @@ const stackOf = async (config: CoreConfig) => {
       .pipe(Layer.provide(DurableRunner.layerMemory))
       .pipe(Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]))
       .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
-      .pipe(Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)]))),
+      .pipe(Layer.provide(Machines.layer([Effect.succeed(probe.provider)]))),
   }).pipe(
     Layer.provide(
       Layer.succeedContext(await database.runPromise(Effect.context<Database.Service | SqlClient.SqlClient>())),

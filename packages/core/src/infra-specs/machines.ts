@@ -8,8 +8,7 @@ import type { Space } from "@ren/schema/space"
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm"
 import { Effect, Equal, Option, Predicate } from "effect"
 import { MachineRows } from "../machine-rows.js"
-import { HandProvider } from "../hand-provider.js"
-import type { MachineProvider } from "../machine-provider.js"
+import { Machines } from "../machines.js"
 import { MachineTemplates } from "../machine-templates.js"
 import { InfraPlan } from "./plan.js"
 
@@ -46,7 +45,7 @@ export const canonical = (declaration: Infra.MachineDeclaration) => ({
 export const load = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   organizationId: Auth.OrganizationID,
-  registry: MachineProvider.Registry,
+  registry: Machines.Providers,
   declared: Readonly<Record<string, Infra.MachineDeclaration>>,
 ) {
   const table = Database.Schema.machine_template
@@ -71,7 +70,7 @@ export const load = Effect.fnUntraced(function* (
     .innerJoin(chats, eq(chats.id, hands.session_id))
     .where(and(eq(chats.organization_id, organizationId), isNotNull(hands.template_id)))
   const invalid = yield* Effect.forEach(Object.entries(declared), ([name, declaration]) =>
-    Option.match(registry.get(declaration.provider), {
+    Option.match(Machines.hand(registry, declaration.provider), {
       onNone: () => Effect.succeed([]),
       onSome: (provider) =>
         provider.check(declaration.config).pipe(
@@ -101,7 +100,7 @@ export const load = Effect.fnUntraced(function* (
 
 export const make = Effect.gen(function* () {
   const templates = yield* MachineTemplates.Service
-  const registry = yield* HandProvider.Registry
+  const registry = yield* Machines.Registry
 
   const diff = (
     context: InfraPlan.Context,
@@ -117,7 +116,7 @@ export const make = Effect.gen(function* () {
       name,
       declaration,
       current: byName.get(name)?.at(0),
-      provider: registry.get(declaration.provider),
+      provider: Machines.hand(registry, declaration.provider),
     }))
     const problems = entries.flatMap((entry): Array<{ readonly path: string; readonly message: string }> => {
       const at = path(entry.name)

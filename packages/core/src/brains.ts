@@ -648,6 +648,9 @@ export const layer = Layer.effect(
             retryAt: state.retryAt && DateTime.makeUnsafe(state.retryAt),
           } satisfies Session.ClientAccess
         if (state._tag === "Stopped") return { status: "stopped" } satisfies Session.ClientAccess
+        if (state._tag === "Capacity")
+          return { status: "starting", phase: "waiting for capacity" } satisfies Session.ClientAccess
+        if (state._tag === "Offline") return { status: "starting", phase: "offline" } satisfies Session.ClientAccess
         if (!session.startedAt) return yield* startingChat(session)
         const signed = yield* client.clientToken(state.target, {
           sid: sessionId,

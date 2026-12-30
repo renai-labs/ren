@@ -21,7 +21,7 @@ import {
   Schedule,
   Schema,
 } from "effect"
-import type { MachineAccess } from "./machine-access.js"
+import { Machines } from "./machines.js"
 import { MachineProvider } from "./machine-provider.js"
 import type { MachineEgress } from "./machine-egress.js"
 
@@ -217,6 +217,12 @@ const sameHosts = Option.makeEquivalence(Array.makeEquivalence(Equivalence.stric
 // oxlint-disable-next-line ren/no-comments -- A machine past its keep-alive may be paused.
 const isAwake = (row: Pick<Row<string>, "phase" | "keep_alive_until">, at: Date) =>
   row.phase === "ready" && (row.keep_alive_until?.getTime() ?? 0) > at.getTime()
+
+const waitingFor = (row: Pick<Row<string>, "phase" | "phase_since" | "retry_at">, at: Date): Machines.Access<never> => {
+  if (row.phase === "capacity" && row.retry_at) return { _tag: "Capacity", retryAt: row.retry_at }
+  if (row.phase === "ready") return { _tag: "Starting", phase: "resuming", since: at }
+  return { _tag: "Starting", phase: row.phase, since: row.phase_since }
+}
 
 const desiredImage = (desired: DesiredSetup, provider: MachineProvider.Provider) =>
   Option.match(desired.image, { onNone: () => provider.systemImage ?? null, onSome: (image) => image.name })
@@ -824,20 +830,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       retry_at: null,
     })
 
-  const start = Effect.fnUntraced(function* (row: R, at: Date) {
-    if (row.phase === "failed") yield* restart(row, row.retries + 1)
-    const isBeginning = row.phase === "ready" || row.phase === "failed" || isUnstarted(row)
-    if (isBeginning) yield* update(row, { last_active_at: at, phase_since: at })
-    yield* ensure(row.id)
-    const shown: Partial<Record<Machine.Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
-    return {
-      _tag: "Starting",
-      phase: shown[row.phase] ?? row.phase,
-      since: isBeginning ? at : row.phase_since,
-    } as const
-  })
-
-  const access = Effect.fn(`${name}.access`)(function* (id: Id): Effect.fn.Return<MachineAccess.Access<Target>> {
+  const access = Effect.fn(`${name}.access`)(function* (id: Id): Effect.fn.Return<Machines.Access<Target>> {
     const row = yield* read(id)
     const at = yield* now
     const target = definition.target(row)
@@ -861,7 +854,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         reason: row.failure ?? `The ${noun.toLowerCase()} failed`,
         retryAt: row.retry_at,
       } as const
-    return yield* start(row, at)
+    if (row.phase === "failed") yield* restart(row, row.retries + 1)
+    yield* ensure(id)
+    return waitingFor(row, at)
   })
 
   // oxlint-disable-next-line ren/no-comments -- An awake machine gets its owner's new host list at once, and the provider hears nothing while the list is the same. A paused one gets it at its wake.
@@ -907,6 +902,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         if (result._tag === "Ready") return Option.some(result.target)
         if (result._tag === "Failed") return yield* new Unavailable({ message: result.reason })
         if (result._tag === "Stopped") return yield* new Unavailable({ message: `${noun} ${id} is stopped` })
+        if (result._tag === "Offline") return yield* new Unavailable({ message: `${noun} ${id} is offline` })
         return Option.none<Target>()
       }).pipe(Effect.withTracerEnabled(false))
       const within = Duration.sum(definition.bootWithin, definition.wakeWithin)
@@ -930,5 +926,5 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       yield* ensure(id)
     }),
   }
-  return lifecycle satisfies MachineAccess.Interface<Id, Target>
+  return lifecycle satisfies Machines.Interface<Id, Target>
 }

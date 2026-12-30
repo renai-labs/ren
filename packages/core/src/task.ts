@@ -1,5 +1,6 @@
 export * as Task from "./task.js"
 
+import { MachineRows } from "./machine-rows.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
@@ -803,7 +804,7 @@ export const layer = Layer.effect(
                 .from(Database.Schema.agent_session)
                 .innerJoin(OpenCodeStore.chat, OpenCodeStore.join)
                 .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, Database.Schema.agent_session.brain_id))
-                .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
+                .innerJoin(Database.Schema.machine, MachineRows.ownedByBrain)
                 .innerJoin(
                   Database.Schema.task_session,
                   eq(Database.Schema.task_session.session_id, Database.Schema.agent_session.id),

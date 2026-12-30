@@ -43,7 +43,7 @@ import { FetchHttpClient } from "effect/http"
 import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BrainProvider } from "@ren/core/brain-provider"
+import { Machines } from "@ren/core/machines"
 import { MachineProvider } from "@ren/core/machine-provider"
 import { E2BSandbox } from "@ren/core/machine-provider/e2b"
 import { Sandbox } from "e2b"
@@ -853,7 +853,7 @@ const quickTunnel = async (port: number) => {
   return { url: tunnel, stop: () => child.kill() }
 }
 
-const e2bProvider = BrainProvider.layer([E2BSandbox.provider]).pipe(
+const e2bProvider = Machines.layer([E2BSandbox.provider]).pipe(
   Layer.provide(FetchHttpClient.layer),
   Layer.provide(
     ConfigProvider.layer(
@@ -893,7 +893,7 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
           (started) => Effect.promise(started.stop),
         )
         const live = Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch)
-        const provider = yield* BrainProvider.first.pipe(
+        const provider = yield* Machines.defaultBrain.pipe(
           Effect.flatMap(MachineProvider.managed),
           Effect.provide(e2bProvider),
           live,

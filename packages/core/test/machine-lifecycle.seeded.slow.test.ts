@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Brain } from "@ren/schema/brain"
 import { Effect, Equal, Random, Schema } from "effect"
 import { BrainLifecycle } from "../src/brain-lifecycle.js"
@@ -48,7 +48,7 @@ const faulty = () => {
   const destroyed: Array<Destroyed> = []
   const frozen = new Set<number>()
   const real: { list?: MachineProvider.Managed<Schema.Json, Schema.Json>["list"] } = {}
-  const layer = BrainProvider.layer([
+  const layer = Machines.layer([
     Effect.gen(function* () {
       const provider = yield* Host.local({ root: runs.root, lostEvery: "500 millis" }).pipe(
         Effect.flatMap(MachineProvider.managed),

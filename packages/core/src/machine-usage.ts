@@ -1,13 +1,12 @@
 export * as MachineUsage from "./machine-usage.js"
 
-import { HandProvider } from "./hand-provider.js"
 import { Database } from "@ren/db/database"
 import { Workload } from "@ren/schema/workload"
 import { desc, eq } from "drizzle-orm"
 import { Array, Clock, Context, DateTime, Duration, Effect, Layer, Option, Schema, Semaphore } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { DurableRunner } from "./durable-runner.js"
-import { BrainProvider } from "./brain-provider.js"
+import { Machines } from "./machines.js"
 import type { MachineProvider } from "./machine-provider.js"
 import { Usage } from "./usage.js"
 
@@ -33,12 +32,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
-    const brains = yield* BrainProvider.Registry
-    const hands = yield* HandProvider.Registry
-    const providers = [
-      ...brains.providers,
-      ...hands.providers.filter((provider) => Option.isNone(brains.get(provider.info.id))),
-    ]
+    const registry = yield* Machines.Registry
     const usage = yield* Usage.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const sweeping = yield* Semaphore.make(1)
@@ -81,7 +75,7 @@ export const layer = Layer.effect(
       )
     })
 
-    const sweep = Effect.forEach(providers, sweepOf, { discard: true }).pipe(
+    const sweep = Effect.forEach(registry.providers, sweepOf, { discard: true }).pipe(
       sweeping.withPermitsIfAvailable(1),
       Effect.asVoid,
       Effect.withSpan("MachineUsage.sweep"),

@@ -1,6 +1,6 @@
 export * as MachineTemplates from "./machine-templates.js"
 
-import { HandProvider } from "./hand-provider.js"
+import { Machines } from "./machines.js"
 import { Database } from "@ren/db/database"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
@@ -93,7 +93,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const database = yield* Database.Service
     const access = yield* Access.Service
-    const registry = yield* HandProvider.Registry
+    const registry = yield* Machines.Registry
     const engine = yield* WorkflowEngine.WorkflowEngine
 
     const isAllowed = (actor: Actor.Info, action: string) =>
@@ -103,7 +103,7 @@ export const layer = Layer.effect(
       and(eq(table.organization_id, actor.organizationId), isNull(table.archived_at))
 
     const checkConfig = Effect.fnUntraced(function* (provider: MachineProvider.ID, config: unknown) {
-      const found = registry.get(provider)
+      const found = Machines.hand(registry, provider)
       if (Option.isNone(found))
         return yield* new Primitive.Invalid({
           message: `Ren has no environment provider ${provider}.`,
@@ -118,7 +118,10 @@ export const layer = Layer.effect(
       provider: MachineProvider.ID,
       networking: MachineTemplate.Networking | undefined,
     ) {
-      if (networking?.type !== "limited" || Option.exists(registry.get(provider), (found) => found.info.canLimitHosts))
+      if (
+        networking?.type !== "limited" ||
+        Option.exists(Machines.hand(registry, provider), (found) => found.info.canLimitHosts)
+      )
         return
       return yield* new Primitive.Invalid({
         message: `${provider} machines cannot keep to a list of hosts; use unrestricted networking.`,
@@ -127,7 +130,7 @@ export const layer = Layer.effect(
     })
 
     const buildOf = (provider: MachineProvider.ID) =>
-      Option.flatMap(registry.get(provider), (found) => Option.fromUndefinedOr(found.images))
+      Option.flatMap(Machines.hand(registry, provider), (found) => Option.fromUndefinedOr(found.images))
 
     // oxlint-disable-next-line ren/no-comments -- A build's end counts only while the template still has the config it built; otherwise Ren forgets the build, and the newest config builds next.
     const finish = Effect.fnUntraced(function* (
@@ -172,7 +175,9 @@ export const layer = Layer.effect(
         return
       }
       if (state._tag === "Ready") {
-        const system = Option.flatMap(registry.get(row.provider), (found) => Option.fromUndefinedOr(found.systemImage))
+        const system = Option.flatMap(Machines.hand(registry, row.provider), (found) =>
+          Option.fromUndefinedOr(found.systemImage),
+        )
         if ("system" in state && state.system !== Option.getOrNull(system))
           return yield* finish(row, version, { build_status: "queued" })
         yield* finish(row, version, {
@@ -292,7 +297,7 @@ export const layer = Layer.effect(
         .from(machines)
         .where(and(eq(machines.kind, "hand"), eq(machines.template_id, machineTemplateId), isNotNull(machines.binding)))
         .pipe(Effect.orDie)
-      yield* Option.match(registry.get(provider), {
+      yield* Option.match(Machines.hand(registry, provider), {
         onNone: () => Effect.void,
         onSome: ({ life }) =>
           Effect.forEach(
