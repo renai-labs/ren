@@ -15,6 +15,41 @@ const bundlesWith = Effect.fnUntraced(function* (config: Readonly<Record<string,
 })
 
 describe("Bundles", () => {
+  it.live("a rollback keeps both readers on verified legacy downloads until a later forward publication", () =>
+    Effect.gen(function* () {
+      const bucket = yield* TestBundles.bucket
+      const reader = yield* bundlesWith(bucket.config)
+      const bundles = Bundle.legacy.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))
+      const parts = Bundle.kinds.map((kind) => ({ kind, version: "2".repeat(16), sha256: "b".repeat(64) }))
+      const repaired = Bundle.kinds.map((kind) => ({ kind, version: "3".repeat(16), sha256: "c".repeat(64) }))
+      const legacyServer = {
+        revision: 5,
+        sha256: new Bun.CryptoHasher("sha256").update(JSON.stringify(bundles)).digest("hex"),
+      }
+      const rollback = { parts, partsRun: 17, legacyRun: 18, legacyServer }
+      const put = (document: object) => bucket.put(Bundle.manifestKey, JSON.stringify(document))
+      yield* put({ ...rollback, bundles })
+      expect(yield* reader.current).toEqual(Option.some(bundles))
+      expect(yield* reader.legacy).toEqual(Option.some(bundles))
+      yield* Effect.forEach(
+        [
+          rollback,
+          { ...rollback, bundles, legacyServer: { ...legacyServer, sha256: "0".repeat(64) } },
+          { parts, bundles, legacyRun: 18 },
+          { partsRun: 19, bundles },
+        ],
+        (document) =>
+          Effect.gen(function* () {
+            yield* put(document)
+            expect((yield* Effect.flip(reader.current))._tag).toBe("MachineProvider.Failed")
+          }),
+      )
+      yield* put({ ...rollback, bundles, parts: repaired, partsRun: 19 })
+      expect(yield* reader.current).toEqual(Option.some(repaired))
+      expect(yield* reader.legacy).toEqual(Option.some(bundles))
+    }),
+  )
+
   it.live("a Ren with no bundle bucket has no current bundles, so its machines run the code they hold", () =>
     Effect.gen(function* () {
       const bundles = yield* bundlesWith({})
@@ -22,11 +57,15 @@ describe("Bundles", () => {
     }),
   )
 
-  it.live("a bucket that no deploy has published to yet has no current bundles", () =>
+  it.live("a configured bucket without current.json fails both release reads", () =>
     Effect.gen(function* () {
       const bucket = yield* TestBundles.bucket
       const bundles = yield* bundlesWith(bucket.config)
-      expect(yield* bundles.current).toEqual(Option.none())
+      for (const read of [bundles.current, bundles.legacy])
+        expect(yield* Effect.flip(read)).toMatchObject({
+          _tag: "MachineProvider.Failed",
+          message: expect.stringContaining("current.json"),
+        })
     }),
   )
 
@@ -36,10 +75,29 @@ describe("Bundles", () => {
       const old = [
         { kind: "dependencies", version: "d000000000000001", sha256: "a".repeat(64) },
         { kind: "brain", version: "b000000000000001", sha256: "b".repeat(64) },
+        { kind: "executor", version: "e000000000000001", sha256: "e".repeat(64) },
       ] as const
       yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old }))
       const bundles = yield* bundlesWith(bucket.config)
       expect(yield* bundles.current).toEqual(Option.some(old))
+    }),
+  )
+
+  it.live("a malformed, partial or duplicate parts list never falls back to the frozen release", () =>
+    Effect.gen(function* () {
+      const bucket = yield* TestBundles.bucket
+      const bundles = yield* bundlesWith(bucket.config)
+      const all = Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "1".repeat(64) }))
+      const old = all.filter((part) => part.kind !== "starter" && part.kind !== "claude")
+      yield* Effect.forEach([null, [], old, all.slice(1), [...all, ...old], [...all, { kind: "bad" }]], (parts) =>
+        Effect.gen(function* () {
+          yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old, parts }))
+          expect(yield* Effect.flip(bundles.current)).toMatchObject({
+            _tag: "MachineProvider.Failed",
+            message: expect.stringContaining("current.json"),
+          })
+        }),
+      )
     }),
   )
 
