@@ -6,9 +6,10 @@ import { HandConnections } from "../../src/hand/connections.js"
 import { TestAccess } from "./access.js"
 import type { TestGitHub } from "./github.js"
 import { TestHand } from "@ren/executor/testing"
-import type { PullChat } from "@ren/brain-api/ren-api"
+import type { PullChat, PullHand } from "@ren/brain-api/ren-api"
 import { Brain } from "@ren/schema/brain"
 import type { Drive } from "@ren/schema/drive"
+import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { Reference } from "@ren/schema/reference"
 import type { Settings } from "@ren/schema/settings"
@@ -45,19 +46,24 @@ export const open = Effect.fnUntraced(function* (
     readonly database?: string
     readonly restore?: Parameters<Harness.Instance["transcript"]["restore"]>[0]
     readonly ren?: OpenCodeMcp.RenAccess
-    readonly hand?: PullChat["hand"]
+    readonly env?: HandConnections.Env
+    readonly access?: Partial<Hand.Access>
+    readonly hand?: PullHand
   } = {},
 ) {
   const stub = Shared.stub()
   const sessionId = options.restore ? options.restore.chat.id : Session.ID.create()
   const context = yield* Layer.build(TestAccess.memory(new Map()))
   const memory = Context.get(context, TestAccess.Memory)
-  const hands = Context.get(
-    yield* Layer.build(
-      HandConnections.layer.pipe(Layer.provide(Layer.succeedContext(context)), Layer.provide(FetchHttpClient.layer)),
+  const hands: HandConnections.Interface = {
+    ...Context.get(
+      yield* Layer.build(
+        HandConnections.layer.pipe(Layer.provide(Layer.succeedContext(context)), Layer.provide(FetchHttpClient.layer)),
+      ),
+      HandConnections.Service,
     ),
-    HandConnections.Service,
-  )
+    ...(options.env && { env: Effect.succeed(options.env) }),
+  }
   const settings = Context.get(
     yield* Layer.build(ChatSettings.layer.pipe(Layer.provide(ModelsTest.storage()))),
     ChatSettings.Service,
@@ -96,14 +102,14 @@ export const open = Effect.fnUntraced(function* (
   )
   const harness = yield* OpenCodeHarness.make(host, endpoints, Option.some(settings))
   const directory = place.directoryOf(sessionId)
-  const accessOf = (generation: number, directory = place.directoryOf(sessionId)) =>
+  const accessOf = (generation: number, change = options.access) =>
     TestHand.access({
       url: String(place.url),
       machineId: place.machineId,
       brain: Brain.ofSession(sessionId),
-      directory,
+      directory: change?.directory ?? directory,
       generation,
-    })
+    }).pipe(Effect.map((access): Hand.Access => ({ ...access, ...change })))
   yield* memory.set(sessionId, yield* accessOf(1))
   if (options.restore) yield* harness.transcript.restore(options.restore)
   else
@@ -131,6 +137,7 @@ export const open = Effect.fnUntraced(function* (
   return {
     sessionId,
     configure: harness.configure,
+    settled: Shared.appsSettled(harness),
     events: harness.chat.events,
     turn,
     prompt: (files: ReadonlyArray<Session.DriveFile>, text = "Look at these") =>
@@ -146,7 +153,9 @@ export const open = Effect.fnUntraced(function* (
     transcript: harness.chat.messages(sessionId, {}).pipe(Effect.orDie),
     tool: (name: string, input: unknown) => turn(stub.script({ tool: { name, input } })),
     replace: (generation: number) => Effect.flatMap(accessOf(generation), (access) => memory.set(sessionId, access)),
-    moveTo: (folder: string) => Effect.flatMap(accessOf(2, folder), (access) => memory.set(sessionId, access)),
+    move: (access: Partial<Hand.Access>) => Effect.flatMap(accessOf(1, access), (next) => memory.set(sessionId, next)),
+    moveTo: (folder: string) =>
+      Effect.flatMap(accessOf(2, { directory: folder }), (access) => memory.set(sessionId, access)),
     forget: memory.remove(sessionId),
     restore: harness.transcript.restore,
     subagents: host.client.session.list({ parentID: SessionID.make(sessionId) }).pipe(

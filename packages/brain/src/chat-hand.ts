@@ -11,6 +11,7 @@ export interface Info {
   readonly isOwnMachine: boolean | undefined
   // oxlint-disable-next-line ren/no-comments -- A person's own computer, not a machine that Ren made.
   readonly isDevice: boolean
+  readonly name: string | undefined
 }
 
 // oxlint-disable-next-line ren/no-comments -- Where the tools of a chat run, from Ren's last answer about it. A placement that this brain does not know is a hand on another machine.
@@ -21,8 +22,15 @@ export const of = (chat: Pick<PullChat, "hand" | "hasHand" | "directory">): Info
         directory: chat.hand.folder ?? undefined,
         isOwnMachine: chat.hand.placement === "colocated",
         isDevice: chat.hand.placement === "device",
+        name: chat.hand.name,
       }
-    : { hasTools: chat.hasHand !== false, directory: chat.directory, isOwnMachine: undefined, isDevice: false }
+    : {
+        hasTools: chat.hasHand !== false,
+        directory: chat.directory,
+        isOwnMachine: undefined,
+        isDevice: false,
+        name: undefined,
+      }
 
 export const pulled = (settings: Option.Option<Pick<ChatSettings.Interface, "chats">>, sessionId: string) =>
   Option.match(settings, {
