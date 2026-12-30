@@ -38,6 +38,7 @@ export const Resolved = Schema.Struct({
   subagents: Schema.Array(Agent),
   references: Reference.List,
   drives: Schema.optionalKey(Drive.Availability),
+  deviceDrives: Schema.optionalKey(Drive.OnDevice),
   hasHand: Schema.optionalKey(Schema.Boolean),
   device: Schema.optionalKey(OwnDevice),
 }).annotate({ identifier: "BrainSettings.Resolved" })
@@ -64,6 +65,7 @@ export interface Placement {
   readonly model: Option.Option<Session.Model>
   readonly defaultModels?: ModelTypes.Defaults | undefined
   readonly drives?: Drive.Availability | undefined
+  readonly deviceDrives?: Drive.OnDevice | undefined
   readonly hasHand?: boolean | undefined
   readonly hand?: { readonly name: string; readonly machineId: string | null; readonly canGetKeys: boolean } | undefined
 }
@@ -182,6 +184,7 @@ export const resolve = (
       ).values(),
     ).toSorted((left, right) => left.alias.localeCompare(right.alias)),
     ...(chat.drives && { drives: chat.drives }),
+    ...(chat.deviceDrives && { deviceDrives: chat.deviceDrives }),
     ...(chat.hasHand === false && { hasHand: false }),
     ...ownDevice(chat.hand),
   })

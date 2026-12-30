@@ -3,8 +3,12 @@ export * as HandClient from "./hand-client.js"
 import { Clock, Context, DateTime, Deferred, Duration, Effect, Layer, Option, Record, Redacted, Schema } from "effect"
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { RpcClient, RpcClientError, RpcGroup, RpcMiddleware, RpcSerialization } from "effect/rpc"
+import { DriveApi } from "./drive-api.js"
 import { HandApi } from "./hand-api.js"
 import { RelayFrames } from "./relay-frames.js"
+
+// oxlint-disable-next-line ren/no-comments -- Every call that some hand serves. A hand in the cloud does not know the calls of a device, and answers them with a defect.
+const Rpcs = HandApi.Rpcs.merge(DriveApi.Rpcs)
 
 export const path = "/v1/rpc"
 
@@ -26,7 +30,10 @@ const answerWithinFor: Readonly<Record<string, Duration.Duration>> = {
   "drives.uploaded": Duration.minutes(3),
   "setup.run": Duration.minutes(15),
   "executor.update": Duration.minutes(10),
-} satisfies Partial<Record<RpcGroup.Rpcs<typeof HandApi.Rpcs>["_tag"], Duration.Duration>>
+  "files.download": Duration.minutes(15),
+  "drive.transfer": Duration.minutes(15),
+  "drive.fetch": Duration.minutes(3),
+} satisfies Partial<Record<RpcGroup.Rpcs<typeof Rpcs>["_tag"], Duration.Duration>>
 
 const unauthorizedResponse = (error: unknown) =>
   error instanceof RpcClientError.RpcClientError &&
@@ -65,7 +72,7 @@ const withRefusal = (response: HttpClientResponse.HttpClientResponse) =>
     ),
   )
 
-export type Client = RpcClient.RpcClient<RpcGroup.Rpcs<typeof HandApi.Rpcs>, RpcClientError.RpcClientError>
+export type Client = RpcClient.RpcClient<RpcGroup.Rpcs<typeof Rpcs>, RpcClientError.RpcClientError>
 
 export interface Options {
   readonly url: URL
@@ -90,7 +97,7 @@ const refusal = HttpClientResponse.schemaBodyJson(Schema.Union([HandApi.TokenExp
 const clockTolerance = Duration.minutes(1)
 
 const limit = (tag: string) =>
-  tag === "process.output"
+  tag === "process.output" || tag === "drive.work"
     ? Option.none()
     : Option.some(Record.get(answerWithinFor, tag).pipe(Option.getOrElse(() => answerWithin)))
 
@@ -174,6 +181,4 @@ const layer = (options: Options) => {
 }
 
 export const make = (options: Options) =>
-  Layer.build(layer(options)).pipe(
-    Effect.flatMap((context) => RpcClient.make(HandApi.Rpcs).pipe(Effect.provide(context))),
-  )
+  Layer.build(layer(options)).pipe(Effect.flatMap((context) => RpcClient.make(Rpcs).pipe(Effect.provide(context))))

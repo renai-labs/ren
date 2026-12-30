@@ -123,6 +123,16 @@ export const Mount = Schema.Struct({
   access: Access,
 }).annotate({ identifier: "Drive.Mount", description: "A drive that a chat’s environment mounts." })
 
+export interface OnDevice extends Schema.Schema.Type<typeof OnDevice> {}
+export const OnDevice = Schema.Struct({
+  spaceId: Space.ID,
+  drives: Schema.Array(Schema.Struct({ kind: Kind, description: Schema.NonEmptyString, access: Access })),
+}).annotate({
+  identifier: "Drive.OnDevice",
+  description:
+    "The drives of a chat that runs on a person’s own device. The device keeps a copy of them in a normal folder, and gets one link for each file. It has no mount and no key of the storage.",
+})
+
 export const UnavailableReason = Schema.Literals(["no_mount", "no_egress"]).annotate({
   identifier: "Drive.UnavailableReason",
   description:
