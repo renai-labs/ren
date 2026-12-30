@@ -387,7 +387,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
     if (event._tag === "Resumed") return resumed(state, event.change, at)
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
     if (event._tag === "NoAnswer") return replacing(state, at)
-    return lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
+    return event._tag === "Paused" || lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   waking: (state, event) => {
     const at = event.at
@@ -395,12 +395,14 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
       const next = answered(state, at)
       return { ...next, state: { ...next.state, retries: state.retries, retryAt: state.retryAt } }
     }
-    return lost(state, event) ? replacing(state, at) : unchanged(state)
+    if (event._tag === "Gone" || event._tag === "NoAnswer") return replacing(state, at)
+    return event._tag === "Paused" || lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   updating: (state, event) => {
     const at = event.at
     if (event._tag === "Answered") return answered(state, at)
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
+    if (event._tag === "Paused") return resumeFailed(state, at, reasonOf(event))
     return lost(state, event) ? updateFailed(state, event) : unchanged(state)
   },
   failed: afterFailure,
