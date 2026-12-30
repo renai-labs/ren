@@ -290,6 +290,14 @@ export const useReconnecting = (sessionID: Session.ID) => useAtomValue(useAtoms(
 export const useLive = (sessionID: Session.ID) =>
   AsyncResult.getOrElse(useAtomValue(useAtoms().live(sessionID)), () => undefined)
 
+const retryClaude = (opened: ChatSession.ChatSession) => opened.retryClaude
+
+export function useRetryClaude(sessionID: Session.ID) {
+  const refresh = useAtomRefresh(useAtoms().live(sessionID))
+  const retry = useAction(sessionID, retryClaude)
+  return useCallback(() => retry().finally(refresh), [retry, refresh])
+}
+
 export const useStatus = (sessionID: Session.ID) => useAtomValue(useAtoms().status(sessionID))
 
 export const useAction = <A, E, Args extends ReadonlyArray<unknown>>(

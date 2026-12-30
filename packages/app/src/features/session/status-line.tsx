@@ -99,6 +99,31 @@ function EndMove(props: {
   )
 }
 
+function ClaudeActions(props: { root: Session.ID; onChangeModel: (() => void) | undefined }) {
+  const retry = useMutation({ mutationFn: ChatReact.useRetryClaude(props.root) })
+  return (
+    <>
+      {props.onChangeModel ? (
+        <Button variant="ghost" size="sm" onClick={props.onChangeModel}>
+          Change model
+        </Button>
+      ) : null}
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={retry.isPending}
+        onClick={() =>
+          retry.mutate(undefined, {
+            onError: (error) => toast.error("Couldn’t retry Claude", { description: errorMessage(error) }),
+          })
+        }
+      >
+        Retry
+      </Button>
+    </>
+  )
+}
+
 function MoveChat(props: { spaceId: string; hand: SessionHandInfo; onMove: (target: MoveTarget) => void }) {
   const devices = useOffers(props.spaceId)
   const current = Offers.find(devices.offers, props.hand.hand)
@@ -123,6 +148,7 @@ function MoveChat(props: { spaceId: string; hand: SessionHandInfo; onMove: (targ
 const canMoveAway = new Set<string>(["deviceOffline", "deviceRemoved", "handFailed", "noCapacity"])
 
 interface Actions {
+  readonly onChangeModel: (() => void) | undefined
   readonly onNew: (() => void) | undefined
   readonly onRetry: () => void
   readonly onRetryNow: () => void
@@ -192,6 +218,7 @@ function LineActions(
         Try now
       </Button>
     )
+  if (line.state === "claudeFailed") return <ClaudeActions root={props.root} onChangeModel={props.onChangeModel} />
   if (line.state === "unread")
     return (
       <Button variant="outline" size="sm" onClick={props.onReadAgain}>
@@ -286,6 +313,7 @@ function Line(props: Actions & Status & { onMove: (target: MoveTarget) => void }
             onRetry={props.onRetry}
             onRetryNow={props.onRetryNow}
             onReadAgain={props.onReadAgain}
+            onChangeModel={props.onChangeModel}
           />
           {props.hand?.move?.canCancel ? (
             <EndMove root={props.root} moveId={props.hand.move.id} label="Cancel move" />
