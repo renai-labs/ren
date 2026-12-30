@@ -7,6 +7,7 @@ import { EnvironmentFiles } from "@opencode/core/environment/files"
 import { Location } from "@opencode/core/location"
 import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
 import { Snapshot } from "@opencode/core/snapshot"
+import { SessionMove } from "@opencode/core/session/move"
 import { ToolOutput } from "@opencode/core/tool-output"
 import { Vcs } from "@opencode/core/vcs"
 import { WorkspaceDriver } from "@opencode/core/workspace/driver"
@@ -14,6 +15,7 @@ import { Workspace } from "@opencode/schema/workspace"
 import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
+import { FSUtil } from "@opencode/util/fs-util"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Signal } from "@ren/hand-api/signal"
 import type { HandConnections } from "../../hand/connections.js"
@@ -21,7 +23,7 @@ import { HandSession } from "../../hand/session.js"
 import { HandSpawner } from "../../hand/session/spawner.js"
 import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
-import { Effect, Layer } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { posix } from "node:path"
 import { RenSnapshot } from "./snapshot.js"
 import { RenToolOutput } from "./tool-output.js"
@@ -105,6 +107,21 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
   }
 }
 
+// oxlint-disable-next-line ren/no-comments -- OpenCode looks for the new folder of a chat on the brain's disk. A folder that is not there is on the chat's hand, which makes it at its first call.
+const moveNode = SessionMove.node.mapLayer((layer) =>
+  layer.pipe(
+    Layer.provide(
+      Layer.effect(
+        FSUtil.Service,
+        Effect.map(Effect.context(), (context) => {
+          const files = Option.getOrThrow(Context.getOption(context, FSUtil.Service))
+          return FSUtil.Service.of({ ...files, stat: (path) => Effect.catch(files.stat(path), () => files.stat("/")) })
+        }),
+      ),
+    ),
+  ),
+)
+
 export const replacements = (connections: HandConnections.Interface): LayerNode.Replacements => {
   const beforeUse = new Map<Session.ID, Effect.Effect<void>>()
   const forTools: HandConnections.Interface = {
@@ -114,6 +131,7 @@ export const replacements = (connections: HandConnections.Interface): LayerNode.
   }
   const handOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
   return [
+    SessionMove.node.replace(moveNode),
     ToolOutput.node.replace(RenToolOutput.node(handOf)),
     Vcs.node.replace(RenVcs.node((workspaceId) => handOf(workspaceId).spawner)),
     Snapshot.node.replace(

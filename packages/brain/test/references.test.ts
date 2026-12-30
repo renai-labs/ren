@@ -245,6 +245,20 @@ it.live(
     }),
 )
 
+it.live("a chat whose hand is another machine now works in its folder there, which the brain does not have", () =>
+  Effect.gen(function* () {
+    const chat = yield* open(yield* fresh(), [])
+    yield* chat.tool("shell", { command: "echo first > here.txt" })
+    const elsewhere = join(workspace, "elsewhere", chat.sessionId)
+    yield* chat.moveTo(elsewhere)
+    yield* chat.pull([], { hand: handOn("remote", elsewhere) })
+    const call = yield* chat.tool("shell", { command: "pwd; ls" })
+    expect(result(call)).toContain(elsewhere)
+    expect(result(call)).not.toContain("here.txt")
+    expect(JSON.stringify(call.body)).toContain(`on a separate machine, in ${elsewhere}`)
+  }),
+)
+
 it.live("a chat reads a file of a public reference with the read tool, at a path with the commit", () =>
   Effect.gen(function* () {
     const github = yield* fresh()
