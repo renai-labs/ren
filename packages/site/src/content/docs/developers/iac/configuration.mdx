@@ -94,7 +94,7 @@ uses:
 
 ## deploy.yaml
 
-`deploy.yaml` holds what ties the spec to one real organization: the organization's slug, the Slack channels and GitHub repositories behind its channels, and its shared profiles.
+`deploy.yaml` holds what ties the spec to one real organization: the organization's slug, the Slack channels and GitHub repositories behind its channels, its shared profiles, and a person's device as the default of a space.
 
 ```yaml title="deploy.yaml"
 organization: acme
@@ -112,7 +112,7 @@ spaces:
       engineering-tools: [acme-bot]
 ```
 
-Only `organization` is required. Plan, apply and pull check that you're signed in to that organization, so you can't apply the spec to the wrong one. [Channels](/docs/developers/iac/channels/) and [Profiles](/docs/developers/iac/profiles/) explain the other keys.
+Only `organization` is required. Plan, apply and pull check that you're signed in to that organization, so you can't apply the spec to the wrong one. [Channels](/docs/developers/iac/channels/) and [Profiles](/docs/developers/iac/profiles/) explain `channels` and `profiles`, and [Spaces](/docs/developers/iac/spaces/#a-persons-device-as-the-default) explains `hand`.
 
 If the file is missing, `ren infra pull` writes it.
 
