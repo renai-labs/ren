@@ -58,6 +58,8 @@ export const make = async () => {
   const port = await Effect.runPromise(Host.freePort)
   const root = await mkdtemp(join(tmpdir(), "ren-core-brains-"))
 
+  const started = new Set<{ readonly dispose: () => Promise<void> }>()
+
   const ren = async (
     options: {
       readonly lostEvery?: Duration.Input
@@ -71,8 +73,8 @@ export const make = async () => {
       readonly keepBrains?: boolean
       readonly tracer?: Tracer.Tracer
     } = {},
-  ) =>
-    ManagedRuntime.make(
+  ) => {
+    const runtime = ManagedRuntime.make(
       Host.serve(options.port ?? port, options.around).pipe(
         Layer.provideMerge(
           Host.stack({
@@ -90,6 +92,15 @@ export const make = async () => {
         Layer.provide(options.tracer ? Layer.succeed(Tracer.Tracer, options.tracer) : Layer.empty),
       ),
     )
+    started.add(runtime)
+    return runtime
+  }
+
+  // oxlint-disable-next-line ren/no-comments -- Stops what a failed test left running, so its port and brains do not fail the next tests too.
+  const stopAll = async () => {
+    await Promise.all([...started].map((runtime) => runtime.dispose()))
+    started.clear()
+  }
 
   const row = (brainId: Brain.ID) =>
     database.runPromise(
@@ -122,6 +133,7 @@ export const make = async () => {
     database,
     root,
     ren,
+    stopAll,
     row,
     seeded,
     newBrain: () => seeded().then((found) => found.brainId),
