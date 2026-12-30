@@ -26,8 +26,6 @@ const Since = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number))
 
 export interface Interface {
   readonly pull: Effect.Effect<void>
-  readonly push: Effect.Effect<void>
-  readonly tick: Effect.Effect<void>
   readonly ensureChat: (chat: Session.ID) => Effect.Effect<boolean>
 }
 
@@ -53,8 +51,6 @@ export const layer = Layer.effect(
     if (!url)
       return Service.of({
         pull: Effect.void,
-        push: Effect.void,
-        tick: Effect.void,
         ensureChat: () => Effect.succeed(true),
       })
     const ren = yield* CurrentToken.client(url).pipe(
@@ -186,45 +182,15 @@ export const layer = Layer.effect(
     }).pipe(
       Effect.catchTag("GenerationRetiredError", (error) => fence.retire(error.message)),
       Effect.catch((error) => Effect.logWarning("The pull failed; the brain keeps its last settings", error)),
-      // oxlint-disable-next-line ren/no-comments -- A storage write that fails is a defect; the pull must still end, or the push loop stays marked running and no later push or timed pull runs.
+      // oxlint-disable-next-line ren/no-comments -- A storage write that fails is a defect; the brain keeps its last settings and serves the request that pulled.
       Effect.catchDefect((defect) => Effect.logError("The pull failed; the brain keeps its last settings", defect)),
       Effect.withSpan("HotReload.pull"),
     )
 
     const locked = pulls.withPermit(pull)
     const isKnown = (chat: Session.ID) => Effect.map(settings.chats, (chats) => chats.some((each) => each.id === chat))
-    const scope = yield* Effect.scope
-    // oxlint-disable-next-line ren/no-comments -- A push during a running pull marks one more pull, which starts when the running one ends; more pushes in that time add nothing. The caller never waits.
-    const state = yield* Ref.make({ running: false, again: false })
-    const next = Ref.modify(state, (found) =>
-      found.again ? [true, { running: true, again: false }] : [false, { running: false, again: false }],
-    )
-    const drain: Effect.Effect<void> = Effect.gen(function* () {
-      yield* locked
-      if (yield* next) yield* drain
-    })
-    const push = Effect.gen(function* () {
-      const start = yield* Ref.modify(state, (found) =>
-        found.running ? [false, { running: true, again: true }] : [true, { running: true, again: false }],
-      )
-      if (start) yield* drain.pipe(Effect.withErrorReporting, Effect.forkIn(scope))
-    }).pipe(Effect.withSpan("HotReload.push"))
-
     return Service.of({
       pull: locked,
-      push,
-      // oxlint-disable-next-line ren/no-comments -- An open harness pulls every PULL_INTERVAL_MS; the alarm starts the pull and does not wait for it.
-      tick: Effect.gen(function* () {
-        if (!(yield* harness.state).isOpen) return
-        const last = yield* Ref.get(activity.pulledAt)
-        const now = yield* DateTime.now
-        if (
-          Option.isSome(last) &&
-          DateTime.toEpochMillis(now) - DateTime.toEpochMillis(last.value) < info.vars.PULL_INTERVAL_MS
-        )
-          return
-        yield* push
-      }),
       ensureChat: (chat) =>
         pulls.withPermit(
           Effect.gen(function* () {

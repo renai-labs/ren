@@ -20,9 +20,17 @@ import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
 import { Restore } from "./restore.js"
+import { Scheduler } from "./scheduler.js"
 import { Sync } from "./sync.js"
 
-type Services = Brain.Info | Brain.Activity | Harness.Service | HotReload.Service | Restore.Service | Sync.Service
+type Services =
+  | Brain.Info
+  | Brain.Activity
+  | Harness.Service
+  | HotReload.Service
+  | Restore.Service
+  | Scheduler.Service
+  | Sync.Service
 
 const prefix = "/chat"
 

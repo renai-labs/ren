@@ -734,7 +734,7 @@ it.live("a push to a brain whose brain token expired gives it Ren's new token an
     const pushed = yield* brain.fetch("/ren/pull", { method: "POST", headers: { [brainTokenHeader]: fresh } })
     expect(pushed.status).toBe(202)
     expect(yield* brain.store.readBrainToken).toEqual(Option.some(fresh))
-    expect(yield* brain.pulls).toBe(before + 1)
+    expect(yield* brain.pulledAgain(before)).toEqual(Option.some(before + 1))
   }),
 )
 
