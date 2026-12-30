@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from "./routes/__root"
 import { Route as AuthedRouteImport } from "./routes/_authed"
 import { Route as ConsentRouteImport } from "./routes/consent"
+import { Route as DeviceRouteImport } from "./routes/device"
 import { Route as ForgotPasswordRouteImport } from "./routes/forgot-password"
 import { Route as LoginRouteImport } from "./routes/login"
 import { Route as ResetPasswordRouteImport } from "./routes/reset-password"
@@ -21,6 +22,7 @@ import { Route as InvitesAcceptRouteImport } from "./routes/invites/accept"
 import { Route as JoinTokenRouteImport } from "./routes/join.$token"
 import { Route as AuthedShellIndexRouteImport } from "./routes/_authed/_shell/index"
 import { Route as AuthedShellSplatRouteImport } from "./routes/_authed/_shell/$"
+import { Route as AuthedDevicesApproveRouteImport } from "./routes/_authed/devices/approve"
 import { Route as AuthedOrganizationsNewRouteImport } from "./routes/_authed/organizations/new"
 import { Route as AuthedShellAddTemplateSlugRouteImport } from "./routes/_authed/_shell/add-template/$slug"
 import { Route as AuthedShellAppsIndexRouteImport } from "./routes/_authed/_shell/apps/index"
@@ -44,12 +46,12 @@ import { Route as AuthedShellMarketplaceAppIdIndexRouteImport } from "./routes/_
 import { Route as AuthedShellSessionsSessionIdIndexRouteImport } from "./routes/_authed/_shell/sessions/$sessionId/index"
 import { Route as AuthedShellSettingsAdminBillingRouteImport } from "./routes/_authed/_shell/settings/_admin/billing"
 import { Route as AuthedShellSettingsAdminGeneralRouteImport } from "./routes/_authed/_shell/settings/_admin/general"
-import { Route as AuthedShellSettingsAdminMachinesRouteImport } from "./routes/_authed/_shell/settings/_admin/machines"
 import { Route as AuthedShellSettingsAdminMembersRouteImport } from "./routes/_authed/_shell/settings/_admin/members"
 import { Route as AuthedShellSettingsAdminPermissionsRouteImport } from "./routes/_authed/_shell/settings/_admin/permissions"
 import { Route as AuthedShellSettingsAdminUsageRouteImport } from "./routes/_authed/_shell/settings/_admin/usage"
 import { Route as AuthedShellSettingsChannelsIndexRouteImport } from "./routes/_authed/_shell/settings/channels/index"
 import { Route as AuthedShellSettingsChannelsProviderRouteImport } from "./routes/_authed/_shell/settings/channels/$provider"
+import { Route as AuthedShellSettingsMachinesIndexRouteImport } from "./routes/_authed/_shell/settings/machines/index"
 import { Route as AuthedShellSettingsProvidersIndexRouteImport } from "./routes/_authed/_shell/settings/providers/index"
 import { Route as AuthedShellSettingsProvidersKeysRouteImport } from "./routes/_authed/_shell/settings/providers/keys"
 import { Route as AuthedShellSpacesSpaceIdIndexRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/index"
@@ -67,6 +69,7 @@ import { Route as AuthedShellSpacesSpaceIdRepositoriesRouteImport } from "./rout
 import { Route as AuthedShellSpacesSpaceIdSettingsRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/settings"
 import { Route as AuthedShellSpacesSpaceIdUsageRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/usage"
 import { Route as AuthedShellTasksTaskIdIndexRouteImport } from "./routes/_authed/_shell/tasks/$taskId/index"
+import { Route as AuthedShellSettingsMachinesDeviceIdIndexRouteImport } from "./routes/_authed/_shell/settings/machines/$deviceId/index"
 import { Route as AuthedShellSettingsProvidersIdIndexRouteImport } from "./routes/_authed/_shell/settings/providers/$id/index"
 import { Route as AuthedShellSpacesSpaceIdAgentsIndexRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/agents/index"
 import { Route as AuthedShellSpacesSpaceIdAgentsNewRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/agents/new"
@@ -87,6 +90,11 @@ const AuthedRoute = AuthedRouteImport.update({
 const ConsentRoute = ConsentRouteImport.update({
   id: "/consent",
   path: "/consent",
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceRoute = DeviceRouteImport.update({
+  id: "/device",
+  path: "/device",
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -137,6 +145,11 @@ const AuthedShellSplatRoute = AuthedShellSplatRouteImport.update({
   id: "/$",
   path: "/$",
   getParentRoute: () => AuthedShellRoute,
+} as any)
+const AuthedDevicesApproveRoute = AuthedDevicesApproveRouteImport.update({
+  id: "/devices/approve",
+  path: "/devices/approve",
+  getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedOrganizationsNewRoute = AuthedOrganizationsNewRouteImport.update({
   id: "/organizations/new",
@@ -271,12 +284,6 @@ const AuthedShellSettingsAdminGeneralRoute =
     path: "/general",
     getParentRoute: () => AuthedShellSettingsAdminRoute,
   } as any)
-const AuthedShellSettingsAdminMachinesRoute =
-  AuthedShellSettingsAdminMachinesRouteImport.update({
-    id: "/machines",
-    path: "/machines",
-    getParentRoute: () => AuthedShellSettingsAdminRoute,
-  } as any)
 const AuthedShellSettingsAdminMembersRoute =
   AuthedShellSettingsAdminMembersRouteImport.update({
     id: "/members",
@@ -305,6 +312,12 @@ const AuthedShellSettingsChannelsProviderRoute =
   AuthedShellSettingsChannelsProviderRouteImport.update({
     id: "/settings/channels/$provider",
     path: "/settings/channels/$provider",
+    getParentRoute: () => AuthedShellRoute,
+  } as any)
+const AuthedShellSettingsMachinesIndexRoute =
+  AuthedShellSettingsMachinesIndexRouteImport.update({
+    id: "/settings/machines/",
+    path: "/settings/machines/",
     getParentRoute: () => AuthedShellRoute,
   } as any)
 const AuthedShellSettingsProvidersIndexRoute =
@@ -413,6 +426,12 @@ const AuthedShellTasksTaskIdIndexRoute =
       (d) => d.Route,
     ),
   )
+const AuthedShellSettingsMachinesDeviceIdIndexRoute =
+  AuthedShellSettingsMachinesDeviceIdIndexRouteImport.update({
+    id: "/settings/machines/$deviceId/",
+    path: "/settings/machines/$deviceId/",
+    getParentRoute: () => AuthedShellRoute,
+  } as any)
 const AuthedShellSettingsProvidersIdIndexRoute =
   AuthedShellSettingsProvidersIdIndexRouteImport.update({
     id: "/settings/providers/$id/",
@@ -495,6 +514,7 @@ const AuthedShellSpacesSpaceIdAutomationsWebhooksWebhookIdIndexRoute =
 export interface FileRoutesByFullPath {
   "/": typeof AuthedShellIndexRoute
   "/consent": typeof ConsentRoute
+  "/device": typeof DeviceRoute
   "/forgot-password": typeof ForgotPasswordRoute
   "/login": typeof LoginRoute
   "/reset-password": typeof ResetPasswordRoute
@@ -503,6 +523,7 @@ export interface FileRoutesByFullPath {
   "/invites/accept": typeof InvitesAcceptRoute
   "/join/$token": typeof JoinTokenRoute
   "/$": typeof AuthedShellSplatRoute
+  "/devices/approve": typeof AuthedDevicesApproveRoute
   "/organizations/new": typeof AuthedOrganizationsNewRoute
   "/spaces/$spaceId": typeof AuthedShellSpacesSpaceIdRouteRouteWithChildren
   "/add-template/$slug": typeof AuthedShellAddTemplateSlugRoute
@@ -523,7 +544,6 @@ export interface FileRoutesByFullPath {
   "/automations/$spaceId/$slug": typeof AuthedShellAutomationsSpaceIdSlugRoute
   "/settings/billing": typeof AuthedShellSettingsAdminBillingRoute
   "/settings/general": typeof AuthedShellSettingsAdminGeneralRoute
-  "/settings/machines": typeof AuthedShellSettingsAdminMachinesRoute
   "/settings/members": typeof AuthedShellSettingsAdminMembersRoute
   "/settings/permissions": typeof AuthedShellSettingsAdminPermissionsRoute
   "/settings/usage": typeof AuthedShellSettingsAdminUsageRoute
@@ -546,12 +566,14 @@ export interface FileRoutesByFullPath {
   "/marketplace/$appId/": typeof AuthedShellMarketplaceAppIdIndexRoute
   "/sessions/$sessionId/": typeof AuthedShellSessionsSessionIdIndexRoute
   "/settings/channels/": typeof AuthedShellSettingsChannelsIndexRoute
+  "/settings/machines/": typeof AuthedShellSettingsMachinesIndexRoute
   "/settings/providers/": typeof AuthedShellSettingsProvidersIndexRoute
   "/spaces/$spaceId/": typeof AuthedShellSpacesSpaceIdIndexRoute
   "/tasks/$taskId/": typeof AuthedShellTasksTaskIdIndexRoute
   "/spaces/$spaceId/agents/new": typeof AuthedShellSpacesSpaceIdAgentsNewRoute
   "/spaces/$spaceId/automations/$slug": typeof AuthedShellSpacesSpaceIdAutomationsSlugRoute
   "/spaces/$spaceId/drive/artifacts": typeof AuthedShellSpacesSpaceIdDriveArtifactsRoute
+  "/settings/machines/$deviceId/": typeof AuthedShellSettingsMachinesDeviceIdIndexRoute
   "/settings/providers/$id/": typeof AuthedShellSettingsProvidersIdIndexRoute
   "/spaces/$spaceId/agents/": typeof AuthedShellSpacesSpaceIdAgentsIndexRoute
   "/spaces/$spaceId/automations/": typeof AuthedShellSpacesSpaceIdAutomationsIndexRoute
@@ -565,6 +587,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   "/": typeof AuthedShellIndexRoute
   "/consent": typeof ConsentRoute
+  "/device": typeof DeviceRoute
   "/forgot-password": typeof ForgotPasswordRoute
   "/login": typeof LoginRoute
   "/reset-password": typeof ResetPasswordRoute
@@ -573,6 +596,7 @@ export interface FileRoutesByTo {
   "/invites/accept": typeof InvitesAcceptRoute
   "/join/$token": typeof JoinTokenRoute
   "/$": typeof AuthedShellSplatRoute
+  "/devices/approve": typeof AuthedDevicesApproveRoute
   "/organizations/new": typeof AuthedOrganizationsNewRoute
   "/add-template/$slug": typeof AuthedShellAddTemplateSlugRoute
   "/automations/new": typeof AuthedShellAutomationsNewRoute
@@ -591,7 +615,6 @@ export interface FileRoutesByTo {
   "/automations/$spaceId/$slug": typeof AuthedShellAutomationsSpaceIdSlugRoute
   "/settings/billing": typeof AuthedShellSettingsAdminBillingRoute
   "/settings/general": typeof AuthedShellSettingsAdminGeneralRoute
-  "/settings/machines": typeof AuthedShellSettingsAdminMachinesRoute
   "/settings/members": typeof AuthedShellSettingsAdminMembersRoute
   "/settings/permissions": typeof AuthedShellSettingsAdminPermissionsRoute
   "/settings/usage": typeof AuthedShellSettingsAdminUsageRoute
@@ -614,12 +637,14 @@ export interface FileRoutesByTo {
   "/marketplace/$appId": typeof AuthedShellMarketplaceAppIdIndexRoute
   "/sessions/$sessionId": typeof AuthedShellSessionsSessionIdIndexRoute
   "/settings/channels": typeof AuthedShellSettingsChannelsIndexRoute
+  "/settings/machines": typeof AuthedShellSettingsMachinesIndexRoute
   "/settings/providers": typeof AuthedShellSettingsProvidersIndexRoute
   "/spaces/$spaceId": typeof AuthedShellSpacesSpaceIdIndexRoute
   "/tasks/$taskId": typeof AuthedShellTasksTaskIdIndexRoute
   "/spaces/$spaceId/agents/new": typeof AuthedShellSpacesSpaceIdAgentsNewRoute
   "/spaces/$spaceId/automations/$slug": typeof AuthedShellSpacesSpaceIdAutomationsSlugRoute
   "/spaces/$spaceId/drive/artifacts": typeof AuthedShellSpacesSpaceIdDriveArtifactsRoute
+  "/settings/machines/$deviceId": typeof AuthedShellSettingsMachinesDeviceIdIndexRoute
   "/settings/providers/$id": typeof AuthedShellSettingsProvidersIdIndexRoute
   "/spaces/$spaceId/agents": typeof AuthedShellSpacesSpaceIdAgentsIndexRoute
   "/spaces/$spaceId/automations": typeof AuthedShellSpacesSpaceIdAutomationsIndexRoute
@@ -634,6 +659,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   "/_authed": typeof AuthedRouteWithChildren
   "/consent": typeof ConsentRoute
+  "/device": typeof DeviceRoute
   "/forgot-password": typeof ForgotPasswordRoute
   "/login": typeof LoginRoute
   "/reset-password": typeof ResetPasswordRoute
@@ -643,6 +669,7 @@ export interface FileRoutesById {
   "/invites/accept": typeof InvitesAcceptRoute
   "/join/$token": typeof JoinTokenRoute
   "/_authed/_shell/$": typeof AuthedShellSplatRoute
+  "/_authed/devices/approve": typeof AuthedDevicesApproveRoute
   "/_authed/organizations/new": typeof AuthedOrganizationsNewRoute
   "/_authed/_shell/": typeof AuthedShellIndexRoute
   "/_authed/_shell/spaces/$spaceId": typeof AuthedShellSpacesSpaceIdRouteRouteWithChildren
@@ -664,7 +691,6 @@ export interface FileRoutesById {
   "/_authed/_shell/automations/$spaceId/$slug": typeof AuthedShellAutomationsSpaceIdSlugRoute
   "/_authed/_shell/settings/_admin/billing": typeof AuthedShellSettingsAdminBillingRoute
   "/_authed/_shell/settings/_admin/general": typeof AuthedShellSettingsAdminGeneralRoute
-  "/_authed/_shell/settings/_admin/machines": typeof AuthedShellSettingsAdminMachinesRoute
   "/_authed/_shell/settings/_admin/members": typeof AuthedShellSettingsAdminMembersRoute
   "/_authed/_shell/settings/_admin/permissions": typeof AuthedShellSettingsAdminPermissionsRoute
   "/_authed/_shell/settings/_admin/usage": typeof AuthedShellSettingsAdminUsageRoute
@@ -687,12 +713,14 @@ export interface FileRoutesById {
   "/_authed/_shell/marketplace/$appId/": typeof AuthedShellMarketplaceAppIdIndexRoute
   "/_authed/_shell/sessions/$sessionId/": typeof AuthedShellSessionsSessionIdIndexRoute
   "/_authed/_shell/settings/channels/": typeof AuthedShellSettingsChannelsIndexRoute
+  "/_authed/_shell/settings/machines/": typeof AuthedShellSettingsMachinesIndexRoute
   "/_authed/_shell/settings/providers/": typeof AuthedShellSettingsProvidersIndexRoute
   "/_authed/_shell/spaces/$spaceId/": typeof AuthedShellSpacesSpaceIdIndexRoute
   "/_authed/_shell/tasks/$taskId/": typeof AuthedShellTasksTaskIdIndexRoute
   "/_authed/_shell/spaces/$spaceId/agents/new": typeof AuthedShellSpacesSpaceIdAgentsNewRoute
   "/_authed/_shell/spaces/$spaceId/automations/$slug": typeof AuthedShellSpacesSpaceIdAutomationsSlugRoute
   "/_authed/_shell/spaces/$spaceId/drive/artifacts": typeof AuthedShellSpacesSpaceIdDriveArtifactsRoute
+  "/_authed/_shell/settings/machines/$deviceId/": typeof AuthedShellSettingsMachinesDeviceIdIndexRoute
   "/_authed/_shell/settings/providers/$id/": typeof AuthedShellSettingsProvidersIdIndexRoute
   "/_authed/_shell/spaces/$spaceId/agents/": typeof AuthedShellSpacesSpaceIdAgentsIndexRoute
   "/_authed/_shell/spaces/$spaceId/automations/": typeof AuthedShellSpacesSpaceIdAutomationsIndexRoute
@@ -708,6 +736,7 @@ export interface FileRouteTypes {
   fullPaths:
     | "/"
     | "/consent"
+    | "/device"
     | "/forgot-password"
     | "/login"
     | "/reset-password"
@@ -716,6 +745,7 @@ export interface FileRouteTypes {
     | "/invites/accept"
     | "/join/$token"
     | "/$"
+    | "/devices/approve"
     | "/organizations/new"
     | "/spaces/$spaceId"
     | "/add-template/$slug"
@@ -736,7 +766,6 @@ export interface FileRouteTypes {
     | "/automations/$spaceId/$slug"
     | "/settings/billing"
     | "/settings/general"
-    | "/settings/machines"
     | "/settings/members"
     | "/settings/permissions"
     | "/settings/usage"
@@ -759,12 +788,14 @@ export interface FileRouteTypes {
     | "/marketplace/$appId/"
     | "/sessions/$sessionId/"
     | "/settings/channels/"
+    | "/settings/machines/"
     | "/settings/providers/"
     | "/spaces/$spaceId/"
     | "/tasks/$taskId/"
     | "/spaces/$spaceId/agents/new"
     | "/spaces/$spaceId/automations/$slug"
     | "/spaces/$spaceId/drive/artifacts"
+    | "/settings/machines/$deviceId/"
     | "/settings/providers/$id/"
     | "/spaces/$spaceId/agents/"
     | "/spaces/$spaceId/automations/"
@@ -778,6 +809,7 @@ export interface FileRouteTypes {
   to:
     | "/"
     | "/consent"
+    | "/device"
     | "/forgot-password"
     | "/login"
     | "/reset-password"
@@ -786,6 +818,7 @@ export interface FileRouteTypes {
     | "/invites/accept"
     | "/join/$token"
     | "/$"
+    | "/devices/approve"
     | "/organizations/new"
     | "/add-template/$slug"
     | "/automations/new"
@@ -804,7 +837,6 @@ export interface FileRouteTypes {
     | "/automations/$spaceId/$slug"
     | "/settings/billing"
     | "/settings/general"
-    | "/settings/machines"
     | "/settings/members"
     | "/settings/permissions"
     | "/settings/usage"
@@ -827,12 +859,14 @@ export interface FileRouteTypes {
     | "/marketplace/$appId"
     | "/sessions/$sessionId"
     | "/settings/channels"
+    | "/settings/machines"
     | "/settings/providers"
     | "/spaces/$spaceId"
     | "/tasks/$taskId"
     | "/spaces/$spaceId/agents/new"
     | "/spaces/$spaceId/automations/$slug"
     | "/spaces/$spaceId/drive/artifacts"
+    | "/settings/machines/$deviceId"
     | "/settings/providers/$id"
     | "/spaces/$spaceId/agents"
     | "/spaces/$spaceId/automations"
@@ -846,6 +880,7 @@ export interface FileRouteTypes {
     | "__root__"
     | "/_authed"
     | "/consent"
+    | "/device"
     | "/forgot-password"
     | "/login"
     | "/reset-password"
@@ -855,6 +890,7 @@ export interface FileRouteTypes {
     | "/invites/accept"
     | "/join/$token"
     | "/_authed/_shell/$"
+    | "/_authed/devices/approve"
     | "/_authed/organizations/new"
     | "/_authed/_shell/"
     | "/_authed/_shell/spaces/$spaceId"
@@ -876,7 +912,6 @@ export interface FileRouteTypes {
     | "/_authed/_shell/automations/$spaceId/$slug"
     | "/_authed/_shell/settings/_admin/billing"
     | "/_authed/_shell/settings/_admin/general"
-    | "/_authed/_shell/settings/_admin/machines"
     | "/_authed/_shell/settings/_admin/members"
     | "/_authed/_shell/settings/_admin/permissions"
     | "/_authed/_shell/settings/_admin/usage"
@@ -899,12 +934,14 @@ export interface FileRouteTypes {
     | "/_authed/_shell/marketplace/$appId/"
     | "/_authed/_shell/sessions/$sessionId/"
     | "/_authed/_shell/settings/channels/"
+    | "/_authed/_shell/settings/machines/"
     | "/_authed/_shell/settings/providers/"
     | "/_authed/_shell/spaces/$spaceId/"
     | "/_authed/_shell/tasks/$taskId/"
     | "/_authed/_shell/spaces/$spaceId/agents/new"
     | "/_authed/_shell/spaces/$spaceId/automations/$slug"
     | "/_authed/_shell/spaces/$spaceId/drive/artifacts"
+    | "/_authed/_shell/settings/machines/$deviceId/"
     | "/_authed/_shell/settings/providers/$id/"
     | "/_authed/_shell/spaces/$spaceId/agents/"
     | "/_authed/_shell/spaces/$spaceId/automations/"
@@ -919,6 +956,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
   ConsentRoute: typeof ConsentRoute
+  DeviceRoute: typeof DeviceRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -942,6 +980,13 @@ declare module "@tanstack/react-router" {
       path: "/consent"
       fullPath: "/consent"
       preLoaderRoute: typeof ConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    "/device": {
+      id: "/device"
+      path: "/device"
+      fullPath: "/device"
+      preLoaderRoute: typeof DeviceRouteImport
       parentRoute: typeof rootRouteImport
     }
     "/forgot-password": {
@@ -1013,6 +1058,13 @@ declare module "@tanstack/react-router" {
       fullPath: "/$"
       preLoaderRoute: typeof AuthedShellSplatRouteImport
       parentRoute: typeof AuthedShellRoute
+    }
+    "/_authed/devices/approve": {
+      id: "/_authed/devices/approve"
+      path: "/devices/approve"
+      fullPath: "/devices/approve"
+      preLoaderRoute: typeof AuthedDevicesApproveRouteImport
+      parentRoute: typeof AuthedRoute
     }
     "/_authed/organizations/new": {
       id: "/_authed/organizations/new"
@@ -1175,13 +1227,6 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthedShellSettingsAdminGeneralRouteImport
       parentRoute: typeof AuthedShellSettingsAdminRoute
     }
-    "/_authed/_shell/settings/_admin/machines": {
-      id: "/_authed/_shell/settings/_admin/machines"
-      path: "/machines"
-      fullPath: "/settings/machines"
-      preLoaderRoute: typeof AuthedShellSettingsAdminMachinesRouteImport
-      parentRoute: typeof AuthedShellSettingsAdminRoute
-    }
     "/_authed/_shell/settings/_admin/members": {
       id: "/_authed/_shell/settings/_admin/members"
       path: "/members"
@@ -1215,6 +1260,13 @@ declare module "@tanstack/react-router" {
       path: "/settings/channels/$provider"
       fullPath: "/settings/channels/$provider"
       preLoaderRoute: typeof AuthedShellSettingsChannelsProviderRouteImport
+      parentRoute: typeof AuthedShellRoute
+    }
+    "/_authed/_shell/settings/machines/": {
+      id: "/_authed/_shell/settings/machines/"
+      path: "/settings/machines"
+      fullPath: "/settings/machines/"
+      preLoaderRoute: typeof AuthedShellSettingsMachinesIndexRouteImport
       parentRoute: typeof AuthedShellRoute
     }
     "/_authed/_shell/settings/providers/": {
@@ -1334,6 +1386,13 @@ declare module "@tanstack/react-router" {
       path: "/tasks/$taskId"
       fullPath: "/tasks/$taskId/"
       preLoaderRoute: typeof AuthedShellTasksTaskIdIndexRouteImport
+      parentRoute: typeof AuthedShellRoute
+    }
+    "/_authed/_shell/settings/machines/$deviceId/": {
+      id: "/_authed/_shell/settings/machines/$deviceId/"
+      path: "/settings/machines/$deviceId"
+      fullPath: "/settings/machines/$deviceId/"
+      preLoaderRoute: typeof AuthedShellSettingsMachinesDeviceIdIndexRouteImport
       parentRoute: typeof AuthedShellRoute
     }
     "/_authed/_shell/settings/providers/$id/": {
@@ -1506,7 +1565,6 @@ const AuthedShellSpacesSpaceIdRouteRouteWithChildren =
 interface AuthedShellSettingsAdminRouteChildren {
   AuthedShellSettingsAdminBillingRoute: typeof AuthedShellSettingsAdminBillingRoute
   AuthedShellSettingsAdminGeneralRoute: typeof AuthedShellSettingsAdminGeneralRoute
-  AuthedShellSettingsAdminMachinesRoute: typeof AuthedShellSettingsAdminMachinesRoute
   AuthedShellSettingsAdminMembersRoute: typeof AuthedShellSettingsAdminMembersRoute
   AuthedShellSettingsAdminPermissionsRoute: typeof AuthedShellSettingsAdminPermissionsRoute
   AuthedShellSettingsAdminUsageRoute: typeof AuthedShellSettingsAdminUsageRoute
@@ -1516,8 +1574,6 @@ const AuthedShellSettingsAdminRouteChildren: AuthedShellSettingsAdminRouteChildr
   {
     AuthedShellSettingsAdminBillingRoute: AuthedShellSettingsAdminBillingRoute,
     AuthedShellSettingsAdminGeneralRoute: AuthedShellSettingsAdminGeneralRoute,
-    AuthedShellSettingsAdminMachinesRoute:
-      AuthedShellSettingsAdminMachinesRoute,
     AuthedShellSettingsAdminMembersRoute: AuthedShellSettingsAdminMembersRoute,
     AuthedShellSettingsAdminPermissionsRoute:
       AuthedShellSettingsAdminPermissionsRoute,
@@ -1555,8 +1611,10 @@ interface AuthedShellRouteChildren {
   AuthedShellMarketplaceAppIdIndexRoute: typeof AuthedShellMarketplaceAppIdIndexRoute
   AuthedShellSessionsSessionIdIndexRoute: typeof AuthedShellSessionsSessionIdIndexRoute
   AuthedShellSettingsChannelsIndexRoute: typeof AuthedShellSettingsChannelsIndexRoute
+  AuthedShellSettingsMachinesIndexRoute: typeof AuthedShellSettingsMachinesIndexRoute
   AuthedShellSettingsProvidersIndexRoute: typeof AuthedShellSettingsProvidersIndexRoute
   AuthedShellTasksTaskIdIndexRoute: typeof AuthedShellTasksTaskIdIndexRoute
+  AuthedShellSettingsMachinesDeviceIdIndexRoute: typeof AuthedShellSettingsMachinesDeviceIdIndexRoute
   AuthedShellSettingsProvidersIdIndexRoute: typeof AuthedShellSettingsProvidersIdIndexRoute
 }
 
@@ -1590,9 +1648,12 @@ const AuthedShellRouteChildren: AuthedShellRouteChildren = {
   AuthedShellSessionsSessionIdIndexRoute:
     AuthedShellSessionsSessionIdIndexRoute,
   AuthedShellSettingsChannelsIndexRoute: AuthedShellSettingsChannelsIndexRoute,
+  AuthedShellSettingsMachinesIndexRoute: AuthedShellSettingsMachinesIndexRoute,
   AuthedShellSettingsProvidersIndexRoute:
     AuthedShellSettingsProvidersIndexRoute,
   AuthedShellTasksTaskIdIndexRoute: AuthedShellTasksTaskIdIndexRoute,
+  AuthedShellSettingsMachinesDeviceIdIndexRoute:
+    AuthedShellSettingsMachinesDeviceIdIndexRoute,
   AuthedShellSettingsProvidersIdIndexRoute:
     AuthedShellSettingsProvidersIdIndexRoute,
 }
@@ -1603,11 +1664,13 @@ const AuthedShellRouteWithChildren = AuthedShellRoute._addFileChildren(
 
 interface AuthedRouteChildren {
   AuthedShellRoute: typeof AuthedShellRouteWithChildren
+  AuthedDevicesApproveRoute: typeof AuthedDevicesApproveRoute
   AuthedOrganizationsNewRoute: typeof AuthedOrganizationsNewRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedShellRoute: AuthedShellRouteWithChildren,
+  AuthedDevicesApproveRoute: AuthedDevicesApproveRoute,
   AuthedOrganizationsNewRoute: AuthedOrganizationsNewRoute,
 }
 
@@ -1617,6 +1680,7 @@ const AuthedRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
   ConsentRoute: ConsentRoute,
+  DeviceRoute: DeviceRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import type { MachineProviderInfo, MachineTemplateInfo, MachineTemplateNetworking } from "@ren/client"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { IconArchive, IconPencil, IconPlayerStopFilled, IconPlus } from "@tabler/icons-react"
@@ -23,12 +23,14 @@ import { Switch } from "@ren/ui/switch"
 import { Textarea } from "@ren/ui/textarea"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, Row, Rows, RowsSample } from "../../components/page.js"
+import { Page, Row, Rows, RowsSample, Section } from "../../components/page.js"
 import { RowMenu } from "../../components/row-menu.js"
 import { Choice } from "../../components/settings-shared.js"
 import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
+import { canAdministerOptions } from "../../lib/auth.js"
 import { errorMessage } from "../../lib/errors.js"
+import { plural } from "../../lib/format.js"
 import { Search } from "@ren/schema/search"
 import { RouterContext } from "../../lib/router-context.js"
 import { Machines } from "../../lib/machines.js"
@@ -240,7 +242,9 @@ function TemplateDialog(props: {
                   setDraft({ ...draft, sessionsPerMachine: Number(event.currentTarget.value) || 1 })
                 }
               />
-              <FieldDescription>More chats start another copy.</FieldDescription>
+              <FieldDescription>
+                Only for Ren cloud devices. When one is full, the next chat gets another copy. Devices have no limit.
+              </FieldDescription>
             </Field>
             {error ? <FieldError className="whitespace-pre-wrap">{error}</FieldError> : null}
           </FieldGroup>
@@ -361,8 +365,9 @@ function ShutdownSpacesDialog(props: {
   )
 }
 
-export function MachinesSettingsPage() {
-  const { api, client } = RouterContext.useRouterContext()
+export function MachinesSettingsPage(props: { children: ReactNode }) {
+  const { api, auth, client } = RouterContext.useRouterContext()
+  const admin = useQuery(canAdministerOptions(auth)).data === true
   const providers = useQuery(api.machineProvider.list.queryOptions())
   const templates = useQuery({
     ...Machines.options(client),
@@ -384,86 +389,94 @@ export function MachinesSettingsPage() {
   const shown = (templates.data ?? []).filter((template) =>
     Search.matches(query, template.name, titleOf(template.provider)),
   )
-  const createButton = (
+  const createButton = admin ? (
     <Button onClick={() => setEditing({ template: undefined })} disabled={providerList.length === 0}>
       <IconPlus />
       Create machine
     </Button>
-  )
+  ) : null
   return (
-    <Page
-      title="Machines"
-      actions={
-        <>
-          <ToolbarSearch label="Search machines" value={query} onChange={setQuery} />
-          {createButton}
-        </>
-      }
-      loading={templates.isPending}
-    >
-      {templates.isPending ? <RowsSample count={3} /> : null}
-      {!templates.isPending && shown.length === 0 ? (
-        <EmptyState action={createButton}>{Search.empty(query, "No machines yet.")}</EmptyState>
-      ) : null}
-      {shown.length > 0 ? (
-        <Rows>
-          {shown.map((template) => (
-            <Row
-              key={template.id}
-              title={template.name}
-              badge={
-                <StatusBadge tone={statusOf[template.buildStatus].tone}>
-                  {statusOf[template.buildStatus].label}
-                </StatusBadge>
-              }
-              description={[
-                titleOf(template.provider),
-                template.networking.type === "limited" ? "Only listed hosts" : "Any host",
-              ].join(" · ")}
-            >
-              <BuildError template={template} />
-              <RowMenu
-                label={`Actions for ${template.name}`}
-                items={[
-                  { label: "Edit", icon: IconPencil, onSelect: () => setEditing({ template }) },
-                  {
-                    label: "Shut down spaces",
-                    icon: IconPlayerStopFilled,
-                    onSelect: () =>
-                      affected.mutateAsync(
-                        { id: template.id },
-                        {
-                          onSuccess: (found) => setShuttingDown({ template, spaces: found.spaces }),
-                          onError: (failure) =>
-                            toast.error("Couldn’t list the spaces of the machine", {
-                              description: errorMessage(failure),
-                            }),
-                        },
-                      ),
-                  },
-                  {
-                    label: "Archive",
-                    icon: IconArchive,
-                    onSelect: () =>
-                      archive.mutateAsync(
-                        { id: template.id },
-                        {
-                          onError: (failure) =>
-                            toast.error("Couldn’t archive the machine", { description: errorMessage(failure) }),
-                        },
-                      ),
-                    confirm: {
-                      title: `Archive ${template.name}`,
-                      description: "Its running copies and their files are deleted.",
-                      action: "Archive machine",
-                    },
-                  },
-                ]}
-              />
-            </Row>
-          ))}
-        </Rows>
-      ) : null}
+    <Page title="Machines" description="The devices where chats run their commands." loading={templates.isPending}>
+      {props.children}
+      <Section
+        title="Ren cloud devices"
+        description="Only admins can change these. When one is full, the next chat gets another copy."
+        action={
+          <div className="flex shrink-0 items-center gap-2">
+            <ToolbarSearch label="Search machines" value={query} onChange={setQuery} />
+            {createButton}
+          </div>
+        }
+      >
+        {templates.isPending ? <RowsSample count={3} /> : null}
+        {!templates.isPending && shown.length === 0 ? (
+          <EmptyState action={createButton}>{Search.empty(query, "No machines yet.")}</EmptyState>
+        ) : null}
+        {shown.length > 0 ? (
+          <Rows>
+            {shown.map((template) => (
+              <Row
+                key={template.id}
+                title={template.name}
+                badge={
+                  <StatusBadge tone={statusOf[template.buildStatus].tone}>
+                    {statusOf[template.buildStatus].label}
+                  </StatusBadge>
+                }
+                description={[
+                  titleOf(template.provider),
+                  template.networking.type === "limited" ? "Only listed hosts" : "Any host",
+                  `Up to ${plural(template.sessionsPerMachine, "chat")} per machine`,
+                ].join(" · ")}
+              >
+                {admin ? <BuildError template={template} /> : null}
+                <RowMenu
+                  label={`Actions for ${template.name}`}
+                  items={
+                    !admin
+                      ? []
+                      : [
+                          { label: "Edit", icon: IconPencil, onSelect: () => setEditing({ template }) },
+                          {
+                            label: "Shut down spaces",
+                            icon: IconPlayerStopFilled,
+                            onSelect: () =>
+                              affected.mutateAsync(
+                                { id: template.id },
+                                {
+                                  onSuccess: (found) => setShuttingDown({ template, spaces: found.spaces }),
+                                  onError: (failure) =>
+                                    toast.error("Couldn’t list the spaces of the machine", {
+                                      description: errorMessage(failure),
+                                    }),
+                                },
+                              ),
+                          },
+                          {
+                            label: "Archive",
+                            icon: IconArchive,
+                            onSelect: () =>
+                              archive.mutateAsync(
+                                { id: template.id },
+                                {
+                                  onError: (failure) =>
+                                    toast.error("Couldn’t archive the machine", { description: errorMessage(failure) }),
+                                },
+                              ),
+                            confirm: {
+                              title: `Archive ${template.name}`,
+                              description: "Its running copies and their files are deleted.",
+                              action: "Archive machine",
+                            },
+                          },
+                        ]
+                  }
+                />
+              </Row>
+            ))}
+          </Rows>
+        ) : null}
+      </Section>
       {shuttingDown ? (
         <ShutdownSpacesDialog
           key={shuttingDown.template.id}
