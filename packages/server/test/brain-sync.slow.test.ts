@@ -8,6 +8,7 @@ import { Session } from "@ren/core/session"
 import { SessionRunner } from "@ren/core/session/runner"
 import { Seed } from "@ren/core/testing"
 import { Brain } from "@ren/schema/brain"
+import { SessionMessage } from "@ren/schema/session/message"
 import { Signature } from "@ren/schema/signature"
 import { Database } from "@ren/db/database"
 import { eq } from "drizzle-orm"
@@ -229,7 +230,7 @@ describe("brain sync", () => {
   )
 
   it.live(
-    "kill the brain during a pass. Start it again. Postgres becomes equal to the brain, and a late batch of the old upload gets StaleUploadError",
+    "kill the brain during a pass. Start it again. Postgres becomes equal to the brain, and the late commit of the old upload gets StaleUploadError",
     () =>
       Effect.gen(function* () {
         const subject = yield* setup()
@@ -243,7 +244,7 @@ describe("brain sync", () => {
         yield* Effect.addFinalizer(() => Effect.sync(held.resolve))
         const late = yield* Deferred.make<{ readonly status: number; readonly body: unknown }>()
         subject.proxy.once({
-          match: (request) => request.path.startsWith(uploads(subject.id)) && request.path.endsWith("/messages"),
+          match: (request) => request.path.startsWith(uploads(subject.id)) && request.path.endsWith("/commit"),
           before: () => Effect.runPromise(Deferred.succeed(entered, undefined)).then(() => held.promise),
           after: async (response) =>
             Effect.runPromise(Deferred.succeed(late, { status: response.status, body: await response.json() })),
@@ -256,6 +257,101 @@ describe("brain sync", () => {
         expect(yield* Deferred.await(late)).toMatchObject({ status: 409, body: { _tag: "StaleUploadError" } })
         expect(yield* SyncTest.remote(subject.id)).toEqual(synced)
       }),
+  )
+
+  it.live("a message that a person sends during a turn is still queued after the brain lost its disk", () =>
+    Effect.gen(function* () {
+      const subject = yield* setup()
+      const first = stub.script({ hold: true })
+      yield* subject.held(first)
+      yield* subject.create(`go ${first.marker}`)
+      yield* Effect.promise(() => first.called())
+      yield* subject.converged()
+      const second = stub.script()
+      const messageId = SessionMessage.ID.create()
+      const chat = (path: string, init: RequestInit = {}) =>
+        fetch(`${wrangler().url}/chat/session/${subject.id}${path}`, {
+          ...init,
+          headers: { authorization: subject.client, "content-type": "application/json" },
+        })
+      const prompt = (id: string, text: string) =>
+        Effect.promise(() => chat("/prompt", { method: "POST", body: JSON.stringify({ id, text, delivery: "queue" }) }))
+      const saving = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      yield* Effect.addFinalizer(() => Effect.sync(release.resolve))
+      subject.proxy.once({
+        match: (request) => request.path.startsWith(uploads(subject.id)) && request.path.endsWith("/commit"),
+        before: () => {
+          saving.resolve()
+          return release.promise
+        },
+      })
+      const sent = yield* prompt(messageId, `then ${second.marker}`).pipe(Effect.timeout("5 seconds"))
+      expect(sent.status).toBe(200)
+      yield* Effect.promise(() => saving.promise).pipe(Effect.timeout("5 seconds"))
+      expect(yield* SyncTest.inbox(subject.id)).toHaveLength(0)
+      release.resolve()
+      yield* subject.converged()
+      expect((yield* SyncTest.inbox(subject.id)).map((row) => row.id)).toEqual([messageId])
+      yield* Effect.promise(() => wrangler().loseStorage())
+      yield* subject.brain.flush(subject.id)
+      expect(yield* Effect.promise(async () => (await chat("/inbox")).json())).toMatchObject([{ id: messageId }])
+      const next = stub.script()
+      yield* prompt(SessionMessage.ID.create(), next.marker)
+      yield* Effect.promise(() => Promise.all([second.called(), next.called()]))
+      const after = yield* subject.converged(
+        (rows) => rows.sessions.every((session) => session.time_suspended === null) && types(rows).at(-1) === "idle",
+      )
+      expect(after.messages.map((message) => message.id)).toContain(messageId)
+    }),
+  )
+
+  it.live(
+    "a migration on a Durable Object that rebuilds a table and loses rows by the cascade loses none in Postgres",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* setup()
+        const script = stub.script()
+        yield* subject.create(`go ${script.marker}`)
+        yield* Effect.promise(() => script.called())
+        yield* subject.idle
+        const before = yield* subject.converged((rows) => types(rows).includes("idle"))
+        const request = (path: string) =>
+          Effect.promise(() => fetch(`${wrangler().url}${path}`, { headers: { authorization: subject.client } }))
+        const migrate = Effect.fnUntraced(function* (table: string) {
+          const left = yield* request(`/test/migrate?table=${table}`)
+          const parts: unknown = yield* Effect.promise(() => left.json())
+          expect((yield* SyncTest.remote(subject.id)).messages).toEqual(before.messages)
+          expect((yield* subject.local).messages).toEqual(before.messages)
+          expect((yield* request(`/chat/session/${subject.id}/message`)).status).toBe(200)
+          expect((yield* subject.converged()).messages).toEqual(before.messages)
+          return parts
+        })
+        expect(yield* migrate("session_message")).toEqual({ before: 1, after: 0 })
+        expect(yield* migrate("session_v2")).toEqual({ before: 1, after: 0 })
+        expect(yield* migrate("session_part")).toEqual({ before: 1, after: 1 })
+        expect(yield* migrate("session_inbox")).toEqual({ before: 1, after: 1 })
+      }),
+  )
+
+  it.live("a revert on a Durable Object removes its messages from Postgres, and nothing else", () =>
+    Effect.gen(function* () {
+      const subject = yield* setup()
+      const script = stub.script()
+      yield* subject.create(`go ${script.marker}`)
+      yield* Effect.promise(() => script.called())
+      yield* subject.idle
+      const before = yield* subject.converged((rows) => types(rows).includes("idle"))
+      const again = stub.script()
+      yield* subject.driver.prompt(subject.id, again.marker)
+      yield* subject.idle
+      const both = yield* subject.converged((rows) => types(rows).filter((type) => type === "idle").length === 2)
+      const second = both.messages.filter((message) => message.type === "user")[1]
+      if (!second) return yield* Effect.die(new Error("The second user message is missing"))
+      yield* subject.driver.revert(subject.id, second.id)
+      const after = yield* subject.converged((rows) => rows.messages.length === before.messages.length)
+      expect(after.messages.map((message) => message.id)).toEqual(before.messages.map((message) => message.id))
+    }),
   )
 
   it.live(

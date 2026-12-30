@@ -4,6 +4,7 @@ import { Harness } from "../../src/harness/harness.js"
 import { BrainObject } from "../../src/durable-object/brain-object.js"
 import worker from "../../src/durable-object/worker.js"
 import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
+import { LossyMigration } from "./lossy-migration.js"
 import { OpenCodeSnapshot } from "./opencode-snapshot.js"
 
 const tables = ["event_sequence", "session_message", "session_v2"]
@@ -110,6 +111,25 @@ const rows = (sql: SqlStorage) => {
   }
 }
 
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`
+
+const seed = async (storage: DurableObjectStorage, snapshot: typeof OpenCodeSnapshot.Snapshot.Type) => {
+  storage.transactionSync(() => {
+    storage.sql.exec("pragma defer_foreign_keys = on")
+    for (const table of snapshot.tables) storage.sql.exec(table.sql)
+    for (const table of snapshot.tables)
+      for (const row of table.rows) {
+        const columns = Object.keys(row)
+        storage.sql.exec(
+          `insert into ${quoted(table.name)} (${columns.map(quoted).join(", ")}) values (${columns.map(() => "?").join(", ")})`,
+          ...Object.values(row),
+        )
+      }
+    for (const sql of snapshot.indexes) storage.sql.exec(sql)
+  })
+  await storage.put("ren:harness-version", snapshot.version)
+}
+
 class SyncStorageObject extends BrainObject {
   readonly alarmReads: Array<ReturnType<typeof read> & { readonly isOpen: boolean }> = []
   watched = ""
@@ -119,21 +139,7 @@ class SyncStorageObject extends BrainObject {
     this.watched = url.searchParams.get("session") ?? this.watched
     const sessionId = this.watched
     if (url.pathname === "/test/seed-database") {
-      const snapshot = Schema.decodeUnknownSync(OpenCodeSnapshot.Snapshot)(await request.json())
-      this.ctx.storage.transactionSync(() => {
-        this.ctx.storage.sql.exec("pragma defer_foreign_keys = on")
-        for (const table of snapshot.tables) this.ctx.storage.sql.exec(table.sql)
-        for (const table of snapshot.tables)
-          for (const row of table.rows) {
-            const columns = Object.keys(row)
-            this.ctx.storage.sql.exec(
-              `insert into "${table.name.replaceAll('"', '""')}" (${columns.map((column) => `"${column.replaceAll('"', '""')}"`).join(", ")}) values (${columns.map(() => "?").join(", ")})`,
-              ...Object.values(row),
-            )
-          }
-        for (const sql of snapshot.indexes) this.ctx.storage.sql.exec(sql)
-      })
-      await this.ctx.storage.put("ren:harness-version", snapshot.version)
+      await seed(this.ctx.storage, Schema.decodeUnknownSync(OpenCodeSnapshot.Snapshot)(await request.json()))
       return new Response(null, { status: 204 })
     }
     if (url.pathname === "/test/older-harness") {
@@ -170,6 +176,10 @@ class SyncStorageObject extends BrainObject {
       )
       return Response.json({ isKept })
     }
+    if (url.pathname === "/test/migrate")
+      return Response.json(
+        await this.runtime.runPromise(LossyMigration.run(this.ctx.storage, String(url.searchParams.get("table")))),
+      )
     if (url.pathname === "/test/watch") return new Response(null, { status: 204 })
     if (url.pathname === "/test/read") return Response.json(read(this.ctx.storage.sql, sessionId))
     if (url.pathname === "/test/sizes") return Response.json(sizes(this.ctx.storage.sql, sessionId))

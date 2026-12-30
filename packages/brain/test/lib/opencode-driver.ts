@@ -31,8 +31,11 @@ export const make = (client: OpenCodeClient, directory: string) => {
           Effect.orDie,
           Effect.map((session) => Session.ID.make(session.id)),
         ),
-    prompt: (id: Session.ID, text: string) =>
-      client.session.prompt({ sessionID: SessionID.make(id), text }).pipe(Effect.orDie, Effect.asVoid),
+    prompt: (
+      id: Session.ID,
+      text: string,
+      options: { readonly delivery?: "steer" | "queue"; readonly resume?: boolean } = {},
+    ) => client.session.prompt({ sessionID: SessionID.make(id), text, ...options }).pipe(Effect.orDie, Effect.asVoid),
     wait,
     shell: (id: Session.ID, command: string) =>
       client.session.shell({ sessionID: SessionID.make(id), command }).pipe(Effect.orDie),

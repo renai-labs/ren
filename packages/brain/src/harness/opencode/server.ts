@@ -17,6 +17,7 @@ import { Session } from "@opencode/core/session"
 import { Shell } from "@opencode/core/shell"
 import { SessionEvent } from "@opencode/core/session/event"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
+import { SessionInbox } from "@opencode/core/session/inbox"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { Environment } from "@opencode/core/environment/index"
 import { Skill } from "@opencode/core/skill"
@@ -73,6 +74,7 @@ export interface Options {
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
   readonly isRemoteHand?: boolean
+  readonly beforeResume?: Effect.Effect<void>
   readonly turns?: CutOffTurns.Options
 }
 
@@ -141,6 +143,8 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     (opened) => opened.disposeEffect,
   )
   const services = yield* runtime.contextEffect
+  if (options.beforeResume) yield* options.beforeResume
+  const inbox = yield* SessionInbox.make().pipe(Effect.provide(services))
   const plugins = Context.get(services, SdkPlugins.Service)
   const videos = yield* VideoJobs.make(services)
   const chats = Option.isSome(options.saved)
@@ -347,9 +351,10 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       ),
     credentials,
     sessions,
+    inbox,
     transfer: Context.get(services, SessionTransfer.Service),
     workspaces: Context.get(services, Workspace.Service),
-    resumeVideo: (sessionId, job) =>
+    resumeVideo: (sessionId, job, options) =>
       located(sessionId, Effect.all({ location: Location.Service, environment: Environment.Service })).pipe(
         Effect.flatMap((found) =>
           videos.resume(
@@ -360,6 +365,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
             },
             found.environment.files,
             job,
+            options,
           ),
         ),
       ),
@@ -431,9 +437,14 @@ export interface Instance {
   ) => Effect.Effect<ReadonlyArray<FileSystem.Entry>, Harness.NotFound>
   readonly credentials: Credential.Interface
   readonly sessions: Session.Interface
+  readonly inbox: SessionInbox.Interface
   readonly transfer: SessionTransfer.Interface
   readonly workspaces: Workspace.Interface
-  readonly resumeVideo: (sessionId: string, job: VideoJobs.Kept) => Effect.Effect<void, Harness.NotFound>
+  readonly resumeVideo: (
+    sessionId: string,
+    job: VideoJobs.Kept,
+    options: { readonly isRestoredAgain: boolean },
+  ) => Effect.Effect<void, Harness.NotFound>
   readonly hasHandConnections: boolean
   readonly isRemoteHand: boolean
   readonly directoryOf: (sessionId: string) => string

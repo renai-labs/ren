@@ -4,7 +4,7 @@ import { expect } from "bun:test"
 import { Database } from "bun:sqlite"
 import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
-import { SqliteReader } from "@ren/opencode-transcript/sqlite-reader"
+import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Shared, type StubModel, SyncClient } from "@ren/brain/testing"
 import { BrainTest } from "@ren/brain/testing/brain"
 import { Seed } from "@ren/core/testing"
@@ -75,6 +75,33 @@ const local = (db: Database, root: RenSession.ID) => {
   }
 }
 
+// oxlint-disable-next-line ren/no-comments -- Adds copies of a message, with its parts, at the end of its chat.
+export const copyMessage = (db: Database, from: string, ids: ReadonlyArray<string>) => {
+  const insert = (table: string, key: string, changed: Readonly<Record<string, string>>) => {
+    const columns = db
+      .query<{ name: string }, []>(`pragma table_info(${table})`)
+      .all()
+      .map((column) => column.name)
+    return db.query(
+      `insert into ${table} (${columns.join(", ")}) select ${columns.map((column) => changed[column] ?? column).join(", ")} from ${table} where ${key} = ?2`,
+    )
+  }
+  const message = insert("session_message", "id", {
+    id: "?1",
+    seq: "(select max(seq) + 1 from session_message)",
+  })
+  const parts = insert("session_part", "message_id", { message_id: "?1" })
+  db.transaction(() => {
+    for (const id of ids) {
+      message.run(id, from)
+      parts.run(id, from)
+    }
+    db.run(
+      "update event_sequence set seq = max(seq, (select max(seq) from session_message where session_id = aggregate_id)) where aggregate_id in (select session_id from session_message)",
+    )
+  })()
+}
+
 export const paths = (requests: ReadonlyArray<Proxy.Request>) => requests.map((request) => request.path)
 
 export const checkpoints = "/host/sync/checkpoints"
@@ -88,6 +115,14 @@ export const isBatch = (id: string) => (request: Proxy.Request) =>
 
 export const isCommit = (id: string) => (request: Proxy.Request) =>
   request.path.startsWith(`${uploads(id)}/`) && request.path.endsWith("/commit")
+
+const Uploaded = Schema.fromJsonString(Schema.Struct({ messages: Schema.Array(Sync.OpenCodeMessageRow) }))
+
+export const uploadedIds = (requests: ReadonlyArray<Proxy.Request>, id: string) =>
+  requests
+    .filter(isBatch(id))
+    .flatMap((request) => Schema.decodeUnknownSync(Uploaded)(new TextDecoder().decode(request.body)).messages)
+    .map((message) => message.id)
 
 export const nth = (count: number, match: (request: Proxy.Request) => boolean) => {
   const seen = { count: 0 }
@@ -111,40 +146,60 @@ export const logs = () => {
 
 export const renId = Schema.decodeUnknownSync(Sync.Checkpoint.fields.id)
 
+const chats = (kept: Set<RenSession.ID>): OpenCodeSync.Chats => ({
+  current: Effect.sync(() => new Set(kept)),
+  change: (change) =>
+    Effect.sync(() => {
+      for (const id of change.remove ?? []) kept.delete(id)
+      for (const id of change.add ?? []) kept.add(id)
+    }),
+})
+
 export const setup = Effect.fnUntraced(function* (
   input: { readonly id?: RenSession.ID; readonly isStarted?: boolean } = {},
 ) {
-  const file = join(yield* folder, "opencode.db")
-  const brain = yield* SyncTest.isolated(BrainTest.make({ database: file, ...(input.id && { id: input.id }) }))
-  if (input.isStarted ?? true) yield* brain.start({ interactive: false, title: "Sync" })
+  const open = Effect.fnUntraced(function* (id?: RenSession.ID, snapshot?: Database) {
+    const file = join(yield* folder, "opencode.db")
+    if (snapshot) snapshot.run("vacuum into ?", [file])
+    const brain = yield* SyncTest.isolated(BrainTest.make({ database: file, ...(id && { id }) }))
+    const db = new Database(file)
+    yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
+    return {
+      brain,
+      db,
+      store: yield* SqliteStore.make(file),
+      host: { restoring: new Set<RenSession.ID>(), notWhole: new Set<RenSession.ID>() },
+    }
+  })
+  const first = yield* open(input.id)
+  const root = first.brain.id
+  const driver = first.brain.driver
+  if (input.isStarted ?? true) yield* first.brain.start({ interactive: false, title: "Sync" })
   const owner = yield* Seed.owner()
-  yield* Seed.session(owner, { sessionId: brain.id })
+  yield* Seed.session(owner, { sessionId: root })
   const server = yield* HttpServer.HttpServer
   const proxy = yield* Proxy.make(HttpServer.formatAddress(server.address))
-  const token = { value: yield* tokenFor(brain.id, owner.organizationId, 600) }
-  const host = { restoring: new Set<RenSession.ID>() }
-  const db = new Database(file)
-  yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
-  const reader = yield* SqliteReader.make(file)
-  const driver = brain.driver
-  const root = brain.id
-  const sync = (input: { readonly reader?: OpenCodeSync.Reader; readonly version?: string } = {}) =>
-    SyncClient.make(
-      proxy.url,
-      Effect.sync(() => token.value),
-    ).pipe(
-      Effect.flatMap((remote) =>
-        OpenCodeSync.make({
-          remote,
-          reader: input.reader ?? reader,
-          version: input.version ?? "2.0.27",
-          restoring: Effect.sync(() => new Set(host.restoring)),
-          mark: (id, state) =>
-            Effect.sync(() => void (state.isRestoring ? host.restoring.add(id) : host.restoring.delete(id))),
-        }),
-      ),
-      Effect.provide(FetchHttpClient.layer),
-    )
+  const token = { value: yield* tokenFor(root, owner.organizationId, 600) }
+  const syncOf =
+    (opened: Effect.Success<ReturnType<typeof open>>) =>
+    (input: { readonly store?: OpenCodeSync.Store; readonly version?: string } = {}) =>
+      SyncClient.make(
+        proxy.url,
+        Effect.sync(() => token.value),
+      ).pipe(
+        Effect.flatMap((remote) =>
+          OpenCodeSync.make({
+            remote,
+            store: input.store ?? opened.store,
+            version: input.version ?? "2.0.27",
+            restoring: chats(opened.host.restoring),
+            notWhole: chats(opened.host.notWhole),
+          }),
+        ),
+        Effect.provide(FetchHttpClient.layer),
+      )
+  const replacement = Effect.map(open(root), (opened) => ({ ...opened, sync: syncOf(opened) }))
+  const copy = Effect.map(open(root, first.db), (opened) => ({ ...opened, sync: syncOf(opened) }))
   const create = (parentId?: RenSession.ID) => driver.create({ ...(parentId && { parentId }) })
   const turn = Effect.fnUntraced(function* (id: RenSession.ID, script: StubModel.Script = stub.script()) {
     yield* driver.prompt(id, `Go ${script.marker}`)
@@ -152,9 +207,22 @@ export const setup = Effect.fnUntraced(function* (
     yield* driver.wait(id)
   })
   const expectEqual = Effect.gen(function* () {
-    const expected = local(db, brain.id)
-    expect(yield* SyncTest.remote(brain.id)).toEqual(expected)
+    const expected = local(first.db, root)
+    expect(yield* SyncTest.remote(root)).toEqual(expected)
     return expected
   })
-  return { brain, owner, root, proxy, token, host, db, reader, driver, sync, create, turn, expectEqual }
+  return {
+    ...first,
+    owner,
+    root,
+    proxy,
+    token,
+    driver,
+    sync: syncOf(first),
+    replacement,
+    copy,
+    create,
+    turn,
+    expectEqual,
+  }
 })

@@ -40,6 +40,7 @@ export const layer = (storage: DurableObjectStorage) =>
         ren,
         egress: options.egress,
         sources: options.sources,
+        beforeResume: options.beforeResume,
         turns: options.turns,
         directoryOf: (sessionId) => `/workspace/${sessionId}`,
       },
