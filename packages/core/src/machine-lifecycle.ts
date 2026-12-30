@@ -340,9 +340,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const waitForCapacity = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
     yield* Effect.logWarning(`Waiting for capacity: ${error.message}`)
     yield* report(row, error)
-    yield* update(row, { phase: "capacity" }, { phase: row.phase, generation: row.generation })
+    yield* update(
+      row,
+      { phase: "capacity", retry_at: later(yield* now, error.retryAfter) },
+      { phase: row.phase, generation: row.generation },
+    )
     yield* Effect.sleep(error.retryAfter)
-    yield* update(row, { phase: row.phase }, { phase: "capacity", generation: row.generation })
+    yield* update(row, { phase: row.phase, retry_at: null }, { phase: "capacity", generation: row.generation })
   })
 
   const trafficOf = (row: R, provider: MachineProvider.Provider, format: "current" | "legacy") =>

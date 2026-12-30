@@ -746,11 +746,12 @@ export const layer = Layer.effect(
         if (next._tag === "Ready") return next.target
       }
       const current = first._tag === "Starting" ? yield* read(machineId) : row
-      if (current.phase === "capacity")
+      // oxlint-disable-next-line ren/no-comments -- An older server stores no retry time for capacity; the brain then waits as for a start.
+      if (current.phase === "capacity" && current.retry_at)
         return yield* new Unavailable({
           reason: "capacity",
           message: "No device is available right now.",
-          retryAt: null,
+          retryAt: DateTime.makeUnsafe(current.retry_at),
         })
       if (current.phase === "stopped")
         return yield* new Unavailable({ reason: "failed", message: "The device is stopped.", retryAt: null })
