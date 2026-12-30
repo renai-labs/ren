@@ -35,17 +35,21 @@ const data = sql`${Database.Schema.opencode_message.data}::jsonb`
 
 const filesResetSource = "ren.files-reset"
 
+// oxlint-disable-next-line ren/no-comments -- Postgres cannot turn a text with a zero byte or half an emoji into jsonb, and a save reads this. `case` reads only the messages that can be Ren's own.
+const isFilesReset = (column: AnyPgColumn) =>
+  sql<boolean>`case when ${column} like ${`%"source":"${filesResetSource}"%`} then coalesce(${column}::jsonb -> 'metadata' ->> 'source' = ${filesResetSource}, false) else false end`
+
 export const message = {
   text: sql<string | null>`(case ${Database.Schema.opencode_message.type}
     when 'user' then ${data} ->> 'text'
     when 'assistant' then jsonb_path_query_array(${data}, '$.content[*] ? (@.type == "text").text')::text
   end)`,
   isFromChannel: sql<boolean>`(${data} -> 'metadata' -> 'channel') is not null`,
-  isFilesReset: sql<boolean>`coalesce(${data} -> 'metadata' ->> 'source' = ${filesResetSource}, false)`,
+  isFilesReset: isFilesReset(Database.Schema.opencode_message.data),
   createdAt: sql<string | null>`(${data} -> 'time' ->> 'created')::bigint`,
 }
 
-export const inboxIsFilesReset = sql<boolean>`coalesce(${Database.Schema.opencode_inbox.payload}::jsonb -> 'metadata' ->> 'source' = ${filesResetSource}, false)`
+export const inboxIsFilesReset = isFilesReset(Database.Schema.opencode_inbox.payload)
 
 export const search = (text: string | undefined) =>
   Database.search(text, (pattern) => [

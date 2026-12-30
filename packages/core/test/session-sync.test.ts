@@ -503,6 +503,34 @@ describe("SessionSync", () => {
     }),
   )
 
+  it.live("a chat is saved when the result of a background command has a zero byte or half an emoji", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const { host, rootId } = yield* tree()
+      const result = JSON.stringify({ text: "zero \u0000 and half \ud83d", metadata: { source: "background" } })
+      const message = SyncFixture.message(rootId, "msg_1", 1, { type: "synthetic", data: result })
+      const queued = {
+        id: "msg_2",
+        session_id: rootId,
+        type: "synthetic",
+        payload: result,
+        delivery: "steer",
+        enqueued_seq: 2,
+        time_created: SyncFixture.now,
+      }
+      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      yield* sync.uploadMessages(host, rootId, upload, [message])
+      yield* sync.commit(host, rootId, upload, {
+        session: SyncFixture.session(rootId),
+        seq: 2,
+        ids: [message.id],
+        inbox: [queued],
+      })
+      expect((yield* sync.restore(host, rootId)).map((chat) => chat.inbox)).toEqual([[queued]])
+      expect(yield* pages(host, rootId)).toEqual([message])
+    }),
+  )
+
   it.live(
     "restore returns the tree with each parent before its children, also when a child was adopted in an older transaction",
     () =>
