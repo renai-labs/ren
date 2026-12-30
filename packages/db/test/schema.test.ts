@@ -484,3 +484,24 @@ test("no SQL in the code names an old table or column of brains, hands and chats
   expect(files).toContain("packages/core/src/hands.ts")
   expect(naming).toEqual([])
 })
+
+test("deleting an organization records each brain that its platform can still hold, and none of a machine that Ren made", async () => {
+  const recorded = await Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`insert into organization (id, name, slug, created_at) values ('org_gone', 'Gone', 'gone', now())`
+      yield* sql`insert into machine (id, kind, organization_id, generation, provider, binding, image) values
+        ('mch_object', 'brain', 'org_gone', 3, 'cloudflare', null, null),
+        ('mch_default', 'brain', 'org_gone', 1, null, null, null),
+        ('mch_running', 'brain', 'org_gone', 1, 'e2b', '{}', 'image-1'),
+        ('mch_stopped', 'brain', 'org_gone', 2, null, null, 'image-1'),
+        ('mch_hand', 'hand', 'org_gone', 1, 'docker', '{}', null)`
+      yield* sql`delete from organization where id = 'org_gone'`
+      return yield* sql`select brain_id, organization_id, provider, next_generation from brain_erase order by brain_id`
+    }).pipe(Effect.provide(Testing.layer)),
+  )
+  expect(recorded).toEqual([
+    { brain_id: "brn_default", organization_id: "org_gone", provider: null, next_generation: 2 },
+    { brain_id: "brn_object", organization_id: "org_gone", provider: "cloudflare", next_generation: 4 },
+  ])
+})
