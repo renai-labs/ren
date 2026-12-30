@@ -97,6 +97,45 @@ const checkKept = (state: MachineState.State, event: MachineState.Event, result:
   expect(result.state.phase).not.toBe("replacing")
 }
 
+// oxlint-disable-next-line ren/no-comments -- What a run can meet one after the other, with no person, no new work and no wait between.
+const answersOfRun = new Set<string>([
+  "Created",
+  "Answered",
+  "Resumed",
+  "NoAnswer",
+  "Failed",
+  "Paused",
+  "Gone",
+  "UpdateFailed",
+  "CannotStart",
+  "StopEnded",
+])
+
+const waits = (state: MachineState.State) => ends(state) || (!state.stopping && state.phase === "capacity")
+
+// oxlint-disable-next-line ren/no-comments -- The same bad answers again and again must end in a phase that waits, not in a circle of provider calls.
+const checkNoCircle = (states: ReadonlyMap<string, MachineState.State>, options: { movesWork: boolean }) => {
+  const at = 1
+  const nextOf = (state: MachineState.State) =>
+    (state.phase === "replacing"
+      ? [MachineState.enterReplacing(state, at, options)]
+      : events(at, 1)
+          .filter((event) => answersOfRun.has(event._tag))
+          .map((event) => MachineState.next(state, event))
+    ).flatMap((result) => (result.state === state ? [] : [JSON.stringify(normalize(result.state, at))]))
+  const done = new Set<string>()
+  const visit = (key: string, path: ReadonlyArray<string>): void => {
+    if (path.includes(key))
+      throw new Error(`A circle without a wait: ${[...path.slice(path.indexOf(key)), key].join(" > ")}`)
+    const state = states.get(key)
+    if (!state) throw new Error(`The walk did not reach ${key}`)
+    if (done.has(key) || waits(state)) return
+    for (const next of nextOf(state)) visit(next, [...path, key])
+    done.add(key)
+  }
+  for (const key of states.keys()) visit(key, [])
+}
+
 test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first, movesWork }))))(
   "$first.kind movesWork=$movesWork: replay, generation fences and bounded recovery",
   (options) => {
@@ -149,6 +188,7 @@ test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first,
         expect(MachineState.next(state, { _tag: "RetryAsked", at: 1, generation: 1 }).state.phase).not.toBe("failed")
       }
     }
+    checkNoCircle(states, options)
   },
 )
 

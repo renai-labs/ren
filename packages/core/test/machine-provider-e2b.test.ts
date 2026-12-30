@@ -245,8 +245,10 @@ describe("E2BSandbox with an egress", () => {
       bootError.text = "starter\n"
       expect(Option.getOrThrow(yield* provider.bootError(binding))).toEqual({
         reason: expect.stringContaining("starter"),
-        isRelease: true,
+        isRelease: false,
       })
+      bootError.text = "downloads\n"
+      expect(Option.getOrThrow(yield* provider.bootError(binding))).toMatchObject({ isRelease: true })
       bootError.text = "variables\n"
       expect(Option.getOrThrow(yield* provider.bootError(binding))).toMatchObject({ isRelease: false })
       bootError.text = "https://store.test/archive?signature=private"

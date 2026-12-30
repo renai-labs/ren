@@ -550,14 +550,23 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       row,
       (state, at) => MachineState.next(state, { _tag: "Gone", generation: row.generation, attempt: state.attempt, at }),
       "its machine is gone",
-    ).pipe(Effect.asVoid)
+    )
 
   const statusOf = Effect.fnUntraced(function* (row: R) {
     return row.binding ? yield* (yield* providerOf(row)).life.status(row.binding) : ("gone" as const)
   })
 
-  const paused = (row: R) =>
+  const pausedIn = (row: R) =>
     transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at }))
+
+  // oxlint-disable-next-line ren/no-comments -- False when the row changed meanwhile, for example because its chat was archived. Then this caller must not start the machine.
+  const paused = (row: R) =>
+    Effect.map(
+      pausedIn(row),
+      Option.exists((found) => found.state.attempt !== found.before.attempt),
+    )
+
+  const resumePaused = (row: R) => Effect.flatMap(paused(row), (isChanged) => (isChanged ? start(row.id) : Effect.void))
 
   // oxlint-disable-next-line ren/no-comments -- A call that failed does not say whether the machine runs. True when its provider paused it: it has all its files, and only a resume wakes it. False also when the provider does not say, so never replace a machine for a false.
   const isPaused = (row: R) =>
@@ -602,7 +611,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catch((error) =>
         Effect.logWarning("keepAlive failed", error).pipe(
           Effect.andThen(Schema.is(MachineProvider.Paused)(error) ? Effect.succeed(true) : isPaused(row)),
-          Effect.flatMap((found) => (found ? Effect.andThen(paused(row), start(row.id)) : Effect.void)),
+          Effect.flatMap((found) => (found ? resumePaused(row) : Effect.void)),
         ),
       ),
     )
@@ -841,18 +850,25 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const provider = yield* providerOf(row)
     const check = Effect.map(
       definition.boot(yield* targetOf(row), limit, expected),
-      Option.map((reason): MachineProvider.BootError => ({ reason, isRelease: false })),
+      Option.map((reason): Effect.Effect<void, MachineProvider.Failed> => noAnswer(row, reason)),
     )
+    // oxlint-disable-next-line ren/no-comments -- A reason that can pass counts as a failure of the provider, so the next machine waits a little longer each time.
+    const saysNo = (error: MachineProvider.BootError): Effect.Effect<void, MachineProvider.Failed> =>
+      error.isRelease
+        ? cannotStart(row, error.reason)
+        : providerFailed(row, new MachineProvider.Failed({ message: error.reason }))
     const failure = yield* provider.bootError && row.binding
       ? Effect.raceFirst(
           check,
           provider
             .bootError(row.binding)
-            .pipe(Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("5 seconds") })),
+            .pipe(
+              Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("5 seconds") }),
+              Effect.map(Option.map(saysNo)),
+            ),
         )
       : check
-    if (Option.isSome(failure))
-      return yield* (failure.value.isRelease ? cannotStart : noAnswer)(row, failure.value.reason)
+    if (Option.isSome(failure)) return yield* failure.value
     yield* answered(row, expected.bundles ? { bundles: expected.bundles } : {})
   })
 
@@ -1046,7 +1062,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catchIf(Schema.is(MachineProvider.Gone), () => loseGone(row)),
       Effect.catchIf(Schema.is(MachineProvider.Paused), (error) =>
         Effect.logWarning(`${noun} ${row.id} paused at its provider`, error).pipe(
-          Effect.andThen(paused(row)),
+          Effect.andThen(pausedIn(row)),
           Effect.flatMap((changed) => waitAfter(row, changed)),
         ),
       ),
@@ -1127,7 +1143,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
     if (Option.isNone(status)) return false
     if (status.value === "gone") yield* loseGone(row)
-    if (status.value === "paused") yield* Effect.andThen(paused(row), start(row.id))
+    if (status.value === "paused") yield* resumePaused(row)
     return status.value === "running"
   })
 
@@ -1240,7 +1256,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.as({ _tag: "Ready", target } as const),
       Effect.catchTag("MachineProvider.Gone", () =>
         loseGone(row).pipe(
-          Effect.andThen(start(row.id)),
+          Effect.flatMap((lost) => (lost.isLost ? start(row.id) : Effect.void)),
           Effect.as({ _tag: "Starting", phase: "replacing", since: at } as const),
         ),
       ),
@@ -1252,8 +1268,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
             const current = yield* read(row.id)
             return current.attempt === row.attempt ? ({ _tag: "Ready", target } as const) : yield* access(row.id)
           }
-          yield* paused(row)
-          yield* start(row.id)
+          yield* resumePaused(row)
           return { _tag: "Starting", phase: "resuming", since: at } as const
         }),
       ),
