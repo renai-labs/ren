@@ -279,6 +279,7 @@ export const prepare = async (home: string, bundles: ReadonlyArray<Bundle.Downlo
       await symlink(`generations/${basename(generation)}`, pending)
       await rename(pending, current)
     }
+    await rm(join(ren, "executor.failed"), { force: true })
     const executor = Number(await readText(join(ren, "executor.pid")))
     const running = Schema.decodeUnknownOption(Running)(await readText(join(ren, "executor.running")))
     const stale = Option.match(running, {
@@ -599,7 +600,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     const changed = () =>
       void receive().catch(() => process.stderr.write("The executor update failed; Ren can retry it\n"))
     watchFile(path, { interval: 500 }, changed)
-    if (!(await readText(versionFile(home, "starter")))) changed()
+    if (!(await readText(versionFile(home, "starter"))) && !(await exists(join(ren, "executor.failed")))) changed()
   }
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
   const base = { ...Object.fromEntries(Object.entries(env).filter((entry) => entry[0] !== "REN_BUNDLES")), ...trusted }
