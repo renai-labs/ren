@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "incremental": true,
+    "tsBuildInfoFile": "node_modules/.ts-dist/tests.tsbuildinfo"
+  },
+  "include": ["test"],
+  "exclude": ["test/lib/worker.ts"],
+  "references": [
+    { "path": "./tsconfig.src.json" },
+    { "path": "../brain/tsconfig.src.json" },
+    { "path": "../executor/tsconfig.src.json" },
+    { "path": "../hand-api/tsconfig.src.json" },
+    { "path": "../schema/tsconfig.src.json" }
+  ]
+}

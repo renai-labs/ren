@@ -1,0 +1,10 @@
+{
+  "name": "ren-relay",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal", "request_signal_passthrough"],
+  "durable_objects": {
+    "bindings": [{ "name": "RELAY_OBJECT", "class_name": "RelayObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayObject"] }],
+}

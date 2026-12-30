@@ -424,6 +424,24 @@
         "tsrs": "catalog:",
       },
     },
+    "packages/relay": {
+      "name": "@ren/relay",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ren/hand-api": "workspace:*",
+        "@ren/schema": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "catalog:",
+        "@effect/platform-bun": "catalog:",
+        "@ren/brain": "workspace:*",
+        "@ren/executor": "workspace:*",
+        "@types/bun": "catalog:",
+        "tsrs": "catalog:",
+        "wrangler": "catalog:",
+      },
+    },
     "packages/schema": {
       "name": "@ren/schema",
       "version": "0.0.0",
@@ -2011,6 +2029,8 @@
     "@ren/opencode-transcript": ["@ren/opencode-transcript@workspace:packages/opencode-transcript"],
 
     "@ren/protocol": ["@ren/protocol@workspace:packages/protocol"],
+
+    "@ren/relay": ["@ren/relay@workspace:packages/relay"],
 
     "@ren/schema": ["@ren/schema@workspace:packages/schema"],
 

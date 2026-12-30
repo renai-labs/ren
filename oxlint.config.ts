@@ -80,6 +80,17 @@ const packageBoundaries: ReadonlyArray<{
     message: "The executor runs on a hand. It depends only on schema, telemetry and the Hand API.",
   },
   {
+    files: ["packages/relay/**"],
+    group: only(["schema", "hand-api", "telemetry", "executor", "brain"]),
+    message:
+      "The relay depends only on schema, telemetry and the Hand API; tests may start an executor and a brain's hand client.",
+  },
+  {
+    files: ["packages/relay/src/**"],
+    regex: "^@ren/(executor|brain)(/|$)",
+    message: "The relay runs no executor and no brain. A device opens its line to it, and a brain calls it.",
+  },
+  {
     files: ["packages/opencode-transcript/**"],
     group: only(["schema"]),
     message: "Ren's OpenCode storage and transcript code depends only on schema and OpenCode.",
