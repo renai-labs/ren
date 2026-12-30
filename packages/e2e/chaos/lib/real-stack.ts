@@ -1,6 +1,5 @@
 export * as RealStack from "./real-stack.js"
 
-import { HandProvider } from "@ren/core/hand-provider"
 import { MachineEgress } from "@ren/core/machine-egress"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { Bundles } from "@ren/core/bundles"
@@ -17,7 +16,7 @@ import { Brain } from "@ren/schema/brain"
 import { Access } from "@ren/core/access"
 import { Agent } from "@ren/core/agent"
 import { BrainHost } from "@ren/core/brain-host"
-import { BrainProvider } from "@ren/core/brain-provider"
+import { Machines } from "@ren/core/machines"
 import { Billing } from "@ren/core/billing"
 import { Brains } from "@ren/core/brains"
 import { DurableRunner } from "@ren/core/durable-runner"
@@ -302,9 +301,9 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
                 ]),
               )
               .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
-              .pipe(Layer.provide(HandProvider.layer(ChaosHands.providers))),
+              .pipe(Layer.provide(Machines.layer(ChaosHands.providers))),
           ),
-          Layer.provide(BrainProvider.layer([])),
+          Layer.provide(Machines.layer([])),
           Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(

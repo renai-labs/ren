@@ -19,9 +19,8 @@ import { ArtifactCloudflare } from "../src/artifact-provider/cloudflare.js"
 import { Artifacts } from "../src/artifacts.js"
 import { BrainRegistry } from "../src/brain-registry.js"
 import { Brains } from "../src/brains.js"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { MachineProvider } from "../src/machine-provider.js"
-import { HandProvider } from "../src/hand-provider.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { MachineEgress } from "../src/machine-egress.js"
@@ -65,7 +64,7 @@ const hands = Layer.unwrap(
       Layer.provide(DurableRunner.layerMemory),
       Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
       Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
-      Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)])),
+      Layer.provide(Machines.layer([Effect.succeed(probe.provider)])),
     )
   }),
 )
@@ -335,7 +334,7 @@ describe.skipIf(process.env.REN_ARTIFACT_CLOUDFLARE_LIVE === "1")("artifacts fro
           .where(eq(Database.Schema.machine.id, Machine.ofBrain(brainId)))).at(0)
         if (!brain?.binding) return yield* Effect.die(new Error("The chat's brain has no sandbox"))
         const sandbox = brain.binding
-        const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         yield* (provider.keepAlive?.(sandbox, Duration.millis(1)) ?? Effect.void).pipe(Effect.orDie)
         yield* provider.life
           .status(sandbox)

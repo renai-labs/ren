@@ -1,6 +1,5 @@
-import { HandProvider } from "../src/hand-provider.js"
 import { expect } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { asc } from "drizzle-orm"
@@ -89,7 +88,7 @@ const it = testEffect(
   MachineUsage.layer.pipe(
     Layer.provideMerge(Usage.layer),
     Layer.provide(
-      Layer.merge(BrainProvider.layer([E2BSandbox.provider]), HandProvider.layer([E2BSandbox.provider])).pipe(
+      Machines.layer([E2BSandbox.provider]).pipe(
         Layer.provide(e2b),
         Layer.provide(
           ConfigProvider.layer(

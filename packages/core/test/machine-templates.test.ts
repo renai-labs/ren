@@ -1,4 +1,3 @@
-import { HandProvider } from "../src/hand-provider.js"
 import { HttpClient } from "effect/http"
 import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
@@ -23,7 +22,7 @@ import { MachineProvider } from "../src/machine-provider.js"
 import { MachineRows } from "../src/machine-rows.js"
 import { Machine } from "@ren/schema/machine"
 import { Space } from "../src/space.js"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { SpaceProvisioning } from "../src/space/provisioning.js"
 import { testEffect } from "./lib/effect.js"
 import { TestProvider } from "./lib/hand-provider.js"
@@ -31,7 +30,7 @@ import { Seed } from "./lib/seed.js"
 import { Signer } from "../src/signer.js"
 import { Onboarding } from "../src/onboarding.js"
 
-const probe = await Effect.runPromise(TestProvider.make())
+const probe = await Effect.runPromise(TestProvider.make({ canColocate: true }))
 
 // oxlint-disable-next-line ren/no-comments -- A build of the "built" provider runs until the test opens the gate of its label; a label that starts with "broken" fails.
 const started = await Effect.runPromise(Queue.unbounded<string>())
@@ -72,8 +71,6 @@ const built = await Effect.runPromise(
   }),
 )
 
-const brains = [Effect.map(TestProvider.make({ canColocate: true }), (each) => each.provider)] as const
-
 const key = await Effect.runPromise(Signature.generate("environments"))
 
 const builds = MachineTemplates.layer.pipe(
@@ -94,8 +91,7 @@ const it = testEffect(
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        HandProvider.layer([Effect.succeed(probe.provider), Effect.succeed(built.provider)]),
-        BrainProvider.layer(brains),
+        Machines.layer([Effect.succeed(probe.provider), Effect.succeed(built.provider)]),
         DurableRunner.layerMemory,
       ),
     ),
@@ -418,16 +414,16 @@ describe("MachineTemplates", () => {
 
   it.live("lists each provider with a JSON Schema of its config, for the form", () =>
     Effect.gen(function* () {
-      const registry = yield* HandProvider.Registry
+      const registry = yield* Machines.Registry
       expect(registry.providers.map((provider) => provider.info).slice(0, 1)).toEqual([
         {
           id: MachineProvider.ID.make("test"),
           title: "Test",
           description: "Environments that live in the test’s memory.",
           canLimitHosts: false,
-          canColocate: false,
+          canColocate: true,
           life: "Managed",
-          brain: null,
+          brain: "HasOwnHand",
           isHand: true,
           configSchema: {
             dialect: "draft-2020-12",

@@ -11,7 +11,7 @@ import { PersistedQueue } from "effect/persistence"
 import { Access } from "../../src/access.js"
 import type { Actor } from "../../src/actor.js"
 import { Agent } from "../../src/agent.js"
-import { BrainProvider } from "../../src/brain-provider.js"
+import { Machines } from "../../src/machines.js"
 import { AgentMembership } from "../../src/agent/membership.js"
 import { App } from "../../src/app.js"
 import { Billing } from "../../src/billing.js"
@@ -22,7 +22,6 @@ import { Credentials } from "../../src/credentials.js"
 import { DurableRunner } from "../../src/durable-runner.js"
 import { EgressControl } from "../../src/egress-control.js"
 import { Envelope } from "../../src/envelope.js"
-import { HandProvider } from "../../src/hand-provider.js"
 import { InfraSpecs } from "../../src/infra-specs.js"
 import { Intake } from "../../src/intake.js"
 import { MachineTemplates } from "../../src/machine-templates.js"
@@ -54,22 +53,19 @@ export const runner = Layer.succeed(
 )
 
 // oxlint-disable-next-line ren/no-comments -- Brains and hands of provider "test", whose templates are ready at once; templates of provider "built" stay in their first build.
-const machines = Layer.mergeAll(
-  BrainProvider.layer([Effect.map(TestProvider.make({ canColocate: true }), (each) => each.provider)]),
-  HandProvider.layer([
-    Effect.map(TestProvider.make(), (each) => each.provider),
-    Effect.map(
-      TestProvider.make({
-        id: "built",
-        images: {
-          start: (config) => Effect.succeed({ _tag: "Building", id: config.label }),
-          status: (id) => Effect.succeed({ _tag: "Building", id }),
-        },
-      }),
-      (each) => each.provider,
-    ),
-  ]),
-)
+const machines = Machines.layer([
+  Effect.map(TestProvider.make({ canColocate: true }), (each) => each.provider),
+  Effect.map(
+    TestProvider.make({
+      id: "built",
+      images: {
+        start: (config) => Effect.succeed({ _tag: "Building", id: config.label }),
+        status: (id) => Effect.succeed({ _tag: "Building", id }),
+      },
+    }),
+    (each) => each.provider,
+  ),
+])
 
 export const layer = (channels: Layer.Layer<ChannelProvider.Registry>) =>
   InfraSpecs.layer.pipe(

@@ -1,4 +1,4 @@
-import { HandProvider } from "../src/hand-provider.js"
+import { Machines } from "../src/machines.js"
 import { FetchHttpClient, HttpClient, HttpServer } from "effect/http"
 import { TestHand } from "@ren/executor/testing"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -118,7 +118,7 @@ const handsWith = Effect.fnUntraced(function* (
         Layer.provideMerge(TestMachineEgress.layer),
       ),
     ).pipe(
-      Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)])),
+      Layer.provide(Machines.layer([Effect.succeed(probe.provider)])),
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ENVIRONMENT_KEYS: signingKeys, ...config }))),
     ),
   )

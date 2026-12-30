@@ -1,6 +1,5 @@
-import { BrainProvider } from "@ren/core/brain-provider"
+import { Machines } from "@ren/core/machines"
 import { MachineTemplates } from "@ren/core/machine-templates"
-import { HandProvider } from "@ren/core/hand-provider"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
@@ -22,10 +21,13 @@ export const MachineTemplateHandler = HttpApiBuilder.group(Api, "environment-tem
 
 export const MachineProviderHandler = HttpApiBuilder.group(Api, "environmentProvider", (handlers) =>
   Effect.gen(function* () {
-    const registry = yield* HandProvider.Registry
-    const brains = yield* BrainProvider.Registry
+    const registry = yield* Machines.Registry
     return handlers
-      .handle("environmentProvider.list", () => Effect.succeed(registry.providers.map((provider) => provider.info)))
-      .handle("environmentProvider.brains", () => Effect.succeed(brains.providers.map((provider) => provider.info)))
+      .handle("environmentProvider.list", () =>
+        Effect.succeed(Machines.hands(registry).map((provider) => provider.info)),
+      )
+      .handle("environmentProvider.brains", () =>
+        Effect.succeed(Machines.brains(registry).map((provider) => provider.info)),
+      )
   }),
 )

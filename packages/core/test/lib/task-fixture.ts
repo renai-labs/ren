@@ -14,10 +14,10 @@ import { Access } from "../../src/access.js"
 import { EgressControl } from "../../src/egress-control.js"
 import { GitHubApp } from "../../src/github-app.js"
 import type { Actor } from "../../src/actor.js"
-import { BrainProvider } from "../../src/brain-provider.js"
 import { BrainRegistry } from "../../src/brain-registry.js"
 import { ChannelNotice } from "../../src/channel-notice.js"
 import { Label } from "../../src/label.js"
+import { Machines } from "../../src/machines.js"
 import { Models } from "../../src/models.js"
 import { PullRequest } from "../../src/pull-request.js"
 import { SessionRunner } from "../../src/session/runner.js"
@@ -55,7 +55,7 @@ export const harness = (
     }),
   )
   const layerOn = <E, R>(
-    host: Layer.Layer<Layer.Success<ReturnType<typeof Host.cloudflareLayer>> | BrainProvider.Registry, E, R>,
+    host: Layer.Layer<Layer.Success<ReturnType<typeof Host.cloudflareLayer>> | Machines.Registry, E, R>,
   ) =>
     Layer.mergeAll(Task.layer, TaskComment.layer, TaskActivity.layer, Label.layer, View.layer).pipe(
       Layer.provideMerge(
@@ -80,7 +80,7 @@ export const harness = (
       Layer.fresh(
         layerOn(
           Host.cloudflareLayer({ CELL_URL: url }, models, Host.noTemplates).pipe(
-            Layer.provideMerge(BrainProvider.layer([])),
+            Layer.provideMerge(Machines.layer([])),
           ),
         ),
       ),

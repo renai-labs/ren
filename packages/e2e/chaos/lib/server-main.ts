@@ -1,6 +1,5 @@
-import { HandProvider } from "@ren/core/hand-provider"
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun"
-import { BrainProvider } from "@ren/core/brain-provider"
+import { Machines } from "@ren/core/machines"
 import { MachineEgress } from "@ren/core/machine-egress"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { Bundles } from "@ren/core/bundles"
@@ -129,11 +128,10 @@ const server = routed.pipe(
       Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
       Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
     ),
-    BrainProvider.layer([]),
     Integrations.layer.pipe(Layer.provide(Signer.layerLocal)),
   ]),
   Layer.provide(Layer.mergeAll(EgressControl.layerNone, Signer.layerLocal, GitHubApp.layerNone, SlackApp.layerNone)),
-  Layer.provide([HandProvider.layer(ChaosHands.providers), ArtifactWorkerd.layer]),
+  Layer.provide([Machines.layer(ChaosHands.providers), ArtifactWorkerd.layer]),
   Layer.provide([AuthDatabase.layer, Database.layer]),
   Layer.provide([FetchHttpClient.layer, BunServices.layer, Postgres.layer]),
   Layer.provide(

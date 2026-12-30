@@ -1,5 +1,4 @@
 import { MachineProvider } from "../src/machine-provider.js"
-import { HandProvider } from "../src/hand-provider.js"
 import { describe, expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
@@ -12,7 +11,7 @@ import { eq } from "drizzle-orm"
 import { Context, Effect, Equal, Fiber, Latch, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { SqlClient, Statement } from "effect/sql"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Bundles } from "../src/bundles.js"
 import { MachineNetwork } from "../src/machine-network.js"
 import { Hands } from "../src/hands.js"
@@ -35,10 +34,10 @@ const compute = Effect.gen(function* () {
           Layer.provide(DurableRunner.layerMemory),
           Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
           Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
-          Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)])),
+          Layer.provide(Machines.layer([Effect.succeed(probe.provider)])),
         ),
       ),
-      Layer.provide(BrainProvider.layer([])),
+      Layer.provide(Machines.layer([])),
     ),
   )
   return Context.get(context, SpaceCompute.Service)

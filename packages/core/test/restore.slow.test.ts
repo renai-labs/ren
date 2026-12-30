@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -151,7 +151,7 @@ const opened = Effect.fnUntraced(function* (
       })
       return { status: response.status, body: Schema.decodeUnknownSync(Schema.Json)(await response.json()) }
     })
-  const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+  const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
   const home = Schema.decodeUnknownSync(Schema.Struct({ home: Schema.String }))(
     (yield* provider.life.list.pipe(Effect.orDie)).find((each) => each.id === brainId)?.binding,
   ).home
@@ -741,7 +741,7 @@ it.live(
       yield* chat.idle
       const before = yield* chat.read
       yield* chat.synced
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const found = (yield* provider.life.list.pipe(Effect.orDie)).find((each) => each.id === chat.brainId)
       const home = Schema.decodeUnknownSync(Schema.Struct({ home: Schema.String }))(found?.binding).home
       const older = "0.0.1-older"
@@ -772,7 +772,7 @@ it.live("a chat that Ren deleted leaves its brain's harness at the next pull", (
     const client = yield* BrainClient.Service
     const api = yield* client.brain(yield* host.target(chat.brainId).pipe(Effect.orDie))
     yield* api.brain["brain.wake"]().pipe(Effect.orDie)
-    const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+    const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
     const found = (yield* provider.life.list.pipe(Effect.orDie)).find((each) => each.id === chat.brainId)
     const home = Schema.decodeUnknownSync(Schema.Struct({ home: Schema.String }))(found?.binding).home
     expect(HarnessDb.hasChat(home, chat.sessionId)).toBe(false)
@@ -797,7 +797,7 @@ it.live(
           Effect.repeat({ until: (at) => at !== null, schedule: Schedule.spaced("100 millis") }),
           Effect.timeout("30 seconds"),
         )
-      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const machine = (yield* provider.life.list.pipe(Effect.orDie)).find((each) => each.id === chat.brainId)
       if (!machine) return yield* Effect.die(new Error("The chat's brain has no machine"))
       const group = Schema.decodeUnknownSync(Schema.Struct({ pid: Schema.Int }))(machine.binding).pid
