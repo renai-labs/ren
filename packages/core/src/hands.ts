@@ -711,7 +711,7 @@ export const layer = Layer.effect(
         .from(table)
         .where(and(isHand, MachineRows.isOverdue(at)))
         .pipe(Effect.orDie)
-      yield* Effect.forEach(overdue, (row) => hands.ensure(row.id), {
+      yield* Effect.forEach(overdue, (row) => hands.recover(row.id), {
         concurrency: 8,
         discard: true,
       })

@@ -644,7 +644,7 @@ export const layer = Layer.effect(
           .innerJoin(table, MachineRows.ownedByBrain)
           .where(MachineRows.isOverdue(at))
           .pipe(Effect.orDie),
-        (row) => machines.ensure(row.id),
+        (row) => machines.recover(row.id),
         { concurrency: 8, discard: true },
       )
       const due = yield* database.db

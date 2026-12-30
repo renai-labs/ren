@@ -202,6 +202,7 @@ export interface Lifecycle<Id extends string, R, Target> extends Machines.Interf
   ) => Effect.Effect<void>
   readonly refreshNetwork: (id: Id) => Effect.Effect<void>
   readonly gone: (machine: { readonly id: Id; readonly generation: number }) => Effect.Effect<void>
+  readonly recover: (id: Id) => Effect.Effect<void>
   readonly destroyIdle: (row: R) => Effect.Effect<void>
   readonly stop: (id: Id, reason: "shutdown" | "move") => Effect.Effect<ReadonlyArray<string>>
 }
@@ -387,7 +388,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         return egress.retire({ ...definition.workload(row), generation: action.generation }).pipe(Effect.as([]))
       if (action._tag === "Report")
         return report(row, new Failed({ message: `${noun} ${row.id} failed: ${action.reason}` })).pipe(Effect.as([]))
-      if (action._tag !== "Destroy" || (!row.binding && row.phase !== "creating")) return Effect.succeed([])
+      if (action._tag !== "Destroy") return Effect.succeed([])
       return destroy(row, action.generation).pipe(
         Effect.as([]),
         Effect.catchCause((cause) =>
@@ -814,6 +815,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return [...stopped.problems, ...Option.match(changed, { onNone: () => [], onSome: (found) => found.problems })]
   })
 
+  const recover = Effect.fn(`${name}.recover`)(function* (id: Id) {
+    const row = yield* read(id)
+    if (row.phase === "replacing") yield* leaveReplacing(row)
+    if (row.phase !== "replacing" || (yield* definition.isNeeded(id))) yield* definition.start(yield* read(id))
+  })
+
   const step = (row: R) => {
     const steps: Partial<Record<Machine.Phase, (row: R) => Effect.Effect<unknown, StepError<E | SetupError>>>> = {
       creating: create,
@@ -1065,6 +1072,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
           onSome: (row) => loseGone({ ...row, generation: machine.generation }),
         }),
       ),
+    recover,
     // oxlint-disable-next-line ren/no-comments -- Reads the row only. It never calls ensure or touch, so it never resumes a paused machine or extends a keep-alive. A machine past its keep-alive may be paused, so it has no target.
     awake: Effect.fn(`${name}.awake`)(function* (id: Id) {
       const row = yield* read(id)
