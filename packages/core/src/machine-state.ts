@@ -380,18 +380,24 @@ const onDemand = (state: State, event: Event): Next => {
   return unchanged(state)
 }
 
+// oxlint-disable-next-line ren/no-comments -- Ren makes the id of each line of a device, and a later line has a greater one: the relay closes the older line when a newer one opens. So a report of a greater id also ends every line before it, and a line that closed never opens again.
 const connected = (state: State, event: Event): Next => {
-  if (event._tag === "LineOpened" && (!state.connectionId || event.connectionId > state.connectionId))
+  if (event._tag !== "LineOpened" && event._tag !== "LineClosed") return unchanged(state)
+  const isNewer = !state.connectionId || event.connectionId > state.connectionId
+  const connectionId = event.connectionId
+  if (event._tag === "LineOpened") {
+    if (!isNewer) return unchanged(state)
     return {
-      state: enterPhase(state, "ready", event.at, { offlineSince: null, connectionId: event.connectionId }),
+      state: enterPhase(state, "ready", event.at, { offlineSince: null, connectionId }),
       actions: state.phase === "ready" ? [] : [{ _tag: "TellChats" }],
     }
-  if (event._tag === "LineClosed" && state.phase !== "offline" && event.connectionId === state.connectionId)
-    return {
-      state: enterPhase(state, "offline", event.at, { offlineSince: event.at }),
-      actions: [{ _tag: "TellChats" }],
-    }
-  return unchanged(state)
+  }
+  if (state.phase === "offline") return unchanged(isNewer ? { ...state, connectionId } : state)
+  if (!isNewer && connectionId !== state.connectionId) return unchanged(state)
+  return {
+    state: enterPhase(state, "offline", event.at, { offlineSince: event.at, connectionId }),
+    actions: [{ _tag: "TellChats" }],
+  }
 }
 
 const stale = (state: State, event: Event) =>
