@@ -111,7 +111,7 @@ export const layer = Layer.effect(
         )
           yield* scheduler.trigger("save")
         const isDone = yield* Ref.modify(activity.usage, (usage) =>
-          isIdle && usage.open === 0 && usage.requests === before.requests
+          isIdle && before.open === 0 && usage.open === 0 && usage.requests === before.requests
             ? [true, { ...usage, checkUp: "none" as const }]
             : [false, usage],
         )
