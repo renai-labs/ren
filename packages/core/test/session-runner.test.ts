@@ -17,6 +17,9 @@ setDefaultTimeout(60_000)
 
 const it = testEffect(Configured.runnerLayer)
 
+// oxlint-disable-next-line ren/no-comments -- Ren removes a hand that nothing uses when it starts, and its ID is then free.
+const inUse = () => ({ keep_alive_until: new Date(Date.now() + 60 * 60_000) })
+
 describe("SessionRunner", () => {
   it.live("a chat can only link to its space's own brain machine", () =>
     Effect.gen(function* () {
@@ -25,7 +28,7 @@ describe("SessionRunner", () => {
       const first = yield* Seed.owner()
       const second = yield* Seed.owner()
       yield* sql`update space set brain_scope = 'session' where id = ${second.spaceId}`
-      const hand = yield* Seed.hand(first.spaceId, yield* Seed.machineTemplate(first.organizationId))
+      const hand = yield* Seed.hand(first.spaceId, yield* Seed.machineTemplate(first.organizationId), inUse())
       const orphan = Machine.ID.create()
       yield* sql`insert into machine (id, kind, organization_id, space_id) values
         (${orphan}, 'brain', ${second.organizationId}, ${second.spaceId})`
@@ -52,7 +55,7 @@ describe("SessionRunner", () => {
         .set({ brain_scope: "session" })
         .where(eq(Database.Schema.space.id, second.spaceId))
       const template = yield* Seed.machineTemplate(first.organizationId)
-      const hand = yield* Seed.hand(first.spaceId, template)
+      const hand = yield* Seed.hand(first.spaceId, template, inUse())
       const other = Brain.ID.create()
       yield* database.db.insert(Database.Schema.brain).values({
         id: other,
