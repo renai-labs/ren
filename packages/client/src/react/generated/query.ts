@@ -101,6 +101,8 @@ import type {
   ChatModelsInput,
   ChatHandsInput,
   ChatSetHandInput,
+  ChatPreviewHandInput,
+  ChatCancelMoveInput,
   TaskListInput,
   TaskGetInput,
   TaskCreateInput,
@@ -1197,6 +1199,22 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["chat", "setHand"] as const,
             mutationFn: (input: ChatSetHandInput) => client["chat"]["setHand"](input),
+          }),
+      },
+      previewHand: {
+        mutationKey: () => ["chat", "previewHand"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["chat", "previewHand"] as const,
+            mutationFn: (input: ChatPreviewHandInput) => client["chat"]["previewHand"](input),
+          }),
+      },
+      cancelMove: {
+        mutationKey: () => ["chat", "cancelMove"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["chat", "cancelMove"] as const,
+            mutationFn: (input: ChatCancelMoveInput) => client["chat"]["cancelMove"](input),
           }),
       },
     },

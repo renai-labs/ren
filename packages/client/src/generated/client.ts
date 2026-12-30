@@ -205,6 +205,10 @@ import type {
   ChatHandsOutput,
   ChatSetHandInput,
   ChatSetHandOutput,
+  ChatPreviewHandInput,
+  ChatPreviewHandOutput,
+  ChatCancelMoveInput,
+  ChatCancelMoveOutput,
   TaskListInput,
   TaskListOutput,
   TaskGetInput,
@@ -1940,6 +1944,30 @@ export function make(options: ClientOptions) {
             body: { hand: input["hand"], files: input["files"], whenDeviceIsBack: input["whenDeviceIsBack"] },
             successStatus: 200,
             declaredStatuses: [400, 401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      previewHand: (input: ChatPreviewHandInput, requestOptions?: RequestOptions) =>
+        request<ChatPreviewHandOutput>(
+          {
+            method: "POST",
+            path: `/sessions/${encodeURIComponent(input.id)}/hand/preview`,
+            body: { hand: input["hand"], files: input["files"], whenDeviceIsBack: input["whenDeviceIsBack"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404, 409, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      cancelMove: (input: ChatCancelMoveInput, requestOptions?: RequestOptions) =>
+        request<ChatCancelMoveOutput>(
+          {
+            method: "POST",
+            path: `/sessions/${encodeURIComponent(input.id)}/hand/cancel`,
+            body: { moveId: input["moveId"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404, 409],
             empty: false,
           },
           requestOptions,

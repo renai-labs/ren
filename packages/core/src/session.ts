@@ -99,10 +99,12 @@ export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "cr
     id: Session.ID,
     input: SessionHand.SetInput,
   ) => Effect.Effect<
-    SessionHand.Info,
+    "done" | "needsMove",
     Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
   >
   readonly prepare: (actor: Actor.Info, spaceId: Space.ID) => Effect.Effect<void, Primitive.NotFound>
+  // oxlint-disable-next-line ren/no-comments -- Whether the caller may send a message in the chat, and so may choose where it works.
+  readonly checkSend: (actor: Actor.Info, id: Session.ID) => Effect.Effect<void, Primitive.NotFound>
   readonly retry: (
     actor: Actor.Info,
     id: Session.ID,
@@ -679,14 +681,15 @@ export const layer = Layer.effect(
       }),
       setHand: Effect.fn("Session.setHand")(function* (actor: Actor.Info, id: Session.ID, input: SessionHand.SetInput) {
         const row = yield* read(actor, id, actions.send)
-        yield* hands.set(id, input.hand)
-        yield* brain.handChanged(row.session.brain_id)
-        return yield* brain.handInfo(id)
+        const result = yield* hands.set(id, input.hand)
+        if (result === "done") yield* brain.handChanged(row.session.brain_id)
+        return result
       }),
       prepare: Effect.fn("Session.prepare")(function* (actor: Actor.Info, spaceId: Space.ID) {
         yield* visibleSpace(actor, spaceId)
         yield* brain.prepare(spaceId)
       }),
+      checkSend: (actor, id) => Effect.asVoid(read(actor, id, actions.send)),
       retry: Effect.fn("Session.retry")(function* (
         actor: Actor.Info,
         id: Session.ID,

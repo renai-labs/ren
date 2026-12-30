@@ -28,6 +28,9 @@ import { ModelLists } from "@ren/core/model-lists"
 import { ProviderSettings } from "@ren/core/provider-settings"
 import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
+import { ObjectStorage } from "@ren/core/object-storage"
+import { SessionMoves } from "@ren/core/session-moves"
+import { SpaceCompute } from "@ren/core/space-compute"
 import { Settings } from "@ren/core/settings"
 import { SignupGuard } from "@ren/core/signup-guard"
 import { SignupNotice } from "@ren/core/signup-notice"
@@ -85,7 +88,12 @@ const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
 
 const routed = HttpRouter.serve(Routes.layer).pipe(
   Layer.provide([
-    Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer).pipe(
+    Layer.mergeAll(
+      Brains.layer,
+      BrainPush.layer,
+      SpaceShutdown.layer,
+      SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
+    ).pipe(
       Layer.provideMerge(BrainHost.layerCloudflare),
       Layer.provide(DurableRunner.layerEffect),
       Layer.provide(CredentialEnv.layerNone),

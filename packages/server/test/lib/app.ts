@@ -36,6 +36,9 @@ import { Models } from "@ren/core/models"
 import { Onboarding } from "@ren/core/onboarding"
 import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
+import { ObjectStorage } from "@ren/core/object-storage"
+import { SessionMoves } from "@ren/core/session-moves"
+import { SpaceCompute } from "@ren/core/space-compute"
 import { Settings } from "@ren/core/settings"
 import { SignupGuard } from "@ren/core/signup-guard"
 import { SignupNotice } from "@ren/core/signup-notice"
@@ -126,7 +129,11 @@ export const environment = (baseURL = config.BETTER_AUTH_URL, overrides?: Readon
 export const servicesWith = (models: Layer.Layer<Models.Service>) =>
   Layer.mergeAll(
     DurableRunner.layerMemory,
-    Layer.merge(Brains.layer, SpaceShutdown.layer).pipe(
+    Layer.mergeAll(
+      Brains.layer,
+      SpaceShutdown.layer,
+      SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
+    ).pipe(
       Layer.provideMerge(BrainHost.layerCloudflare),
       Layer.provideMerge(
         ClusterWorkflowEngine.layer.pipe(

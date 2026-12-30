@@ -299,6 +299,8 @@ export type ModelsMethod = "key" | "subscription"
 
 export type ModelsPrice = { input: number; output: number; cacheRead?: number; cacheWrite?: number }
 
+export type SessionHandFiles = "move" | "checkpoint" | "leave"
+
 export type TaskID = string
 
 export type TaskSubtasks = { total: number; done: number }
@@ -1075,6 +1077,18 @@ export type SessionModelChoice = {
   defaultEffort?: string
   rank?: number
   featured?: true
+}
+
+export type SessionHandPreview = {
+  folder: string | null
+  unpushedCommits: number
+  changedFiles: number
+  leftBehind: Array<string>
+  keysNotAvailable: Array<string>
+  appsNotAvailable: Array<string>
+  checkpointAt: string | null
+  allowed: Array<SessionHandFiles>
+  canWaitForDevice: boolean
 }
 
 export type TaskParent = { id: TaskID; identifier: string; title: string }
@@ -8652,6 +8666,49 @@ export type ChatSetHandInput = {
 }
 
 export type ChatSetHandOutput = SessionHandInfo
+
+export type ChatPreviewHandInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly hand: {
+    readonly hand:
+      | { readonly placement: "colocated" }
+      | { readonly placement: "remote"; readonly machineTemplateId: string }
+      | { readonly placement: "standard" }
+      | { readonly placement: "device"; readonly deviceId: string }
+      | { readonly placement: "none" }
+    readonly files?: ("move" | "checkpoint" | "leave") | undefined
+    readonly whenDeviceIsBack?: boolean | undefined
+  }["hand"]
+  readonly files?: {
+    readonly hand:
+      | { readonly placement: "colocated" }
+      | { readonly placement: "remote"; readonly machineTemplateId: string }
+      | { readonly placement: "standard" }
+      | { readonly placement: "device"; readonly deviceId: string }
+      | { readonly placement: "none" }
+    readonly files?: ("move" | "checkpoint" | "leave") | undefined
+    readonly whenDeviceIsBack?: boolean | undefined
+  }["files"]
+  readonly whenDeviceIsBack?: {
+    readonly hand:
+      | { readonly placement: "colocated" }
+      | { readonly placement: "remote"; readonly machineTemplateId: string }
+      | { readonly placement: "standard" }
+      | { readonly placement: "device"; readonly deviceId: string }
+      | { readonly placement: "none" }
+    readonly files?: ("move" | "checkpoint" | "leave") | undefined
+    readonly whenDeviceIsBack?: boolean | undefined
+  }["whenDeviceIsBack"]
+}
+
+export type ChatPreviewHandOutput = SessionHandPreview
+
+export type ChatCancelMoveInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly moveId: { readonly moveId: string }["moveId"]
+}
+
+export type ChatCancelMoveOutput = SessionHandInfo
 
 export type TaskListInput = {
   readonly spaceId?: {
