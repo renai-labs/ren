@@ -1,7 +1,6 @@
 export * as SelfHostDocker from "./self-host-docker.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
-import { Workload } from "@ren/schema/workload"
 import { Config, Effect, Option, Schema, Struct } from "effect"
 import { MachineProvider } from "../machine-provider.js"
 import { Docker } from "./docker.js"
@@ -80,98 +79,63 @@ export const provider = Effect.gen(function* () {
         .join("\n")}\n`,
     )
   })
-  const stateOf = (binding: Binding) =>
-    runDocker(["container", "inspect", "--format", "{{.State.Status}}", binding.containerId]).pipe(
-      Effect.flatMap((inspected) => {
-        if (inspected.exitCode === 0) return Effect.succeed(Option.some(inspected.stdout))
-        return Docker.isMissing(inspected.stderr) ? Effect.succeedNone : Effect.fail(failed(inspected.stderr))
-      }),
-    )
 
   return MachineProvider.make({
     id: MachineProvider.ID.make("self-host-docker"),
     title: "Self-hosted Docker",
     description:
       "A container on the machine that runs Ren, with a brain and its tools, made from Ren’s machine image. For self-hosting.",
-    canEgress: true,
+    egress: ["All"],
     canMount: false,
     systemImage: config.image,
-    workspace,
+    // oxlint-disable-next-line ren/no-comments -- Ren reaches the executor by the container's name, so only on SELF_HOST_DOCKER_NETWORK; the brain reaches it inside the container.
+    brain: {
+      _tag: "HasOwnHand",
+      ownHand: (binding) => ({
+        url: `http://127.0.0.1:${HandApi.port}`,
+        renUrl: `http://${binding.name}:${HandApi.port}`,
+        root: workspace,
+      }),
+    },
     config: Schema.Struct(Struct.omit(Docker.Config.fields, ["image"])).annotate({ title: "Self-hosted Docker" }),
     binding: Binding,
-    create: Effect.fn("SelfHostDocker.create")(function* (input) {
-      // oxlint-disable-next-line ren/no-comments -- One container per id and generation, so a failed destroy never comes back.
-      const name = `ren-${input.labels.id}-${input.labels.generation}`
-      const containerId = yield* Docker.runNamed(runDocker, name, [
-        "--init",
-        "--label",
-        `ren.owner=${config.owner}`,
-        "--label",
-        `ren.kind=${input.labels.kind}`,
-        "--label",
-        `ren.id=${input.labels.id}`,
-        "--label",
-        `ren.generation=${input.labels.generation}`,
-        ...Option.match(config.network, {
-          onNone: () => ["--publish", `127.0.0.1::${brainPort}`],
-          onSome: (network) => ["--network", network],
-        }),
-        "--env",
-        `BRAIN_PORT=${config.port}`,
-        ...(input.config.cpus ? ["--cpus", String(input.config.cpus)] : []),
-        ...(input.config.memoryMiB ? ["--memory", `${input.config.memoryMiB}m`] : []),
-        Option.getOrElse(input.image, () => config.image),
-      ])
-      const binding = { containerId, name }
-      yield* configure(binding, input.variables, MachineProvider.proxyOf(input.network.egressTraffic))
-      return { binding, url: yield* urlOf(binding) }
-    }),
-    resume: Effect.fn("SelfHostDocker.resume")(function* (binding) {
-      const state = yield* stateOf(binding)
-      if (Option.isNone(state))
-        return yield* new MachineProvider.Gone({ message: `The container ${binding.name} no longer exists` })
-      if (state.value !== "running") {
-        const resumed = yield* runDocker([state.value === "paused" ? "unpause" : "start", binding.containerId])
-        if (resumed.exitCode !== 0) return yield* failed(resumed.stderr)
-      }
-      return { url: yield* urlOf(binding) }
-    }),
-    destroy: Effect.fn("SelfHostDocker.destroy")(function* (binding) {
-      const removed = yield* runDocker(["rm", "--force", binding.containerId])
-      if (removed.exitCode !== 0 && !Docker.isMissing(removed.stderr)) return yield* failed(removed.stderr)
-    }),
-    status: Effect.fn("SelfHostDocker.status")(function* (binding) {
-      const state = yield* stateOf(binding)
-      if (Option.isNone(state)) return "gone" as const
-      return state.value === "paused" ? ("paused" as const) : ("running" as const)
-    }),
-    hand: () => ({ url: `http://127.0.0.1:${HandApi.port}`, workspace }),
-    // oxlint-disable-next-line ren/no-comments -- Only this Ren's containers: several Rens can share one Docker.
-    list: Effect.gen(function* () {
-      const listed = yield* runDocker([
-        "ps",
-        "--all",
-        "--filter",
-        `label=ren.owner=${config.owner}`,
-        "--format",
-        '{{.ID}}\t{{.Names}}\t{{.Label "ren.kind"}}\t{{.Label "ren.id"}}\t{{.Label "ren.generation"}}',
-      ])
-      if (listed.exitCode !== 0) return yield* failed(listed.stderr)
-      return listed.stdout
-        .split("\n")
-        .filter((line) => line !== "")
-        .flatMap((line) => {
-          const fields = line.split("\t")
-          const workload = Schema.decodeUnknownOption(Workload.Info)({
-            kind: fields.at(2),
-            id: fields.at(3),
-            generation: Number(fields.at(4)),
-          })
-          const containerId = fields.at(0)
-          const name = fields.at(1)
-          if (Option.isNone(workload) || !containerId || !name) return []
-          return [{ ...workload.value, binding: { containerId, name } }]
-        })
-    }),
+    life: {
+      _tag: "Managed",
+      create: Effect.fn("SelfHostDocker.create")(function* (input) {
+        // oxlint-disable-next-line ren/no-comments -- One container per id and generation, so a failed destroy never comes back.
+        const name = `ren-${input.labels.id}-${input.labels.generation}`
+        const containerId = yield* Docker.runNamed(runDocker, name, [
+          "--init",
+          ...Docker.labelArgs(config.owner, input.labels),
+          ...Option.match(config.network, {
+            onNone: () => ["--publish", `127.0.0.1::${brainPort}`],
+            onSome: (network) => ["--network", network],
+          }),
+          "--env",
+          `BRAIN_PORT=${config.port}`,
+          ...(input.config.cpus ? ["--cpus", String(input.config.cpus)] : []),
+          ...(input.config.memoryMiB ? ["--memory", `${input.config.memoryMiB}m`] : []),
+          Option.getOrElse(input.image, () => config.image),
+        ])
+        const binding = { containerId, name }
+        yield* configure(binding, input.variables, MachineProvider.proxyOf(input.network.egressTraffic))
+        return { binding, url: yield* urlOf(binding) }
+      }),
+      resume: Effect.fn("SelfHostDocker.resume")(function* (binding) {
+        const state = yield* Docker.stateOf(runDocker, binding.containerId)
+        if (Option.isNone(state))
+          return yield* new MachineProvider.Gone({ message: `The container ${binding.name} no longer exists` })
+        if (state.value !== "running") {
+          const resumed = yield* runDocker([state.value === "paused" ? "unpause" : "start", binding.containerId])
+          if (resumed.exitCode !== 0) return yield* failed(resumed.stderr)
+        }
+        return { url: yield* urlOf(binding) }
+      }),
+      destroy: (binding) => Docker.destroy(runDocker, binding.containerId),
+      status: (binding) => Docker.statusOf(runDocker, binding.containerId),
+      list: Effect.map(Docker.listOwned(runDocker, config.owner), (listed) =>
+        listed.map(({ containerId, name, ...workload }) => ({ ...workload, binding: { containerId, name } })),
+      ),
+    },
   })
 })

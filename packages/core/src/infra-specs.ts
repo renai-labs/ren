@@ -711,7 +711,7 @@ export const layer = Layer.effect(
         }),
         ...changedRuntimes.flatMap((changed) =>
           changed.wanted.hand.placement === "colocated" &&
-          Option.exists(changed.brain, (found) => !found.info.canColocate)
+          Option.exists(changed.brain, (found) => found.brain?._tag !== "HasOwnHand")
             ? [
                 {
                   path: `${changed.path}/hand`,

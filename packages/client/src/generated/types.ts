@@ -48,6 +48,8 @@ export type EnvironmentTemplateBuildStatus = "queued" | "building" | "ready" | "
 
 export type EnvironmentTemplateAffectedSpaces = { spaces: Array<{ id: string; name: string }> }
 
+export type MachineProviderBrainKind = "HasOwnHand" | "NeedsHand"
+
 export type SessionModel = { endpointId: string; modelId: string; variant?: string }
 
 export type ModelTypesModelRef = { providerId: string; modelId: string }
@@ -655,15 +657,6 @@ export type AppProfileSkipped = { kind: "mcps" | "skills" | "env"; slug: string;
 
 export type AppListingCategories = { [x: PrimitiveSlug]: Array<PrimitiveSlug> }
 
-export type EnvironmentProviderInfo = {
-  id: EnvironmentProviderID
-  title: string
-  description: string
-  configSchema: JsonValue
-  canLimitHosts: boolean
-  canColocate: boolean
-}
-
 export type SpaceBrainMachine = {
   provider: EnvironmentProviderID | null
   environmentTemplateId: EnvironmentTemplateID | null
@@ -741,6 +734,18 @@ export type OrganizationInviteLinkPreview = {
 export type EnvironmentTemplateNetworking =
   | { type: "unrestricted" }
   | { type: "limited"; allowPackageManagers: boolean; allowMcpServers: boolean; allowedHosts: Array<HostNamePattern> }
+
+export type EnvironmentProviderInfo = {
+  id: EnvironmentProviderID
+  title: string
+  description: string
+  configSchema: JsonValue
+  canLimitHosts: boolean
+  canColocate: boolean
+  life: "Managed" | "OnDemand" | "Connected"
+  brain: MachineProviderBrainKind | null
+  isHand: boolean
+}
 
 export type ModelTypesDefaults = {
   image_generation?: ModelTypesModelRef
@@ -1432,8 +1437,6 @@ export type TemplateListing = {
   image?: string
 }
 
-export type EnvironmentProviderInfos = Array<EnvironmentProviderInfo>
-
 export type FactoryEntry = { agentId: string; maxRuns?: number; finish?: true; to?: Array<FactoryEdge> }
 
 export type SpaceMemberInfo = SpaceMemberActive | SpaceMemberPending
@@ -1467,6 +1470,8 @@ export type InfraMachineDeclaration = {
   chatsPerMachine?: number
   sessionsPerEnvironment?: never
 }
+
+export type EnvironmentProviderInfos = Array<EnvironmentProviderInfo>
 
 export type PermissionRuleList = Array<PermissionRule>
 

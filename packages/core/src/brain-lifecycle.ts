@@ -605,7 +605,7 @@ export const layer = Layer.effect(
     })
 
     yield* Stream.mergeAll(
-      registry.providers.map((provider) => provider.lost),
+      registry.providers.flatMap((provider) => (provider.lost ? [provider.lost] : [])),
       { concurrency: "unbounded" },
     ).pipe(
       Stream.runForEach((lost) =>
@@ -862,7 +862,9 @@ export const layer = Layer.effect(
         if (!old.value.binding) return synced
         const binding = old.value.binding
         const destroyed = yield* providerOf(old.value).pipe(
-          Effect.flatMap((provider) => provider.destroy(binding)),
+          Effect.flatMap((provider) =>
+            provider.life._tag === "Managed" ? provider.life.destroy(binding) : Effect.void,
+          ),
           Effect.as<ReadonlyArray<string>>([]),
           Effect.catchCause((cause) =>
             Effect.succeed([
@@ -882,14 +884,14 @@ export const layer = Layer.effect(
         // oxlint-disable-next-line ren/no-comments -- A brain made for remote hands runs no executor, so its own machine is no hand.
         if (!row.binding || row.hand_placement === "remote") return Option.none()
         const provider = yield* providerOf(row)
-        if (Option.isNone(provider.hand)) return Option.none()
-        const own = yield* provider.hand.value(row.binding).pipe(Effect.orDie)
+        if (provider.brain?._tag !== "HasOwnHand") return Option.none()
+        const own = provider.brain.ownHand(row.binding)
         return Option.some<Hands.Hand>({
           brainId,
           generation: row.generation,
           hasOldId: Boolean(row.old_id),
           url: own.url,
-          workspace: own.workspace,
+          workspace: own.root,
           egress: row.egress,
           canMount: provider.canMount,
         })

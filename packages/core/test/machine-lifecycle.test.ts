@@ -72,55 +72,62 @@ const kindWith = (options: {
       id: MachineProvider.ID.make("memory"),
       title: "Memory",
       description: "Machines in the test’s memory.",
-      canEgress: Boolean(options.egress),
-      canForward: Boolean(options.egress),
+      egress: options.egress ? ["All", "CredentialRequests"] : [],
       canMount: false,
       systemImage: "system",
       config: Schema.Struct({
         packages: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
       }),
       binding: Schema.Struct({ number: Schema.Int, launch: Schema.optionalKey(MachineProvider.Launch) }),
-      // oxlint-disable-next-line ren/no-comments -- A config that only adds packages installs them in place; any other change needs a new machine.
-      stepsBetween: (from, to) =>
-        from.packages.every((name) => to.packages.includes(name))
-          ? Option.some(
-              to.packages
-                .filter((name) => !from.packages.includes(name))
-                .map((name) => ({ command: `install ${name}`, user: "root" as const })),
-            )
-          : Option.none(),
-      create: (input) => {
-        images.push(input.image)
-        networks.push(input.network.hosts)
-        traffics.push(input.network.egressTraffic)
-        variables.push(input.variables)
-        if (switches.capacity || switches.full) {
-          switches.capacity = false
-          return Effect.fail(new MachineProvider.Capacity({ message: "no room", retryAfter: capacityFor }))
-        }
-        made.count += 1
-        return Effect.succeed({
-          binding: {
-            number: made.count,
-            ...Option.match(switches.launch, { onNone: () => ({}), onSome: (launch) => ({ launch }) }),
-          },
-          url: `http://machine-${made.count}.test`,
-        })
+      images: {
+        start: () => Effect.succeed({ _tag: "Ready" as const, image: "built" }),
+        status: () => Effect.succeed({ _tag: "Ready" as const, image: "built" }),
+        // oxlint-disable-next-line ren/no-comments -- A config that only adds packages installs them in place; any other change needs a new machine.
+        stepsBetween: (from, to) =>
+          from.packages.every((name) => to.packages.includes(name))
+            ? Option.some(
+                to.packages
+                  .filter((name) => !from.packages.includes(name))
+                  .map((name) => ({ command: `install ${name}`, user: "root" as const })),
+              )
+            : Option.none(),
       },
-      resume: (binding, network) =>
-        switches.connects
-          ? Effect.sync(() => {
-              networks.push(network.hosts)
-              return { url: `http://machine-${binding.number}.test` }
-            })
-          : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
-      destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
+      life: {
+        _tag: "Managed",
+        create: (input) => {
+          images.push(input.image)
+          networks.push(input.network.hosts)
+          traffics.push(input.network.egressTraffic)
+          variables.push(input.variables)
+          if (switches.capacity || switches.full) {
+            switches.capacity = false
+            return Effect.fail(new MachineProvider.Capacity({ message: "no room", retryAfter: capacityFor }))
+          }
+          made.count += 1
+          return Effect.succeed({
+            binding: {
+              number: made.count,
+              ...Option.match(switches.launch, { onNone: () => ({}), onSome: (launch) => ({ launch }) }),
+            },
+            url: `http://machine-${made.count}.test`,
+          })
+        },
+        resume: (binding, network) =>
+          switches.connects
+            ? Effect.sync(() => {
+                networks.push(network.hosts)
+                return { url: `http://machine-${binding.number}.test` }
+              })
+            : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
+        destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
+        status: () => Effect.succeed("running" as const),
+        list: Effect.succeed([]),
+      },
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
       keepAlive: (_, window) =>
         switches.alive
           ? Effect.sync(() => void leases.push(Duration.toSeconds(window)))
           : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
-      status: () => Effect.succeed("running" as const),
       bootError: () => Effect.succeed(switches.fatal),
       ...(options.canSample && { samples: () => Effect.sync(() => switches.sample) }),
     })

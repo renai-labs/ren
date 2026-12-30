@@ -1,7 +1,8 @@
 export * as Docker from "./docker.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
-import { Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
+import { Workload } from "@ren/schema/workload"
+import { Config as Setting, Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { MachineProvider } from "../machine-provider.js"
 
@@ -97,8 +98,72 @@ export const runNamed = Effect.fnUntraced(function* (runDocker: Cli, name: strin
   )
 })
 
+// oxlint-disable-next-line ren/no-comments -- The labels name the Ren that made a container and its workload. Several Rens can share one Docker, so each lists only its own.
+export const labelArgs = (owner: string, labels: Pick<MachineProvider.Labels, "kind" | "id" | "generation">) =>
+  [`owner=${owner}`, `kind=${labels.kind}`, `id=${labels.id}`, `generation=${labels.generation}`].flatMap((label) => [
+    "--label",
+    `ren.${label}`,
+  ])
+
+export const stateOf = (runDocker: Cli, containerId: string) =>
+  runDocker(["container", "inspect", "--format", "{{.State.Status}}", containerId]).pipe(
+    Effect.flatMap((inspected) => {
+      if (inspected.exitCode === 0) return Effect.succeedSome(inspected.stdout)
+      return isMissing(inspected.stderr)
+        ? Effect.succeedNone
+        : Effect.fail(new MachineProvider.Failed({ message: inspected.stderr }))
+    }),
+  )
+
+export const statusOf = (runDocker: Cli, containerId: string) =>
+  Effect.map(
+    stateOf(runDocker, containerId),
+    Option.match({
+      onNone: () => "gone" as const,
+      onSome: (state) => (state === "paused" ? ("paused" as const) : ("running" as const)),
+    }),
+  )
+
+export const destroy = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
+  const removed = yield* runDocker(["rm", "--force", containerId])
+  if (removed.exitCode !== 0 && !isMissing(removed.stderr))
+    return yield* new MachineProvider.Failed({ message: removed.stderr })
+})
+
+export const listOwned = Effect.fnUntraced(function* (runDocker: Cli, owner: string) {
+  const listed = yield* runDocker([
+    "ps",
+    "--all",
+    "--no-trunc",
+    "--filter",
+    `label=ren.owner=${owner}`,
+    "--format",
+    '{{.ID}}\t{{.Names}}\t{{.Label "ren.kind"}}\t{{.Label "ren.id"}}\t{{.Label "ren.generation"}}',
+  ])
+  if (listed.exitCode !== 0) return yield* new MachineProvider.Failed({ message: listed.stderr })
+  return listed.stdout
+    .split("\n")
+    .filter((line) => line !== "")
+    .flatMap((line) => {
+      const fields = line.split("\t")
+      const workload = Schema.decodeUnknownOption(Workload.Info)({
+        kind: fields.at(2),
+        id: fields.at(3),
+        generation: Number(fields.at(4)),
+      })
+      const containerId = fields.at(0)
+      const name = fields.at(1)
+      if (Option.isNone(workload) || !containerId || !name) return []
+      return [{ ...workload.value, containerId, name }]
+    })
+})
+
 export const provider = Effect.gen(function* () {
   const runDocker = yield* cli
+  const config = yield* Setting.all({
+    owner: Setting.option(Setting.String("DOCKER_OWNER")),
+    root: Setting.String("ENVIRONMENT_DIRECTORY").pipe(Setting.withDefault("/workspace")),
+  })
 
   const resume = Effect.fn("Docker.resume")(function* (binding: typeof Binding.Type) {
     const running = yield* runDocker(["container", "inspect", "--format", "{{.State.Running}}", binding.containerId])
@@ -124,36 +189,49 @@ export const provider = Effect.gen(function* () {
     description:
       "A container on the machine that runs Ren, made from an image that runs Ren’s executor. For development: its executor listens on 127.0.0.1, so the brain must run on the same machine.",
     // oxlint-disable-next-line ren/no-comments -- A Docker hand has no egress yet, so its processes get no placeholders.
-    canEgress: false,
+    egress: [],
     canMount: false,
+    hand: { root: config.root, hosts: [] },
     config: Config,
     binding: Binding,
-    create: Effect.fn("Docker.create")(function* (input) {
-      // oxlint-disable-next-line ren/no-comments -- One container per id and generation, so a replace whose destroy failed never gets the old container back.
-      const name = `ren-${input.labels.id}-${input.labels.generation}`
-      const containerId = yield* runNamed(runDocker, name, [
-        "--init",
-        "--label",
-        `ren.environment=${input.labels.id}`,
-        "--publish",
-        `127.0.0.1::${executorPort}`,
-        ...Object.entries(input.variables).flatMap(([variable, value]) => ["--env", `${variable}=${value}`]),
-        ...(input.config.cpus ? ["--cpus", String(input.config.cpus)] : []),
-        ...(input.config.memoryMiB ? ["--memory", `${input.config.memoryMiB}m`] : []),
-        input.config.image,
-      ])
-      const connected = yield* resume({ containerId }).pipe(
-        Effect.catchTag("MachineProvider.Gone", (error) =>
-          Effect.fail(new MachineProvider.Failed({ message: error.message })),
-        ),
-      )
-      return { binding: { containerId }, url: connected.url }
-    }),
-    resume,
-    destroy: Effect.fn("Docker.destroy")(function* (binding) {
-      const removed = yield* runDocker(["rm", "--force", binding.containerId])
-      if (removed.exitCode !== 0 && !isMissing(removed.stderr))
-        return yield* new MachineProvider.Failed({ message: removed.stderr })
-    }),
+    life: {
+      _tag: "Managed",
+      create: Effect.fn("Docker.create")(function* (input) {
+        // oxlint-disable-next-line ren/no-comments -- One container per id and generation, so a replace whose destroy failed never gets the old container back.
+        const name = `ren-${input.labels.id}-${input.labels.generation}`
+        const containerId = yield* runNamed(runDocker, name, [
+          "--init",
+          "--label",
+          `ren.environment=${input.labels.id}`,
+          ...Option.match(config.owner, { onNone: () => [], onSome: (owner) => labelArgs(owner, input.labels) }),
+          "--publish",
+          `127.0.0.1::${executorPort}`,
+          ...Object.entries(input.variables).flatMap(([variable, value]) => ["--env", `${variable}=${value}`]),
+          ...(input.config.cpus ? ["--cpus", String(input.config.cpus)] : []),
+          ...(input.config.memoryMiB ? ["--memory", `${input.config.memoryMiB}m`] : []),
+          input.config.image,
+        ])
+        const connected = yield* resume({ containerId }).pipe(
+          Effect.catchTag("MachineProvider.Gone", (error) =>
+            Effect.fail(new MachineProvider.Failed({ message: error.message })),
+          ),
+        )
+        return { binding: { containerId }, url: connected.url }
+      }),
+      resume,
+      destroy: (binding) => destroy(runDocker, binding.containerId),
+      status: (binding) => statusOf(runDocker, binding.containerId),
+      // oxlint-disable-next-line ren/no-comments -- Without an owner a Ren cannot tell its containers from those of another Ren on this Docker, so it lists none.
+      list: Option.match(config.owner, {
+        onNone: () =>
+          Effect.fail(
+            new MachineProvider.Failed({ message: "DOCKER_OWNER is not set, so no container is known as Ren’s own" }),
+          ),
+        onSome: (owner) =>
+          Effect.map(listOwned(runDocker, owner), (listed) =>
+            listed.map(({ containerId, name: _name, ...workload }) => ({ ...workload, binding: { containerId } })),
+          ),
+      }),
+    },
   })
 })

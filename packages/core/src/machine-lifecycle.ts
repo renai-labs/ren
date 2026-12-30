@@ -223,7 +223,7 @@ const isAwake = (row: Pick<Row<string>, "phase" | "keep_alive_until">, at: Date)
   row.phase === "ready" && (row.keep_alive_until?.getTime() ?? 0) > at.getTime()
 
 const desiredImage = (desired: DesiredSetup, provider: MachineProvider.Provider) =>
-  Option.match(desired.image, { onNone: () => provider.systemImage, onSome: (image) => image.name })
+  Option.match(desired.image, { onNone: () => provider.systemImage ?? null, onSome: (image) => image.name })
 
 // oxlint-disable-next-line ren/no-comments -- The steps that bring a machine to the image its owner wants, in place: none needed, the steps between two configs of its template on one system image, or none possible (a replace).
 const stepsInPlace = <Id extends string>(row: Row<Id>, desired: DesiredSetup, provider: MachineProvider.Provider) => {
@@ -235,7 +235,8 @@ const stepsInPlace = <Id extends string>(row: Row<Id>, desired: DesiredSetup, pr
       desired.image,
       (found) => from?.machineTemplateId === found.template.machineTemplateId && from.system === found.template.system,
     ),
-    (found) => (from ? provider.stepsBetween(from.config, found.template.config) : Option.none()),
+    (found) =>
+      from && provider.images ? provider.images.stepsBetween(from.config, found.template.config) : Option.none(),
   )
 }
 
@@ -246,7 +247,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const name = names.name
   const noun = names.noun
   const egress = definition.egress
-  const isBehindEgress = (provider: MachineProvider.Provider) => egress.enabled && provider.canEgress
+  const isBehindEgress = (provider: MachineProvider.Provider) => egress.enabled && provider.egress.length > 0
+  const managedOf = (row: R) => Effect.flatMap(definition.providerOf(row), MachineProvider.managed)
   const retire = (row: R) => egress.retire(definition.workload(row))
   const read = (id: Id) =>
     Effect.flatMap(
@@ -268,8 +270,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const at = yield* now
     const left = row.keep_alive_until ? row.keep_alive_until.getTime() - at.getTime() : 0
     if (left > Duration.toMillis(window) / 2) return
-    const provider = yield* definition.providerOf(row)
-    yield* provider.keepAlive(row.binding, window)
+    const provider = yield* managedOf(row)
+    if (provider.keepAlive) yield* provider.keepAlive(row.binding, window)
     yield* update(row, { keep_alive_until: later(at, window) })
   })
 
@@ -355,7 +357,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       { workload: definition.workload(row), organizationId: row.organization_id },
       {
         egress: isBehindEgress(provider),
-        forward: provider.canForward && format === "current",
+        forward: provider.egress.includes("CredentialRequests") && format === "current",
       },
     )
 
@@ -364,7 +366,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const format = MachineProvider.launchOf(row.binding)?.format
     if (format) return format
     const system = row.image_template ? row.image_template.system : row.image
-    return system === provider.systemImage ? ("current" as const) : ("legacy" as const)
+    return system === (provider.systemImage ?? null) ? ("current" as const) : ("legacy" as const)
   }
 
   const toReplacing = (row: R, reason: string) =>
@@ -383,13 +385,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   }
 
   const create = Effect.fnUntraced(function* (row: R) {
-    const provider = yield* definition.providerOf(row)
+    const provider = yield* managedOf(row)
     const desired = yield* definition.desiredSetup(row)
     const system = Option.match(desired.image, {
-      onNone: () => provider.systemImage,
+      onNone: () => provider.systemImage ?? null,
       onSome: (image) => image.template.system,
     })
-    const format = system === provider.systemImage ? "current" : "legacy"
+    const format = system === (provider.systemImage ?? null) ? "current" : "legacy"
     const traffic = yield* trafficOf(row, provider, format).pipe(
       Effect.map(Option.some),
       Effect.catchTag("CredentialCallers.Retired", () => Effect.succeedNone),
@@ -400,7 +402,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     if (Option.isNone(traffic)) return false
     const hasEgress = traffic.value._tag !== "None"
     const startup = yield* definition.startup(row, format)
-    const created = yield* provider
+    const created = yield* provider.life
       .create({
         labels: {
           ...definition.workload(row),
@@ -442,7 +444,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
     // oxlint-disable-next-line ren/no-comments -- The row was deleted or replaced while the provider made the machine, so nothing would ever use it.
     if (!isKept)
-      yield* provider
+      yield* provider.life
         .destroy(created.value.binding)
         .pipe(
           Effect.catch((error) =>
@@ -463,7 +465,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const downloads = Boolean(expected.bundles?.dependencies || expected.bundles?.claude)
     const within = downloads ? timing.download : definition.bootWithin
     if (downloads) yield* reserve(row, within)
-    const provider = yield* definition.providerOf(row)
+    const provider = yield* managedOf(row)
     const check = definition.boot(target, within, expected)
     const failure = yield* provider.bootError && row.binding
       ? Effect.raceFirst(
@@ -474,7 +476,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         )
       : check
     if (Option.isSome(failure)) {
-      if (row.binding) yield* provider.destroy(row.binding).pipe(Effect.ignore)
+      if (row.binding) yield* provider.life.destroy(row.binding).pipe(Effect.ignore)
       yield* fail(row, failure.value, "creating")
       yield* update(row, { binding: null, url: null })
       return false
@@ -508,7 +510,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   const resume = Effect.fnUntraced(function* (row: R) {
     if (!row.binding) return yield* update(row, { phase: "creating" }).pipe(Effect.as(false))
-    const provider = yield* definition.providerOf(row)
+    const provider = yield* managedOf(row)
     // oxlint-disable-next-line ren/no-comments -- An asleep machine on another image moves to the desired one at its wake: in place when its template's steps can, or by a replace. Only this step checks, so a running machine is never changed for its image.
     const desired = yield* definition.desiredSetup(row)
     const steps = stepsInPlace(row, desired, provider)
@@ -534,13 +536,15 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       ),
     )
     if (Option.isNone(traffic)) return false
-    const resumed = yield* provider.resume(row.binding, { egressTraffic: traffic.value, hosts: desired.hosts }).pipe(
-      Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
-      Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
-      Effect.catchTag("MachineProvider.Capacity", (error) =>
-        waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
-      ),
-    )
+    const resumed = yield* provider.life
+      .resume(row.binding, { egressTraffic: traffic.value, hosts: desired.hosts })
+      .pipe(
+        Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
+        Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
+        Effect.catchTag("MachineProvider.Capacity", (error) =>
+          waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
+        ),
+      )
     if (resumed._tag === "Waited") return false
     if (resumed._tag === "Gone") {
       yield* report(row, new Replaced({ message: `${noun} ${row.id} is gone at its wake` }))
@@ -612,7 +616,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   // oxlint-disable-next-line ren/no-comments -- Three failed updates replace the machine; its failures count from zero again on the new one.
   const updating = Effect.fnUntraced(function* (row: R) {
     const target = Option.getOrUndefined(definition.target(row))
-    const provider = yield* definition.providerOf(row)
+    const provider = yield* managedOf(row)
     const desired = yield* definition.desiredSetup(row)
     const steps = stepsInPlace(row, desired, provider)
     if (!target || Option.isNone(steps) || !definition.updateInPlace)
@@ -657,9 +661,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const replace = Effect.fnUntraced(function* (row: R) {
     // oxlint-disable-next-line ren/no-comments -- A login has the ID of its machine, so without the row it can be the login of another space.
     if (yield* definition.replace(row, yield* now)) yield* retire(row)
-    const provider = yield* definition.providerOf(row)
+    const provider = yield* managedOf(row)
     if (row.binding)
-      yield* provider
+      yield* provider.life
         .destroy(row.binding)
         .pipe(Effect.catch((error) => Effect.logWarning("Destroying the replaced machine failed", error)))
     return false
@@ -679,12 +683,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     provider: MachineProvider.Provider,
   ) {
     const isFirst = !row.unanswered_since
-    if (Option.isNone(provider.samples)) {
+    if (!provider.samples) {
       if (!isFirst) return
       const message = `${noun} ${row.id} does not answer, and its provider reports no samples of its machine; Ren keeps it`
       return yield* Effect.logError(message, Cause.fail(new Unreachable({ message }))).pipe(annotate(row))
     }
-    const found = yield* provider.samples.value(binding).pipe(
+    const found = yield* provider.samples(binding).pipe(
       Effect.tapError((error) => Effect.logWarning("The machine samples are unknown", error)),
       Effect.option,
     )
@@ -738,8 +742,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       if (row.unanswered_since) yield* update(row, { unanswered_since: null })
       return
     }
-    const provider = yield* definition.providerOf(row)
-    const status = yield* provider.status(row.binding).pipe(
+    const provider = yield* managedOf(row)
+    const status = yield* provider.life.status(row.binding).pipe(
       Effect.tapError((error) => Effect.logWarning("The machine status is unknown", error)),
       Effect.option,
     )
@@ -756,8 +760,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const destroyIdle = Effect.fnUntraced(function* (row: R) {
     if (!row.binding) return
     yield* retire(row)
-    const provider = yield* definition.providerOf(row)
-    yield* provider.destroy(row.binding)
+    const provider = yield* managedOf(row)
+    yield* provider.life.destroy(row.binding)
     yield* update(row, {
       generation: row.generation + 1,
       old_id: null,
@@ -878,10 +882,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const applied = yield* definition.appliedHosts(row)
     const hosts = Option.getOrNull(applied)
     if (sameHosts(applied, Option.fromNullishOr(row.network_hosts))) return
-    const provider = yield* definition.providerOf(row)
-    if (Option.isNone(provider.updateNetwork)) return
+    const provider = yield* managedOf(row)
+    const updateNetwork = provider.updateNetwork
+    if (!updateNetwork) return
     const binding = row.binding
-    const updateNetwork = provider.updateNetwork.value
     yield* trafficOf(row, provider, runningFormat(row, provider)).pipe(
       Effect.flatMap((traffic) => updateNetwork(binding, { egressTraffic: traffic, hosts: applied })),
       Effect.andThen(update(row, { network_hosts: hosts })),

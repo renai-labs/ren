@@ -102,95 +102,115 @@ export const provider = (options: {
       id: MachineProvider.ID.make("local"),
       title: "Local",
       description: "A process on the machine that runs Ren.",
-      canEgress: true,
+      egress: ["All"],
       canMount: false,
       ...(options.systemImage && { systemImage: options.systemImage }),
       config: Schema.Struct({}),
       binding: Binding,
-      create: Effect.fn("Local.create")(function* (input) {
-        const home = homeOf(input.labels.id, input.labels.generation)
-        const existing = yield* stored(home)
-        if (Option.isSome(existing) && (yield* processOf(existing.value.pid)) !== "gone")
-          return { binding: existing.value, url: urlOf(existing.value) }
-        if (options.maxRunning) {
-          const running = yield* Effect.filter(yield* bindings, (each) =>
-            Effect.map(stateOf(each), (state) => state === "running"),
-          )
-          if (running.length >= options.maxRunning)
-            return yield* new MachineProvider.Capacity({
-              message: `${running.length} local brains run; the limit is ${options.maxRunning}`,
-              retryAfter: Duration.seconds(1),
-            })
-        }
-        const state = join(home, ".ren")
-        yield* Effect.tryPromise({
-          try: () =>
-            Promise.all([mkdir(state, { recursive: true }), mkdir(join(home, "workspace"), { recursive: true })]),
-          catch: failed,
-        })
-        const port = yield* freePort
-        const handPort = yield* freePort
-        const ca = Option.flatMap(MachineProvider.proxyOf(input.network.egressTraffic), (proxy) => proxy.ca)
-        if (Option.isSome(ca)) yield* Effect.promise(() => Bun.write(join(state, "egress-ca.pem"), ca.value))
-        const own = {
-          REN_HOME: home,
-          PORT: String(port),
-          EXECUTOR_HOST: "127.0.0.1",
-          EXECUTOR_WORKSPACE: join(home, "workspace"),
-        }
-        const child = spawn(
-          "sh",
-          [
-            "-c",
-            supervisor,
+      life: {
+        _tag: "Managed",
+        create: Effect.fn("Local.create")(function* (input) {
+          const home = homeOf(input.labels.id, input.labels.generation)
+          const existing = yield* stored(home)
+          if (Option.isSome(existing) && (yield* processOf(existing.value.pid)) !== "gone")
+            return { binding: existing.value, url: urlOf(existing.value) }
+          if (options.maxRunning) {
+            const running = yield* Effect.filter(yield* bindings, (each) =>
+              Effect.map(stateOf(each), (state) => state === "running"),
+            )
+            if (running.length >= options.maxRunning)
+              return yield* new MachineProvider.Capacity({
+                message: `${running.length} local brains run; the limit is ${options.maxRunning}`,
+                retryAfter: Duration.seconds(1),
+              })
+          }
+          const state = join(home, ".ren")
+          yield* Effect.tryPromise({
+            try: () =>
+              Promise.all([mkdir(state, { recursive: true }), mkdir(join(home, "workspace"), { recursive: true })]),
+            catch: failed,
+          })
+          const port = yield* freePort
+          const handPort = yield* freePort
+          const ca = Option.flatMap(MachineProvider.proxyOf(input.network.egressTraffic), (proxy) => proxy.ca)
+          if (Option.isSome(ca)) yield* Effect.promise(() => Bun.write(join(state, "egress-ca.pem"), ca.value))
+          const own = {
+            REN_HOME: home,
+            PORT: String(port),
+            EXECUTOR_HOST: "127.0.0.1",
+            EXECUTOR_WORKSPACE: join(home, "workspace"),
+          }
+          const child = spawn(
             "sh",
-            String(handPort),
-            options.executor,
-            join(state, "executor"),
-            options.entry,
-            join(state, "brain"),
-          ],
-          {
-            detached: true,
-            stdio: "ignore",
-            env: {
-              PATH: process.env.PATH,
-              HOME: home,
-              ...own,
-              ...Option.match(MachineProvider.proxyOf(input.network.egressTraffic), {
-                onNone: () => ({}),
-                onSome: (proxy) => MachineProvider.proxyEnv(proxy, join(state, "egress-ca.pem")),
-              }),
-              ...input.variables,
-              ...ExecutorVariables.hiding([...ExecutorVariables.hiddenIn(input.variables), ...Object.keys(own)]),
+            [
+              "-c",
+              supervisor,
+              "sh",
+              String(handPort),
+              options.executor,
+              join(state, "executor"),
+              options.entry,
+              join(state, "brain"),
+            ],
+            {
+              detached: true,
+              stdio: "ignore",
+              env: {
+                PATH: process.env.PATH,
+                HOME: home,
+                ...own,
+                ...Option.match(MachineProvider.proxyOf(input.network.egressTraffic), {
+                  onNone: () => ({}),
+                  onSome: (proxy) => MachineProvider.proxyEnv(proxy, join(state, "egress-ca.pem")),
+                }),
+                ...input.variables,
+                ...ExecutorVariables.hiding([...ExecutorVariables.hiddenIn(input.variables), ...Object.keys(own)]),
+              },
             },
-          },
-        )
-        child.unref()
-        if (!child.pid) return yield* new MachineProvider.Failed({ message: "The brain process did not start" })
-        if (options.owner)
-          spawn("sh", ["-c", ownerWatcher, "sh", String(options.owner), String(child.pid)], {
-            detached: true,
-            stdio: "ignore",
-          }).unref()
-        const binding: Binding = {
-          pid: child.pid,
-          port,
-          handPort,
-          home,
-          brainId: input.labels.id,
-          generation: input.labels.generation,
-        }
-        yield* Effect.promise(() => Bun.write(bindingFile(home), Schema.encodeSync(BindingFile)(binding)))
-        return { binding, url: urlOf(binding) }
-      }),
-      resume: Effect.fn("Local.resume")(function* (binding) {
-        yield* live(binding)
-        yield* FiberMap.remove(timers, binding.pid)
-        yield* signal(binding.pid, "SIGCONT")
-        yield* Effect.promise(() => rm(pausedFile(binding), { force: true }))
-        return { url: urlOf(binding) }
-      }),
+          )
+          child.unref()
+          if (!child.pid) return yield* new MachineProvider.Failed({ message: "The brain process did not start" })
+          if (options.owner)
+            spawn("sh", ["-c", ownerWatcher, "sh", String(options.owner), String(child.pid)], {
+              detached: true,
+              stdio: "ignore",
+            }).unref()
+          const binding: Binding = {
+            pid: child.pid,
+            port,
+            handPort,
+            home,
+            brainId: input.labels.id,
+            generation: input.labels.generation,
+          }
+          yield* Effect.promise(() => Bun.write(bindingFile(home), Schema.encodeSync(BindingFile)(binding)))
+          return { binding, url: urlOf(binding) }
+        }),
+        resume: Effect.fn("Local.resume")(function* (binding) {
+          yield* live(binding)
+          yield* FiberMap.remove(timers, binding.pid)
+          yield* signal(binding.pid, "SIGCONT")
+          yield* Effect.promise(() => rm(pausedFile(binding), { force: true }))
+          return { url: urlOf(binding) }
+        }),
+        destroy: Effect.fn("Local.destroy")(function* (binding) {
+          yield* FiberMap.remove(timers, binding.pid)
+          yield* signal(binding.pid, "SIGCONT")
+          yield* signal(binding.pid, "SIGKILL")
+          yield* Effect.promise(() => rm(binding.home, { recursive: true, force: true }))
+        }),
+        status: stateOf,
+        list: Effect.map(bindings, (all) =>
+          all.flatMap((binding) => Option.toArray(Option.map(workloadOf(binding), (found) => ({ ...found, binding })))),
+        ),
+      },
+      brain: {
+        _tag: "HasOwnHand",
+        ownHand: (binding) => {
+          const url = `http://127.0.0.1:${binding.handPort}`
+          return { url, renUrl: url, root: join(binding.home, "workspace") }
+        },
+      },
       keepAlive: Effect.fn("Local.keepAlive")(function* (binding, duration) {
         yield* live(binding)
         yield* FiberMap.run(
@@ -204,13 +224,6 @@ export const provider = (options: {
           ),
         )
       }),
-      destroy: Effect.fn("Local.destroy")(function* (binding) {
-        yield* FiberMap.remove(timers, binding.pid)
-        yield* signal(binding.pid, "SIGCONT")
-        yield* signal(binding.pid, "SIGKILL")
-        yield* Effect.promise(() => rm(binding.home, { recursive: true, force: true }))
-      }),
-      status: stateOf,
       // oxlint-disable-next-line ren/no-comments -- A running brain's share of the machine's memory, and the use of the disk that holds its home. A stopped or gone one gives no sample, so a frozen brain is replaced.
       samples: Effect.fn("Local.samples")(function* (binding) {
         if ((yield* processOf(binding.pid)) !== "running") return Option.none()
@@ -228,10 +241,6 @@ export const provider = (options: {
           disk: disk ? Number(disk.replace("%", "")) / 100 : 0,
         })
       }),
-      hand: (binding) => ({
-        url: `http://127.0.0.1:${binding.handPort}`,
-        workspace: join(binding.home, "workspace"),
-      }),
       lost: Stream.tick(options.lostEvery ?? "2 seconds").pipe(
         Stream.mapEffect(() =>
           Effect.flatMap(bindings, (all) =>
@@ -239,9 +248,6 @@ export const provider = (options: {
           ),
         ),
         Stream.flatMap((dead) => Stream.fromIterable(dead.flatMap((binding) => Option.toArray(workloadOf(binding))))),
-      ),
-      list: Effect.map(bindings, (all) =>
-        all.flatMap((binding) => Option.toArray(Option.map(workloadOf(binding), (found) => ({ ...found, binding })))),
       ),
     })
   })

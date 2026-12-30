@@ -44,6 +44,7 @@ export const layer = Layer.effect(
     const sweeping = yield* Semaphore.make(1)
 
     const sweepOf = Effect.fnUntraced(function* (provider: MachineProvider.Provider) {
+      if (!provider.usage) return
       const newest = yield* database.db
         .select({ time: events.time })
         .from(events)
