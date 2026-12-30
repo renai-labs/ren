@@ -90,6 +90,38 @@ it.live("a file that a person saves in the folder is offered by itself, also aft
   }),
 )
 
+it.live("a change in a new folder is offered soon, and nobody hears before that that nothing waits", () =>
+  Effect.gen(function* () {
+    const root = yield* temporary
+    const storage = yield* DriveStorage.make
+    storage.put("plans/one.md", "one")
+    const spaceId = Space.ID.create()
+    const folder = join(root, spaceId)
+    const ref = { spaceId, kind: "space" as const }
+    const context = yield* Layer.build(DeviceDrives.layer({ root, settleFor: Duration.millis(500) }))
+    const drives = Context.get(context, DeviceDrives.Service)
+    yield* copied(drives, storage, folder, spaceId)
+    yield* write(join(folder, "plans/one.md"), "changed here")
+    yield* open(drives, storage, folder, spaceId)
+    const heard = (until: string) =>
+      drives.work(brain, ref).pipe(
+        Stream.map((event) => event.type),
+        Stream.takeUntil((type) => type === until),
+        Stream.runCollect,
+        Effect.timeout("4 seconds"),
+      )
+    expect(yield* heard("wantsUpload")).not.toContain("idle")
+    yield* drives.transfer({
+      ...ref,
+      path: "plans/one.md",
+      direction: "upload",
+      ...storage.uploadLink("plans/one.md", storage.tag("plans/one.md") ?? null),
+    })
+    expect(storage.text("plans/one.md")).toBe("changed here")
+    expect(yield* heard("idle")).not.toContain("wantsUpload")
+  }),
+)
+
 it.live("a drive is only ever a folder directly in the folder of drives", () =>
   Effect.gen(function* () {
     const root = yield* temporary

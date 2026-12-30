@@ -43,6 +43,7 @@ export const serve = Effect.fnUntraced(function* (options: {
   )
   const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(address)).pipe(Effect.provide(context))
   return {
+    url,
     client: (brain: Brain.ID) => HandClient.make({ url: new URL(url), token: Effect.succeed(brain) }),
     drives: yield* DeviceDrives.Service.pipe(Effect.provide(context)),
     // oxlint-disable-next-line ren/no-comments -- One address for a whole device: the drive's calls come here, and every other call goes to `hand`.

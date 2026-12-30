@@ -72,7 +72,12 @@ export const Event = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("saved"), path: Drive.Path }),
   Schema.Struct({ type: Schema.Literal("failed"), path: Drive.Path, message: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("idle") }),
+  Schema.Struct({ type: Schema.Literal("idle") }).annotate({
+    description: "Every change of the folder is in the drive. Sent again and again, so that a dead line is noticed.",
+  }),
+  Schema.Struct({ type: Schema.Literal("busy") }).annotate({
+    description: "In place of `idle` while a change waits, also one that a program still writes.",
+  }),
 ]).annotate({ identifier: "Executor.DriveEvent" })
 export type Event = typeof Event.Type
 

@@ -4,7 +4,7 @@ import { DriveApi } from "@ren/hand-api/drive-api"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Brain } from "@ren/schema/brain"
 import type { Space } from "@ren/schema/space"
-import { Clock, Context, Duration, Effect, Exit, Latch, Layer, Option, Scope, Semaphore, Stream } from "effect"
+import { Clock, Context, Duration, Effect, Exit, Layer, Option, Scope, Semaphore, Stream } from "effect"
 import { watch } from "node:fs"
 import { mkdir, readdir, rm } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
@@ -80,7 +80,7 @@ export const layer = (options: Options) =>
       const parent = yield* Effect.scope
 
       const look = Effect.fnUntraced(function* (path: string, folder: DriveFolder.Interface) {
-        const changed = yield* Latch.make()
+        const changed = folder.changed
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             const watcher = watch(path, { recursive: true }, (_event, name) => {
@@ -204,7 +204,11 @@ export const layer = (options: Options) =>
               Stream.merge(
                 folder.work(brain),
                 Stream.tick(idleEvery).pipe(
-                  Stream.map((): DriveApi.Event => ({ type: folder.hasList() ? "idle" : "wantsList" })),
+                  Stream.mapEffect(() => folder.isSaved),
+                  Stream.map((isSaved): DriveApi.Event => {
+                    if (!folder.hasList()) return { type: "wantsList" }
+                    return { type: isSaved ? "idle" : "busy" }
+                  }),
                 ),
               ),
           }),

@@ -264,6 +264,29 @@ describe("a drive folder keeps going", () => {
     }),
   )
 
+  it.live("a file that the storage always refuses does not keep a brain busy after its tries", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      yield* open(drive)
+      yield* write(drive.root, "report.md", "mine")
+      const listener = yield* TestDrive.listen(drive.folder)
+      const refused = Effect.gen(function* () {
+        expect(wantsOf(yield* listener.seen)).toEqual(["wantsUpload report.md"])
+        expect(yield* drive.folder.isSaved).toBe(false)
+        const link = drive.storage.link("report.md", { "if-match": '"never"' })
+        const sent = yield* Effect.exit(drive.folder.transfer({ path: "report.md", direction: "upload", link }))
+        expect(sent._tag).toBe("Failure")
+      })
+      yield* refused.pipe(Effect.repeat({ times: 3 }))
+      expect(yield* drive.folder.isSaved).toBe(true)
+      expect(yield* drive.folder.waiting).toEqual(["report.md"])
+      yield* listener.stop
+      yield* open(drive)
+      expect(wantsOf(yield* work(drive))).toEqual(["wantsUpload report.md"])
+      expect(drive.storage.text("report.md")).toBe("mine")
+    }),
+  )
+
   it.live("2,000 files are here within seconds", () =>
     Effect.gen(function* () {
       const drive = yield* setup()
