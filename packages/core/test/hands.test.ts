@@ -1,5 +1,5 @@
 import { Machines } from "../src/machines.js"
-import { FetchHttpClient, HttpClient, HttpServer } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientError, HttpServer } from "effect/http"
 import { TestHand } from "@ren/executor/testing"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -176,6 +176,49 @@ const handIds = Effect.gen(function* () {
 })
 
 describe("Hands", () => {
+  it.live("a frozen hand that must refuse a retired brain gives an answer in time, and its silence counts", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient
+      const asked: Array<string> = []
+      const frozen = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          asked.push(request.url)
+          return asked.length === 1
+            ? Effect.never
+            : Effect.fail(
+                new HttpClientError.HttpClientError({
+                  reason: new HttpClientError.TransportError({ request, description: "the machine is frozen" }),
+                }),
+              )
+        }),
+      )
+      const subject = yield* handsWith({}, {}, { http: frozen })
+      const owner = yield* Seed.owner()
+      const chat = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      const id = yield* Seed.hand(owner.spaceId, template, {
+        phase: "ready",
+        url: "http://frozen.test",
+        keep_alive_until: new Date(Date.now() + 60_000),
+      })
+      yield* subject.hands.bind(chat, Seed.version(template))
+      const refusals = [{ brain: Brain.ID.create(), before: 1, confirmedAt: null }]
+      yield* client`update machine set refusals = ${JSON.stringify(refusals)}::jsonb,
+        binding = ${JSON.stringify({ machineId: id })}::jsonb where id = ${id}`
+      const answered = yield* subject.hands
+        .access(chat, { _tag: "Remote" })
+        .pipe(Effect.flip, Effect.timeout("4 seconds"))
+      expect(answered._tag).toBe("Hands.Starting")
+      const silent = yield* client<{ readonly silent: boolean }>`
+        select unanswered_since is not null as silent from machine where id = ${id}`.pipe(
+        Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.silent), schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("4 seconds"),
+      )
+      expect(silent).toEqual([{ silent: true }])
+    }),
+  )
+
   it.live("a hand refuses the retired brain before another chat can use it", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient

@@ -689,6 +689,28 @@ describe("MachineLifecycle", () => {
     }),
   )
 
+  it.effect("a machine that an older server left waiting for capacity, with no time to try again, starts at once", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.boots = true
+      const id = memory.add({ phase: "capacity" })
+      yield* memory.machines.ensure(id).pipe(Effect.timeout("1 second"), Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(1))
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1 })
+    }),
+  )
+
+  it.effect("a retry of a failed machine moves its run epoch, so the start of its chat runs again", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      const retryAt = new Date(Duration.toMillis(Duration.hours(1)))
+      const id = memory.add({ phase: "failed", failure: "the template is broken", retry_at: retryAt, run_epoch: 1 })
+      memory.switches.boots = true
+      yield* memory.machines.retry(id)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", run_epoch: 3 })
+    }),
+  )
+
   it.effect("a stopped machine answers Stopped to an access and makes nothing; a retry starts it again", () =>
     Effect.gen(function* () {
       const memory = yield* kind
