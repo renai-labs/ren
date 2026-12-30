@@ -327,6 +327,9 @@ export const layer = Layer.effect(
     })
 
     const apply = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
+      // oxlint-disable-next-line ren/no-comments -- During a deploy, the run can be on a server that does not have the new provider yet. It would give the brains the wrong scope, so it tries again until a server that has the provider takes it.
+      if (Option.isNone(Machines.brain(registry, input.brain.provider)))
+        return yield* Effect.die(new Error(`This Ren has no provider ${input.brain.provider} for brains`))
       const problems = yield* Ref.make<ReadonlyArray<string>>([])
       yield* Effect.gen(function* () {
         if (!(yield* enter(payload, "stop"))) return true
