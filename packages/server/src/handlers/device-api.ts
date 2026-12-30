@@ -12,6 +12,7 @@ export const DeviceLinkHandler = HttpApiBuilder.group(DeviceApi.Api, "device", (
       .handle("device.connect", (request) =>
         Effect.flatMap(DeviceApi.CallingDevice, (caller) => line.connect(caller.deviceId, request.payload)).pipe(
           Effect.catchTags({
+            "DeviceLine.NoRelay": (error) => Effect.fail(new DeviceApi.NoRelayError({ message: error.message })),
             "DeviceLine.Removed": (error) => Effect.fail(new DeviceApi.DeviceRemovedError({ message: error.message })),
             "DeviceLine.TooOld": (error) =>
               Effect.fail(new DeviceApi.ExecutorTooOldError({ message: error.message, minimum: error.minimum })),

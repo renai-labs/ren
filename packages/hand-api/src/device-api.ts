@@ -23,6 +23,14 @@ export class DeviceRemovedError extends Schema.TaggedError<DeviceRemovedError>()
   override readonly [ErrorReporter.ignore] = true
 }
 
+export class NoRelayError extends Schema.TaggedError<NoRelayError>()(
+  "NoRelayError",
+  { message: Schema.String },
+  { httpApiStatus: 404 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
 export class ExecutorTooOldError extends Schema.TaggedError<ExecutorTooOldError>()(
   "ExecutorTooOldError",
   { message: Schema.String, minimum: Schema.String },
@@ -75,7 +83,7 @@ const LinkGroup = HttpApiGroup.make("device")
     HttpApiEndpoint.post("device.connect", "/device/connect", {
       payload: ConnectInput,
       success: Connection,
-      error: ExecutorTooOldError,
+      error: [NoRelayError, ExecutorTooOldError],
     }),
   )
   .add(HttpApiEndpoint.post("device.leave", "/device/leave", { success: HttpApiSchema.NoContent }))
