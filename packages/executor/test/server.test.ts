@@ -432,6 +432,46 @@ it.live("a refusal that Ren sends again, or late, spares what the brain started 
   }),
 )
 
+it.live("only an update token of this machine and generation updates it, and it does nothing else", () =>
+  Effect.gen(function* () {
+    const updateToken = (claims: { readonly machine?: Machine.ID; readonly generation?: number } = {}) =>
+      Signature.sign(
+        TestHand.keys.privateKey,
+        HandToken.updatePayload({
+          machine: TestServer.machineId,
+          generation: 1,
+          exp: Math.floor(Date.now() / 1000) + HandToken.lifetimeSeconds.update,
+          ...claims,
+        }),
+      )
+    const update = Effect.fnUntraced(function* (token: string) {
+      const api = yield* TestServer.connect(token)
+      return yield* api["executor.update"]({ parts: [], steps: [] }).pipe(Effect.flip)
+    })
+    const answers = yield* Effect.forEach(
+      [
+        yield* TestServer.token(),
+        yield* refuseToken(),
+        yield* updateToken({ machine: Machine.ID.create() }),
+        yield* updateToken({ generation: 2 }),
+        yield* updateToken(),
+      ],
+      update,
+    )
+    // oxlint-disable-next-line ren/no-comments -- This hand runs without a start script, so the call that got in is refused for that.
+    expect(answers.map((error) => error._tag)).toEqual([...Array(4).fill("UnauthorizedError"), "UpdateFailedError"])
+    const ren = yield* TestServer.connect(yield* updateToken())
+    const others = [
+      ren["executor.refuseBrain"]({ brain: TestServer.brain, before: 1 }),
+      ren["files.stat"]({ path: "." }),
+    ]
+    expect((yield* Effect.forEach(others, (call) => call.pipe(Effect.flip))).map((error) => error._tag)).toEqual([
+      "UnauthorizedError",
+      "UnauthorizedError",
+    ])
+  }),
+)
+
 it.live("only a refuse token of this machine and generation refuses a brain, and it does nothing else", () =>
   Effect.gen(function* () {
     const brain = Brain.ID.create()
