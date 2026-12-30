@@ -95,7 +95,7 @@ it.live(
       const chat = yield* start(yield* Seed.owner(), `first ${running.marker}`)
       yield* Effect.promise(() => running.called())
 
-      expect(yield* host.stop(chat.brainId)).toEqual([])
+      expect(yield* host.stop(chat.brainId, "shutdown")).toEqual([])
       const machine = (yield* database.db
         .select({ generation: Database.Schema.machine.generation, phase: Database.Schema.machine.phase })
         .from(Database.Schema.machine)
@@ -115,7 +115,7 @@ it.live("a person's prompt reaches a brain that slept until its token for Ren ex
     const first = stub.script()
     const chat = yield* start(yield* Seed.owner(), `first ${first.marker}`)
     yield* Effect.promise(() => first.called())
-    yield* host.stop(chat.brainId)
+    yield* host.stop(chat.brainId, "shutdown")
     const expired = yield* Effect.promise(async () => {
       const response = await fetch(`${worker.url}/ren/state`, {
         headers: {

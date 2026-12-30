@@ -60,7 +60,9 @@ export const layer = Layer.effect(
         .from(Database.Schema.brain)
         .where(eq(Database.Schema.brain.space_id, payload.spaceId))
         .pipe(Effect.orDie)
-      const stopped = yield* Effect.forEach(brains, (brain) => brainHost.stop(brain.id), { concurrency: "unbounded" })
+      const stopped = yield* Effect.forEach(brains, (brain) => brainHost.stop(brain.id, "shutdown"), {
+        concurrency: "unbounded",
+      })
       const destroyed = yield* hands.shutdown(payload.spaceId)
       yield* report(payload, [...stopped.flat(), ...destroyed])
     })
