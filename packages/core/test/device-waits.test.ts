@@ -35,6 +35,8 @@ interface Turn {
   readonly failsWith?: string
   // oxlint-disable-next-line ren/no-comments -- The call that comes after the failed one, and what the agent says at the end.
   readonly thenRuns?: "shell" | "todowrite"
+  // oxlint-disable-next-line ren/no-comments -- The command ran already when the laptop went away: OpenCode reports it as completed.
+  readonly wasRunning?: boolean
   readonly says?: string
   readonly outcome?: SessionMessage.Outcome
   readonly isRunning?: boolean
@@ -117,7 +119,11 @@ const chatOn = Effect.fnUntraced(function* (device: Laptop) {
                   type: "tool",
                   id: "call_1",
                   name: "shell",
-                  state: { status: "error", input: {}, metadata: { hand: { kind: "retry", code: turn.failsWith } } },
+                  state: {
+                    status: turn.wasRunning ? "completed" : "error",
+                    input: {},
+                    metadata: { hand: { kind: "retry", code: turn.failsWith } },
+                  },
                   time: { created: at + 500, completed: at + 1000 },
                 },
                 ...(turn.thenRuns
@@ -267,6 +273,16 @@ describe("a chat whose laptop went to sleep", () => {
       yield* sweep(after("26 hours"))
       expect(yield* waiting).toBe(false)
       expect(yield* chat.notes).toEqual([{ ...isBack(chat.messageId()), continues: false }])
+    }),
+  )
+
+  it.live("goes on after a command that was running when the laptop went away", () =>
+    Effect.gen(function* () {
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const chat = yield* chatOn(device)
+      yield* chat.save({ failsWith: "lineDropped", wasRunning: true })
+      expect(yield* sweep(after("10 minutes"))).toEqual([chat.sessionId])
     }),
   )
 

@@ -271,15 +271,50 @@ const handFailure = (value: unknown, depth = 0): HandError.Failed | undefined =>
     .find(Boolean)
 }
 
+const withHand = (of: { readonly metadata?: Tool.Error["metadata"] }, failure: HandError.Failed) => ({
+  ...of.metadata,
+  hand: Schema.encodeSync(HandError.Metadata)(failure),
+})
+
+// oxlint-disable-next-line ren/no-comments -- OpenCode reports a command whose device went away as completed, without an exit code. One that goes on in the background has none either.
+const endedWithoutCode = (result: Tool.Result) =>
+  result.metadata?.status === "completed" &&
+  Predicate.hasProperty(result.output, "exitCode") &&
+  Predicate.isNull(result.output.exitCode)
+
 export const handToolError = (error: Tool.Error) => {
   const failure = handFailure(error.error)
   if (!failure) return error
   return new Tool.Error({
     message: error.message.includes(failure.message) ? error.message : `${error.message}: ${failure.message}`,
     ...(Predicate.isNotUndefined(error.error) && { error: error.error }),
-    metadata: { ...error.metadata, hand: Schema.encodeSync(HandError.Metadata)(failure) },
+    metadata: withHand(error, failure),
   })
 }
+
+// oxlint-disable-next-line ren/no-comments -- Puts the reason into the call of a command whose device went away while it ran, as in a call that failed.
+const nameLostCommands = Effect.fnUntraced(function* (
+  context: Pick<Plugin.Context, "tool" | "location">,
+  connections: Option.Option<HandConnections.Interface>,
+) {
+  const tool = context.tool
+  if (Option.isNone(connections) || !context.location.workspaceID) return
+  const lost = connections.value.lost
+  const sessionId = RenWorkspaceDriver.sessionIdOf(context.location.workspaceID)
+  const startedAt = new Map<string, number>()
+  yield* tool.hook("execute.before", (event) =>
+    Effect.map(Clock.currentTimeMillis, (now) => void (event.tool === "shell" && startedAt.set(event.id, now))),
+  )
+  yield* tool.hook("execute.after", (event) =>
+    Effect.gen(function* () {
+      const at = startedAt.get(event.id)
+      startedAt.delete(event.id)
+      if (Predicate.isUndefined(at) || event.status !== "completed" || !endedWithoutCode(event.result)) return
+      const failure = yield* lost.since(sessionId, at)
+      if (failure) event.result = Struct.assign(event.result, { metadata: withHand(event.result, failure) })
+    }),
+  )
+})
 
 export const refresh = Effect.fn("RenPlugin.refresh")(function* (
   endpointId: string,
@@ -377,6 +412,7 @@ export const make = (
               if (event.status === "error") event.error = handToolError(event.error)
             }),
           )
+        yield* nameLostCommands(context, connections)
         const folder = context.location.directory
         if (Option.isSome(confinementOf) && context.location.workspaceID) {
           const chat = { sessionId: RenWorkspaceDriver.sessionIdOf(context.location.workspaceID), folder }

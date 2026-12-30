@@ -95,7 +95,7 @@ const lastStart = Effect.fnUntraced(function* (transaction: Database.Transaction
 
 const offlineCodes = new Set(["offline", "lineDropped"])
 
-// oxlint-disable-next-line ren/no-comments -- When the last call failed because the device was away, or null when the device answered a later call. A subagent works on the same device, so the whole tree counts. A call that ran beside the failed one does not say that the device is back.
+// oxlint-disable-next-line ren/no-comments -- When the last call failed because the device was away, or null when the device answered a later call. A command that ran when the device went away counts as completed for OpenCode, so only the code of the brain tells. A subagent works on the same device, so the whole tree counts. A call that ran beside the failed one does not say that the device is back.
 const lastOfflineFailure = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   rootId: Session.ID,
@@ -116,15 +116,14 @@ const lastOfflineFailure = Effect.fnUntraced(function* (
         ),
       )
   const failed = callsOf(yield* repliesWith('%"hand":{%')).flatMap((call) =>
-    call.state.status === "error" && offlineCodes.has(call.state.metadata?.hand?.code ?? "")
-      ? [call.time.completed ?? call.time.created]
-      : [],
+    offlineCodes.has(call.state.metadata?.hand?.code ?? "") ? [call.time.completed ?? call.time.created] : [],
   )
   const failedAt = Math.max(0, ...failed)
   if (failedAt <= start.at) return null
   const hasAnswered = callsOf(yield* repliesWith('%"status":"completed"%')).some(
     (call) =>
       call.state.status === "completed" &&
+      !call.state.metadata?.hand &&
       Hand.tools.includes(call.name) &&
       (call.time.ran ?? call.time.created) >= failedAt,
   )
