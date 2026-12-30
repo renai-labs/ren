@@ -488,6 +488,23 @@ const startsOf = async (home: string, name: string, times: number) =>
   }))
 
 describe("start.sh", () => {
+  test("a hand whose new starter crashes goes back to the parts from before it, one time, with its files", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const files = { "packages/executor/src/main.ts": reporting("executor", "REN_EXECUTOR_VERSION") }
+    const old = await bundle("executor", "f6", files)
+    const next = await bundle("executor", "f7", files)
+    const first = await starter("f8")
+    const broken = await bundle("starter", "f9", { "start.js": "process.exit(1)" })
+    await booted(home, [first, dependencies, old], "hand")
+    await startsOf(home, "executor", 1)
+    await Bun.write(join(home, "workspace/unsaved"), "work")
+    await MachineStart.prepare(home, [broken, dependencies, next])
+    const versions = (await startsOf(home, "executor", 2)).map((each) => each.value)
+    expect(versions).toEqual([`${old.tree}-${first.version}`, `${old.tree}-${first.version}`])
+    expect(await Bun.file(join(home, ".ren/executor.failed")).text()).toBe(`${next.tree}-${broken.version}`)
+    expect(await Bun.file(join(home, "workspace/unsaved")).text()).toBe("work")
+  }, 20_000)
+
   test("a hand returns to the verified image starter and forwarder after two releases", async () => {
     const home = await mkdtemp(join(work, "home-"))
     const seed = await starter("c8")
