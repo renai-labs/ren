@@ -46,7 +46,7 @@ export const server = (renUrl: string) =>
             Presence.layerHttp.pipe(Layer.provide(FetchHttpClient.layer)),
             Layer.succeed(Relay.Keys)([TestRen.keys.publicKey]),
             RelayServer.withoutHttpSpans,
-            BunHttpServer.layer({ port, hostname: "127.0.0.1" }),
+            BunHttpServer.layer({ port, hostname: "127.0.0.1", websocket: RelayServer.websocket }),
           ]),
           Layer.provide([ConfigProvider.layer(ConfigProvider.fromUnknown({ REN_URL: renUrl })), recorder.layer]),
         ),

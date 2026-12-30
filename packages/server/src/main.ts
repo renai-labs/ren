@@ -272,6 +272,7 @@ servers.pipe(
     BunHttpServer.layerConfig({
       port: Config.Port("PORT").pipe(Config.withDefault(4000)),
       idleTimeout: Config.succeed(10),
+      websocket: Config.succeed(RelayServer.websocket),
     }),
   ),
   Layer.provide(observability),

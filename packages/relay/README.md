@@ -21,7 +21,7 @@ The relay: the meeting point between a brain and a device, such as a person's la
 - There is no resume of a call. When the line drops, every open call ends. The process and its output stay on the device, and the brain asks for the output again from its last offset.
 - Each call has its own credit of 256 KiB in each direction. A sender without credit waits, so a call that nobody reads holds back only itself.
 - The Durable Object hibernates while its line is quiet. The runtime answers the pings, and an alarm looks at the time of the last one. Its memory is empty after it wakes, so what must stay is in its storage.
-- To mount `RelayServer`: provide `Relay.Keys`, `Presence.Service`, `RelayServer.relay` and `RelayServer.withoutHttpSpans`, and build `RelayServer.reconnectBeforeStop` after the HTTP server. The spans must be off, because a device sends its report token in a header.
+- To mount `RelayServer`: provide `Relay.Keys`, `Presence.Service`, `RelayServer.relay` and `RelayServer.withoutHttpSpans`, give the HTTP server `RelayServer.websocket`, and build `RelayServer.reconnectBeforeStop` after the HTTP server. The spans must be off, because a device sends its report token in a header.
 - workerd holds back what a request sends after its caller went away, for up to 10 seconds. So a call that a brain cancels can end on the device that much later. Without credit it sends at most 256 KiB in that time.
 
 ## Configuration of the worker

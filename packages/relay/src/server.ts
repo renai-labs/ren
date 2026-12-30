@@ -13,6 +13,9 @@ import { Routes } from "./routes.js"
 
 export const prefix = "/relay"
 
+// oxlint-disable-next-line ren/no-comments -- For the HTTP server that mounts the relay. Bun drops a frame for a socket that is too far behind, and a dropped frame is a hole in a file. So it closes the line.
+export const websocket = { closeOnBackpressureLimit: true } as const
+
 export const relay = Layer.effect(
   Relay.Service,
   Effect.gen(function* () {
