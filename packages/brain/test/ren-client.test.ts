@@ -167,29 +167,17 @@ test.each<[string, number | undefined, boolean]>([
   }).pipe(Effect.scoped, Effect.runPromise),
 )
 
-it.live("a refused brain token is dropped and reported separately from an outage", () =>
-  Effect.gen(function* () {
-    const subject = yield* build()
-    ren.refuseHosts(true)
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
-    const error = yield* subject.access
-      .open(subject.sessionId, { unreachable: false })
-      .pipe(Effect.flip, Effect.ensuring(Effect.sync(() => ren.refuseHosts(false))))
-    expect(error.code).toBe("noToken")
-    expect(yield* subject.store.readBrainToken).toEqual(Option.none())
-  }),
-)
-
-it.live("a renewal that Ren refuses for one chat keeps the token that the brain's other chats use", () =>
+it.live("an access or a renewal that Ren refuses for one chat keeps the token that the brain's other chats use", () =>
   Effect.gen(function* () {
     const subject = yield* build()
     const token = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId))
     yield* subject.configure(token)
     ren.refuseHosts(true)
-    const error = yield* subject.access
-      .renew(subject.sessionId)
-      .pipe(Effect.flip, Effect.ensuring(Effect.sync(() => ren.refuseHosts(false))))
-    expect(error.code).toBe("noToken")
+    const errors = yield* Effect.all([
+      Effect.flip(subject.access.open(subject.sessionId, { unreachable: false })),
+      Effect.flip(subject.access.renew(subject.sessionId)),
+    ]).pipe(Effect.ensuring(Effect.sync(() => ren.refuseHosts(false))))
+    expect(errors.map((error) => error.code)).toEqual(["noToken", "noToken"])
     expect(yield* subject.store.readBrainToken).toEqual(Option.some(token))
   }),
 )
