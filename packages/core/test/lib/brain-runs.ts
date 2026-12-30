@@ -7,8 +7,9 @@ import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
 import type { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
+import { SessionMessage } from "@ren/schema/session/message"
 import type { Space } from "@ren/schema/space"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { type Duration, Effect, Layer, ManagedRuntime, Schedule, Schema, Tracer } from "effect"
 import type { HttpClient } from "effect/http"
 import { SqlClient } from "effect/sql"
@@ -210,26 +211,27 @@ export const make = async () => {
           })
         }),
       ),
-    mark: (sessionId: Session.ID) =>
+    continuing: (sessionId: Session.ID) =>
       database.runPromise(
         Effect.gen(function* () {
           const db = yield* Database.Service
-          return (
-            (yield* db.db
-              .select({ next: Database.Schema.agent_session.continue_message_id })
-              .from(Database.Schema.agent_session)
-              .where(eq(Database.Schema.agent_session.id, sessionId))).at(0)?.next ?? null
-          )
+          const notes = Database.Schema.session_note
+          return (yield* db.db
+            .select({ id: notes.id })
+            .from(notes)
+            .where(and(eq(notes.session_id, sessionId), notes.continues))).map((row) => row.id)
         }),
       ),
-    marked: (sessionId: Session.ID) =>
+    continueLater: (sessionId: Session.ID) =>
       database.runPromise(
         Effect.gen(function* () {
           const db = yield* Database.Service
-          yield* db.db
-            .update(Database.Schema.agent_session)
-            .set({ continue_message_id: Session.MessageID.create() })
-            .where(eq(Database.Schema.agent_session.id, sessionId))
+          yield* db.db.insert(Database.Schema.session_note).values({
+            id: SessionMessage.ID.create(),
+            session_id: sessionId,
+            note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true },
+            continues: true,
+          })
         }),
       ),
     outcome: (sessionId: Session.ID) =>

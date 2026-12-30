@@ -9,7 +9,7 @@ import { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
-import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, notExists, notInArray, or, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists, notInArray, or, sql } from "drizzle-orm"
 import {
   Cause,
   Clock,
@@ -42,6 +42,7 @@ import { MachineProvider } from "./machine-provider.js"
 import { BrainProvider } from "./brain-provider.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { MachineEgress } from "./machine-egress.js"
+import { SessionNotes } from "./session-notes.js"
 import { SpaceCompute } from "./space-compute.js"
 
 export type Access = MachineAccess.Access<BrainClient.Target>
@@ -186,29 +187,6 @@ export const layer = Layer.effect(
 
     const now = Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis))
 
-    // oxlint-disable-next-line ren/no-comments -- Unless the loss repeats, each top chat of the brain that was mid-turn is marked to get one message that continues it on the new machine; then its busy chats end with the outcome. A waiting item alone marks nothing: a person's queued message waits behind a turn, so its chat is busy, and Ren's own notices wait with resume: false until a turn reads them.
-    const interruptBusy = Effect.fnUntraced(function* (
-      transaction: Database.Transaction,
-      brainId: Brain.ID,
-      at: Date,
-      outcome: "interrupted" | "failed",
-    ) {
-      const chats = Database.Schema.agent_session
-      if (outcome === "interrupted")
-        yield* transaction
-          .update(chats)
-          .set({ continue_message_id: sql`'msg_' || replace(gen_random_uuid()::text, '-', '')` })
-          .where(
-            and(
-              eq(chats.brain_id, brainId),
-              isNull(chats.parent_id),
-              isNull(chats.continue_message_id),
-              OpenCodeStore.isBusy(chats.id),
-            ),
-          )
-      return yield* OpenCodeStore.endBusyTurns(transaction, brainId, at, outcome)
-    })
-
     const tellInterrupted = (interrupted: Interrupted) =>
       Effect.flatMap(Ref.get(interruptedListeners), (listeners) =>
         Effect.forEach(
@@ -253,8 +231,11 @@ export const layer = Layer.effect(
                 ? `Brain ${brainId} is replaced again within ${Duration.format(timing.relapse)}; its busy chats fail`
                 : `Brain ${brainId} is replaced; its busy chats are interrupted`,
             )
-            const sessions = yield* interruptBusy(transaction, brainId, at, repeated ? "failed" : "interrupted")
-            return Option.some({ brainId, sessionIds: sessions.map((session) => session.id), repeated })
+            const sessionIds = yield* SessionNotes.interruptChats(transaction, brainId, {
+              at,
+              outcome: repeated ? "failed" : "interrupted",
+            })
+            return Option.some({ brainId, sessionIds, repeated })
           }),
         )
         .pipe(Effect.orDie)
@@ -377,7 +358,7 @@ export const layer = Layer.effect(
                 MachineRows.isOf("brain", row),
               )
               if (!isReplaced) return false
-              yield* interruptBusy(transaction, row.id, at, "interrupted")
+              yield* SessionNotes.interruptChats(transaction, row.id, { at, outcome: "interrupted" })
               return true
             }),
           )
@@ -385,15 +366,9 @@ export const layer = Layer.effect(
       forceReplace,
       isNeeded: (brainId) =>
         database.db
-          .select({ id: Database.Schema.agent_session.id })
-          .from(Database.Schema.agent_session)
-          .where(
-            and(
-              eq(Database.Schema.agent_session.brain_id, brainId),
-              isNotNull(Database.Schema.agent_session.continue_message_id),
-            ),
-          )
-          .limit(1)
+          .select({ id: brains.id })
+          .from(brains)
+          .where(and(eq(brains.id, brainId), SessionNotes.isContinuing(brains.id)))
           .pipe(
             Effect.orDie,
             Effect.map((rows) => rows.length > 0),
@@ -635,6 +610,7 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- An awake brain pulls every 30 s, also when no person or call uses it. A ready brain whose keep-alive runs and that has not pulled within pullWithin is checked, so a frozen sandbox or a silent brain is found without an access. Right after Ren starts, no pull has reached it yet, so it waits one pullWithin first.
     yield* Effect.gen(function* () {
+      yield* SessionNotes.adoptMarks(database)
       const at = yield* now
       const silent = yield* database.db
         .select({ id: brains.id })
@@ -660,45 +636,9 @@ export const layer = Layer.effect(
         .select({ id: brains.id })
         .from(brains)
         .innerJoin(table, MachineRows.ownedByBrain)
-        .where(
-          and(
-            eq(table.phase, "failed"),
-            lt(table.retry_at, at),
-            exists(
-              database.db
-                .select({ id: Database.Schema.agent_session.id })
-                .from(Database.Schema.agent_session)
-                .where(
-                  and(
-                    eq(Database.Schema.agent_session.brain_id, brains.id),
-                    isNotNull(Database.Schema.agent_session.continue_message_id),
-                  ),
-                ),
-            ),
-          ),
-        )
+        .where(and(eq(table.phase, "failed"), lt(table.retry_at, at), SessionNotes.isContinuing(brains.id)))
         .pipe(Effect.orDie)
       yield* Effect.forEach(due, (row) => machines.access(row.id), { concurrency: 8, discard: true })
-      // oxlint-disable-next-line ren/no-comments -- An awake brain whose chats still wait for their note after a replace, because the first try failed or Ren restarted, is told again. The brain takes each message id once.
-      const marked = yield* database.db
-        .select({ brainId: brains.id, sessionId: Database.Schema.agent_session.id })
-        .from(Database.Schema.agent_session)
-        .innerJoin(brains, eq(brains.id, Database.Schema.agent_session.brain_id))
-        .innerJoin(table, MachineRows.ownedByBrain)
-        .where(
-          and(
-            isNotNull(Database.Schema.agent_session.continue_message_id),
-            eq(table.phase, "ready"),
-            gt(table.keep_alive_until, at),
-          ),
-        )
-        .pipe(Effect.orDie)
-      yield* Effect.forEach(
-        Map.groupBy(marked, (row) => row.brainId),
-        ([brainId, rows]) =>
-          tellInterrupted({ brainId, sessionIds: rows.map((row) => row.sessionId), repeated: false }),
-        { discard: true },
-      )
     }).pipe(
       Effect.repeat(Schedule.spaced(Duration.divideUnsafe(pullWithin, 3))),
       Effect.delay(pullWithin),
@@ -708,6 +648,7 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- At boot, Ren reaches each running brain once, so its Ren token carries Ren's current address. Asleep brains learn it at their wake.
     yield* Effect.gen(function* () {
+      yield* SessionNotes.adoptMarks(database)
       const running = yield* database.db
         .select({ brain: brains, machine: table })
         .from(brains)
@@ -901,10 +842,7 @@ export const layer = Layer.effect(
                 retry_at: null,
               })
               yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, brainId))
-              yield* transaction
-                .update(Database.Schema.agent_session)
-                .set({ continue_message_id: null })
-                .where(eq(Database.Schema.agent_session.brain_id, brainId))
+              yield* SessionNotes.dropContinuing(transaction, brainId)
               return Option.some(row)
             }),
           )

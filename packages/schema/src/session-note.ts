@@ -21,6 +21,42 @@ export const Info = Schema.Union([
 })
 export type Info = typeof Info.Type
 
+const cutOff = "The command that was running may not have finished, and its output is lost."
+
+const checkFirst = "Check what is there before you continue."
+
+const filesGone = "Files that were only on the old device can be gone."
+
+const quoted = (title: string) => JSON.stringify(title.slice(0, 80))
+
+const replacedText = (note: Extract<Info, { readonly type: "brainReplaced" }>) =>
+  [
+    note.isFilesLost ? "Ren replaced your device with a new one." : "Ren restarted this chat.",
+    cutOff,
+    ...(note.isFilesLost ? [filesGone] : []),
+    ...(note.stoppedSubagents.length > 0
+      ? [`These subagents stopped too: ${note.stoppedSubagents.map(quoted).join(", ")}.`]
+      : []),
+    checkFirst,
+  ].join(" ")
+
+export const describe = (note: Info): { readonly text: string; readonly description: string } => {
+  if (note.type === "brainReplaced")
+    return {
+      text: replacedText(note),
+      description: note.isFilesLost ? "Ren replaced the device" : "Ren restarted this chat",
+    }
+  if (note.reason === "tooManyTries")
+    return {
+      text: "Your turn was interrupted too many times, so Ren stopped it. Commands may have run. Check what is there before you continue.",
+      description: "This turn was interrupted too many times. Ren stopped it.",
+    }
+  return {
+    text: `Your device was lost twice, so Ren stopped your turn. ${cutOff} ${filesGone} ${checkFirst}`,
+    description: "The device was lost twice. Ren stopped to avoid a loop.",
+  }
+}
+
 export interface Pending extends Schema.Schema.Type<typeof Pending> {}
 export const Pending = Schema.Struct({
   id: SessionMessage.ID.annotate({

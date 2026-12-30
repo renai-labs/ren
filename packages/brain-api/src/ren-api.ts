@@ -9,6 +9,7 @@ import { Hand } from "@ren/schema/hand"
 import { Memory } from "@ren/schema/memory"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
+import { SessionNote } from "@ren/schema/session-note"
 import { SessionSettings } from "@ren/schema/session/settings"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
@@ -56,6 +57,8 @@ export class BrainAuthentication extends HttpApiMiddleware.Service<BrainAuthenti
   },
 ) {}
 
+export const Feature = { notes: "notes" } as const
+
 export interface PullSession extends Schema.Schema.Type<typeof PullSession> {}
 export const PullSession = Schema.Struct({
   id: Session.ID,
@@ -88,6 +91,9 @@ export const PullRequest = Schema.Struct({
   appsFingerprint: Schema.optionalKey(Schema.String).annotate({
     description:
       "The fingerprint of the app catalog that the brain got from Ren since it started, and saved. Omitted before that, and by an older brain: Ren then sends the catalog.",
+  }),
+  features: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: "The parts of the reply that this brain understands. An older brain leaves it out.",
   }),
 }).annotate({ identifier: "RenApi.PullRequest" })
 
@@ -139,6 +145,11 @@ export const PullChat = Schema.Struct({
   }),
 }).annotate({ identifier: "RenApi.PullChat" })
 
+export interface PullNote extends Schema.Schema.Type<typeof PullNote> {}
+export const PullNote = Schema.Struct({ sessionId: Session.ID, ...SessionNote.Pending.fields }).annotate({
+  identifier: "RenApi.PullNote",
+})
+
 export interface PullReply extends Schema.Schema.Type<typeof PullReply> {}
 export const PullReply = Schema.Struct({
   publicKeys: Schema.Array(Signature.PublicKey),
@@ -177,6 +188,10 @@ export const PullReply = Schema.Struct({
   decryptList: Schema.optionalKey(Credential.DecryptList).annotate({
     description:
       "Where the forwarder of a machine in split mode reads TLS. The brain writes it for its machine’s forwarder and sends it to its hands with each command. Omitted by an older Ren.",
+  }),
+  notes: Schema.optionalKey(Schema.Array(PullNote)).annotate({
+    description:
+      "Every note that waits for a chat of this brain, also for a chat that the request does not name. A brain without the feature `notes` does not get it.",
   }),
 }).annotate({ identifier: "RenApi.PullReply" })
 

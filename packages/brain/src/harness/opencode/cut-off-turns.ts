@@ -31,11 +31,9 @@ const mayHaveRun = (tool: string) => {
   }
 }
 
-const tooManyTries = {
-  text: "Your turn was interrupted too many times, so Ren stopped it. Commands may have run. Check what is there before you continue.",
-  description: "This turn was interrupted too many times. Ren stopped it.",
-  note: { type: "turnStopped", reason: "tooManyTries" } satisfies SessionNote.Info,
-}
+const stopped = { type: "turnStopped", reason: "tooManyTries" } satisfies SessionNote.Info
+
+const tooManyTries = { ...SessionNote.describe(stopped), note: stopped }
 
 const errorText = (defect: unknown) => (Predicate.isError(defect) ? defect.message : String(defect))
 
