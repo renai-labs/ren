@@ -1,11 +1,13 @@
 export * as DeviceExecutor from "./device.js"
 
 import { DeviceApi } from "@ren/hand-api/device-api"
+import { DriveApi } from "@ren/hand-api/drive-api"
 import { Machine } from "@ren/schema/machine"
-import { Duration, Effect, Random, type Redacted } from "effect"
+import { Context, Duration, Effect, Layer, Random, type Redacted } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { Executor } from "../executor.js"
+import { DeviceDrives } from "../drive/drives.js"
 import { ConnectedBrowsers } from "./browsers.js"
 import { DeviceLine } from "./line.js"
 import { DeviceQuiet } from "./quiet.js"
@@ -25,7 +27,10 @@ export interface Options {
   readonly onStatus: (status: Status) => Effect.Effect<void>
 }
 
-const abilities: Machine.Abilities = [Machine.Ability.shell, Machine.Ability.files]
+const abilities: Machine.Abilities = [Machine.Ability.shell, Machine.Ability.files, Machine.Ability.driveCopy]
+
+// oxlint-disable-next-line ren/no-comments -- A program such as an editor writes a file in several steps. A shorter time saves half of it.
+const settleFor = Duration.seconds(2)
 
 const connectWithin = Duration.seconds(30)
 
@@ -44,7 +49,11 @@ const isFinal = (status: Status): status is Final => status.type !== "online" &&
 
 export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) {
   const executor = yield* Executor.Service
-  const server = yield* DeviceServer.make
+  const drives = Context.get(
+    yield* Layer.build(DeviceDrives.layer({ root: DriveApi.rootOf(`${options.root}/chat`), settleFor })),
+    DeviceDrives.Service,
+  )
+  const server = yield* DeviceServer.make.pipe(Effect.provideService(DeviceDrives.Service, drives))
   const ren = yield* HttpApiClient.group(DeviceApi.Api, {
     group: "device",
     httpClient: HttpClient.mapRequest(yield* HttpClient.HttpClient, HttpClientRequest.bearerToken(options.deviceToken)),
@@ -89,6 +98,7 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
       },
     }).pipe(Effect.timeout(connectWithin))
     yield* server.become(connection, connection.refusals)
+    yield* drives.keepOnly(connection.spaceIds).pipe(Effect.withErrorReporting, Effect.forkScoped)
     return yield* DeviceLine.run({
       connection,
       server,

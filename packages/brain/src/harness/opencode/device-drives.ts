@@ -3,29 +3,22 @@ export * as OpenCodeDeviceDrives from "./device-drives.js"
 import { AbsolutePath } from "@opencode/client/effect"
 import type { Plugin } from "@opencode/plugin/effect"
 import { Tool } from "@opencode/schema/tool"
+import { DriveApi } from "@ren/hand-api/drive-api"
+import { DriveCopy } from "@ren/hand-api/drive-copy"
 import { Drive } from "@ren/schema/drive"
-import { Hand } from "@ren/schema/hand"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { Duration, Effect, Fiber, Option, Predicate, Schema, Scope, Semaphore } from "effect"
 import { resolve } from "node:path"
 import type { HandConnections } from "../../hand/connections.js"
-import { DriveCopy } from "../../hand/drive-copy.js"
 import { DriveFiles } from "../../reference/drive-files.js"
 import { OpenCodeCopies } from "./copies.js"
 import { OpenCodeHandTools } from "./hand-tools.js"
-
-const root = "drive"
 
 // oxlint-disable-next-line ren/no-comments -- A tool waits this long for the names of the drive's files. The copy itself never holds up a chat.
 const namesWithin = Duration.seconds(5)
 
 const writes = new Set(["edit", "write", "patch"])
-
-const folderNames: Record<Drive.Kind, (spaceId: string) => string> = {
-  space: (spaceId) => spaceId,
-  org: (spaceId) => `${spaceId}-organization`,
-}
 
 const HasPath = Schema.Struct({ path: Schema.String })
 
@@ -57,16 +50,16 @@ export const make = Effect.fnUntraced(function* (input: {
   const turn = { opened: new Set<Drive.Kind>() }
   const made: { copy: DriveCopy.Interface | undefined } = { copy: undefined }
   const making = yield* Semaphore.make(1)
-  const shared = Hand.sharedDirectoryOf({ directory: input.folder })
   const failures = new Map<string, string>()
 
   const folders = () => {
     const found = hand && input.drives()
-    return (found?.drives ?? []).map((drive) => ({
+    if (!found) return []
+    return found.drives.map((drive) => ({
       kind: drive.kind,
       access: drive.access,
       description: drive.description,
-      folder: `${shared}/${root}/${folderNames[drive.kind](found?.spaceId ?? "")}`,
+      folder: DriveApi.folderOf(input.folder, { spaceId: found.spaceId, kind: drive.kind }),
     }))
   }
   const spaceFolder = () => folders().find((each) => each.kind === "space")?.folder

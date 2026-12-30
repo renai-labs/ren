@@ -34,7 +34,7 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 
 - `hand/access.ts`: `HandAccess`, how a brain gets a session's `Hand.Access` (`{ directory, url, token, expiresAt, generation }`). `open` and `renew` fail with `HandError.Failed`, whose code says why and whether the agent can try again. `RenClient` is the production one; `@ren/brain/testing` has fixed and in-memory ones.
 - `hand/connections.ts`: `HandConnections`, the executor connection of each session. Nothing connects before the first file or shell call. `release` drops the connection and renews the session's reservation on its hand, so the next call asks Ren again.
-- `hand/drive-copy.ts`: `DriveCopy`, the drives of a chat on a person's own device. It sends the drive's list to the device, then gets one link from Ren for each file that the device wants to send or fetch. `hand/drive-links.ts` asks Ren for the links, and `harness/opencode/device-drives.ts` is the part for the agent: instructions, permissions, notes and the tool that deletes a file.
+- `hand/drive-links.ts`: `DriveLinks`, asks Ren for one link for each file that a person's own device wants to send or fetch. `DriveCopy` in `packages/hand-api` does the copy with it, and `harness/opencode/device-drives.ts` is the part for the agent: instructions, permissions, notes and the tool that deletes a file.
 - `hand/session.ts`: `HandSession`, a session's processes and files on its hand, with no harness in them. `harness/opencode/workspace-driver.ts` turns it into OpenCode's tools.
 - `hand/session/spawner.ts`: `HandSpawner`, a `ChildProcessSpawner` whose processes run on the hand.
 

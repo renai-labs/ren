@@ -1,5 +1,6 @@
 export * as HandConnections from "./connections.js"
 
+import type { DriveCopy } from "@ren/hand-api/drive-copy"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import type { RelayFrames } from "@ren/hand-api/relay-frames"
@@ -24,7 +25,6 @@ import {
 import { HttpClient } from "effect/http"
 import { CurrentToken } from "../current-token.js"
 import { HandAccess } from "./access.js"
-import type { DriveCopy } from "./drive-copy.js"
 import { HandError } from "./error.js"
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("HandConnections.Unavailable", {
