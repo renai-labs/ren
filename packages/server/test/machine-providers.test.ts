@@ -11,6 +11,7 @@ test("a deployment names its machine providers in order, and keeps its old setti
     "docker",
   ])
   expect(await Effect.runPromise(selected({ SANDBOX_PROVIDER: "cell" }))).toEqual(["cloudflare", "docker"])
+  expect(await Effect.runPromise(selected({ MACHINE_PROVIDERS: "", SANDBOX_PROVIDER: "e2b" }))).toEqual(["e2b"])
   expect(await Effect.runPromise(selected({}))).toEqual(["local", "docker"])
 })
 
