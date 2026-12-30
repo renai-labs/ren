@@ -28,7 +28,7 @@ const line = (input: Partial<Parameters<typeof SessionState.line>[0]>) =>
 const says = (input: Partial<Parameters<typeof SessionState.line>[0]>) => {
   const found = line(input)
   if (!found) return
-  const shown = SessionState.describe(found, { now, timeZone: "UTC" })
+  const shown = SessionState.describe(found, { now, timeZone: "UTC", titleOf: (id) => `the ${id} cloud` })
   return [found.state, shown.tone, shown.text, ...(shown.detail ? [shown.detail] : [])]
 }
 
@@ -81,10 +81,10 @@ describe("SessionState.line", () => {
       "This space was shut down. Send a message to start it again.",
     ])
     expect(says({ boot: starting(-1) })).toEqual(["startingLong", "busy", "Starting is taking longer than usual…"])
-    expect(says({ boot: { ...starting(0), changingTo: MachineProvider.ID.make("Cloudflare") } })).toEqual([
+    expect(says({ boot: { ...starting(0), changingTo: MachineProvider.ID.make("e2b") } })).toEqual([
       "brainChanging",
       "busy",
-      "Switching to Cloudflare. Your messages wait here.",
+      "Switching to the e2b cloud. Your messages wait here.",
     ])
     expect(says({ connection: { since: now - 10_000, retryAt: now + 7_500 } })).toEqual([
       "reconnecting",
