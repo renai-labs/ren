@@ -524,7 +524,8 @@ describe("SessionSync", () => {
       })
       expect(yield* Effect.flip(attempt)).toBeInstanceOf(StaleUploadError)
       expect((yield* sync.checkpoints(chat.caller))[0]?.syncSeq).toBe(9)
-      expect((yield* sync.restore(chat.caller, chat.rootId))[0]?.inbox).toEqual(inbox)
+      expect((yield* sync.restore(chat.caller, chat.rootId))[0]).toMatchObject({ inbox, savedUpload: 1 })
+      expect((yield* sync.checkpoints(chat.caller))[0]).toMatchObject({ syncSeq: null, savedUpload: 1 })
     }),
   )
 

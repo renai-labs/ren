@@ -56,7 +56,7 @@ describe("SyncApi", () => {
         payload: { session: row, seq: 2 ** 40, ids: messages.map((message) => message.id) },
       })
       expect(yield* sync["sync.checkpoints"]()).toEqual({
-        sessions: [{ id: host.rootId, syncSeq: 2 ** 40, timeSuspended: SyncFixture.now }],
+        sessions: [{ id: host.rootId, syncSeq: 2 ** 40, timeSuspended: SyncFixture.now, savedUpload: opened.upload }],
       })
       expect(
         (yield* sync["sync.restore"]({ payload: { sessionId: host.rootId } })).chats.map((chat) => chat.session),

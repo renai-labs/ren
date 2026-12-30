@@ -81,6 +81,9 @@ export const RestoredChat = Schema.Struct({
     description: "Present when the chat has no transcript: the start input, with the first message.",
   }),
   inbox: Schema.Array(OpenCodeInboxRow).annotate({ description: "The chat’s queued messages, in order." }),
+  savedUpload: Schema.optionalKey(Schema.NullOr(Schema.Int)).annotate({
+    description: "The upload that this copy is from. Null before the first commit. An older Ren leaves it out.",
+  }),
   directory: Schema.optionalKey(Schema.String).annotate({
     description:
       "The top chat’s folder on the hand its brain applied. With `start`, as a start from Ren would give it; with `session`, the workspace the chat gets back, also when it had none before.",
@@ -121,4 +124,7 @@ export const Checkpoint = Schema.Struct({
     description: "The OpenCode checkpoint of the last committed pass. Null forces the next pass.",
   }),
   timeSuspended: Schema.NullOr(EpochMillis).annotate({ description: "The `time_suspended` of the Ren copy." }),
+  savedUpload: Schema.optionalKey(Schema.NullOr(Schema.Int)).annotate({
+    description: "The upload of the last commit. Null before the first one. An older Ren leaves it out.",
+  }),
 }).annotate({ identifier: "Sync.Checkpoint" })
