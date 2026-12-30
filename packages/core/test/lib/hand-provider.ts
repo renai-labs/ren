@@ -23,6 +23,11 @@ interface Probe {
   readonly executor: HttpClient.HttpClient
 }
 
+const handOf = (options: { readonly root?: string; readonly machineHosts?: ReadonlyArray<string> }) => ({
+  root: options.root ?? "/workspace",
+  hosts: options.machineHosts ?? [],
+})
+
 export const make = (
   options: {
     readonly id?: string
@@ -88,7 +93,7 @@ export const make = (
           ownHand: () => ({ url: "http://own.test/", renUrl: "http://own.test/", root: "/workspace" }),
         },
       }),
-      hand: { root: options.root ?? "/workspace", hosts: options.machineHosts ?? [] },
+      hand: handOf(options),
       ...(options.canLimitHosts && { updateNetwork: () => Effect.void }),
       ...(options.systemImage && { systemImage: options.systemImage }),
       config: Config,
