@@ -157,7 +157,9 @@ export const open = Effect.fnUntraced(function* (
     transcript: harness.chat.messages(sessionId, {}).pipe(Effect.orDie),
     tool: (name: string, input: unknown) => turn(stub.script({ tool: { name, input } })),
     replace: (generation: number) => Effect.flatMap(accessOf(generation), (access) => memory.set(sessionId, access)),
-    move: (access: Partial<Hand.Access>) => Effect.flatMap(accessOf(1, access), (next) => memory.set(sessionId, next)),
+    // oxlint-disable-next-line ren/no-comments -- As when Ren gives the chat another hand: the next call asks for its access again.
+    move: (access: Partial<Hand.Access>) =>
+      Effect.flatMap(accessOf(1, access), (next) => memory.set(sessionId, next)).pipe(Effect.andThen(hands.reset)),
     moveTo: (folder: string) =>
       Effect.flatMap(accessOf(2, { directory: folder }), (access) => memory.set(sessionId, access)),
     forget: memory.remove(sessionId),
