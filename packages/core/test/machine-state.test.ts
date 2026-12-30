@@ -270,6 +270,20 @@ test("the connection id orders line reports even when the clocks disagree", () =
   expect(MachineState.next(switched, { ...closed, at: 30 })).toEqual({ state: switched, actions: [] })
 })
 
+test("a line that closed before its opening arrived is offline, and stays so", () => {
+  const online = { ...initial, kind: "hand", life: "Connected", phase: "ready", connectionId: "A" } as const
+  const closed = MachineState.next(online, { _tag: "LineClosed", connectionId: "B", generation: 1, at: 20 })
+  expect(closed.state).toMatchObject({ phase: "offline", connectionId: "B", offlineSince: 20 })
+  expect(closed.actions).toEqual([{ _tag: "TellChats" }])
+  const late = MachineState.next(closed.state, { _tag: "LineOpened", connectionId: "B", generation: 1, at: 10 })
+  expect(late).toEqual({ state: closed.state, actions: [] })
+  const next = MachineState.next(closed.state, { _tag: "LineOpened", connectionId: "C", generation: 1, at: 30 })
+  expect(next.state).toMatchObject({ phase: "ready", connectionId: "C" })
+  const silent = MachineState.next(closed.state, { _tag: "LineClosed", connectionId: "D", generation: 1, at: 40 })
+  expect(silent.state).toMatchObject({ phase: "offline", connectionId: "D", offlineSince: 20 })
+  expect(silent.actions).toEqual([])
+})
+
 test("a second loss within thirty minutes fails the turn instead of continuing it again", () => {
   const state = { ...initial, phase: "replacing", lostAt: 0 } as const
   expect(MachineState.enterReplacing(state, limits.relapse - 1, { movesWork: false }).actions).toContainEqual({
