@@ -32,6 +32,8 @@ export interface FoundRepository {
 }
 
 export interface Found {
+  // oxlint-disable-next-line ren/no-comments -- There is no such folder.
+  readonly isMissing?: true
   readonly repositories: ReadonlyArray<FoundRepository>
   readonly files: ReadonlyArray<Folder.Entry>
   // oxlint-disable-next-line ren/no-comments -- git does not know them, but a bare repository is none without its own.
@@ -255,7 +257,7 @@ export const make = (git: Git.Run) => {
     if (yield* Folder.isLink(folder))
       return yield* new Failure.Failed({ message: "The chat’s folder is a link to another folder" })
     if (yield* Folder.exists(folder)) return yield* walk(folder, folder, undefined)
-    return nothing
+    return { ...nothing, isMissing: true } satisfies Found
   })
 }
 

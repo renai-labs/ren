@@ -97,6 +97,8 @@ export const make = (git: Git.Run) => {
 
   const send = Effect.fnUntraced(function* (input: SessionFilesApi.PackInput, folder: string, outgoing: string) {
     const found = yield* survey(folder)
+    if (input.mustExist && found.isMissing)
+      return yield* new SessionFilesApi.PackFailedError({ reason: "noFolder", message: `${folder} does not exist` })
     const size = Survey.sizeOf(found)
     if (size > input.maxBytes) return yield* tooLarge(size, input.maxBytes)
     yield* Failure.attempt(() => mkdir(outgoing, { recursive: true }))

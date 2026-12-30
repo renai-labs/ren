@@ -21,6 +21,9 @@ export const Inspection = Schema.Struct({
       isWorktree: Schema.Boolean,
     }),
   ),
+  isMissing: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description: "The folder does not exist. A chat that ran nothing here has none, and a person can have renamed it.",
+  }),
   otherFiles: Schema.Int,
   sizeBytes: Schema.Int.annotate({ description: "About how large the pack will be." }),
   leftBehind: Schema.Array(Schema.String),
@@ -48,7 +51,7 @@ export const PrepareInput = Schema.Struct({
 }).annotate({ identifier: "Executor.PrepareInput" })
 
 export class PackFailedError extends Schema.TaggedError<PackFailedError>()("PackFailedError", {
-  reason: Schema.Literals(["tooLarge", "tooSlow", "linkExpired", "failed"]),
+  reason: Schema.Literals(["tooLarge", "tooSlow", "linkExpired", "noFolder", "failed"]),
   message: Schema.String,
   sizeBytes: Schema.optionalKey(Schema.Int),
 }) {}
@@ -59,6 +62,9 @@ export const PackInput = Schema.Struct({
   link: Link,
   maxBytes: Schema.Int,
   withinMs: Schema.Int,
+  mustExist: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Fails with `noFolder` if the folder is gone. Without it, such a pack is empty.",
+  }),
   unless: Schema.optionalKey(Schema.String).annotate({
     description: "Sends nothing when the fingerprint is still this one.",
   }),
@@ -91,6 +97,10 @@ export interface Unpacked extends Schema.Schema.Type<typeof Unpacked> {}
 export const Unpacked = Schema.Struct({
   renamedFolder: Schema.NullOr(Hand.Directory).annotate({
     description: "Where the older folder of this chat is now.",
+  }),
+  olderFolders: Schema.optionalKey(Schema.Array(Hand.Directory)).annotate({
+    description:
+      "Every folder that a move renamed here and that still exists, the oldest first, with `renamedFolder` as the last. A move that Ren did not end can have told nobody.",
   }),
 }).annotate({ identifier: "Executor.Unpacked" })
 

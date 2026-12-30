@@ -94,14 +94,30 @@ export const examine = Effect.fnUntraced(function* (folder: string, source: stri
 export const markPath = ".ren/moved.json"
 
 export interface Mark extends Schema.Schema.Type<typeof Mark> {}
-export const Mark = Schema.Struct({ moveId: SessionFiles.MoveID, renamedFolder: Schema.NullOr(Schema.String) })
+export const Mark = Schema.Struct({
+  moveId: SessionFiles.MoveID,
+  renamedFolder: Schema.NullOr(Schema.String),
+  olderFolders: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+
+const markIn = (folder: string) =>
+  Failure.attempt(() => readFile(join(folder, markPath), "utf8")).pipe(
+    Effect.map(Schema.decodeUnknownOption(Schema.fromJsonString(Mark))),
+    Effect.orElseSucceed(() => Option.none<Mark>()),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- The folders that earlier moves renamed here, whether or not Ren ended them.
+export const olderThan = Effect.fnUntraced(function* (folder: string) {
+  const named = Option.getOrUndefined(yield* markIn(folder))?.olderFolders ?? []
+  const isThere = yield* Effect.forEach(named, exists)
+  return named.filter((_, index) => isThere.at(index))
+})
 
 // oxlint-disable-next-line ren/no-comments -- The mark says that the folder has all files of a move. It is written before the folder gets its name.
 export const readMark = (folder: string, moveId: SessionFiles.MoveID) =>
-  Failure.attempt(() => readFile(join(folder, markPath), "utf8")).pipe(
-    Effect.map(Schema.decodeUnknownOption(Schema.fromJsonString(Mark))),
-    Effect.map(Option.filter((mark) => mark.moveId === moveId)),
-    Effect.orElseSucceed(() => Option.none<Mark>()),
+  Effect.map(
+    markIn(folder),
+    Option.filter((mark) => mark.moveId === moveId),
   )
 
 export const refused = (path: string, reason: string) =>

@@ -53,7 +53,7 @@ it.live(
         }))
       expect(yield* state(there)).toEqual(yield* state(app))
       expect(yield* Effect.promise(() => chat.git(there, "fsck", "--strict", "--no-dangling"))).toBe("")
-      expect(moved.unpacked).toEqual({ renamedFolder: null })
+      expect(moved.unpacked).toEqual({ renamedFolder: null, olderFolders: [] })
       expect(moved.packed.leftBehind).toEqual([])
       expect(inspection).toMatchObject({
         repositories: [

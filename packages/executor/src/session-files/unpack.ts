@@ -310,26 +310,32 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
     const pending = yield* Folder.readMark(incoming, moveId)
     if (!older && Option.isSome(pending)) {
       yield* Failure.attempt(() => rename(incoming, folder))
-      return pending.value.renamedFolder
+      return pending.value
     }
     const isEmpty =
       older &&
       (yield* Failure.attempt(async () => (await lstat(folder)).isDirectory() && (await readdir(folder)).length === 0))
     const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)).replaceAll(/[:.]/gu, "-")
     const renamedFolder = older && !isEmpty ? `${folder}.before-${now}` : null
+    const before = yield* Folder.olderThan(folder)
+    const mark: Folder.Mark = {
+      moveId,
+      renamedFolder,
+      olderFolders: [...before, ...(renamedFolder ? [renamedFolder] : [])],
+    }
     yield* Folder.makeParents(incoming, Folder.markPath)
     yield* Failure.attempt(async () => {
       if (await Bun.file(join(incoming, ".git/HEAD")).exists()) {
         await mkdir(join(incoming, ".git/info"), { recursive: true })
         await writeFile(join(incoming, ".git/info/exclude"), `/${Folder.markPath}\n`)
       }
-      const mark = join(incoming, Folder.markPath)
-      await writeFile(`${mark}.new`, Schema.encodeSync(Schema.fromJsonString(Folder.Mark))({ moveId, renamedFolder }))
-      await rename(`${mark}.new`, mark)
+      const path = join(incoming, Folder.markPath)
+      await writeFile(`${path}.new`, Schema.encodeSync(Schema.fromJsonString(Folder.Mark))(mark))
+      await rename(`${path}.new`, path)
       if (renamedFolder) await rename(folder, renamedFolder)
       await rename(incoming, folder)
     })
-    return renamedFolder
+    return mark
   })
 
   return Effect.fnUntraced(function* (input: SessionFilesApi.UnpackInput, folder: string) {
@@ -338,7 +344,7 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
     const removePacked = Effect.ignore(Failure.attempt(() => rm(packed, { recursive: true, force: true })))
     return yield* Effect.gen(function* () {
       const ready = yield* Folder.readMark(folder, input.moveId)
-      if (Option.isSome(ready)) return ready.value.renamedFolder
+      if (Option.isSome(ready)) return ready.value
       if (Option.isNone(yield* Folder.readMark(incoming, input.moveId)))
         yield* fill(input, incoming, packed).pipe(
           Effect.tapError((failure) =>
