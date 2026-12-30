@@ -37,6 +37,7 @@ export const Resolved = Schema.Struct({
   subagents: Schema.Array(Agent),
   references: Reference.List,
   drives: Schema.optionalKey(Drive.Availability),
+  deviceDrives: Schema.optionalKey(Drive.OnDevice),
   hasHand: Schema.optionalKey(Schema.Boolean),
   device: Schema.optionalKey(OwnDevice),
 }).annotate({ identifier: "BrainSettings.Resolved" })
@@ -62,6 +63,7 @@ export interface Placement {
   readonly agent: string | null
   readonly model: Option.Option<Session.Model>
   readonly drives?: Drive.Availability | undefined
+  readonly deviceDrives?: Drive.OnDevice | undefined
   readonly hasHand?: boolean | undefined
   readonly hand?: { readonly name: string; readonly machineId: string | null; readonly canGetKeys: boolean } | undefined
 }
@@ -96,8 +98,10 @@ const available = (lookup: Lookup, model: Session.Model | undefined): Option.Opt
   })
 }
 
-const ownDevice = (hand: Placement["hand"]): Pick<Resolved, "device"> =>
-  hand?.canGetKeys === false ? { device: { name: hand.name, machineId: hand.machineId } } : {}
+const handSettings = (chat: Placement): Pick<Resolved, "hasHand" | "device"> => ({
+  ...(chat.hasHand === false && { hasHand: false }),
+  ...(chat.hand?.canGetKeys === false && { device: { name: chat.hand.name, machineId: chat.hand.machineId } }),
+})
 
 export const resolve = (layers: Layers, chat: Placement, lookup: Lookup): Result.Result<Resolved, Unconfigured> => {
   const primary =
@@ -154,8 +158,8 @@ export const resolve = (layers: Layers, chat: Placement, lookup: Lookup): Result
       ).values(),
     ).toSorted((left, right) => left.alias.localeCompare(right.alias)),
     ...(chat.drives && { drives: chat.drives }),
-    ...(chat.hasHand === false && { hasHand: false }),
-    ...ownDevice(chat.hand),
+    ...(chat.deviceDrives && { deviceDrives: chat.deviceDrives }),
+    ...handSettings(chat),
   })
 }
 
