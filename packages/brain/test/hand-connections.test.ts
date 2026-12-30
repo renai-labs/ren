@@ -1024,6 +1024,7 @@ it.effect("a connection outlives its token and still reaches the processes it st
     const sandbox = yield* Probe.make()
     const url = yield* Probe.start({ machineId, workspace, executor: sandbox.layer })
     const opens = yield* Ref.make(0)
+    const link = yield* Probe.link
     const hands = yield* handsWith(
       opening(() =>
         Ref.update(opens, (count) => count + 1).pipe(
@@ -1031,12 +1032,13 @@ it.effect("a connection outlives its token and still reaches the processes it st
           Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
         ),
       ),
+      link.layer,
     )
     const connection = yield* hands.connect(sessionId)
     const handle = yield* HandSpawner.make(connection, (signal) => new Error(`Killed by ${signal}`)).spawn(
       ChildProcess.make("cat", []),
     )
-    yield* Probe.advance(Duration.minutes(11))
+    yield* Probe.advance(Duration.minutes(11), link)
     expect(yield* Ref.get(opens)).toBeGreaterThan(1)
     expect(yield* hands.connect(sessionId)).toBe(connection)
     yield* Stream.make(new TextEncoder().encode("still here")).pipe(Stream.run(handle.stdin))
