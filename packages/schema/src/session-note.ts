@@ -25,6 +25,7 @@ export const Info = Schema.Union([
     type: Schema.Literal("turnStopped"),
     reason: Schema.Literals(["machineLostTwice", "tooManyTries"]),
   }),
+  Schema.Struct({ type: Schema.Literal("deviceIsBack"), name: Schema.String }),
 ]).annotate({
   identifier: "SessionNote.Info",
   description: "The agent reads a text made from it. The app shows it as a marker.",
@@ -71,6 +72,11 @@ export const describe = (note: Info): { readonly text: string; readonly descript
       description: `Messages after ${after} were lost.`,
     }
   }
+  if (note.type === "deviceIsBack")
+    return {
+      text: `${note.name} is online again. A command that ran when it went offline did not finish. ${checkFirst}`,
+      description: `${note.name} is online again`,
+    }
   if (note.reason === "tooManyTries")
     return {
       text: "Your turn was interrupted too many times, so Ren stopped it. Commands may have run. Check what is there before you continue.",
