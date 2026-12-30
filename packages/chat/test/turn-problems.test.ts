@@ -39,6 +39,8 @@ const card = (input: {
   readonly renModel?: string
 }) => {
   const problem = TurnProblems.of({
+    kind: "provider.unknown",
+    text: "details",
     code: input.code,
     resetsAt: input.resetsAt,
     assistants: [
@@ -161,9 +163,18 @@ describe("TurnProblems.of", () => {
     expect(card({})).toEqual({ title: "Ren couldn’t finish that reply.", fix: "Please try again.", actions: ["try"] })
   })
 
+  test("a turn that Ren stopped says why and offers Continue, not a new try of the same message", () => {
+    const text = "The device was lost twice. Ren stopped to avoid a loop."
+    expect(
+      TurnProblems.of({ kind: TurnProblems.stopped, text, assistants: [], modelNames: new Map(), admin: true }),
+    ).toEqual({ title: text, fix: "Continue when you are ready.", actions: ["continue"] })
+  })
+
   test("a turn that failed before any answer names the chat's model and provider", () => {
     expect(
       TurnProblems.of({
+        kind: "provider.unknown",
+        text: "details",
         code: "model_unavailable",
         assistants: [],
         model: { providerID: "groq", id: "llama" },
