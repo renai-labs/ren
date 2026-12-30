@@ -435,6 +435,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
       database.db
         .select({
           device: Database.Schema.session_hand.device_id,
+          reservedUntil: Database.Schema.session_hand.reserved_until,
           folder: Database.Schema.session_hand.folder,
         })
         .from(Database.Schema.session_hand)

@@ -330,6 +330,29 @@ describe("a chat that moves", () => {
     limit,
   )
 
+  it.live(
+    "work of the chat in an older folder beside its own is named, and its machine stays for 7 days",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const older = `${chat.folder}.before-2026-12-30T07-08-59-239Z`
+        yield* write(join(older, "newer.txt"), "only here\n")
+        // oxlint-disable-next-line ren/no-comments -- More names than the note lists.
+        yield* Effect.forEach(Array.from({ length: 40 }), (_, index) =>
+          write(join(chat.folder, `.env.${index}`), "KEY=1\n"),
+        )
+        expect((yield* chat.preview).leftBehind.join()).toContain(older)
+        yield* chat.move("second")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* turn.next).toContain(older)
+        const [left] = yield* chat.left
+        expect(left?.reservedUntil?.getTime()).toBeGreaterThan(Date.now() + Duration.toMillis("6 days"))
+        expect(yield* read(join(older, "newer.txt"))).toBe("only here\n")
+      }),
+    limit,
+  )
+
   for (const when of ["before Ren looks again", "right after Ren looked again"] as const)
     it.live(
       `the new machine is replaced between the copy and the switch, ${when}: the files are copied to the next one`,

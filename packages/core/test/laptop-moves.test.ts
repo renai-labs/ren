@@ -101,7 +101,7 @@ describe("a chat that moves from or to a person's own computer", () => {
         const renamed = join(dirname(folder), before[0] ?? "")
         expect(yield* read(join(renamed, "only-here.txt"))).toBe("kept\n")
         expect(yield* read(join(folder, "only-here.txt"))).toBe("missing")
-        expect(yield* chat.left).toContainEqual({ device: chat.laptop.id, folder: renamed })
+        expect(yield* chat.left).toContainEqual(expect.objectContaining({ device: chat.laptop.id, folder: renamed }))
         const messages = yield* Effect.flatMap(chat.brain, (brain) =>
           brain.chat.session["session.inbox.list"]({ params: { sessionID: brain.id } }),
         )

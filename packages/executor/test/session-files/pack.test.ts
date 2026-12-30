@@ -103,3 +103,19 @@ it.live("no hook and no fsmonitor of the repository or of the user's git runs", 
     expect(existsSync(ran)).toBe(false)
   }),
 )
+
+it.live("older folders of the chat beside its own one stay, and the pack names them", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    const older = `${chat.chat}.before-2026-12-30T07-08-59-239Z`
+    yield* Effect.promise(async () => {
+      await Chat.put(join(chat.chat, "a.txt"), "now")
+      await Chat.put(join(older, "a.txt"), "before")
+      await Chat.put(join(`${chat.chat}.before-lunch`, "a.txt"), "of a person")
+      await Chat.put(join(`${chat.chat}2.before-2026-12-30T07-08-59-239Z`, "a.txt"), "of another chat")
+    })
+    expect((yield* chat.hand.inspect({ folder: chat.chat })).olderFolders).toEqual([older])
+    expect((yield* chat.hand.pack(chat.pack)).olderFolders).toEqual([older])
+    expect(yield* Effect.promise(() => Chat.contents(older))).toEqual({ "a.txt": "before" })
+  }),
+)
