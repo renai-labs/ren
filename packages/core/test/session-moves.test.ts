@@ -330,6 +330,25 @@ describe("a chat that moves", () => {
     limit,
   )
 
+  for (const when of ["before Ren looks again", "right after Ren looked again"] as const)
+    it.live(
+      `the new machine is replaced between the copy and the switch, ${when}: the files are copied to the next one`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* working
+          const switching = when === "before Ren looks again" ? chat.stopAt("hold", 2) : chat.stopAt("unpack", 2)
+          yield* chat.move("second")
+          yield* switching.entered
+          yield* turn.goOn
+          if (when === "before Ren looks again") yield* chat.replaceSecond.pipe(Effect.andThen(switching.pass))
+          else yield* switching.passThen(chat.replaceSecond.pipe(Effect.orDie))
+          expect(yield* chat.settled).toBeUndefined()
+          yield* isOnSecond(chat)
+          expect(yield* turn.next).toContain("This chat now runs on")
+        }),
+      limit,
+    )
+
   it.live(
     "a machine that a chat is on its way to counts it, so another chat gets its own machine",
     () =>
