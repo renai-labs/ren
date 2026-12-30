@@ -74,7 +74,7 @@ test("a computer connects to a relay outside of Ren, which tells Ren that it is 
             DEVICE_RELAY: "cloudflare",
             DEVICE_RELAY_URL: `${relayUrl}/`,
             REN_URL: ren.url.origin,
-            ENVIRONMENT_KEYS: Schema.encodeSync(Signature.PrivateKeys)([key.privateKey]),
+            HAND_KEYS: Schema.encodeSync(Signature.PrivateKeys)([key.privateKey]),
           },
         }),
       ),
