@@ -10,7 +10,20 @@ import { MachineTemplate } from "@ren/schema/machine-template"
 import { Session } from "@ren/schema/session"
 import { SpaceChanges } from "@ren/schema/space-changes"
 import { and, eq } from "drizzle-orm"
-import { Context, Effect, Exit, Fiber, FiberSet, Layer, Option, Redacted, Schedule, Schema, Scope } from "effect"
+import {
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect"
 import { SqlClient } from "effect/sql"
 import { Access } from "../src/access.js"
 import { BrainClient } from "../src/brain-client.js"
@@ -507,6 +520,36 @@ describe("a change of a space's brain", () => {
       yield* send(ren, other)
       expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, brain, generation: 2 }])
       expect(sendsOf(world, other)).toMatchObject([{ host: cloudflare, brain: Brain.ofSession(other) }])
+    }),
+  )
+
+  it.live("a server without the new provider leaves the change to one that has it", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const refused = Promise.withResolvers<void>()
+      const logger = Logger.make((entry) => {
+        if (String(entry.message).includes("brain-change") && String(entry.message).includes("it retries"))
+          refused.resolve()
+      })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* database.db
+        .update(tables.space)
+        .set({
+          brain_change_state: "running",
+          brain_change_step: "files",
+          brain_change_epoch: 1,
+          brain_change_input: Schema.encodeSync(SpaceChanges.ChangeBrainInput)(to(cloudflare)),
+        })
+        .where(eq(tables.space.id, subject.owner.spaceId))
+      const old = yield* startRen(world).pipe(Effect.provide(Logger.layer([logger])))
+      yield* Effect.promise(() => refused.promise)
+      expect((yield* spaceOf(subject)).brain_provider).toBe(alpha)
+      yield* old.stop
+      yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      expect((yield* settled(subject)).brain_provider).toBe(cloudflare)
+      expect((yield* brainOf(chat)).chat.brain_id).toBe(Brain.ofSession(chat))
     }),
   )
 
