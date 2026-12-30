@@ -398,7 +398,9 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
       expect(lost.message).toContain("The connection to the device dropped. The command may have run. Check before")
       expect(yield* Queue.take(computer.reports)).toMatchObject({ isOnline: false })
       const offline = yield* agent.shell("echo ran >> runs").pipe(Effect.flip)
-      expect(offline.message).toContain("The device is offline. The command did not run. Try again when")
+      expect(offline.message).toContain(
+        "The device is offline. The command did not run. Try again when the device is online.",
+      )
       yield* laptop.online
       expect(yield* Queue.take(computer.reports)).toMatchObject({ isOnline: true })
       expect(new TextDecoder().decode((yield* agent.files.read("runs")).bytes)).toBe("ran\n")

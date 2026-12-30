@@ -48,7 +48,7 @@ class OutputDropped extends Schema.TaggedError<OutputDropped>()("HandSpawner.Out
   message: Schema.String,
 }) {}
 
-export const childProcessError = (method: string) => (error: unknown) => {
+const childProcessError = (method: string) => (error: unknown) => {
   const cause = HandConnections.failureOf(error) ?? error
   const message = cause instanceof Error ? cause.message : String(cause)
   return PlatformError.systemError({
@@ -61,6 +61,11 @@ export const childProcessError = (method: string) => (error: unknown) => {
         : message,
     cause,
   })
+}
+
+export const spawnError = (error: unknown) => {
+  const failure = HandConnections.failureOf(error)
+  return childProcessError("spawn")(failure ? HandError.notStarted(failure) : error)
 }
 
 // oxlint-disable-next-line ren/no-comments -- The command runs already: what the relay says about a later call says nothing about the command.
@@ -108,7 +113,7 @@ export const make = (
         ...(command.options.cwd && { directory: command.options.cwd }),
         ...(Predicate.isNotUndefined(command.options.shell) && { shell: command.options.shell }),
         ...Struct.pick(options, ["decryptList"]),
-      }).pipe(Effect.mapError(childProcessError("spawn")))
+      }).pipe(Effect.mapError(spawnError))
       const writeStdin = (bytes: Uint8Array, options: { readonly end: boolean }) =>
         executor["process.write"]({ id: remoteProcess.id, data: bytes, end: options.end }).pipe(
           Effect.retry({
