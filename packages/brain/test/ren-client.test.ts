@@ -194,6 +194,32 @@ it.live("a renewal that Ren refuses for one chat keeps the token that the brain'
   }),
 )
 
+for (const server of ["current", "legacy"] as const)
+  it.live(
+    `a renewal that a busy ${server} server answers with an empty 503 is asked once and keeps the brain's token`,
+    () =>
+      Effect.gen(function* () {
+        const busy = yield* Effect.acquireRelease(
+          Effect.sync(() => FakeRen.start({ legacyHands: server === "legacy" })),
+          (started) => Effect.promise(() => started.stop()),
+        )
+        const subject = yield* build(busy.url)
+        const token = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId))
+        yield* subject.configure(token)
+        busy.refuseRenewals(true)
+        const error = yield* Effect.flip(subject.access.renew(subject.sessionId))
+        expect([error.code, error.kind]).toEqual(["startFailed", "retry"])
+        const root = `/host/sessions/${subject.sessionId}`
+        expect(busy.handRequests).toEqual([
+          `${root}/hand/renew`,
+          ...(server === "legacy" ? [`${root}/environment/release`] : []),
+        ])
+        expect(yield* subject.store.readBrainToken).toEqual(Option.some(token))
+        busy.refuseRenewals(false)
+        yield* subject.access.renew(subject.sessionId)
+      }),
+  )
+
 it.live("a 401 during access or renewal discards only the refused token and a new token restores access", () =>
   Effect.gen(function* () {
     const subject = yield* build()
