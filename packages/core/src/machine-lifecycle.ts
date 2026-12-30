@@ -236,6 +236,15 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       [`ren.${names.annotation}.generation`]: row.generation,
     })
 
+  // oxlint-disable-next-line ren/no-comments -- A call that failed does not say whether the machine runs. A paused one has all its files, and only a resume wakes it.
+  const isPaused = Effect.fnUntraced(
+    function* (row: R) {
+      const provider = yield* definition.providerOf(row)
+      return Boolean(row.binding) && (yield* provider.status(row.binding)) === "paused"
+    },
+    Effect.orElseSucceed(() => false),
+  )
+
   const keepAlive = Effect.fnUntraced(function* (row: R, window: Duration.Duration) {
     if (!row.binding) return
     const at = yield* now
@@ -486,7 +495,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
     if (!target || !(yield* definition.wake(target, definition.wakeWithin)))
-      return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
+      return yield* update(row.id, { phase: (yield* isPaused(row)) ? "resuming" : "replacing" }).pipe(Effect.as(false))
     yield* ready(row)
     return true
   })
@@ -669,15 +678,20 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     const target = definition.target(row)
     if (isAwake(row, at) && Option.isSome(target)) {
       yield* update(row.id, { last_active_at: at })
-      const isAlive = yield* keepAlive(row, timing.idle).pipe(
-        Effect.as(true),
-        Effect.catchTag("MachineProvider.Gone", () =>
-          update(row.id, { phase: "replacing" }).pipe(Effect.andThen(ensure(row.id)), Effect.as(false)),
+      const phase = yield* keepAlive(row, timing.idle).pipe(
+        Effect.as("ready" as const),
+        Effect.catchTag("MachineProvider.Gone", () => Effect.succeed("replacing" as const)),
+        Effect.catch((error) =>
+          Effect.logWarning("keepAlive failed", error).pipe(
+            Effect.andThen(isPaused(row)),
+            Effect.map((found) => (found ? ("resuming" as const) : ("ready" as const))),
+          ),
         ),
-        Effect.catch((error) => Effect.logWarning("keepAlive failed", error).pipe(Effect.as(true))),
       )
-      if (!isAlive) return { _tag: "Starting", phase: "replacing" } as const
-      return { _tag: "Ready", target: target.value } as const
+      if (phase === "ready") return { _tag: "Ready", target: target.value } as const
+      yield* update(row.id, { phase })
+      yield* ensure(row.id)
+      return { _tag: "Starting", phase } as const
     }
     // oxlint-disable-next-line ren/no-comments -- A stopped machine starts again only for new work or a retry, never for an access alone.
     if (row.phase === "stopped") return { _tag: "Stopped" } as const
