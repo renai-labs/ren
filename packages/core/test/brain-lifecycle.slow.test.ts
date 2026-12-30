@@ -1144,6 +1144,64 @@ describe("brain runs", () => {
     }
   })
 
+  test("a brain that refuses a download with a wrong checksum keeps its machine and goes on with its old code", async () => {
+    const scope = await Effect.runPromise(Scope.make())
+    const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    const parts = Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))
+    await Effect.runPromise(bucket.publish(parts))
+    const current = await runs.ren({ config: bucket.config })
+    const brainId = await runs.newBrain()
+    const old = { ...Bundle.versionsOf(parts), brain: "0".repeat(16) }
+    let updates = 0
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => {
+        const path = new URL(request.url).pathname
+        if (path === "/ren/update") {
+          updates++
+          return Response.json(
+            { _tag: "BrainRejectedError", message: "The bundle brain does not match its sha256" },
+            { status: 422 },
+          )
+        }
+        if (path !== "/ren/state") return new Response(null, { status: 204 })
+        return Response.json({
+          brain: brainId,
+          generation: 1,
+          version: `${old.brain}-${old.dependencies}-${old.starter}-${old.claude}-${Bundle.treeOf(parts, "executor")}-${old.starter}`,
+          isOpen: true,
+          holders: 0,
+          waitingSince: null,
+          nextReconcileAt: null,
+          pulledAt: null,
+        })
+      },
+    })
+    try {
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+      const made = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+        (await runs.reaches(brainId, "ready")).binding,
+      )
+      const binding = { ...made, port: Number(server.url.port) }
+      const wake = async () => {
+        await runs.update(brainId, { phase: "resuming", url: server.url.origin })
+        await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+        return runs.reaches(brainId, "ready")
+      }
+      await runs.update(brainId, { binding, bundles: old })
+      expect(await wake()).toMatchObject({ generation: 1, binding, bundles: old })
+      expect(updates).toBe(3)
+      expect(await wake()).toMatchObject({ generation: 1, binding, bundles: old })
+      expect(updates).toBe(3)
+      expect(BrainRuns.isAlive(BrainRuns.pidOf(binding))).toBe(true)
+    } finally {
+      await current.dispose()
+      await server.stop(true)
+      await Effect.runPromise(Scope.close(scope, Exit.void))
+    }
+  })
+
   test.each([false, true])("a new image upgrades its legacy brain in place, already upgraded: %s", async (upgraded) => {
     const scope = await Effect.runPromise(Scope.make())
     const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
