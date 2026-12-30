@@ -601,7 +601,11 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
       const kept = yield* neighbour.client["process.spawn"](command)
       const before = TestRen.seconds(computer)
       const refuse = (token: string) =>
-        post(`${host.url}${RelayApi.paths.refuse(computer.device)}`, token, JSON.stringify({ brain, before }))
+        post(
+          `${host.url}${RelayApi.paths.refuse(computer.device)}`,
+          token,
+          JSON.stringify({ refusals: [{ brain, before }] }),
+        )
       expect((yield* refuse(yield* TestRen.handToken(computer, brain))).status).toBe(401)
       const relayToken = yield* TestRen.relayToken(computer)
       expect((yield* refuse(relayToken)).status).toBe(204)

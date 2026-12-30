@@ -2,7 +2,6 @@ import { expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { DeviceToken } from "@ren/hand-api/device-token"
-import { HandApi } from "@ren/hand-api/hand-api"
 import { RelayApi } from "@ren/hand-api/relay-api"
 import type { Auth } from "@ren/schema/auth"
 import type { Device as DeviceSchema } from "@ren/schema/device"
@@ -239,10 +238,8 @@ it.live("a space that loses a device has its brains refused there, and no other 
     heard.length = 0
     const before = Math.floor(Date.now() / 1000)
     yield* service.update(owner, id, { spaceIds: [kept.spaceId] })
-    expect(heard.map((call) => call.path)).toEqual(Array(3).fill(`/relay${RelayApi.paths.refuse(id)}`))
-    const refusals = heard.map((call) =>
-      Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.RefuseInput))(call.body),
-    )
+    expect(heard.map((call) => call.path)).toEqual([`/relay${RelayApi.paths.refuse(id)}`])
+    const { refusals } = Schema.decodeUnknownSync(Schema.fromJsonString(RelayApi.RefuseInput))(heard.at(0)?.body)
     const gone = [lost, moved, deleted].map((chat) => chat.brain).toSorted()
     expect(refusals.map((each) => each.brain).toSorted()).toEqual(gone)
     expect(Math.min(...refusals.map((each) => each.before))).toBeGreaterThanOrEqual(before)
@@ -273,7 +270,7 @@ it.live("a brain that Ren retired is refused on every device of its space for 16
     yield* line.catchUp(id)
     const { refusals } = yield* line.connect(id, input)
     expect(refusals.map((each) => each.brain)).toEqual([replaced.brain, deleted.brain])
-    expect(heard).toHaveLength(2)
+    expect(heard).toHaveLength(1)
     expect((yield* rowOf(id)).device.relay_behind_since).toBeNull()
     yield* database.db
       .update(machines)

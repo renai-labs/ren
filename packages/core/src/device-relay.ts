@@ -1,7 +1,7 @@
 export * as DeviceRelay from "./device-relay.js"
 
 import { DeviceToken } from "@ren/hand-api/device-token"
-import { HandApi } from "@ren/hand-api/hand-api"
+import type { HandApi } from "@ren/hand-api/hand-api"
 import { RelayApi } from "@ren/hand-api/relay-api"
 import type { Device } from "@ren/schema/device"
 import { Clock, Config, Context, Duration, Effect, Layer, Option, Schema } from "effect"
@@ -23,7 +23,7 @@ export interface Interface {
   readonly keepsLines: boolean
   readonly address: (device: Device.ID) => Address
   readonly disconnect: (device: Device.ID) => Effect.Effect<void, Unavailable>
-  readonly refuse: (device: Device.ID, refusal: HandApi.RefuseInput) => Effect.Effect<void, Unavailable>
+  readonly refuse: (device: Device.ID, refusals: ReadonlyArray<HandApi.RefuseInput>) => Effect.Effect<void, Unavailable>
 }
 
 // oxlint-disable-next-line ren/no-comments -- None on a Ren that has no relay, where nobody can connect a device.
@@ -67,8 +67,8 @@ export const layer = Layer.effect(
       disconnect: Effect.fn("DeviceRelay.disconnect")((device: Device.ID) =>
         send(device, HttpClientRequest.post(`${base}${RelayApi.paths.disconnect(device)}`)),
       ),
-      refuse: Effect.fn("DeviceRelay.refuse")((device: Device.ID, refusal: HandApi.RefuseInput) =>
-        encodeRefusal(HttpClientRequest.post(`${base}${RelayApi.paths.refuse(device)}`), refusal).pipe(
+      refuse: Effect.fn("DeviceRelay.refuse")((device: Device.ID, refusals: ReadonlyArray<HandApi.RefuseInput>) =>
+        encodeRefusal(HttpClientRequest.post(`${base}${RelayApi.paths.refuse(device)}`), { refusals }).pipe(
           Effect.orDie,
           Effect.flatMap((request) => send(device, request)),
         ),

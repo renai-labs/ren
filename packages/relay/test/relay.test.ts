@@ -173,7 +173,7 @@ it.effect("answers a caller that is not Ren at once, also while the device chang
     yield* Deferred.await(changing)
     const answers = yield* Effect.all([
       service.disconnect(computer.device, "Bearer no"),
-      service.refuse(computer.device, undefined, { brain: Brain.ID.create(), before: 1 }),
+      service.refuse(computer.device, undefined, { refusals: [{ brain: Brain.ID.create(), before: 1 }] }),
     ]).pipe(Effect.timeoutOption("1 second"), TestClock.withLive)
     expect(answers).toEqual(Option.some([false, false]))
   }),
