@@ -1,7 +1,8 @@
 import { expect } from "bun:test"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import { testEffect } from "@ren/executor/testing"
-import { DateTime, Duration, Effect, Fiber, Layer, Option, Random } from "effect"
+import { Session } from "@ren/schema/session"
+import { DateTime, Deferred, Duration, Effect, Fiber, Layer, Option, Random } from "effect"
 import { TestClock } from "effect/testing"
 import { Sync } from "../src/sync.js"
 
@@ -14,8 +15,11 @@ const scripted = Effect.fnUntraced(function* () {
   const sync = yield* Sync.make(
     Option.some({
       step: () => Effect.suspend(() => steps.shift() ?? Effect.succeed({ drained: true })),
-      exclusive: (effect) => effect,
+      check: Effect.void,
+      hasAside: Effect.succeed(false),
       restore: () => Effect.void,
+      beforeMigration: Effect.void,
+      afterMigration: Effect.void,
     }),
   )
   const next = (step: Effect.Effect<OpenCodeSync.Step, OpenCodeSync.SyncError>) =>
@@ -35,7 +39,9 @@ it.effect(
         ...Array.from({ length: 6 }, () => Effect.fail(unavailable)),
         ...Array.from({ length: 6 }, () => Effect.succeed({ drained: false, failed: true })),
       ]
-      const delays = yield* Effect.forEach(failures, subject.next)
+      const delays = yield* Effect.forEach(failures, (failure) =>
+        subject.next(failure).pipe(Effect.tap((delay) => TestClock.adjust(Option.getOrElse(delay, () => 0)))),
+      )
       expect(yield* subject.next(Effect.succeed({ drained: true }))).toEqual(Option.none())
       const reset = yield* subject.next(Effect.fail(unavailable))
       const clamp = (ms: number) => Math.min(300_000, Math.max(1000, ms))
@@ -64,6 +70,18 @@ it.effect("changes count as unsaved from the first failed step until Ren takes t
     expect(yield* since).toEqual(Option.some(60_000))
     yield* subject.next(Effect.succeed({ drained: false }))
     expect(yield* since).toEqual(Option.none())
+    yield* subject.next(Effect.succeed({ drained: false, failed: true, isRestoring: true }))
+    expect(yield* since).toEqual(Option.none())
+  }),
+)
+
+it.effect("a try before the planned time that fails keeps the plan, so a short outage has a short delay", () =>
+  Effect.gen(function* () {
+    const subject = yield* scripted()
+    const planned = Option.getOrThrow(yield* subject.next(Effect.fail(unavailable)))
+    yield* TestClock.adjust(100)
+    const early = yield* Effect.forEach(Array.from({ length: 10 }), () => subject.next(Effect.fail(unavailable)))
+    expect(early).toEqual(early.map(() => Option.some(planned - 100)))
   }),
 )
 
@@ -74,6 +92,47 @@ it.effect("a step that is not drained retries in 250 ms, or when the O4 limit le
     expect(yield* subject.next(Effect.succeed({ drained: false, throttledUntil: 120_000 }))).toEqual(
       Option.some(120_000),
     )
+  }),
+)
+
+it.effect("saving soon does not wait for the save, and a save that fails there is left to the next step", () =>
+  Effect.gen(function* () {
+    const subject = yield* scripted()
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    subject.steps.push(
+      Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+        Effect.andThen(Effect.fail(unavailable)),
+      ),
+    )
+    yield* subject.sync.saveSoon(Session.ID.create())
+    yield* Deferred.await(entered)
+    yield* Deferred.succeed(release, undefined)
+    expect(yield* subject.next(Effect.succeed({ drained: true }))).toEqual(Option.none())
+  }),
+)
+
+it.effect("repeated prompts during a stalled save leave exactly one follow-up for the same chat", () =>
+  Effect.gen(function* () {
+    const subject = yield* scripted()
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const finished = yield* Deferred.make<void>()
+    const id = Session.ID.create()
+    subject.steps.push(
+      Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)), Effect.as({ drained: true })),
+      Deferred.succeed(finished, undefined).pipe(Effect.as({ drained: true })),
+      Effect.succeed({ drained: true }),
+    )
+    yield* subject.sync.saveSoon(id)
+    yield* Deferred.await(entered)
+    yield* Effect.repeat(subject.sync.saveSoon(id), { times: 20 })
+    yield* TestClock.adjust(0)
+    expect(subject.steps).toHaveLength(2)
+    yield* Deferred.succeed(release, undefined)
+    yield* Deferred.await(finished)
+    expect(subject.steps).toHaveLength(1)
   }),
 )
 
@@ -93,5 +152,10 @@ it.effect(
       yield* TestClock.adjust(250)
       expect(yield* Fiber.join(flushing)).toBe(true)
       expect(subject.steps).toEqual([])
+      subject.steps.push(Effect.never)
+      const stalled = yield* Effect.forkChild(subject.sync.flush)
+      yield* TestClock.adjust("20 seconds")
+      expect(stalled.pollUnsafe()?._tag).toBe("Success")
+      expect(yield* Fiber.join(stalled)).toBe(false)
     }),
 )

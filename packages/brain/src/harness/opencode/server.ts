@@ -17,6 +17,7 @@ import { Session } from "@opencode/core/session"
 import { Shell } from "@opencode/core/shell"
 import { SessionEvent } from "@opencode/core/session/event"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
+import { SessionInbox } from "@opencode/core/session/inbox"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { Skill } from "@opencode/core/skill"
 import { Vcs } from "@opencode/core/vcs"
@@ -71,6 +72,7 @@ export interface Options {
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
   readonly isRemoteHand?: boolean
+  readonly beforeResume?: Effect.Effect<void>
   readonly turns?: CutOffTurns.Options
 }
 
@@ -138,6 +140,8 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     (opened) => opened.disposeEffect,
   )
   const services = yield* runtime.contextEffect
+  if (options.beforeResume) yield* options.beforeResume
+  const inbox = yield* SessionInbox.make().pipe(Effect.provide(services))
   const plugins = Context.get(services, SdkPlugins.Service)
   const chats = Option.isSome(options.saved)
     ? Option.some(yield* RenPlugin.chats(yield* options.saved.value))
@@ -341,6 +345,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       ),
     credentials,
     sessions,
+    inbox,
     transfer: Context.get(services, SessionTransfer.Service),
     workspaces: Context.get(services, Workspace.Service),
     hasHandConnections: Option.isSome(connections),
@@ -411,6 +416,7 @@ export interface Instance {
   ) => Effect.Effect<ReadonlyArray<FileSystem.Entry>, Harness.NotFound>
   readonly credentials: Credential.Interface
   readonly sessions: Session.Interface
+  readonly inbox: SessionInbox.Interface
   readonly transfer: SessionTransfer.Interface
   readonly workspaces: Workspace.Interface
   readonly hasHandConnections: boolean

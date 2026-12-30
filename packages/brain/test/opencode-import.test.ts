@@ -498,12 +498,12 @@ it.live(
       ].map((message, index) => Struct.assign(message, { seq: index + 1 }))
       const target = yield* open(source.id)
       const restored = { ...session, directory: target.directory }
-      yield* target.transcript.restore({
+      const data = {
         session: restored,
         messages: restoredMessages,
         chat: {
           id: source.id,
-          harness: "opencode",
+          harness: "opencode" as const,
           harnessVersion: null,
           parentId: null,
           revertMessageId: null,
@@ -520,7 +520,8 @@ it.live(
             },
           ],
         },
-      })
+      }
+      yield* target.transcript.restore(data)
       const inbox = yield* Schema.decodeUnknownEffect(
         Schema.Array(
           Schema.Struct({
@@ -540,6 +541,70 @@ it.live(
         [`The subagent “Search more” ${unknown}`, { source: "subagent", childID: again, state: "interrupted" }],
       ])
       expect(Object.keys(yield* target.opencode.session.active())).toEqual([])
+      const queue = all(target.database, "select id from session_inbox where session_id = ?", source.id)
+      const before = yield* queue
+      yield* target.transcript.restore(data)
+      expect(yield* queue).toEqual(before)
+    }),
+)
+
+it.live(
+  "a queued message comes back with its image, also in a restore that runs again, and a compaction that still ran comes back failed",
+  () =>
+    Effect.gen(function* () {
+      const recorded = yield* Effect.fromNullishOr(OpenCodeFixtures.recordings.at(-1)?.chats.at(0))
+      const target = yield* open(recorded.session.id)
+      const session = { ...recorded.session, directory: target.directory }
+      const payload = {
+        text: "What is this?",
+        files: [
+          {
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            mime: "image/png",
+            source: { type: "inline" },
+            name: "dot.png",
+          },
+        ],
+      }
+      const compaction: Sync.OpenCodeMessageRow = {
+        id: SessionMessage.ID.create(),
+        session_id: session.id,
+        type: "compaction",
+        seq: 100_000,
+        data: JSON.stringify({ time: { created: 1 }, status: "running", reason: "auto", summary: "" }),
+      }
+      const data = {
+        session,
+        messages: [...recorded.messages, compaction],
+        chat: {
+          id: session.id,
+          harness: "opencode" as const,
+          harnessVersion: null,
+          parentId: session.parent_id,
+          revertMessageId: null,
+          session,
+          inbox: [
+            {
+              id: SessionMessage.ID.create(),
+              session_id: session.id,
+              type: "user",
+              payload: JSON.stringify(payload),
+              delivery: "queue",
+              enqueued_seq: 1,
+              time_created: 1,
+            },
+          ],
+        },
+      }
+      yield* target.transcript.restore({ ...data, chat: { ...data.chat, inbox: [] } })
+      yield* target.transcript.restore(data)
+      yield* target.transcript.restore(data)
+      expect(yield* target.opencode.session.inbox.list({ sessionID: SessionID.make(session.id) })).toMatchObject([
+        { id: data.chat.inbox[0]?.id, payload },
+      ])
+      expect((yield* stored(target.database, session.id)).map((row) => row.id)).toEqual(
+        data.messages.map((message) => message.id),
+      )
     }),
 )
 

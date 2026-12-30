@@ -52,10 +52,11 @@ const restart = Effect.fnUntraced(function* (
     snapshots: Effect.Success<Harness.Instance["sessions"]>
     alarm: number | null
     reading: Effect.Effect<void>
+    check: Effect.Effect<void, OpenCodeSync.SyncError>
     pulls: number
     unavailable: boolean
     steps: Array<Effect.Effect<OpenCodeSync.Step, OpenCodeSync.SyncError>>
-  } = { snapshots: [], alarm: null, reading: Effect.void, steps: [], pulls: 0, unavailable: false }
+  } = { snapshots: [], alarm: null, reading: Effect.void, steps: [], check: Effect.void, pulls: 0, unavailable: false }
   const fetch = () => Promise.resolve(new Response(null))
   const refused = (what: string) => Effect.die(new Error(`the check-up must not ${what}`))
   const instance: Harness.Instance = {
@@ -128,8 +129,11 @@ const restart = Effect.fnUntraced(function* (
             Sync.make(
               Option.some({
                 step: () => Effect.suspend(() => current.steps.shift() ?? Effect.succeed({ drained: true })),
-                exclusive: (effect) => effect,
+                check: Effect.suspend(() => current.check),
+                hasAside: Effect.succeed(false),
                 restore: () => Effect.void,
+                beforeMigration: Effect.void,
+                afterMigration: Effect.void,
               }),
             ),
           ),
@@ -308,18 +312,24 @@ it.effect("a turn that was cut off is continued at each check-up until it runs o
   }),
 )
 
-it.effect("recovery waits for Ren to confirm the generation and never runs after retirement", () =>
-  Effect.gen(function* () {
-    const brain = yield* setup
-    brain.current.snapshots = [brain.session({ unfinished: true })]
-    brain.current.unavailable = true
-    yield* brain.checkUp
-    expect(brain.events).not.toContain("continue")
-    yield* brain.fence.retire("old generation")
-    brain.current.unavailable = false
-    yield* brain.checkUp
-    expect(brain.events).not.toContain("continue")
-  }),
+it.effect(
+  "recovery waits for Ren to confirm the generation and which disk is current, and never runs after retirement",
+  () =>
+    Effect.gen(function* () {
+      const brain = yield* setup
+      brain.current.snapshots = [brain.session({ unfinished: true })]
+      brain.current.unavailable = true
+      yield* brain.checkUp
+      expect(brain.events).not.toContain("continue")
+      brain.current.unavailable = false
+      brain.current.check = Effect.fail(unavailable)
+      yield* brain.checkUp
+      expect(brain.events).not.toContain("continue")
+      yield* brain.fence.retire("old generation")
+      brain.current.check = Effect.void
+      yield* brain.checkUp
+      expect(brain.events).not.toContain("continue")
+    }),
 )
 
 it.effect("an archived chat runs nothing: its turn stops, and its queued message and cut-off turn stay", () =>

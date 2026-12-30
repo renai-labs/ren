@@ -6,6 +6,7 @@ import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
 // ast-grep-ignore: no-import-alias -- Ren's Session is imported too, and both are values
 import { Session as OpenCodeSession } from "@opencode/core/session"
 import { SessionTransfer } from "@opencode/core/session/transfer"
+import { SessionInbox } from "@opencode/core/session/inbox"
 import { Workspace } from "@opencode/core/workspace"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { TestHand, Processes, testEffect } from "@ren/executor/testing"
@@ -74,6 +75,7 @@ const localHarness = Effect.gen(function* () {
         git: () => Effect.die(new Error("The tool parity host has no git")),
         credentials: Context.get(services, Credential.Service),
         sessions: Context.get(services, OpenCodeSession.Service),
+        inbox: yield* SessionInbox.make().pipe(Effect.provide(services)),
         transfer: Context.get(services, SessionTransfer.Service),
         workspaces: Context.get(services, Workspace.Service),
         hasHandConnections: false,

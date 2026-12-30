@@ -7,7 +7,7 @@
     "tsBuildInfoFile": "node_modules/.ts-dist/tests.tsbuildinfo"
   },
   "include": ["test"],
-  "exclude": ["test/lib/sync-storage-worker.ts"],
+  "exclude": ["test/lib/sync-storage-worker.ts", "test/lib/lossy-migration.ts"],
   "references": [
     {
       "path": "./tsconfig.src.json"

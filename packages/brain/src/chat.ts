@@ -337,7 +337,9 @@ const submit = Effect.fnUntraced(function* <A, E>(
   const hotReload = yield* HotReload.Service
   yield* hotReload.pull
   const scope = yield* scopeOf
+  const sync = yield* Sync.Service
   return yield* send(Option.getOrElse(scope.sid, () => sessionId)).pipe(
+    Effect.tap(sync.saveSoon(sessionId)),
     Effect.catchIf(Schema.is(SyncUnavailableError), (error) =>
       Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 5000 })),
     ),

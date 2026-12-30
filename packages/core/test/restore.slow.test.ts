@@ -251,39 +251,46 @@ it.live(
     }),
 )
 
-it.live(
-  "a brain killed between the imports of two subagent chats copies only the missing chat at the next request, with no message twice",
-  () =>
-    Effect.gen(function* () {
-      const outage = yield* Host.Outage
-      const first = stub.script()
-      const second = stub.script()
-      const chat = yield* opened(`open ${subagent(first).marker}`)
-      yield* Effect.promise(() => first.called())
-      yield* chat.idle
-      yield* chat.chat("/prompt", {
-        method: "POST",
-        body: JSON.stringify({ id: SessionMessage.ID.create(), text: subagent(second).marker, delivery: "steer" }),
-      })
-      yield* Effect.promise(() => second.called())
-      yield* chat.idle
-      const before = yield* chat.read
-      const later = before.children[1]
-      if (!later) return yield* Effect.die(new Error("The chat has no second subagent chat"))
-      yield* chat.synced
-      yield* Host.forgetHarness(chat.brainId)
-      yield* chat.idle
-      const pages = (id: string) => `/host/sync/sessions/${id}/messages`
-      const held = outage.hold((path) => path === pages(later))
-      const reading = yield* chat.read.pipe(Effect.forkChild)
-      yield* Effect.promise(() => held.entered)
-      yield* Host.restart(chat.brainId, () => Promise.resolve())
-      held.release()
-      expect(yield* Fiber.join(reading)).toEqual(before)
-      expect(
-        [chat.sessionId, ...before.children].map((id) => outage.paths.filter((path) => path === pages(id)).length),
-      ).toEqual([1, 1, 2])
-    }),
+it.live("a brain killed between subagent imports restores each chat and its queue once", () =>
+  Effect.gen(function* () {
+    const outage = yield* Host.Outage
+    const first = stub.script()
+    const second = stub.script()
+    const chat = yield* opened(`open ${subagent(first).marker}`)
+    yield* Effect.promise(() => first.called())
+    yield* chat.idle
+    yield* chat.chat("/prompt", {
+      method: "POST",
+      body: JSON.stringify({ id: SessionMessage.ID.create(), text: subagent(second).marker, delivery: "steer" }),
+    })
+    yield* Effect.promise(() => second.called())
+    yield* chat.idle
+    const before = yield* chat.read
+    yield* chat.synced
+    const database = yield* Database.Service
+    const children = yield* database.db
+      .select({ id: Database.Schema.agent_session.id })
+      .from(Database.Schema.agent_session)
+      .where(eq(Database.Schema.agent_session.parent_id, chat.sessionId))
+      .orderBy(Database.Schema.agent_session.created_at, Database.Schema.agent_session.id)
+    const later = children[1]?.id
+    if (!later) return yield* Effect.die(new Error("The chat has no second subagent chat"))
+    yield* Host.forgetHarness(chat.brainId)
+    yield* chat.idle
+    const pages = (id: string) => `/host/sync/sessions/${id}/messages`
+    const asked = outage.paths.length
+    const held = outage.hold((path) => path === pages(later))
+    const reading = yield* chat.read.pipe(Effect.forkChild)
+    yield* Effect.promise(() => held.entered)
+    yield* Host.restart(chat.brainId, () => Promise.resolve())
+    held.release()
+    expect(yield* Fiber.join(reading)).toEqual(before)
+    expect(
+      [chat.sessionId, ...before.children].map(
+        (id) => outage.paths.slice(asked).filter((path) => path === pages(id)).length,
+      ),
+    ).toEqual([2, 2, 2])
+  }),
 )
 
 it.live(
@@ -554,8 +561,23 @@ it.live("queued messages of a chat come back with it, in order, after its harnes
     )
     expect(yield* inbox).toEqual(queued)
     yield* chat.synced
+    const database = yield* Database.Service
+    const table = Database.Schema.opencode_inbox
+    const readQueue = database.db
+      .select()
+      .from(table)
+      .where(eq(table.session_id, chat.sessionId))
+      .orderBy(table.enqueued_seq)
+    const before = yield* readQueue
     yield* Host.forgetHarness(chat.brainId)
     expect(yield* inbox).toEqual(queued)
+    yield* chat.synced
+    yield* Host.restart(chat.brainId, async (home) => HarnessDb.interruptInboxRestore(home, chat.sessionId))
+    expect(yield* inbox).toEqual(queued)
+    yield* chat.synced
+    const saved = yield* readQueue
+    expect(saved.map((row) => row.id)).toEqual(queued)
+    expect(saved.map((row) => row.payload)).toEqual(before.map((row) => row.payload))
   }),
 )
 
