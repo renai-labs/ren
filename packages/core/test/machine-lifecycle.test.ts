@@ -676,6 +676,19 @@ describe("MachineLifecycle", () => {
     }),
   )
 
+  it.effect("a failed machine with no retry time stays failed until a person retries it", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      const id = memory.add({ phase: "failed", failure: "the template is broken" })
+      expect(yield* memory.machines.access(id)).toEqual({
+        _tag: "Failed",
+        reason: "the template is broken",
+        retryAt: null,
+      })
+      expect(memory.images).toHaveLength(0)
+    }),
+  )
+
   it.effect("a stopped machine answers Stopped to an access and makes nothing; a retry starts it again", () =>
     Effect.gen(function* () {
       const memory = yield* kind

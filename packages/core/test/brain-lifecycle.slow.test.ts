@@ -197,12 +197,12 @@ describe("brain runs", () => {
     await runs.busy(found.sessionId)
     await runs.update(found.brainId, { lost_at: new Date(Date.now() - 60_000) })
     process.kill(-BrainRuns.pidOf(ready.binding), "SIGSTOP")
-    await runs.reaches(found.brainId, "replacing")
+    await runs.reaches(found.brainId, "creating", { generation: 2 })
     expect(await runs.outcome(found.sessionId)).toBe("failed")
     await current.dispose()
   })
 
-  test("a call that finds its brain's sandbox gone marks the brain replacing, for providers without lost events", async () => {
+  test("a call that finds its brain's sandbox gone ends its generation, for providers without lost events", async () => {
     const found = await runs.seeded()
     const current = await runs.ren({ lostEvery: "1 hour" })
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
@@ -220,7 +220,7 @@ describe("brain runs", () => {
       ).pipe(Effect.flip, ChannelFixture.quickly),
     )
     expect(failed._tag).toBe("BrainUnavailable")
-    expect((await runs.row(found.brainId)).phase).toBe("replacing")
+    expect((await runs.row(found.brainId)).generation).toBe(2)
     await current.dispose()
   })
 

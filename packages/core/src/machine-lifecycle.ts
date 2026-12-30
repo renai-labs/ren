@@ -1022,7 +1022,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     if (isAwake(row, at) && Option.isSome(target)) return yield* use(row, target.value, at)
     // oxlint-disable-next-line ren/no-comments -- A stopped machine starts again only for new work or a retry, never for an access alone.
     if (row.phase === "stopped" || row.stopping === "shutdown") return { _tag: "Stopped" } as const
-    if (row.phase === "failed" && row.retry_at && row.retry_at.getTime() > at.getTime())
+    if (row.phase === "failed" && !(row.retry_at && row.retry_at.getTime() <= at.getTime()))
       return {
         _tag: "Failed",
         reason: row.failure ?? `The ${noun.toLowerCase()} failed`,
