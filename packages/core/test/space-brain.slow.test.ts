@@ -1,13 +1,14 @@
-import { expect, setDefaultTimeout } from "bun:test"
+import { afterAll, beforeAll, expect, setDefaultTimeout } from "bun:test"
 import { Shared } from "@ren/brain/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
-import { MachineProvider } from "@ren/schema/machine-provider"
 import { Session } from "@ren/schema/session"
 import { eq } from "drizzle-orm"
 import { Effect, Layer, Schedule } from "effect"
 import { join } from "node:path"
 import { Access } from "../src/access.js"
+import { Brains } from "../src/brains.js"
+import { MachineProvider } from "../src/machine-provider.js"
 import { Machines } from "../src/machines.js"
 import { BrainRegistry } from "../src/brain-registry.js"
 import { EgressControl } from "../src/egress-control.js"
@@ -51,12 +52,14 @@ const providers = (root: string) =>
     ),
   ])
 
+const services = Layer.mergeAll(
+  SpaceBrain.layer,
+  Space.layer.pipe(Layer.provide([Onboarding.layer, Access.layer, EgressControl.layerNone])),
+  SessionRunner.layer.pipe(Layer.provide(BrainRegistry.layer)),
+)
+
 const it = testEffect(
-  Layer.mergeAll(
-    SpaceBrain.layer,
-    Space.layer.pipe(Layer.provide([Onboarding.layer, Access.layer, EgressControl.layerNone])),
-    SessionRunner.layer.pipe(Layer.provide(BrainRegistry.layer)),
-  ).pipe(
+  services.pipe(
     Layer.provideMerge(
       Host.layerServing({}, models, Host.noTemplates, Layer.empty, undefined, { synced: true, sandbox: providers }),
     ),
@@ -118,5 +121,103 @@ it.live("a chat in the middle of a turn continues on a brain of another provider
       .from(Database.Schema.space)
       .where(eq(Database.Schema.space.id, owner.spaceId))).at(0)?.report
     expect(report).toMatchObject({ isChanged: true, chatsNotCopied: 0 })
+  }),
+)
+
+const worker = { url: "", port: 0, dispose: () => Promise.resolve() }
+beforeAll(async () => {
+  Object.assign(worker, await Host.wrangler())
+}, 180_000)
+afterAll(() => worker.dispose())
+
+const cloudflare = MachineProvider.ID.make("cloudflare")
+const local = MachineProvider.ID.make("local")
+
+testEffect(
+  Layer.unwrap(Effect.sync(() => Host.eachLayer(worker, models, services))).pipe(Layer.provideMerge(Testing.layer)),
+).live("a chat in the middle of a turn goes from a machine to Cloudflare, back, and there again", () =>
+  Effect.gen(function* () {
+    const database = yield* Database.Service
+    const sessions = yield* SessionRunner.Service
+    const spaces = yield* Space.Service
+    const changes = yield* SpaceBrain.Service
+    const brains = yield* Brains.Service
+    const registry = yield* Machines.Registry
+    const owner = yield* Seed.owner()
+    const actor = { userId: owner.createdBy, organizationId: owner.organizationId, roles: ["owner"] }
+    const sessionId = Session.ID.create()
+    const machine = Database.Schema.machine
+    const chat = database.db
+      .select({
+        isBusy: OpenCodeStore.isBusy(Database.Schema.agent_session.id),
+        provider: machine.provider,
+        generation: machine.generation,
+        waiting: SessionNotes.isContinuing(Database.Schema.brain.id),
+      })
+      .from(Database.Schema.agent_session)
+      .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, Database.Schema.agent_session.brain_id))
+      .innerJoin(machine, eq(machine.id, Database.Schema.brain.machine_id))
+      .where(eq(Database.Schema.agent_session.id, sessionId))
+      .pipe(Effect.map((rows) => rows.at(0)))
+    const running = registry.get(local).pipe(
+      Effect.flatMap(MachineProvider.managed),
+      Effect.flatMap((provider) => provider.life.list),
+      Effect.map((found) => found.length),
+    )
+    // oxlint-disable-next-line ren/no-comments -- Cloudflare has no machine of its own, and this Ren no standard one: these chats have no tools.
+    yield* database.db
+      .update(Database.Schema.space)
+      .set({ hand_placement: "none", brain_scope: "session" })
+      .where(eq(Database.Schema.space.id, owner.spaceId))
+    const markers: Array<string> = []
+    const generations: Array<number> = []
+    const first = stub.script({ hold: true })
+    yield* Effect.addFinalizer(() => Effect.sync(first.release))
+    markers.push(first.marker)
+    yield* sessions.create(owner, {
+      sessionId,
+      harness: "opencode",
+      interactive: true,
+      initialMessage: {
+        messageId: Session.MessageID.create(),
+        prompt: { text: `plot the sales ${first.marker}` },
+        sender: { userId: owner.createdBy },
+      },
+    })
+    yield* Effect.promise(() => first.called())
+
+    for (const provider of [cloudflare, local, cloudflare]) {
+      yield* until(chat, (row) => row?.isBusy === true)
+      const before = stub.calls.length
+      yield* spaces.changeBrain(actor, owner.spaceId, {
+        brain: { provider, environmentTemplateId: null },
+        files: "leave",
+      })
+      yield* changes.start(owner.spaceId)
+      const after = yield* until(
+        chat,
+        (row) => row?.provider === provider && !row.waiting && !row.isBusy && stub.calls.length > before,
+      )
+      generations.push(after?.generation ?? 0)
+      const turns = stub.calls.slice(before).filter((call) => call.text.includes("Ren restarted this chat"))
+      expect(turns).toHaveLength(1)
+      for (const marker of markers) expect(JSON.stringify(turns[0]?.body.messages)).toContain(marker)
+      expect(yield* running).toBe(provider === local ? 1 : 0)
+      expect(yield* database.db.select().from(Database.Schema.brain_erase)).toEqual([])
+
+      const next = stub.script({ hold: true })
+      yield* Effect.addFinalizer(() => Effect.sync(next.release))
+      markers.push(next.marker)
+      yield* brains.send({
+        sessionId,
+        messageId: Session.MessageID.create(),
+        prompt: { text: `and again ${next.marker}` },
+        delivery: "steer",
+        sender: { userId: owner.createdBy },
+      })
+      yield* Effect.promise(() => next.called())
+    }
+    // oxlint-disable-next-line ren/no-comments -- The brain keeps its ID, so its object, which it left before, only takes a higher generation.
+    expect(generations).toEqual([...new Set(generations)].toSorted((a, b) => a - b))
   }),
 )

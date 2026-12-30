@@ -36,9 +36,21 @@ export const make = Effect.gen(function* () {
       Option.flatMap((found) => (found.life._tag === "OnDemand" ? Option.some(found.life) : Option.none())),
     )
 
+  // oxlint-disable-next-line ren/no-comments -- A later generation can have been recorded during the call, and is not erased yet.
+  const forget = (row: Pick<Row, "brain_id" | "next_generation">) =>
+    database.db
+      .delete(table)
+      .where(and(eq(table.brain_id, row.brain_id), lte(table.next_generation, row.next_generation)))
+      .pipe(Effect.orDie, Effect.asVoid)
+
   const erase = Effect.fn("BrainErase.erase")(function* (
     row: Pick<Row, "brain_id" | "organization_id" | "provider" | "next_generation">,
   ) {
+    // oxlint-disable-next-line ren/no-comments -- A brain that names no provider never ran on Cloudflare if the deployment's first provider makes machines: nothing of it is left at a platform.
+    if (!row.provider && Option.exists(registry.defaultBrain, (first) => !Machines.isOnDemand(first))) {
+      yield* forget(row)
+      return
+    }
     const life = lifeOf(row.provider)
     if (Option.isNone(life))
       return yield* new MachineProvider.Failed({
@@ -48,11 +60,7 @@ export const make = Effect.gen(function* () {
       { brainId: row.brain_id, organizationId: row.organization_id },
       { nextGeneration: row.next_generation },
     )
-    // oxlint-disable-next-line ren/no-comments -- A later generation can have been recorded during the call, and is not erased yet.
-    yield* database.db
-      .delete(table)
-      .where(and(eq(table.brain_id, row.brain_id), lte(table.next_generation, row.next_generation)))
-      .pipe(Effect.orDie)
+    yield* forget(row)
   })
 
   // oxlint-disable-next-line ren/no-comments -- The next try is set before the call, so a server that dies during it only delays the brain, and two servers do not take the same one.

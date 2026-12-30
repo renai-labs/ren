@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
+import { brainTokenHeader } from "@ren/brain-api/brain-api"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Auth } from "@ren/schema/auth"
@@ -13,6 +14,7 @@ import { Context, Effect, Exit, Fiber, FiberSet, Layer, Option, Redacted, Schedu
 import { SqlClient } from "effect/sql"
 import { Access } from "../src/access.js"
 import { BrainClient } from "../src/brain-client.js"
+import { BrainHost } from "../src/brain-host.js"
 import { Machines } from "../src/machines.js"
 import { BrainRegistry } from "../src/brain-registry.js"
 import { Brains } from "../src/brains.js"
@@ -35,6 +37,7 @@ const it = testEffect(Testing.layer)
 
 const alpha = MachineProvider.ID.make("alpha")
 const beta = MachineProvider.ID.make("beta")
+const cloudflare = MachineProvider.ID.make("cloudflare")
 
 const tables = Database.Schema
 
@@ -42,12 +45,14 @@ type Call = {
   readonly host: string
   readonly brain: string
   readonly generation: number
-  readonly call: "start" | "send" | "stop"
+  readonly call: "start" | "send" | "stop" | "erase"
   readonly session?: string
   readonly message?: string
 }
 
 const Sent = Schema.Struct({ messageId: Schema.String })
+
+const Claims = Schema.Struct({ brain: Schema.String, gen: Schema.Int })
 
 const Started = Schema.Struct({ sessionId: Schema.String })
 
@@ -149,6 +154,40 @@ const fakeHost = Effect.fnUntraced(function* (
   return { state, provider, origin: server.url.origin }
 })
 
+// oxlint-disable-next-line ren/no-comments -- Cloudflare as Ren sees it: one address for every brain, which the token of each call names.
+const fakeObjects = Effect.fnUntraced(function* (calls: Array<Call>) {
+  const server = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => {
+          const [, claims = ""] = (request.headers.get(brainTokenHeader) ?? "").split(".")
+          const token = Schema.decodeUnknownSync(Claims)(JSON.parse(Buffer.from(claims, "base64url").toString()))
+          const at = { host: cloudflare, brain: token.brain, generation: token.gen }
+          const [, call, sessionId = ""] = new URL(request.url).pathname.split("/").slice(1)
+          if (call === "stop") {
+            calls.push({ ...at, call })
+            return Response.json({ drained: true })
+          }
+          if (call === "erase") {
+            calls.push({ ...at, call })
+            return new Response(null, { status: 204 })
+          }
+          if (call === "sessions" && sessionId) {
+            const body = Schema.decodeUnknownSync(Sent)(await request.json())
+            calls.push({ ...at, call: "send", session: sessionId, message: body.messageId })
+            return Response.json({ messageId: body.messageId })
+          }
+          return new Response(null, { status: 202 })
+        },
+      }),
+    ),
+    (running) => Effect.promise(() => running.stop(true)),
+  )
+  return server.url.origin
+})
+
 const hosts = Effect.gen(function* () {
   const calls: Array<Call> = []
   // oxlint-disable-next-line ren/no-comments -- A brain pulls when it runs. These are older brains, which get what continues a chat as a message.
@@ -165,7 +204,10 @@ const hosts = Effect.gen(function* () {
 type Hosts = Effect.Success<typeof hosts>
 
 // oxlint-disable-next-line ren/no-comments -- One Ren on the test's database. Closing its scope is a stop of Ren: what it stored is all that the next one has.
-const startRen = Effect.fnUntraced(function* (world: Hosts, options: { readonly hasStandardMachine?: boolean } = {}) {
+const startRen = Effect.fnUntraced(function* (
+  world: Hosts,
+  options: { readonly hasStandardMachine?: boolean; readonly objects?: string } = {},
+) {
   const scope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
   const context = yield* Layer.build(
@@ -181,13 +223,15 @@ const startRen = Effect.fnUntraced(function* (world: Hosts, options: { readonly 
           Host.stack({
             port: 1,
             root: "/nonexistent",
-            config: {},
+            config: options.objects ? { CELL_URL: options.objects } : {},
+            each: options.objects !== undefined,
             models: Configured.models,
             hands: Host.noTemplates,
             keepBrains: true,
             sandbox: Machines.layer([
               Effect.succeed(world.alpha.provider),
               Effect.succeed(world.beta.provider),
+              ...(options.objects ? [Host.cloudflare] : []),
               ...(options.hasStandardMachine
                 ? [Effect.map(TestProvider.make({ stepsBetween: () => Option.none() }), (each) => each.provider)]
                 : []),
@@ -213,6 +257,7 @@ const startRen = Effect.fnUntraced(function* (world: Hosts, options: { readonly 
     )
   return {
     brains,
+    host: Context.get(context, BrainHost.Service),
     client: Context.get(context, BrainClient.Service),
     registry: Context.get(context, BrainRegistry.Service),
     spaces: Context.get(context, Space.Service),
@@ -395,6 +440,73 @@ describe("a change of a space's brain", () => {
       expect(new Set(stops.map((each) => `${each.brain}/${each.generation}`))).toEqual(new Set([`${subject.shared}/1`]))
       expect(world.alpha.state.destroyed).toEqual([`${subject.shared}/1`])
       expect(yield* waitingNotes(working)).toBe(0)
+    }),
+  )
+
+  it.live("a brain goes from a machine to Cloudflare and back, and each host only gets the calls of its own time", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const [chat, other] = subject.chats
+      const brain = Brain.ofSession(chat)
+      yield* send(ren, chat)
+      yield* change(ren, subject, to(cloudflare))
+      yield* settled(subject)
+      expect(world.alpha.state.destroyed).toEqual([`${subject.shared}/1`])
+      yield* send(ren, chat)
+      yield* suspended(chat, { isBusy: true })
+      const fresh = yield* Seed.session(subject.owner)
+      yield* suspended(fresh, { isBusy: true })
+      const unused = Brain.ID.create()
+      const managed = yield* Seed.owner()
+      yield* Seed.brain(
+        { organizationId: managed.organizationId, spaceId: managed.spaceId, brainId: unused, scope: "space" },
+        { provider: alpha, binding: { brain: unused, generation: 1 }, phase: "ready" },
+      )
+      yield* database.db
+        .update(tables.brain)
+        .set({ created_at: new Date(0) })
+        .where(eq(tables.brain.id, unused))
+      const unstarted = Brain.ofSession(yield* Seed.session(managed))
+      yield* database.db.delete(tables.brain).where(eq(tables.brain.id, unstarted))
+      yield* database.db.delete(tables.machine).where(eq(tables.machine.id, Machine.ofBrain(unstarted)))
+      yield* ren.host.cleanup
+      expect(yield* database.db.select().from(tables.brain_erase)).toEqual([])
+      yield* until(
+        Effect.sync(() => world.alpha.state.destroyed),
+        (all) => all.includes(`${unused}/1`),
+      )
+      expect(yield* database.db.$count(tables.brain, eq(tables.brain.id, unused))).toBe(1)
+      expect(yield* ren.host.isManaged(brain)).toBe(false)
+      expect((yield* brainOf(chat)).machine).toMatchObject({ provider: cloudflare, binding: null, phase: "ready" })
+      expect((yield* brainOf(fresh)).machine).toMatchObject({ binding: null, phase: "creating" })
+
+      const erases = Effect.sync(() => world.calls.filter((each) => each.call === "erase" && each.brain === brain))
+      world.calls.length = 0
+      yield* change(ren, subject, to(alpha))
+      yield* settled(subject)
+      yield* suspended(chat, { isBusy: false })
+      const [erased] = yield* until(erases, (found) => found.length > 0)
+      expect(
+        world.calls.filter((each) => each.host === cloudflare && each.brain === brain && each.call !== "erase"),
+      ).toEqual([{ host: cloudflare, brain, generation: 1, call: "stop" }])
+      expect(erased).toMatchObject({ brain, generation: 2 })
+      expect(yield* database.db.select().from(tables.brain_erase)).toEqual([])
+      yield* until(
+        Effect.sync(() => sendsOf(world, chat)),
+        (sent) => sent.length > 0,
+      )
+      expect(sendsOf(world, chat)).toMatchObject([{ host: alpha, brain: subject.shared }])
+
+      yield* change(ren, subject, to(cloudflare))
+      yield* settled(subject)
+      world.calls.length = 0
+      yield* send(ren, chat)
+      yield* send(ren, other)
+      expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, brain, generation: 2 }])
+      expect(sendsOf(world, other)).toMatchObject([{ host: cloudflare, brain: Brain.ofSession(other) }])
     }),
   )
 

@@ -8,7 +8,7 @@ import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, sql } from "drizzle-orm"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { Machines } from "./machines.js"
 import { Primitive } from "./primitive.js"
 
@@ -32,6 +32,12 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const registry = yield* Machines.Registry
+
+    const onDemandOf = (provider: string | null) =>
+      (provider ? Machines.brain(registry, provider) : registry.defaultBrain).pipe(
+        Option.filter(Machines.isOnDemand),
+        Option.map((found) => found.id),
+      )
 
     return Service.of({
       assign: Effect.fn("BrainRegistry.assign")(function* (transaction, placement) {
@@ -61,7 +67,13 @@ export const layer = Layer.effect(
           const machineId = Machine.ofBrain(id)
           yield* transaction
             .insert(machine)
-            .values({ id: machineId, kind: "brain", ...owner })
+            .values({
+              id: machineId,
+              kind: "brain",
+              ...owner,
+              // oxlint-disable-next-line ren/no-comments -- Named from the start, because Ren never makes a machine that would name it. An erase needs it, also when the deployment has another first provider by then.
+              provider: Option.getOrNull(onDemandOf(space.provider)),
+            })
             .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
           yield* transaction.update(brain).set({ machine_id: machineId }).where(eq(brain.id, id))
           return id

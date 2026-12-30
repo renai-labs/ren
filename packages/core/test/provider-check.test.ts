@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { Database } from "@ren/db/database"
 import { Brain } from "@ren/schema/brain"
+import type { Space } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 import { Machines } from "../src/machines.js"
@@ -93,6 +94,53 @@ describe("ProviderCheck", () => {
       expect(yield* message).toBe(
         "Hands run on the providers gone, which this Ren does not register; it has brains. Register them again, or shut these spaces down first",
       )
+    }),
+  )
+
+  it.live("a new first provider on the other side of machines and a platform takes no space that has chats", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const machine = yield* TestProvider.make({ id: "machine", canColocate: true })
+      const platform = MachineProvider.ID.make("platform")
+      const cloud = {
+        ...machine.provider,
+        id: platform,
+        life: {
+          _tag: "OnDemand" as const,
+          address: () => Effect.succeed({ binding: {}, url: "http://platform.test" }),
+          erase: () => Effect.void,
+        },
+      }
+      const starts = (first: "machine" | "platform") => {
+        const both = [Effect.succeed(machine.provider), Effect.succeed(cloud)]
+        return ProviderCheck.run.pipe(Effect.provide(Machines.layer(first === "machine" ? both : both.toReversed())))
+      }
+      const chatWith = Effect.fnUntraced(function* (values: Parameters<typeof Seed.updateMachine>[1]) {
+        const owner = yield* Seed.owner()
+        yield* Seed.updateMachine(Brain.ofSession(yield* Seed.session(owner)), values)
+        return owner.spaceId
+      })
+      const named = (spaceId: Space.ID) =>
+        Effect.map(
+          database.db
+            .select({ provider: Database.Schema.space.brain_provider })
+            .from(Database.Schema.space)
+            .where(eq(Database.Schema.space.id, spaceId)),
+          (rows) => rows.at(0)?.provider,
+        )
+      const empty = (yield* Seed.owner()).spaceId
+      const older = yield* chatWith({ provider: null })
+      yield* starts("platform")
+      const running = yield* chatWith({ provider: "machine", binding: { machineId: "one" } })
+      const destroyed = yield* chatWith({ image: "ren:1" })
+      yield* starts("platform")
+      expect([yield* named(running), yield* named(destroyed)]).toEqual([
+        MachineProvider.ID.make("machine"),
+        MachineProvider.ID.make("machine"),
+      ])
+      expect([yield* named(older), yield* named(empty)]).toEqual([null, null])
+      yield* starts("machine")
+      expect([yield* named(older), yield* named(empty)]).toEqual([platform, null])
     }),
   )
 })

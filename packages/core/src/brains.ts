@@ -397,7 +397,8 @@ export const layer = Layer.effect(
         })
       if (row?.phase !== "stopped") return
       // oxlint-disable-next-line ren/no-comments -- A managed brain applies the settings of its space when its new machine starts.
-      if (!brainHost.isManaged) yield* compute.applySettings(brainId, { machine: "none" }).pipe(Effect.orDie)
+      if (!(yield* brainHost.isManaged(brainId)))
+        yield* compute.applySettings(brainId, { machine: "none" }).pipe(Effect.orDie)
       yield* brainHost.retry(brainId)
     })
 
@@ -431,36 +432,23 @@ export const layer = Layer.effect(
     })
 
     // oxlint-disable-next-line ren/no-comments -- The brain's own machine as the hand of a chat. An older Ren made some machines that cannot be one: the brain's next wake replaces it.
-    const ownHand = (brainId: Brain.ID) =>
-      Effect.flatMap(
-        brainHost.hand(brainId),
-        Option.match({
-          onSome: (own): Effect.Effect<Hands.Hand, Hands.NotFound | Hands.Starting> => Effect.succeed(own),
-          onNone: () =>
-            brainHost.isManaged
-              ? Effect.flatMap(DateTime.now, (since) =>
-                  Effect.fail(
-                    new Hands.Starting({
-                      message: `Ren must update brain ${brainId} before a chat can use its machine`,
-                      since,
-                    }),
-                  ),
-                )
-              : Effect.fail(
-                  new Hands.NotFound({
-                    reason: "noHand",
-                    message: `Brain ${brainId} has no machine of its own`,
-                  }),
-                ),
-        }),
-      )
+    const ownHand = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      const own = yield* brainHost.hand(brainId)
+      if (Option.isSome(own)) return own.value
+      if (yield* brainHost.isManaged(brainId))
+        return yield* new Hands.Starting({
+          message: `Ren must update brain ${brainId} before a chat can use its machine`,
+          since: yield* DateTime.now,
+        })
+      return yield* new Hands.NotFound({ reason: "noHand", message: `Brain ${brainId} has no machine of its own` })
+    })
 
     const handInfo = Effect.fn("Brains.handInfo")(function* (sessionId: Session.ID) {
       const session = yield* brainOf(sessionId)
       yield* compute.giveHands(session.brainId).pipe(Effect.ignore)
       return yield* hands.describe(
         sessionId,
-        brainHost.isManaged ? Option.some(Machine.ofBrain(session.brainId)) : Option.none(),
+        (yield* brainHost.isManaged(session.brainId)) ? Option.some(Machine.ofBrain(session.brainId)) : Option.none(),
       )
     })
 
@@ -510,7 +498,8 @@ export const layer = Layer.effect(
       yield* admit(placement.brainId)
       const target = yield* targetOf(placement.brainId)
       // oxlint-disable-next-line ren/no-comments -- A host with no wake of its own applies the space's settings at each start.
-      if (!brainHost.isManaged) yield* compute.applySettings(placement.brainId, { machine: "none" })
+      if (!(yield* brainHost.isManaged(placement.brainId)))
+        yield* compute.applySettings(placement.brainId, { machine: "none" })
       yield* compute.giveHands(placement.brainId)
       const hand = (yield* hands.find([input.sessionId], yield* brainHost.hand(placement.brainId))).get(input.sessionId)
       if (hand?.placement === "remote" && !hand.folder)
