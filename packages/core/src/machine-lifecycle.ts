@@ -887,7 +887,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     if (Option.isNone(found) || found.value.run_epoch !== epoch) return
     const first = found.value
     const at = yield* now
-    if (first.phase === "ready" && !isAwake(first, at)) yield* workArrived(first)
+    if (first.phase === "ready" && !first.stopping && !isAwake(first, at)) yield* workArrived(first)
     yield* Effect.yieldNow.pipe(Effect.andThen(advance(id, epoch)), Effect.repeat({ until: (isDone) => isDone }))
     yield* Effect.annotateCurrentSpan(`ren.${names.annotation}.start_kind`, startKindOf(first, at))
   })
