@@ -9,10 +9,13 @@ import { Access } from "../src/access.js"
 import { AccountDeletion } from "../src/account-deletion.js"
 import type { Actor } from "../src/actor.js"
 import { Device } from "../src/device.js"
+import { DeviceRelay } from "../src/device-relay.js"
+import { DeviceLine } from "../src/device/line.js"
 import { DevicePairing } from "../src/device/pairing.js"
 import { EgressControl } from "../src/egress-control.js"
 import { Mailer } from "../src/mailer.js"
 import { Onboarding } from "../src/onboarding.js"
+import { Signer } from "../src/signer.js"
 import { Space } from "../src/space.js"
 import { SpaceMember } from "../src/space/member.js"
 import { SpaceProvisioning } from "../src/space/provisioning.js"
@@ -23,7 +26,10 @@ import { Seed } from "./lib/seed.js"
 
 const it = testEffect(
   Layer.mergeAll(
-    Device.layer,
+    Device.layer.pipe(
+      Layer.provide(DeviceLine.layer),
+      Layer.provide(Layer.succeed(DeviceRelay.Service)(Option.none())),
+    ),
     DevicePairing.layer,
     Space.layer.pipe(Layer.provide(Onboarding.layer), Layer.provide(BrainProviders.none)),
     SpaceMember.layer,
@@ -31,6 +37,7 @@ const it = testEffect(
     AccountDeletion.layer.pipe(Layer.provide(Mailer.layer), Layer.provide(Postmark.layer())),
   ).pipe(
     Layer.provideMerge(Layer.mergeAll(Access.layer, EgressControl.layerNone)),
+    Layer.provide(Signer.layerLocal),
     Layer.provideMerge(Testing.layer),
     Layer.provide(
       ConfigProvider.layerAdd(
