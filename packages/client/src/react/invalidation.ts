@@ -21,6 +21,7 @@ const groups: Readonly<Record<string, ReadonlyArray<string>>> = {
   "github-account": ["github-account", "github-member"],
   "ren-inference": ["ren-inference", "provider"],
   provider: ["provider", "ren-inference"],
+  devicePairing: ["device"],
   chat: [],
   me: [],
   memory: ["memory", "files"],

@@ -3,6 +3,7 @@ export * as Routes from "./routes.js"
 import { RenApi } from "@ren/brain-api/ren-api"
 import { SyncApi } from "@ren/brain-api/sync-api"
 import { Sync } from "@ren/schema/sync"
+import { DeviceApi } from "@ren/hand-api/device-api"
 import { Access } from "@ren/core/access"
 import { Artifacts } from "@ren/core/artifacts"
 import { Agent } from "@ren/core/agent"
@@ -23,6 +24,8 @@ import { ChannelEventRun } from "@ren/core/channel-event-run"
 import { Intake } from "@ren/core/intake"
 import { IntakeThreads } from "@ren/core/intake-threads"
 import { MachineTemplates } from "@ren/core/machine-templates"
+import { Device } from "@ren/core/device"
+import { DevicePairing } from "@ren/core/device/pairing"
 import { Feedback } from "@ren/core/feedback"
 import { Health } from "@ren/core/health"
 import { InfraSpecs } from "@ren/core/infra-specs"
@@ -98,6 +101,7 @@ import { ViewHandler } from "./handlers/api/view.js"
 import { GitHubAccountHandler, GitHubMemberHandler } from "./handlers/api/github-account.js"
 import { MeHandler } from "./handlers/api/me.js"
 import { MemoryHandler } from "./handlers/api/memory.js"
+import { DeviceHandler, DevicePairingHandler, DevicePairingStartHandler } from "./handlers/api/device.js"
 import { DriveHandler } from "./handlers/api/drive.js"
 import { IconHandler } from "./handlers/api/icon.js"
 import { FilesHandler } from "./handlers/api/files.js"
@@ -131,10 +135,12 @@ import { TaskHandler } from "./handlers/api/task.js"
 import { LinkHandler } from "./handlers/api/link.js"
 import { TaskActivityHandler } from "./handlers/api/task-activity.js"
 import { TaskCommentHandler } from "./handlers/api/task-comment.js"
+import { DeviceLinkHandler } from "./handlers/device-api.js"
 import { SyncHandler } from "./handlers/sync.js"
 import { BillingChangedHandler, InferenceHandler, UsageAuthenticationLayer, UsageHandler } from "./handlers/usage.js"
 import { ActiveOrganizationLayer } from "./middleware/active-organization.js"
 import { AuthenticationLayer } from "./middleware/authentication.js"
+import { DeviceAuthenticationLayer } from "./middleware/device-authentication.js"
 import { bodyLimit } from "./middleware/body-limit.js"
 import { RenMcp } from "./ren-mcp.js"
 import { SlackMcp } from "./slack-mcp.js"
@@ -216,6 +222,9 @@ export const layer = Layer.mergeAll(
         MachineTemplateHandler,
         MachineTemplatePreviewHandler,
         MachineProviderHandler,
+        DeviceHandler,
+        DevicePairingHandler,
+        DevicePairingStartHandler,
         SpaceSettingsHandler,
         OrganizationSettingsHandler,
         MemoryHandler,
@@ -276,6 +285,8 @@ export const layer = Layer.mergeAll(
         SpaceInviteLink.layer,
         OrganizationInviteLink.layer,
         MachineTemplates.layer,
+        Device.layer,
+        DevicePairing.layer,
         Memory.layer,
         FileSystem.layer.pipe(Layer.provide(Memory.layer)),
         Icons.layer,
@@ -348,6 +359,11 @@ export const layer = Layer.mergeAll(
       ]),
       Layer.provide(Brains.brainAuthentication),
       Layer.provide(Artifacts.layer),
+    ),
+    HttpApiBuilder.layer(DeviceApi.Api).pipe(
+      Layer.provide(DeviceLinkHandler),
+      Layer.provide(DeviceAuthenticationLayer),
+      Layer.provide(Device.layer),
     ),
     HttpApiBuilder.layer(UsageIngestApi).pipe(
       Layer.provide(UsageHandler),

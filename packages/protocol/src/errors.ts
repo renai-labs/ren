@@ -57,6 +57,17 @@ export class TooLargeError extends Schema.TaggedError<TooLargeError>()(
   override readonly [ErrorReporter.ignore] = true
 }
 
+export class TooManyRequestsError extends Schema.TaggedError<TooManyRequestsError>()(
+  "TooManyRequestsError",
+  {
+    message: Schema.String,
+    retryAfterMs: Schema.Int.annotate({ description: "Ask again after this many milliseconds." }),
+  },
+  { httpApiStatus: 429 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
 export class UnavailableError extends Schema.TaggedError<UnavailableError>()(
   "UnavailableError",
   {

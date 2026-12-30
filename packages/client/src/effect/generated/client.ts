@@ -411,6 +411,108 @@ const adaptGroupMachineProvider = (raw: RawClient["machineProvider"]) => ({
   brains: EndpointMachineProviderBrains(raw),
 })
 
+type DeviceListRequest = Parameters<RawClient["device"]["device.list"]>[0]
+type DeviceListInput = {
+  readonly owned?: DeviceListRequest["query"]["owned"]
+  readonly page: DeviceListRequest["query"]["page"]
+  readonly pageSize: DeviceListRequest["query"]["pageSize"]
+}
+const EndpointDeviceList = (raw: RawClient["device"]) => (input: DeviceListInput) =>
+  raw["device.list"]({ query: { owned: input["owned"], page: input["page"], pageSize: input["pageSize"] } }).pipe(
+    Effect.mapError(mapClientError),
+  )
+
+type DeviceGetRequest = Parameters<RawClient["device"]["device.get"]>[0]
+type DeviceGetInput = { readonly idOrSlug: DeviceGetRequest["params"]["idOrSlug"] }
+const EndpointDeviceGet = (raw: RawClient["device"]) => (input: DeviceGetInput) =>
+  raw["device.get"]({ params: { idOrSlug: input["idOrSlug"] } }).pipe(Effect.mapError(mapClientError))
+
+type DeviceUpdateRequest = Parameters<RawClient["device"]["device.update"]>[0]
+type DeviceUpdateInput = {
+  readonly id: DeviceUpdateRequest["params"]["id"]
+  readonly name?: DeviceUpdateRequest["payload"]["name"]
+  readonly spaceIds?: DeviceUpdateRequest["payload"]["spaceIds"]
+  readonly keepsCheckpoints?: DeviceUpdateRequest["payload"]["keepsCheckpoints"]
+  readonly letsAgentsMove?: DeviceUpdateRequest["payload"]["letsAgentsMove"]
+}
+const EndpointDeviceUpdate = (raw: RawClient["device"]) => (input: DeviceUpdateInput) =>
+  raw["device.update"]({
+    params: { id: input["id"] },
+    payload: {
+      name: input["name"],
+      spaceIds: input["spaceIds"],
+      keepsCheckpoints: input["keepsCheckpoints"],
+      letsAgentsMove: input["letsAgentsMove"],
+    },
+  }).pipe(Effect.mapError(mapClientError))
+
+type DeviceArchiveRequest = Parameters<RawClient["device"]["device.archive"]>[0]
+type DeviceArchiveInput = { readonly id: DeviceArchiveRequest["params"]["id"] }
+const EndpointDeviceArchive = (raw: RawClient["device"]) => (input: DeviceArchiveInput) =>
+  raw["device.archive"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupDevice = (raw: RawClient["device"]) => ({
+  list: EndpointDeviceList(raw),
+  get: EndpointDeviceGet(raw),
+  update: EndpointDeviceUpdate(raw),
+  archive: EndpointDeviceArchive(raw),
+})
+
+type DevicePairingFindRequest = Parameters<RawClient["devicePairing"]["devicePairing.find"]>[0]
+type DevicePairingFindInput = { readonly code: DevicePairingFindRequest["payload"]["code"] }
+const EndpointDevicePairingFind = (raw: RawClient["devicePairing"]) => (input: DevicePairingFindInput) =>
+  raw["devicePairing.find"]({ payload: { code: input["code"] } }).pipe(Effect.mapError(mapClientError))
+
+type DevicePairingApproveRequest = Parameters<RawClient["devicePairing"]["devicePairing.approve"]>[0]
+type DevicePairingApproveInput = {
+  readonly id: DevicePairingApproveRequest["params"]["id"]
+  readonly isOwnComputer: DevicePairingApproveRequest["payload"]["isOwnComputer"]
+}
+const EndpointDevicePairingApprove = (raw: RawClient["devicePairing"]) => (input: DevicePairingApproveInput) =>
+  raw["devicePairing.approve"]({
+    params: { id: input["id"] },
+    payload: { isOwnComputer: input["isOwnComputer"] },
+  }).pipe(Effect.mapError(mapClientError))
+
+type DevicePairingDenyRequest = Parameters<RawClient["devicePairing"]["devicePairing.deny"]>[0]
+type DevicePairingDenyInput = { readonly id: DevicePairingDenyRequest["params"]["id"] }
+const EndpointDevicePairingDeny = (raw: RawClient["devicePairing"]) => (input: DevicePairingDenyInput) =>
+  raw["devicePairing.deny"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupDevicePairing = (raw: RawClient["devicePairing"]) => ({
+  find: EndpointDevicePairingFind(raw),
+  approve: EndpointDevicePairingApprove(raw),
+  deny: EndpointDevicePairingDeny(raw),
+})
+
+type DevicePairingStartStartRequest = Parameters<RawClient["devicePairingStart"]["devicePairingStart.start"]>[0]
+type DevicePairingStartStartInput = {
+  readonly name: DevicePairingStartStartRequest["payload"]["name"]
+  readonly os: DevicePairingStartStartRequest["payload"]["os"]
+  readonly arch: DevicePairingStartStartRequest["payload"]["arch"]
+}
+const EndpointDevicePairingStartStart =
+  (raw: RawClient["devicePairingStart"]) => (input: DevicePairingStartStartInput) =>
+    raw["devicePairingStart.start"]({ payload: { name: input["name"], os: input["os"], arch: input["arch"] } }).pipe(
+      Effect.mapError(mapClientError),
+    )
+
+type DevicePairingStartClaimRequest = Parameters<RawClient["devicePairingStart"]["devicePairingStart.claim"]>[0]
+type DevicePairingStartClaimInput = {
+  readonly id: DevicePairingStartClaimRequest["params"]["id"]
+  readonly secret: DevicePairingStartClaimRequest["payload"]["secret"]
+}
+const EndpointDevicePairingStartClaim =
+  (raw: RawClient["devicePairingStart"]) => (input: DevicePairingStartClaimInput) =>
+    raw["devicePairingStart.claim"]({ params: { id: input["id"] }, payload: { secret: input["secret"] } }).pipe(
+      Effect.mapError(mapClientError),
+    )
+
+const adaptGroupDevicePairingStart = (raw: RawClient["devicePairingStart"]) => ({
+  start: EndpointDevicePairingStartStart(raw),
+  claim: EndpointDevicePairingStartClaim(raw),
+})
+
 type SpaceSettingsGetRequest = Parameters<RawClient["space-settings"]["space-settings.get"]>[0]
 type SpaceSettingsGetInput = { readonly idOrSlug: SpaceSettingsGetRequest["params"]["idOrSlug"] }
 const EndpointSpaceSettingsGet = (raw: RawClient["space-settings"]) => (input: SpaceSettingsGetInput) =>
@@ -2578,6 +2680,9 @@ const adaptClient = (raw: RawClient) => ({
   "machine-template": adaptGroupMachineTemplate(raw["machine-template"]),
   machineTemplatePreview: adaptGroupMachineTemplatePreview(raw["machineTemplatePreview"]),
   machineProvider: adaptGroupMachineProvider(raw["machineProvider"]),
+  device: adaptGroupDevice(raw["device"]),
+  devicePairing: adaptGroupDevicePairing(raw["devicePairing"]),
+  devicePairingStart: adaptGroupDevicePairingStart(raw["devicePairingStart"]),
   "space-settings": adaptGroupSpaceSettings(raw["space-settings"]),
   "organization-settings": adaptGroupOrganizationSettings(raw["organization-settings"]),
   memory: adaptGroupMemory(raw["memory"]),
