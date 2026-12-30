@@ -2,10 +2,11 @@ export * as BrainRoutes from "./brain-routes.js"
 
 import { BrainApi, brainTokenHeader } from "@ren/brain-api/brain-api"
 import { BrainRejectedError, SyncUnavailableError } from "@ren/brain-api/errors"
-import { DateTime, Duration, Effect, Layer, Option, type Scope } from "effect"
+import { DateTime, Effect, Layer, Option, type Scope } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import type { Session } from "@ren/schema/session"
+import { BrainStorage } from "./brain-storage.js"
 import { Brain } from "./brain.js"
 import { CodeUpdate } from "./code-update.js"
 import { Fence } from "./fence.js"
@@ -20,6 +21,7 @@ import { ModelRefresh } from "./model-refresh.js"
 import { ModelStore } from "./model-store.js"
 import { Restore } from "./restore.js"
 import { Scheduler } from "./scheduler.js"
+import { Stop } from "./stop.js"
 import { Sync } from "./sync.js"
 
 type Services =
@@ -36,6 +38,7 @@ type Services =
   | CodeUpdate.Service
   | Fence.Service
   | Holds.Service
+  | BrainStorage.Service
   | Scheduler.Service
   | Brain.CheckUp
 
@@ -43,15 +46,12 @@ const prefix = "/ren"
 
 export const owns = (pathname: string) => pathname === prefix || pathname.startsWith(`${prefix}/`)
 
-// oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown starts no new turn; Ren tells the person why.
+// oxlint-disable-next-line ren/no-comments -- A brain that stops starts no new turn. Ren keeps the message and sends it to the next brain, or tells the person why it does not.
 const admitted = Effect.gen(function* () {
   const fence = yield* Fence.Service
   const closed = yield* fence.closed
-  if (Option.isSome(closed)) return yield* new BrainRejectedError({ message: closed.value })
+  if (Option.isSome(closed)) return yield* new SyncUnavailableError({ message: closed.value })
 })
-
-// oxlint-disable-next-line ren/no-comments -- Ren gives a shutdown 60 seconds per brain; the brain keeps 5 of them to answer.
-const stopWithin = Duration.seconds(55)
 
 // oxlint-disable-next-line ren/no-comments -- The chat asks Ren for access again at its next tool call.
 const dropHand = Effect.fnUntraced(function* (chat: Session.ID) {
@@ -194,32 +194,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
           }),
         ),
       )
-      .handle("brain.stop", () =>
-        handle(
-          Effect.gen(function* () {
-            const fence = yield* Fence.Service
-            const harness = yield* Harness.Service
-            const sync = yield* Sync.Service
-            const drained = yield* Effect.gen(function* () {
-              yield* fence.close("The space is shutting down. Send the message again when it has finished.")
-              const opened = yield* harness.getIfOpen
-              if (Option.isSome(opened))
-                yield* Effect.forEach(
-                  yield* opened.value.sessions,
-                  (session) => (session.active ? session.interrupt : Effect.void),
-                  { discard: true },
-                )
-              return yield* sync.flush
-            }).pipe(
-              Effect.scoped,
-              Effect.timeout(stopWithin),
-              Effect.orElseSucceed(() => false),
-            )
-            yield* fence.retire("The space was shut down")
-            return { drained }
-          }),
-        ),
-      )
+      .handle("brain.stop", (request) => handle(Stop.stop(request.query.reason ?? "shutdown")))
       .handle("brain.holdSession", (request) =>
         handle(
           Effect.gen(function* () {
