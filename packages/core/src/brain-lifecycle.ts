@@ -207,6 +207,13 @@ export const layer = Layer.effect(
         ),
       ).pipe(Effect.withErrorReporting, Effect.forkIn(scope), Effect.asVoid)
 
+    // oxlint-disable-next-line ren/no-comments -- A person shut the brain down, or nothing uses it: no chat of it continues by itself.
+    const endChats = Effect.fnUntraced(function* (transaction: Database.Transaction, brainId: Brain.ID, at: Date) {
+      yield* SessionNotes.dropContinuing(transaction, brainId)
+      yield* OpenCodeStore.endBusyTurns(transaction, brainId, at, "interrupted", [])
+      yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, brainId))
+    })
+
     // oxlint-disable-next-line ren/no-comments -- What a change of the brain's machine does to its chats, in the same transaction. A generation that ends also ends its busy turns; each of them continues on the next machine, unless the machine was lost twice or a person shut it down.
     const changeChats = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
@@ -222,9 +229,7 @@ export const layer = Layer.effect(
       if (!isEnding && Option.isNone(interrupted)) return Option.none<Interrupted>()
       if (isEnding) yield* SessionNotes.noteLostMessages(transaction, row.id)
       if (outcome === "shutdown") {
-        yield* SessionNotes.dropContinuing(transaction, row.id)
-        yield* OpenCodeStore.endBusyTurns(transaction, row.id, at, "interrupted", [])
-        yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, row.id))
+        yield* endChats(transaction, row.id, at)
         return Option.none<Interrupted>()
       }
       if (Option.isSome(interrupted)) yield* SessionNotes.continueOnly(transaction, row.id, interrupted.value)
@@ -237,13 +242,8 @@ export const layer = Layer.effect(
       if (change.values.phase === "stopped")
         yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, row.id))
       if (!outcome) return Option.none<Interrupted>()
-      const repeated = outcome === "failed"
-      yield* Effect.logWarning(
-        repeated
-          ? `Brain ${row.id} is replaced again within ${Duration.format(Duration.millis(MachineState.limitsMs.relapse))}; its busy chats fail`
-          : `Brain ${row.id} is replaced; its busy chats are interrupted`,
-      )
-      return Option.some<Interrupted>({ brainId: row.id, sessionIds, repeated })
+      yield* Effect.logWarning(`Brain ${row.id} is replaced; its busy chats are ${outcome}`)
+      return Option.some<Interrupted>({ brainId: row.id, sessionIds, repeated: outcome === "failed" })
     })
 
     const change = Effect.fn("BrainLifecycle.change")(function* (

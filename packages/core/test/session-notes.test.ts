@@ -182,6 +182,31 @@ describe("SessionNotes", () => {
     }),
   )
 
+  it.live("a brain that says which turns its stop cut off continues these chats, and no other one", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const { owner, rootId, caller } = yield* tree()
+      const finished = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      const unsaved = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      yield* saved(caller, rootId, { isBusy: true })
+      yield* saved(caller, finished, { isBusy: true })
+      yield* saved(caller, unsaved, { isBusy: false })
+      yield* database.transaction((transaction) =>
+        SessionNotes.noteBusyChats(transaction, caller.brainId).pipe(
+          Effect.andThen(SessionNotes.continueOnly(transaction, caller.brainId, [rootId, unsaved])),
+        ),
+      )
+      const counts = yield* Effect.forEach([rootId, finished, unsaved], (id) =>
+        Effect.map(notesOf(id), (rows) => rows.length),
+      )
+      expect(counts).toEqual([1, 0, 1])
+      yield* Seed.updateMachine(caller.brainId, { stopping: "move", stopping_since: new Date() })
+      expect(yield* SessionNotes.waiting(database.db, caller)).toEqual([])
+      yield* Seed.updateMachine(caller.brainId, { stopping: null, stopping_since: null })
+      expect(yield* SessionNotes.waiting(database.db, caller)).toHaveLength(2)
+    }),
+  )
+
   it.live("a brain whose chats use a remote hand loses no files when it is replaced", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
