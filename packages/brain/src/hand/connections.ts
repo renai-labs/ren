@@ -159,10 +159,12 @@ export const layer = Layer.effect(
           )
           const openingRevision = entries.revision
           const opened = yield* openAccess(sessionId, "open").pipe(Effect.result)
-          if (!isCurrent() || entries.revision !== openingRevision) return yield* changed()
-          if (retire(entries.borrowed, opened)) entries.revision++
+          if (sessions.get(sessionId) !== entries || entries.revision !== openingRevision) return yield* changed()
+          if (isCurrent() && retire(entries.borrowed, opened)) entries.revision++
           if (opened._tag === "Failure") return yield* new Unavailable({ sessionId, failure: opened.failure })
           const access = opened.success
+          if (!isCurrent() && [...entries.borrowed].some((held) => !held.retired && !isSameHand(held.access, access)))
+            return yield* changed()
           const held: Borrowed = { access }
           entries.borrowed.add(held)
           yield* Effect.addFinalizer(() => Effect.sync(() => entries.borrowed.delete(held)))
@@ -222,17 +224,11 @@ export const layer = Layer.effect(
           }).pipe(Effect.cachedWithTTL(Duration.zero))
           const client = yield* HandClient.make({
             url: access.url,
-            token: (rpc) =>
-              Effect.gen(function* () {
-                const latest = yield* freshAccess
-                yield* checkRetired
-                if (
-                  !isCurrent() &&
-                  !["process.kill", "process.output", "process.heartbeat", "process.write"].includes(rpc)
-                )
-                  return yield* changed()
-                return Redacted.value(latest.token)
-              }),
+            token: Effect.gen(function* () {
+              const latest = yield* freshAccess
+              yield* checkRetired
+              return Redacted.value(latest.token)
+            }),
             onNoAnswer: Effect.gen(function* () {
               if (!isCurrent()) return
               unanswered.add(sessionId)
@@ -278,7 +274,7 @@ export const layer = Layer.effect(
                 : unreachableBecause(error),
             ),
           )
-          if (!isCurrent()) return yield* changed()
+          yield* checkRetired
           unanswered.delete(sessionId)
           yield* Ref.set(ready, true)
           return {
@@ -304,8 +300,6 @@ export const layer = Layer.effect(
         return entry.connection
       }),
       release: Effect.fn("HandConnections.release")(function* (sessionId: Session.ID) {
-        const entries = sessions.get(sessionId)
-        if (entries) delete entries.current
         yield* RcMap.invalidate(connections, sessionId)
         yield* handAccess
           .renew(sessionId)

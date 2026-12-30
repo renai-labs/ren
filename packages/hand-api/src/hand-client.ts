@@ -40,7 +40,7 @@ export type Client = RpcClient.RpcClient<RpcGroup.Rpcs<typeof HandApi.Rpcs>, Rpc
 
 export interface Options {
   readonly url: URL
-  readonly token: Effect.Effect<string, Error> | ((rpc: string) => Effect.Effect<string, Error>)
+  readonly token: Effect.Effect<string, Error>
   readonly onNoAnswer?: Effect.Effect<void>
   readonly onRefused?: (token: string) => Effect.Effect<void>
 }
@@ -72,9 +72,7 @@ const layer = (options: Options) => {
     never
   > = (call) => {
     const send = Effect.gen(function* () {
-      const token = yield* (typeof options.token === "function" ? options.token(call.rpc._tag) : options.token).pipe(
-        Effect.mapError((cause) => new TokenUnavailable(cause)),
-      )
+      const token = yield* options.token.pipe(Effect.mapError((cause) => new TokenUnavailable(cause)))
       const request = call.next(call.request).pipe(
         Effect.provideService(Bearer, Redacted.make(token)),
         Effect.catch((error) =>
