@@ -27,6 +27,7 @@ import { join } from "node:path"
 import { Brains } from "../src/brains.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { Hands } from "../src/hands.js"
+import { SessionMoves } from "../src/session-moves.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { Models } from "../src/models.js"
 import { TestProvider } from "./lib/hand-provider.js"
@@ -373,6 +374,56 @@ describe("hands of chats on a local sandbox brain", () => {
     expect(awayResult).toContain(join(remote, awayId))
     expect(await Bun.file(join(ownFolder, "mine.txt")).text()).toBe("own\n")
     expect(await Bun.file(join(remote, awayId, "mine.txt")).text()).toBe("away\n")
+  })
+
+  test("a chat moves from the brain's own machine to another one in the middle of a command, works on there, and comes back", async () => {
+    const on = { spaceId: await database.runPromise(Seed.space(organizationId)), brainId: Brain.ID.create() }
+    await database.runPromise(Seed.join(on.spaceId, creator))
+    const first = stub.script(shell("pwd"))
+    const sessionId = await start({ first, on })
+    const folder = /"([^"\\]+)/.exec(lastToolResult(await first.called(2)))?.[1] ?? ""
+    const script = stub.script({
+      tools: ["echo unpushed > notes.txt", "touch running; sleep 120"].map((command) => shell(command).tool),
+    })
+    await send(sessionId, script)
+    await Effect.runPromise(
+      Effect.promise(() => Bun.file(join(folder, "running")).exists()).pipe(
+        Effect.repeat({ until: (isRunning) => isRunning, schedule: Schedule.spaced("100 millis") }),
+        Effect.timeout("30 seconds"),
+      ),
+    )
+    const moveTo = (to: SessionHand.Choice) =>
+      withRen(
+        SessionMoves.Service.use((moves) =>
+          moves.start({ sessionId, to, files: "move", asker: { type: "person", userId: creator } }),
+        ),
+      )
+    await moveTo({ placement: "remote", machineTemplateId: environmentTemplateId })
+    await stub.waitFor((call) => {
+      const messages = JSON.stringify(call.body.messages)
+      return call.kind === "turn" && messages.includes(script.marker) && messages.includes("This chat now runs on")
+    })
+    const result = await turn(sessionId, "pwd; cat notes.txt")
+    expect(result).toContain(join(remote, sessionId))
+    expect(result).toContain("unpushed")
+    await moveTo({ placement: "colocated" })
+    await database.runPromise(
+      Effect.gen(function* () {
+        const db = yield* Database.Service
+        const moves = Database.Schema.session_move
+        yield* db.db
+          .select({ id: moves.id })
+          .from(moves)
+          .where(eq(moves.session_id, sessionId))
+          .pipe(
+            Effect.repeat({ until: (rows) => rows.length === 0, schedule: Schedule.spaced("100 millis") }),
+            Effect.timeout("30 seconds"),
+          )
+      }),
+    )
+    const back = await turn(sessionId, "pwd; cat notes.txt")
+    expect(back).toContain(folder)
+    expect(back).toContain("unpushed")
   })
 
   test("two chats on one hand machine keep their folders apart", async () => {

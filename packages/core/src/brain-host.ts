@@ -20,6 +20,8 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Whether Ren manages the brains' machines, so a brain applies its space's settings at its start and wake. A Cloudflare brain has no wake of its own.
   readonly isManaged: boolean
   readonly target: (brainId: Brain.ID) => Effect.Effect<BrainClient.Target, BrainUnavailable | BrainFailed>
+  // oxlint-disable-next-line ren/no-comments -- The brain when it runs now. It wakes nothing.
+  readonly awake: (brainId: Brain.ID) => Effect.Effect<Option.Option<BrainClient.Target>>
   readonly access: (brainId: Brain.ID) => Effect.Effect<BrainLifecycle.Access>
   readonly ensure: (brainId: Brain.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- What a pull says about the brain's chats. False when Ren retired the calling machine meanwhile, so the report counts for nothing.
@@ -92,6 +94,7 @@ export const layerCloudflare = Layer.effect(
     return Service.of({
       isManaged: false,
       target,
+      awake: (brainId) => Effect.map(target(brainId), Option.some),
       access: (brainId) => Effect.map(target(brainId), (found) => ({ _tag: "Ready", target: found }) as const),
       ensure: () => Effect.void,
       observe: () => Effect.succeed(true),
@@ -121,6 +124,7 @@ export const layerManaged = Layer.effect(
             "MachineLifecycle.Starting": (cause) => Effect.fail(new BrainUnavailable({ cause })),
           }),
         ),
+      awake: lifecycle.awake,
       access: lifecycle.access,
       ensure: lifecycle.ensure,
       observe: lifecycle.observe,

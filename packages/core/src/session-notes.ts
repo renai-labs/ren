@@ -77,6 +77,18 @@ const busyOf = (transaction: Database.Transaction, brainId: Brain.ID) =>
     .where(and(eq(chats.brain_id, brainId), isNotNull(OpenCodeStore.state.timeSuspended)))
     .orderBy(asc(chats.created_at), asc(chats.id))
 
+// oxlint-disable-next-line ren/no-comments -- The chat's hand changed. A chat that already waits to continue has one note that continues it, so this one does not.
+export const noteHand = Effect.fn("SessionNotes.noteHand")(function* (
+  transaction: Database.Transaction,
+  written: Omit<Written, "id">,
+) {
+  const waiting = yield* transaction
+    .select({ id: notes.id })
+    .from(notes)
+    .where(and(eq(notes.session_id, written.sessionId), notes.continues))
+  yield* write(transaction, [{ ...written, continues: written.continues && waiting.length === 0 }])
+})
+
 // oxlint-disable-next-line ren/no-comments -- Each top chat in a turn gets one note that continues it on the new machine. A waiting item alone gives no note: a person's queued message waits behind a turn, so its chat is busy, and Ren's own notices wait until a turn reads them.
 export const noteBusyChats = Effect.fn("SessionNotes.noteBusyChats")(function* (
   transaction: Database.Transaction,
@@ -257,6 +269,16 @@ export const waiting = Effect.fn("SessionNotes.waiting")(function* (
     }),
   )
 })
+
+export const pendingOf = (row: Pick<typeof notes.$inferSelect, "id" | "note" | "continues">) =>
+  Option.getOrUndefined(
+    Option.map(decode(row.note), (note) => ({
+      id: row.id,
+      ...SessionNote.describe(note),
+      note: row.note,
+      continues: row.continues,
+    })),
+  )
 
 export const pullNote = (note: Effect.Success<ReturnType<typeof waiting>>[number]): PullNote => ({
   sessionId: note.sessionId,

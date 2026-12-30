@@ -14,12 +14,29 @@ import type { Brain } from "@ren/schema/brain"
 import type { MachineProvider as MachineProviderSchema } from "@ren/schema/machine-provider"
 import { Hand } from "@ren/schema/hand"
 import type { Session } from "@ren/schema/session"
+import type { SessionFiles } from "@ren/schema/session-files"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lte, ne, notExists, or, type SQL, sql } from "drizzle-orm"
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import {
@@ -37,6 +54,7 @@ import {
   Result,
   Schedule,
   Schema,
+  type Scope,
   Struct,
 } from "effect"
 import { HttpClient } from "effect/http"
@@ -50,6 +68,7 @@ import { MachineRows } from "./machine-rows.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
 import { MachineEgress } from "./machine-egress.js"
 import { MachineProvider } from "./machine-provider.js"
+import { MoveProgress } from "./move-progress.js"
 import { Setting } from "./setting.js"
 import { Signer } from "./signer.js"
 import { SpaceQueries } from "./space/queries.js"
@@ -66,6 +85,8 @@ export interface Hand {
   readonly generation: number
   readonly hasOldId: boolean
   readonly url: string
+  // oxlint-disable-next-line ren/no-comments -- Where Ren reaches it. `url` is for the brain on the same machine: from Ren, 127.0.0.1 is Ren itself.
+  readonly renUrl: string
   readonly readySince: Date
   readonly workspace: Hand.Directory
   readonly egress: boolean
@@ -90,6 +111,14 @@ export interface ChatHand {
   readonly capability: Option.Option<Capability>
 }
 
+// oxlint-disable-next-line ren/no-comments -- A hand that Ren itself calls while a chat moves: the one that the chat leaves, or the one that it goes to.
+export interface Reached {
+  readonly client: HandClient.Client
+  readonly folder: Hand.Directory
+  // oxlint-disable-next-line ren/no-comments -- Whether a placeholder of a key becomes the key on its way out of this machine.
+  readonly egress: boolean
+}
+
 export interface Interface {
   readonly find: (
     sessionIds: ReadonlyArray<Session.ID>,
@@ -105,7 +134,17 @@ export interface Interface {
     subject: Caller,
     own: Effect.Effect<Hand, NotFound | Starting>,
     options?: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> },
-  ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Offline | Starting | GenerationRetiredError>
+  ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Offline | Starting | Moving | GenerationRetiredError>
+  // oxlint-disable-next-line ren/no-comments -- Takes a place for a chat that moves to a machine of this template. The place stays while the move goes on. None: the move ended.
+  readonly reserve: (
+    moveId: SessionFiles.MoveID,
+    templateId: MachineTemplate.ID,
+  ) => Effect.Effect<Option.Option<Machine.ID>, NotFound>
+  // oxlint-disable-next-line ren/no-comments -- Starts or wakes the machine and gives a client to it. `Starting` until it answers.
+  readonly reach: (
+    chat: { readonly sessionId: Session.ID; readonly brainId: Brain.ID },
+    place: { readonly machineId: Machine.ID } | { readonly own: Hand },
+  ) => Effect.Effect<Reached, NotFound | Unavailable | Starting, Scope.Scope>
   // oxlint-disable-next-line ren/no-comments -- Renew only held reservations. An expired one is taken again only at the chat's next access, when the machine has room.
   readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void, MachineRows.Contended>
   // oxlint-disable-next-line ren/no-comments -- The name and the state of a chat's hand, from Ren's rows only: it starts and wakes nothing.
@@ -149,6 +188,11 @@ export class Starting extends Schema.TaggedError<Starting>()("Hands.Starting", {
   message: Schema.String,
   since: Schema.DateTimeUtc,
 }) {}
+
+export class Moving extends Schema.TaggedError<Moving>()("Hands.Moving", { message: Schema.String }) {}
+
+// oxlint-disable-next-line ren/no-comments -- From the stop of a chat until its switch, no brain reaches a hand of the chat, so nothing writes to files that are being copied.
+const stoppedSteps = ["stop", "pack", "unpack", "switch"] as const
 
 // oxlint-disable-next-line ren/no-comments -- An access waits this long for a hand's machine, under the 10 s for which Ren's server keeps a quiet connection (server main.ts, idleTimeout). A hand that takes longer answers Starting, and the brain asks again.
 export const startingAfter = Duration.seconds(5)
@@ -201,10 +245,14 @@ const table = Database.Schema.machine
 const sessions = Database.Schema.session_hand
 const chats = Database.Schema.agent_session
 const spaces = Database.Schema.space
+const moves = Database.Schema.session_move
 
 const isHand = eq(table.kind, "hand")
 
 const current = sql`${sessions.state} = 'current'`
+
+// oxlint-disable-next-line ren/no-comments -- A move that did not fail holds a place on the machine that it goes to.
+const isMoving = isNull(moves.failed_at)
 
 // oxlint-disable-next-line ren/no-comments -- The run's payload keeps the old form of the id, because a server from before the machine table can run it too.
 const runOf = (machineId: Machine.ID, epoch: number) => ({ environmentId: HandToken.oldId(machineId), epoch })
@@ -227,6 +275,7 @@ const abilitiesOf = (canMount: boolean): Machine.Abilities => [
   Machine.Ability.shell,
   Machine.Ability.files,
   Machine.Ability.setup,
+  Machine.Ability.sessionFiles,
   ...(canMount ? [Machine.Ability.drivesMount] : []),
 ]
 
@@ -322,6 +371,11 @@ export const layer = Layer.effect(
             .where(and(eq(chats.id, caller.sessionId), eq(chats.brain_id, caller.brainId)))
             .for("key share")).at(0)
           if (!chat) return yield* new NotFound({ reason: "noHand", message: "The chat is no longer on this brain." })
+          const moving = yield* transaction
+            .select({ id: moves.id })
+            .from(moves)
+            .where(and(eq(moves.session_id, caller.sessionId), isMoving, inArray(moves.step, stoppedSteps)))
+          if (moving.length > 0) return yield* new Moving({ message: "This chat is moving to another device." })
           if (machine !== Machine.ofBrain(caller.brainId)) {
             const isAssigned = (yield* transaction
               .select({ id: table.id })
@@ -359,6 +413,76 @@ export const layer = Layer.effect(
         }),
       )
 
+    // oxlint-disable-next-line ren/no-comments -- The template lock orders every assign and cleanup of its machines, on every Ren: two chats never take the last place at once. A chat keeps its machine while it holds its place there, also when the template now allows fewer chats per machine; with an expired one, only while the machine has room.
+    const placeOn = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      chat: {
+        readonly sessionId: Session.ID
+        readonly organizationId: Auth.OrganizationID
+        readonly spaceId: Space.ID
+        readonly machineId: Machine.ID | null
+        readonly isHeld: boolean
+      },
+      templateId: MachineTemplate.ID,
+      at: Date,
+    ) {
+      const template = (yield* transaction
+        .select()
+        .from(templates)
+        .where(and(eq(templates.id, templateId), isAvailable(chat.organizationId)))
+        .for("update", { of: templates })).at(0)
+      if (!template)
+        return yield* new NotFound({
+          reason: "typeRemoved",
+          message: `The environment template of session ${chat.sessionId} is archived`,
+        })
+      // oxlint-disable-next-line ren/no-comments -- The machines of the template in the chat's space, oldest first, with the places that other chats hold on each now, or that a move keeps for them.
+      const held = alias(sessions, "held")
+      const arriving = alias(moves, "arriving")
+      const machines = yield* transaction
+        .select({
+          id: table.id,
+          held: sql<number>`(${transaction
+            .select({ count: count() })
+            .from(held)
+            .where(
+              and(eq(held.machine_id, table.id), gt(held.reserved_until, at), ne(held.session_id, chat.sessionId)),
+            )}) + (${transaction
+            .select({ count: count() })
+            .from(arriving)
+            .where(
+              and(
+                eq(arriving.to_machine_id, table.id),
+                isNull(arriving.failed_at),
+                ne(arriving.session_id, chat.sessionId),
+              ),
+            )})`.mapWith(Number),
+        })
+        .from(table)
+        .where(and(isHand, eq(table.template_id, template.id), eq(table.space_id, chat.spaceId)))
+        .orderBy(asc(table.created_at))
+      const hasRoom = (machine: { readonly held: number }) => machine.held < template.sessions_per_machine
+      const assigned = machines.find((machine) => machine.id === chat.machineId)
+      const kept = assigned && (chat.isHeld || hasRoom(assigned)) ? assigned : machines.find(hasRoom)
+      if (kept) return { machineId: kept.id, provider: template.provider }
+      const machineId = Machine.ID.create()
+      yield* transaction.insert(table).values({
+        id: machineId,
+        kind: "hand",
+        provider: template.provider,
+        organization_id: template.organization_id,
+        space_id: chat.spaceId,
+        template_id: template.id,
+        target: {
+          machineTemplateId: template.id,
+          image: template.image,
+          config: template.image_config ?? template.config,
+          system: template.image_system,
+        },
+      })
+      return { machineId, provider: template.provider }
+    })
+
     const assign = Effect.fn("Hands.assign")(function* (subject: Caller) {
       yield* Effect.annotateCurrentSpan({
         "ren.session.id": subject.sessionId,
@@ -389,70 +513,32 @@ export const layer = Layer.effect(
           const session = sessionRows.at(0)
           if (!session?.machineTemplateId)
             return yield* new NotFound({ reason: "noHand", message: `Session ${subject.sessionId} has no environment` })
-          // oxlint-disable-next-line ren/no-comments -- The template lock orders every assign and cleanup of its machines, on every Ren: two chats never take the last reservation at once.
-          const templateRows = yield* transaction
-            .select()
-            .from(templates)
-            .where(and(eq(templates.id, session.machineTemplateId), isAvailable(subject.organizationId)))
-            .for("update", { of: templates })
-          const template = templateRows.at(0)
-          if (!template)
-            return yield* new NotFound({
-              reason: "typeRemoved",
-              message: `The environment template of session ${subject.sessionId} is archived`,
-            })
-          const provider = handOf(template.provider)
+          const placed = yield* placeOn(
+            transaction,
+            {
+              ...subject,
+              spaceId: session.spaceId,
+              machineId: session.machineId,
+              isHeld: Boolean(session.reservedUntil && session.reservedUntil > at),
+            },
+            session.machineTemplateId,
+            at,
+          )
+          const provider = handOf(placed.provider)
           if (Option.isNone(provider))
             return yield* new NotFound({
               reason: "typeRemoved",
               message: `Session ${subject.sessionId} has no environment template this Ren can run`,
             })
-          // oxlint-disable-next-line ren/no-comments -- The machines of the chat's template in its space, oldest first, with the reservations that other chats hold on each now.
-          const held = alias(sessions, "held")
-          const machines = yield* transaction
-            .select({ id: table.id, held: count(held.session_id) })
-            .from(table)
-            .leftJoin(
-              held,
-              and(eq(held.machine_id, table.id), gt(held.reserved_until, at), ne(held.session_id, subject.sessionId)),
-            )
-            .where(and(isHand, eq(table.template_id, template.id), eq(table.space_id, session.spaceId)))
-            .groupBy(table.id, table.created_at)
-            .orderBy(asc(table.created_at))
-          const hasRoom = (machine: { readonly held: number }) => machine.held < template.sessions_per_machine
-          const assigned = machines.find((machine) => machine.id === session.machineId)
-          // oxlint-disable-next-line ren/no-comments -- A chat keeps its machine while it holds its reservation there, also when the template now allows fewer chats per machine; with an expired reservation, only while the machine has room.
-          const isKept = assigned && ((session.reservedUntil && session.reservedUntil > at) || hasRoom(assigned))
-          const machineId = isKept
-            ? assigned.id
-            : (machines.find(hasRoom)?.id ??
-              (yield* Effect.gen(function* () {
-                const id = Machine.ID.create()
-                yield* transaction.insert(table).values({
-                  id,
-                  kind: "hand",
-                  provider: template.provider,
-                  organization_id: template.organization_id,
-                  space_id: session.spaceId,
-                  template_id: template.id,
-                  target: {
-                    machineTemplateId: template.id,
-                    image: template.image,
-                    config: template.image_config ?? template.config,
-                    system: template.image_system,
-                  },
-                })
-                return id
-              })))
           yield* transaction
             .update(sessions)
             .set({
-              machine_id: machineId,
-              target: sql`(select ${table.target} from ${table} where ${table.id} = ${machineId})`,
+              machine_id: placed.machineId,
+              target: sql`(select ${table.target} from ${table} where ${table.id} = ${placed.machineId})`,
               reserved_until: MachineLifecycle.later(at, reservation),
             })
             .where(and(eq(sessions.session_id, subject.sessionId), current))
-          return { machineId, provider: provider.value }
+          return { machineId: placed.machineId, provider: provider.value }
         }),
       )
     }, Observability.Trace.handAssign)
@@ -592,33 +678,59 @@ export const layer = Layer.effect(
 
     const engine = yield* WorkflowEngine.WorkflowEngine
 
+    // oxlint-disable-next-line ren/no-comments -- Ren calls a hand in the name of a brain at its current generation, after the second in which its last one retired. Such a token lives a few minutes, and only Ren has it.
+    const callToken = Effect.fnUntraced(function* (
+      brainId: Brain.ID,
+      machine: Machine.ID,
+      target: Pick<Target, "hasOldId" | "generation">,
+    ) {
+      const calling = (yield* database.db
+        .select({
+          generation: table.generation,
+          refusedUntil: sql<number | null>`ceil(extract(epoch from ${table.retired_at}))`.mapWith(Number),
+        })
+        .from(table)
+        .where(eq(table.id, Machine.ofBrain(brainId)))
+        .pipe(Effect.orDie)).at(0)
+      if (!calling) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
+      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+      const claims = {
+        machine,
+        generation: target.generation,
+        brain: brainId,
+        brainGeneration: calling.generation,
+        iat: Math.max(now, (calling.refusedUntil ?? 0) + 1),
+        exp: now + Math.floor(Duration.toSeconds(lifetime)),
+      }
+      return yield* signer
+        .sign("hand", target.hasOldId ? HandToken.oldPayload(claims) : HandToken.payload(claims))
+        .pipe(Effect.orDie)
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- A machine that a chat goes to has no chat of its own until the switch, so the chat that moves there counts too.
+    const helloToken = Effect.fnUntraced(function* (target: Target) {
+      const caller = (yield* database.db
+        .select({ brainId: chats.brain_id })
+        .from(chats)
+        .leftJoin(sessions, and(eq(sessions.session_id, chats.id), current))
+        .leftJoin(moves, and(eq(moves.session_id, chats.id), isMoving))
+        .where(or(eq(sessions.machine_id, target.machineId), eq(moves.to_machine_id, target.machineId)))
+        .limit(1)
+        .pipe(Effect.orDie)).at(0)
+      if (!caller) return yield* new MachineProvider.Failed({ message: "The hand no longer has a session" })
+      return yield* callToken(caller.brainId, target.machineId, target)
+    })
+
     const helloOf = Effect.fn("Hands.helloOf")(function* (target: Target, within: Duration.Duration) {
       const unreachable = new MachineLifecycle.Unreachable({
         message: `The executor did not authenticate this generation within ${Duration.format(within)}`,
       })
       // oxlint-disable-next-line ren/no-comments -- Each try signs again: a brain that was replaced meanwhile has a newer generation, and the hand refuses the older one.
       const hello = yield* Effect.gen(function* () {
-        const brain = Database.Schema.brain
-        const caller = (yield* database.db
-          .select({
-            sessionId: chats.id,
-            organizationId: brain.organization_id,
-            spaceId: brain.space_id,
-            brainId: brain.id,
-            generation: table.generation,
-          })
-          .from(sessions)
-          .innerJoin(chats, eq(chats.id, sessions.session_id))
-          .innerJoin(brain, eq(brain.id, chats.brain_id))
-          .innerJoin(table, eq(table.id, brain.machine_id))
-          .where(and(current, eq(sessions.machine_id, target.machineId)))
-          .limit(1)
-          .pipe(Effect.orDie)).at(0)
-        if (!caller) return yield* new MachineProvider.Failed({ message: "The hand no longer has a session" })
-        const signed = yield* signToken(caller, target.machineId, target)
+        const token = yield* helloToken(target)
         const client = yield* HandClient.make({
           url: new URL(target.url),
-          token: Effect.succeed(Redacted.value(signed.token)),
+          token: Effect.succeed(token),
         }).pipe(Effect.provideService(HttpClient.HttpClient, http))
         return yield* client["executor.hello"]()
       }).pipe(
@@ -1243,6 +1355,86 @@ export const layer = Layer.effect(
       return yield* cloudAccess(subject, own, options)
     })
 
+    const reserve = Effect.fn("Hands.reserve")(function* (moveId: SessionFiles.MoveID, templateId: MachineTemplate.ID) {
+      const at = new Date(yield* Clock.currentTimeMillis)
+      return yield* MachineRows.transaction(database, (transaction) =>
+        Effect.gen(function* () {
+          const chat = (yield* transaction
+            .select({ sessionId: chats.id, organizationId: chats.organization_id, spaceId: chats.space_id })
+            .from(chats)
+            .innerJoin(moves, eq(moves.session_id, chats.id))
+            .where(eq(moves.id, moveId))
+            .for("no key update", { of: chats })).at(0)
+          const move = (yield* transaction
+            .select({ machineId: moves.to_machine_id, provider: table.provider })
+            .from(moves)
+            .leftJoin(table, eq(table.id, moves.to_machine_id))
+            .where(and(eq(moves.id, moveId), isMoving))
+            .for("update", { of: moves })).at(0)
+          if (!chat || !move) return Option.none()
+          // oxlint-disable-next-line ren/no-comments -- The machine of this type that the chat left before, where files of it can still be.
+          const earlier = (yield* transaction
+            .select({ machineId: sessions.machine_id })
+            .from(sessions)
+            .where(
+              and(
+                eq(sessions.session_id, chat.sessionId),
+                eq(sessions.state, "leaving"),
+                eq(sessions.template_id, templateId),
+                gt(sessions.reserved_until, at),
+              ),
+            )
+            .orderBy(desc(sessions.created_at))
+            .limit(1)).at(0)?.machineId
+          const placed = move.machineId
+            ? { machineId: move.machineId, provider: move.provider }
+            : yield* placeOn(
+                transaction,
+                { ...chat, machineId: earlier ?? null, isHeld: Boolean(earlier) },
+                templateId,
+                at,
+              )
+          if (Option.isNone(handOf(placed.provider)))
+            return yield* new NotFound({
+              reason: "typeRemoved",
+              message: "This Ren cannot run machines of this template.",
+            })
+          yield* transaction.update(moves).set({ to_machine_id: placed.machineId }).where(eq(moves.id, moveId))
+          return Option.some(placed.machineId)
+        }),
+      )
+    })
+
+    const reach = Effect.fn("Hands.reach")(function* (
+      chat: { readonly sessionId: Session.ID; readonly brainId: Brain.ID },
+      place: { readonly machineId: Machine.ID } | { readonly own: Hand },
+    ) {
+      const found =
+        "own" in place
+          ? {
+              machineId: Machine.ofBrain(place.own.brainId),
+              target: { ...place.own, url: place.own.renUrl },
+              folder: handDirectory(place.own, chat.sessionId),
+            }
+          : yield* Effect.gen(function* () {
+              const row = yield* find(place.machineId)
+              const provider = handOf(Option.getOrNull(Option.map(row, (each) => each.provider)))
+              if (Option.isNone(provider))
+                return yield* new NotFound({
+                  reason: "typeRemoved",
+                  message: `The machine ${place.machineId} is gone.`,
+                })
+              const target = yield* ready(place.machineId)
+              yield* refuseRetired(target)
+              return { machineId: place.machineId, target, folder: directoryOf(provider.value, chat.sessionId) }
+            })
+      const client = yield* HandClient.make({
+        url: new URL(found.target.url),
+        token: callToken(chat.brainId, found.machineId, found.target),
+      }).pipe(Effect.provideService(HttpClient.HttpClient, http))
+      return { client, folder: found.folder, egress: found.target.egress }
+    })
+
     const remoteHandOf = (
       row: {
         readonly sessionId: Session.ID
@@ -1417,6 +1609,8 @@ export const layer = Layer.effect(
         )
       }),
       access,
+      reserve,
+      reach,
       describe: Effect.fn("Hands.describe")(function* (
         sessionId: Session.ID,
         ownMachine: Option.Option<Machine.ID>,
@@ -1447,7 +1641,7 @@ export const layer = Layer.effect(
           )
           .where(and(current, eq(sessions.session_id, sessionId)))
           .pipe(Effect.orDie)).at(0)
-        const nowhere = { folder: null, move: null, failedMove: null, checkpoint: null }
+        const nowhere = { folder: null, ...(yield* MoveProgress.find(database, sessionId)), checkpoint: null }
         const none = { hand: { placement: "none" }, name: "No device", state: { status: "ready" } } as const
         if (!row) return { ...nowhere, ...none }
         const rest = { ...nowhere, ...(row.replacedName && { replacedName: row.replacedName }) }
@@ -1524,6 +1718,12 @@ export const layer = Layer.effect(
               .select({ id: sessions.session_id })
               .from(sessions)
               .where(and(eq(sessions.machine_id, table.id), gt(sessions.reserved_until, at))),
+          ),
+          notExists(
+            database.db
+              .select({ id: moves.id })
+              .from(moves)
+              .where(and(eq(moves.to_machine_id, table.id), isMoving)),
           ),
           or(isNull(table.keep_alive_until), lte(table.keep_alive_until, at)),
         )

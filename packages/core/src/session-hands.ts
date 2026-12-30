@@ -51,7 +51,7 @@ const inbox = Database.Schema.opencode_inbox
 
 const current = eq(hands.state, "current")
 
-const choiceOf = (row: {
+export const choiceOf = (row: {
   readonly placement: MachineProvider.Placement
   readonly templateId: MachineTemplate.ID | null
   readonly deviceId: typeof devices.$inferSelect.id | null

@@ -1,0 +1,602 @@
+import { ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3"
+import { describe, expect } from "bun:test"
+import { Testing } from "@ren/db/testing"
+import { SessionMessage } from "@ren/schema/session/message"
+import { Duration, Effect, Layer, Ref, Schedule, Struct } from "effect"
+import { SqlClient } from "effect/sql"
+import { TestClock } from "effect/testing"
+import { appendFile, mkdir, readFile, rm } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { Hands } from "../src/hands.js"
+import { ObjectStorage } from "../src/object-storage.js"
+import { SessionMoves } from "../src/session-moves.js"
+import { Executor } from "@ren/executor/executor"
+import { testEffect } from "@ren/executor/testing"
+import { SessionFiles } from "@ren/schema/session-files"
+import { MovingChat } from "./lib/moving-chat.js"
+import { Seed } from "./lib/seed.js"
+
+const it = testEffect(Testing.layer)
+
+const limit = 30_000
+
+const read = (path: string) => Effect.promise(() => readFile(path, "utf8").catch(() => "missing"))
+
+const write = (path: string, text: string) =>
+  Effect.promise(async () => {
+    await mkdir(dirname(path), { recursive: true })
+    await appendFile(path, text)
+  })
+
+const working = Effect.gen(function* () {
+  const chat = yield* MovingChat.make
+  yield* Effect.promise(async () => {
+    await mkdir(chat.folder, { recursive: true })
+    await appendFile(join(chat.folder, "work.txt"), "unpushed\n")
+  })
+  return { chat, turn: yield* chat.turn }
+})
+
+const packsOf = (chat: MovingChat.MovingChat, moveId: string) =>
+  chat
+    .ren(
+      ObjectStorage.Service.use((storage) =>
+        Effect.promise(() =>
+          storage.s3.send(new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: `moves/${moveId}` })),
+        ),
+      ),
+    )
+    .pipe(Effect.map((listed) => listed.KeyCount))
+
+const isOnSecond = Effect.fnUntraced(function* (chat: MovingChat.MovingChat) {
+  expect(yield* chat.current).toEqual({
+    placement: "remote",
+    template: chat.templates.second,
+    folder: chat.folderOn("second"),
+  })
+  expect(yield* read(join(chat.folderOn("second"), "work.txt"))).toBe("unpushed\n")
+  expect((yield* chat.access).directory).toBe(chat.folderOn("second"))
+})
+
+// oxlint-disable-next-line ren/no-comments -- Each step by the call that it is in: the second hold is the step `switch`, and the release is `continue`.
+const steps = [
+  { step: "check", call: "inspect", nth: 1 },
+  { step: "prepare", call: "prepare", nth: 1 },
+  { step: "stop", call: "hold", nth: 1 },
+  { step: "pack", call: "pack", nth: 1 },
+  { step: "unpack", call: "unpack", nth: 1 },
+  { step: "switch", call: "hold", nth: 2 },
+  { step: "continue", call: "release", nth: 1 },
+] as const
+
+describe("a chat that moves", () => {
+  for (const each of steps)
+    it.live(
+      `Ren dies at ${each.step}: the next Ren ends the move, and the turn goes on once on the new machine`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* working
+          const stopped = chat.stopAt(each.call, each.nth)
+          const moveId = yield* chat.move("second")
+          yield* stopped.entered
+          yield* turn.goOn
+          expect((yield* chat.row)?.step).toBe(each.step)
+          yield* chat.crashRen
+          yield* stopped.pass
+          expect(yield* chat.settled).toBeUndefined()
+          yield* isOnSecond(chat)
+          expect(yield* turn.next).toContain("This chat now runs on")
+          yield* chat.ended
+          expect(yield* turn.count).toBe(2)
+          expect(yield* packsOf(chat, moveId)).toBe(0)
+        }),
+      limit,
+    )
+
+  for (const each of steps.slice(0, 6))
+    it.live(
+      `${each.step} fails: the chat stays on its old machine with its files, and works on`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* working
+          const isStopped = each.step === "pack" || each.step === "unpack" || each.step === "switch"
+          const stopped = chat.stopAt(each.call, each.nth)
+          const moveId = yield* chat.move("second")
+          yield* stopped.entered
+          yield* turn.goOn
+          yield* stopped.fail()
+          const failed = yield* chat.settled
+          expect(failed).toMatchObject({ step: each.step })
+          expect(failed?.failure).toBeString()
+          expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+          expect((yield* chat.access).directory).toBe(chat.folder)
+          expect(yield* read(join(chat.folder, "work.txt"))).toBe("unpushed\n")
+          if (isStopped) yield* turn.next
+          else expect(yield* chat.isActive).toBe(true)
+          expect(yield* turn.count).toBe(isStopped ? 2 : 1)
+          expect(yield* packsOf(chat, moveId)).toBe(0)
+        }),
+      limit,
+    )
+
+  it.live(
+    "a chat that stopped while the answer to Ren was lost works on where it was",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("hold")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* stopped.loseAnswer
+        expect(yield* chat.settled).toMatchObject({ step: "stop" })
+        yield* turn.next
+        yield* chat.ended
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+      }),
+    limit,
+  )
+
+  it.live(
+    "a brain that gives the chat back only at the second try gets the note once",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("release")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* stopped.fail(503)
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        yield* chat.ended
+        expect(yield* turn.count).toBe(2)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a brain that dies while the files are copied does not work on the old machine, and goes on at the new one",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("unpack")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* chat.crashBrain({ loses: false })
+        expect((yield* Effect.flip(chat.access))._tag).toBe("Hands.Moving")
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        yield* turn.next
+        yield* chat.ended
+        expect(yield* turn.count).toBe(2)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that worked again while its files were copied is copied again, with the new work",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("unpack")
+        const moveId = yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* chat.crashBrain({ loses: true })
+        yield* Effect.promise(() => appendFile(join(chat.folder, "work.txt"), "newer\n"))
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* read(join(chat.folderOn("second"), "work.txt"))).toBe("unpushed\nnewer\n")
+        expect(chat.seen.get("pack")).toBe(2)
+        expect(yield* packsOf(chat, moveId)).toBe(0)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a second choice before the switch wins, and the first machine gets its place back",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("pack")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* chat.move("third")
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.third, folder: chat.folderOn("third") })
+        expect(yield* read(join(chat.folderOn("third"), "work.txt"))).toBe("unpushed\n")
+        yield* turn.next
+        yield* chat.ended
+      }),
+    limit,
+  )
+
+  it.live(
+    "an agent that asks for a second move while one goes on is refused, and the first one ends as it began",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("prepare")
+        const moveId = yield* chat.move("second")
+        yield* stopped.entered
+        const agent = {
+          type: "agent",
+          userId: chat.owner.createdBy,
+          messageId: SessionMessage.ID.create(),
+          reason: "asked",
+        } as const
+        expect(yield* Effect.flip(chat.move("third", "move", agent))).toMatchObject({ reason: "running" })
+        expect((yield* chat.row)?.id).toBe(moveId)
+        yield* turn.goOn
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a move that a person ends just before the switch leaves the chat at work on its old machine",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("hold", 2)
+        const moveId = yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* chat.ren(SessionMoves.Service.use((moves) => moves.cancel(chat.session.sessionId, moveId)))
+        yield* stopped.pass
+        yield* turn.next
+        yield* chat.ended
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+        expect((yield* chat.access).directory).toBe(chat.folder)
+        yield* packsOf(chat, moveId).pipe(
+          Effect.repeat({ until: (count) => count === 0, schedule: Schedule.spaced("50 millis") }),
+          Effect.timeout("10 seconds"),
+        )
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that does not work moves and stays idle, and a chat whose files stay says so",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* MovingChat.make
+        yield* Effect.promise(async () => {
+          await mkdir(chat.folder, { recursive: true })
+          await appendFile(join(chat.folder, "work.txt"), "unpushed\n")
+        })
+        yield* chat.move("second", "leave")
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.isActive).toBe(false)
+        expect(chat.seen.has("pack")).toBe(false)
+        expect(yield* read(join(chat.folderOn("second"), "work.txt"))).toBe("missing")
+        const messages = yield* Effect.flatMap(chat.brain, (brain) =>
+          brain.chat.session["session.inbox.list"]({ params: { sessionID: brain.id } }),
+        )
+        expect(JSON.stringify(messages)).toContain("Files that are not on GitHub are still on")
+      }),
+    limit,
+  )
+
+  it.live(
+    "a machine that a chat is on its way to counts it, so another chat gets its own machine",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("pack")
+        yield* chat.move("second")
+        yield* stopped.entered
+        const other = yield* Seed.subject(chat.owner.organizationId, chat.owner.spaceId)
+        yield* Seed.bind(other, chat.templates.second)
+        const hand = yield* chat.ren(Hands.Service.use((hands) => hands.access(other, Seed.noOwnHand)))
+        expect(hand.machineId).not.toBe((yield* chat.row)?.to_machine_id)
+        yield* turn.goOn
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat goes from the brain's own machine to another one and back, though the brain's address of it is no address for Ren",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* MovingChat.makeWith({ isColocated: true })
+        expect(chat.folder).toBe(chat.folderOn("own"))
+        yield* write(join(chat.folder, "work.txt"), "unpushed\n")
+        yield* chat.move("second")
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        yield* write(join(chat.folderOn("second"), "more.txt"), "also\n")
+        yield* chat.move("own")
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ placement: "colocated", folder: chat.folderOn("own") })
+        expect(yield* read(join(chat.folderOn("own"), "work.txt"))).toBe("unpushed\n")
+        expect(yield* read(join(chat.folderOn("own"), "more.txt"))).toBe("also\n")
+        expect((yield* chat.access).directory).toBe(chat.folderOn("own"))
+      }),
+    limit,
+  )
+
+  it.live(
+    "a preview counts the work, and says that it does not know when the machine gives no answer",
+    () =>
+      Effect.gen(function* () {
+        const { chat } = yield* working
+        expect(yield* chat.preview).toMatchObject({ changedFiles: 1, allowed: ["move", "leave"] })
+        const stopped = chat.stopAt("inspect", 2)
+        yield* stopped.fail()
+        expect(yield* Effect.flip(chat.preview)).toMatchObject({ _tag: "SessionMoves.Unavailable" })
+      }),
+    limit,
+  )
+
+  it.live(
+    "work of a brain that slept at the stop and woke during the copy moves too",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* MovingChat.make
+        yield* write(join(chat.folder, "work.txt"), "unpushed\n")
+        yield* Ref.set(chat.isAsleep, true)
+        const stopped = chat.stopAt("unpack")
+        yield* chat.move("second")
+        yield* stopped.entered
+        expect(chat.seen.has("hold")).toBe(false)
+        yield* Ref.set(chat.isAsleep, false)
+        yield* write(join(chat.folder, "work.txt"), "newer\n")
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* read(join(chat.folderOn("second"), "work.txt"))).toBe("unpushed\nnewer\n")
+      }),
+    limit,
+  )
+
+  it.live(
+    "a brain that Ren takes for asleep, but that pulled since the move began, is stopped",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* Ref.set(chat.isAsleep, true)
+        const stopped = chat.stopAt("prepare")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* chat.pulled
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* turn.next).toContain("This chat now runs on")
+      }),
+    limit,
+  )
+
+  for (const [name, change] of [
+    ["has older code", (hello: Executor.Interface["hello"]) => Struct.assign(hello, { abilities: ["shell"] })],
+    ["could not do this step", (hello: Executor.Interface["hello"]) => hello],
+  ] as const)
+    it.live(
+      `an old machine that does not know the calls of a move ends it with a reason: ${name}`,
+      () =>
+        Effect.gen(function* () {
+          const chat = yield* MovingChat.makeWith({
+            firstExecutor: Layer.effect(
+              Executor.Service,
+              Effect.map(Executor.Service, (executor) =>
+                Executor.Service.of({
+                  ...executor,
+                  hello: change(executor.hello),
+                  sessionFiles: {
+                    ...executor.sessionFiles,
+                    inspect: () => Effect.die(new Error("Unknown request tag: sessionFiles.inspect")),
+                  },
+                }),
+              ),
+            ).pipe(Layer.provide(Executor.layer)),
+          })
+          yield* chat.move("second")
+          expect(yield* chat.settled).toMatchObject({ step: "check", failure: expect.stringContaining(name) })
+        }),
+      limit,
+    )
+
+  it.live(
+    "a move that goes on for more than an hour ends, and the chat stays",
+    () =>
+      Effect.gen(function* () {
+        const { chat } = yield* working
+        const stopped = chat.stopAt("prepare")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* chat.beganHoursAgo
+        yield* chat.crashRen
+        expect(yield* chat.settled).toMatchObject({ failure: expect.stringContaining("longer than an hour") })
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+        yield* stopped.pass
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that left its files behind keeps its old machine from the clean-up",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* turn.goOn
+        yield* chat.move("second", "leave")
+        expect(yield* chat.settled).toBeUndefined()
+        yield* chat.allAsleep
+        yield* chat.ren(
+          Effect.andThen(
+            SessionMoves.Service.use((moves) => moves.sweep),
+            Hands.Service.use((hands) => hands.cleanup),
+          ),
+        )
+        expect(yield* chat.destroyed).toEqual([])
+        yield* chat.move("third")
+        expect(yield* chat.settled).toBeUndefined()
+        yield* chat.allAsleep
+        yield* chat.ren(Hands.Service.use((hands) => hands.cleanup))
+        expect(yield* chat.destroyed).toHaveLength(1)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat whose folder is gone when Ren comes to copy it reads that in its note",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("pack")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* turn.goOn
+        yield* Effect.promise(() => rm(chat.folder, { recursive: true }))
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* turn.next).toContain("they were gone from")
+      }),
+    limit,
+  )
+
+  it.live(
+    "a pack that no move needs is deleted, and the one of a running move stays",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("unpack")
+        const moveId = yield* chat.move("second")
+        yield* stopped.entered
+        const lost = SessionFiles.MoveID.create()
+        yield* chat.ren(
+          Effect.gen(function* () {
+            const storage = yield* ObjectStorage.Service
+            yield* Effect.promise(() =>
+              storage.s3.send(new PutObjectCommand({ Bucket: storage.bucket, Key: `moves/${lost}.tar.gz`, Body: "x" })),
+            )
+            yield* SessionMoves.Service.use((moves) => moves.removePacks(Duration.zero))
+          }),
+        )
+        expect([yield* packsOf(chat, lost), yield* packsOf(chat, moveId)]).toEqual([0, 1])
+        yield* turn.goOn
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  for (const from of ["the start", "the stop"] as const)
+    it.live(
+      `a move waits while the chat's work is still on its way to its machine since ${from}, and takes it along`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* working
+          const late = join(chat.folder, "late.txt")
+          if (from === "the start") {
+            yield* chat.workIsPending(true)
+            expect((yield* chat.preview.pipe(Effect.flip))._tag).toBe("SessionMoves.Unavailable")
+          }
+          const held = chat.stopAt("hold")
+          yield* chat.move("second")
+          if (from === "the stop") {
+            yield* held.entered
+            yield* chat.workIsPending(true)
+          }
+          yield* held.pass
+          yield* turn.goOn
+          yield* Effect.sleep("2 seconds")
+          expect(chat.seen.has(from === "the start" ? "inspect" : "pack")).toBe(false)
+          expect(yield* chat.row).toMatchObject({ step: from === "the start" ? "check" : "pack", failed_at: null })
+          yield* write(late, "arrived\n")
+          yield* chat.workIsPending(false)
+          expect(yield* chat.settled).toBeUndefined()
+          yield* isOnSecond(chat)
+          expect(yield* read(join(chat.folderOn("second"), "late.txt"))).toBe("arrived\n")
+        }),
+      limit,
+    )
+
+  it.live(
+    "files that were packed while the machine of the chat was replaced are packed again",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const packing = chat.stopAt("pack")
+        yield* chat.move("second")
+        yield* packing.entered
+        yield* chat.workIsPending(true)
+        yield* packing.pass
+        yield* turn.goOn
+        yield* Effect.sleep("1 second")
+        expect(yield* chat.row).toMatchObject({ step: "pack" })
+        yield* chat.workIsPending(false)
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        expect(chat.seen.get("pack")).toBe(2)
+      }),
+    limit,
+  )
+
+  it.effect("a round of the sweep that breaks does not stop the next one", () =>
+    Effect.gen(function* () {
+      const ran = yield* Ref.make(0)
+      const round = Ref.updateAndGet(ran, (count) => count + 1).pipe(
+        Effect.flatMap((count) => {
+          if (count === 1) return Effect.fail("the storage is away")
+          return count === 2 ? Effect.die(new Error("the database is away")) : Effect.void
+        }),
+      )
+      yield* SessionMoves.rounds("The sweep", round, "1 minute").pipe(Effect.forkChild({ startImmediately: true }))
+      yield* TestClock.adjust("2 minutes")
+      expect(yield* Ref.get(ran)).toBe(3)
+    }),
+  )
+
+  it.live(
+    "a move that cannot start does not keep the sweep from another one",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* turn.goOn
+        yield* chat.moveWithoutRun("not-an-id", yield* Seed.subject(chat.owner.organizationId, chat.owner.spaceId))
+        yield* chat.moveWithoutRun(SessionFiles.MoveID.create(), chat.session)
+        yield* chat.ren(SessionMoves.Service.use((moves) => moves.sweep))
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a run whose last write fails once counts as ended all the same, so the move can start again",
+    () =>
+      Effect.gen(function* () {
+        const { chat } = yield* working
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`create sequence refusals`
+        yield* sql`create function refuse_once() returns trigger language plpgsql as $$
+          begin
+            if nextval('refusals') = 1 then raise exception 'the database is away'; end if;
+            return new;
+          end $$`
+        yield* sql`create trigger refuse_once before update of run_epoch on session_move
+          for each row execute function refuse_once()`
+        const stopped = chat.stopAt("prepare")
+        yield* chat.move("second")
+        yield* stopped.entered
+        yield* stopped.fail()
+        yield* chat.row.pipe(
+          Effect.repeat({ until: (row) => row?.run_epoch === 1, schedule: Schedule.spaced("50 millis") }),
+          Effect.timeout("15 seconds"),
+        )
+      }),
+    limit,
+  )
+})

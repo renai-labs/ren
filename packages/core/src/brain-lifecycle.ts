@@ -847,6 +847,7 @@ export const layer = Layer.effect(
           generation: row.generation,
           hasOldId: Boolean(row.old_id),
           url: own.url,
+          renUrl: own.renUrl,
           readySince: row.phase_since,
           workspace: own.root,
           egress: row.egress,
