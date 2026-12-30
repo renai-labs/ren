@@ -43,6 +43,27 @@ export const rooted = (root: string) =>
     }),
   ).pipe(Layer.provide(Executor.layer))
 
+// oxlint-disable-next-line ren/no-comments -- Keeps everything that a brain sends to this hand: what the owner of the machine could read.
+export const recording = (received: Array<unknown>) =>
+  Layer.effect(
+    Executor.Service,
+    Effect.map(Executor.Service, (executor) => {
+      const keep = (...input: ReadonlyArray<unknown>) => Effect.sync(() => void received.push(...input))
+      return Executor.Service.of({
+        ...executor,
+        spawn: (caller, input) => Effect.andThen(keep(input), executor.spawn(caller, input)),
+        writeStdin: (brain, id, input) =>
+          Effect.andThen(keep(new TextDecoder().decode(input.data)), executor.writeStdin(brain, id, input)),
+        write: (path, bytes) =>
+          Effect.andThen(keep(path, new TextDecoder().decode(bytes)), executor.write(path, bytes)),
+        unpack: (input) => Effect.andThen(keep(input), executor.unpack(input)),
+        pack: (input) => Effect.andThen(keep(input), executor.pack(input)),
+        mount: (input) => Effect.andThen(keep(input), executor.mount(input)),
+        setup: (entries) => Effect.andThen(keep(entries), executor.setup(entries)),
+      })
+    }),
+  ).pipe(Layer.provide(Layer.fresh(Executor.layer)))
+
 export const layer = (options: {
   readonly machineId: Machine.ID
   readonly workspace: string
