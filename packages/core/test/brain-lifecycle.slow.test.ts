@@ -481,7 +481,7 @@ describe("brain runs", () => {
       ),
     )
     expect(answers.map((answer) => (answer.status === "starting" ? answer.phase : answer.status))).toEqual([
-      "replacing",
+      "creating",
       "resuming",
       "ready",
     ])
@@ -534,7 +534,7 @@ describe("brain runs", () => {
       ),
     )
     expect(answers.map((answer) => (answer.status === "starting" ? answer.phase : answer.status))).toEqual([
-      "replacing",
+      "creating",
       "ready",
     ])
     const replaced = await Effect.runPromise(
