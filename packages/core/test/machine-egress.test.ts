@@ -1,6 +1,7 @@
 import { afterAll, describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
+import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { SqlClient } from "effect/sql"
 import { Signature } from "@ren/schema/signature"
@@ -156,6 +157,28 @@ describe("MachineEgress", () => {
       invalidations.length = 0
       yield* service.trafficFor(caller(2), { egress: true, forward: false })
       yield* service.trafficFor(caller(2), { egress: true, forward: false })
+      expect(invalidations).toEqual([{ login: old.username }])
+    }),
+  )
+
+  it.live("the next login of a hand tells the egress of the one that the hand had under its old id", () =>
+    Effect.gen(function* () {
+      const service = yield* MachineEgress.Service
+      const callers = yield* CredentialCallers.Service
+      const sql = yield* SqlClient.SqlClient
+      const owner = yield* Seed.owner()
+      const oldId = Hand.ID.create()
+      const id = yield* Seed.hand(owner.spaceId, yield* Seed.machineTemplate(owner.organizationId), { old_id: oldId })
+      const old = yield* callers.issue(
+        { workload: { kind: "hand", id: oldId, generation: 1 }, organizationId: owner.organizationId },
+        { egressMode: "proxy" },
+      )
+      yield* sql`update machine set generation = 2, old_id = null where id = ${id}`
+      invalidations.length = 0
+      yield* service.trafficFor(
+        { workload: { kind: "hand", id, generation: 2 }, organizationId: owner.organizationId },
+        { egress: true, forward: false },
+      )
       expect(invalidations).toEqual([{ login: old.username }])
     }),
   )
