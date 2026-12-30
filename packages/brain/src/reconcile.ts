@@ -7,6 +7,7 @@ import { ChatSettings } from "./chat-settings.js"
 import { Fence } from "./fence.js"
 import { HandConnections } from "./hand/connections.js"
 import { Harness } from "./harness/harness.js"
+import { Holds } from "./holds.js"
 import { HotReload } from "./hot-reload.js"
 import { Scheduler } from "./scheduler.js"
 import { Sync } from "./sync.js"
@@ -56,6 +57,7 @@ export const layer = Layer.effect(
     const harness = yield* Harness.Service
     const settings = yield* ChatSettings.Service
     const fence = yield* Fence.Service
+    const holds = yield* Holds.Service
     const reload = yield* HotReload.Service
     const scheduler = yield* Scheduler.Service
     const sync = yield* Sync.Service
@@ -98,6 +100,17 @@ export const layer = Layer.effect(
             if (Option.isNone(opened)) return true
             const instance = opened.value
             if (instance.needsRecovery && !recovered.has(instance) && Option.isNone(yield* fence.closed)) return false
+            // oxlint-disable-next-line ren/no-comments -- Ren did not come back for these chats. They work again where they are.
+            yield* Effect.forEach(
+              yield* holds.expired,
+              Effect.fnUntraced(function* (chat) {
+                const hold = yield* holds.find(chat)
+                yield* holds.end(chat)
+                if (Option.isSome(hold) && hold.value.wasRunning)
+                  yield* instance.transcript.resume(Session.ID.make(chat))
+              }),
+              { discard: true },
+            )
             const sessions = yield* instance.sessions
             if (Option.isSome(connections)) yield* connections.value.keepAwake(workingOf(sessions))
             const found = yield* Effect.forEach(sessions, (session) =>
@@ -105,6 +118,7 @@ export const layer = Layer.effect(
                 Effect.gen(function* () {
                   const mayRun =
                     Option.isNone(yield* fence.closed) &&
+                    !(yield* holds.stopped).has(session.id) &&
                     !(yield* settings.chats).some((chat) => chat.id === session.id && chat.archived)
                   const next = work(session, { parkAfterMs: info.vars.PARK_AFTER_MS, mayRun })
                   if (next._tag === "Stop") yield* session.interrupt
@@ -115,7 +129,9 @@ export const layer = Layer.effect(
             )
             if (found.some((each) => each._tag === "Unfinished")) yield* recover(instance)
             const retired = yield* fence.isRetired
-            return found.every((each) => each._tag === "Idle" || (retired && each._tag === "Stop"))
+            return (
+              (yield* holds.isEmpty) && found.every((each) => each._tag === "Idle" || (retired && each._tag === "Stop"))
+            )
           }),
         )
         const retired = yield* fence.isRetired

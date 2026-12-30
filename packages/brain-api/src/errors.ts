@@ -129,11 +129,12 @@ export const legacyHandError = (
   switch (error._tag) {
     case "HandNotFoundError":
       return new EnvironmentNotFoundError({ message: error.message })
+    // oxlint-disable-next-line ren/no-comments -- A brain from before moves asks again for a hand that starts. After the switch it gets the new one.
+    case "SessionMovingError":
     case "HandStartingError":
       return new EnvironmentStartingError({ message: error.message })
     case "HandFailedError":
     case "HandOfflineError":
-    case "SessionMovingError":
       return new EnvironmentUnavailableError({ message: error.message })
     case "ForbiddenError":
     case "GenerationRetiredError":
