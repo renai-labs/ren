@@ -235,6 +235,8 @@ export interface Definition<Config, Binding> {
   readonly hasOwnCode?: boolean
   readonly images?: Images<Config>
   readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Paused | Failed>
+  // oxlint-disable-next-line ren/no-comments -- Stops a machine that Ren only stores; a resume starts it again with its files. For a provider whose machines do not pause by themselves.
+  readonly rest?: (binding: Binding) => Effect.Effect<void, Failed>
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Paused | Failed>
   // oxlint-disable-next-line ren/no-comments -- Why a machine that does not answer could not start, when it says so.
@@ -357,6 +359,11 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
       ? brain
       : { _tag: "HasOwnHand", ownHand: (value) => brain.ownHand(Schema.decodeUnknownSync(binding)(value)) }
 
+  const sleepOf = (keepAlive: Definition<Config, Binding>["keepAlive"], rest: Definition<Config, Binding>["rest"]) => ({
+    ...(keepAlive && { keepAlive: bound(keepAlive) }),
+    ...(rest && { rest: bound(rest) }),
+  })
+
   const imagesOf = (images: Images<Config>): Images<Schema.Json> => ({
     start: (input) =>
       storedConfig(input.config).pipe(Effect.flatMap((decoded) => images.start({ ...input, config: decoded }))),
@@ -385,7 +392,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
     ...(definition.brain && { brain: brainOf(definition.brain) }),
     hasOwnCode: Boolean(definition.hasOwnCode),
     ...(definition.images && { images: imagesOf(definition.images) }),
-    ...(definition.keepAlive && { keepAlive: bound(definition.keepAlive) }),
+    ...sleepOf(definition.keepAlive, definition.rest),
     ...(definition.updateNetwork && { updateNetwork: bound(definition.updateNetwork) }),
     ...(definition.bootstrapHand && { bootstrapHand: bound(definition.bootstrapHand) }),
     ...(bootError && {
@@ -457,27 +464,28 @@ export const proxyEnv = (proxy: Proxy, caPath: string): Readonly<Record<string, 
 export const destroyStray = Effect.fnUntraced(function* (
   providers: ReadonlyArray<Provider>,
   kind: Labels["kind"],
-  knownGenerations: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, number>>,
+  remove: (life: Managed<Schema.Json, Schema.Json>, machine: Listed) => Effect.Effect<unknown, Failed>,
 ) {
-  const listed = (yield* Effect.forEach(
+  yield* Effect.forEach(
     providers.flatMap((provider) =>
       provider.life._tag === "Managed" ? [{ id: provider.id, life: provider.life }] : [],
     ),
     (provider) =>
       provider.life.list.pipe(
-        Effect.map((all) => all.flatMap((each) => (each.kind === kind ? [{ ...each, life: provider.life }] : []))),
         Effect.catch((error) =>
           Effect.logWarning(`Cleanup could not list the machines of ${provider.id}`, error).pipe(Effect.as([])),
         ),
+        Effect.flatMap((listed) =>
+          Effect.forEach(
+            listed.filter((each) => each.kind === kind),
+            (each) =>
+              remove(provider.life, each).pipe(
+                Effect.catch((error) => Effect.logWarning(`Cleanup of a machine of ${each.id} failed`, error)),
+              ),
+            { discard: true },
+          ),
+        ),
       ),
-  )).flat()
-  const known = yield* knownGenerations(listed.map((each) => each.id))
-  yield* Effect.forEach(
-    listed.filter((each) => known.get(each.id) !== each.generation),
-    (each) =>
-      each.life
-        .destroy(each.binding)
-        .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of a machine of ${each.id} failed`, error))),
     { discard: true },
   )
 })

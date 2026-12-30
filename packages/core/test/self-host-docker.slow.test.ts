@@ -89,6 +89,12 @@ describe.skipIf(!hasDocker)("the self-hosted Docker provider", () => {
           Effect.retry({ times: 50, schedule: Schedule.spaced("200 millis") }),
         )
         expect(answer).toBe(brainId)
+        yield* Effect.fromNullishOr(provider.rest?.(binding)).pipe(Effect.flatten)
+        expect(yield* Effect.exit(Effect.tryPromise(() => fetch(url)))).toMatchObject({ _tag: "Failure" })
+        const again = (yield* provider.life.resume(binding, MachineProvider.unrestricted)).url
+        yield* Effect.tryPromise(() => fetch(again)).pipe(
+          Effect.retry({ times: 50, schedule: Schedule.spaced("200 millis") }),
+        )
         expect(
           (yield* provider.life.list).map((listed) => ({
             kind: listed.kind,

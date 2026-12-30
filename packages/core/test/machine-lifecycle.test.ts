@@ -39,6 +39,7 @@ const kindWith = (options: {
   Effect.gen(function* () {
     const rows = new Map<Hand.ID, MachineLifecycle.Row<Hand.ID>>()
     const switches = {
+      hasWork: false,
       boots: false,
       fatal: Option.none<MachineProvider.BootError>(),
       launch: Option.none<{ readonly image: string; readonly versions: Readonly<Record<string, string>> }>(),
@@ -274,6 +275,10 @@ const kindWith = (options: {
           return Option.some(row)
         }),
       isNeeded: () => Effect.succeed(options.isNeeded ?? true),
+      hasWork: () => Effect.sync(() => switches.hasWork),
+      moveWork: (row, previous) => Effect.sync(() => void log.push(`move ${previous.generation} to ${row.generation}`)),
+      remove: (life, machine) => life.destroy(machine.binding),
+      providerNamed: () => Effect.succeed(provider),
       // oxlint-disable-next-line ren/no-comments -- Like the durable run: one run per epoch of a machine at a time; an ensure during it does nothing.
       start: (row) => {
         const key = `${row.id}:${row.run_epoch}`
@@ -360,6 +365,8 @@ const kindWith = (options: {
         stopping: null,
         stopping_since: null,
         keeps_work: false,
+        previous: null,
+        kept: [],
         lost_at: null,
         failures: 0,
         failure: null,

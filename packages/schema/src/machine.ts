@@ -45,6 +45,29 @@ export const Version = Schema.Struct({
     "One build of a machine template. A machine keeps its version when the template changes, so Ren can make it again after a failure.",
 })
 
+export interface Previous extends Schema.Schema.Type<typeof Previous> {}
+export const Previous = Schema.Struct({
+  provider: Schema.String,
+  binding: Schema.Json,
+  generation: Schema.Int,
+  hasOldId: Schema.Boolean,
+  epoch: Schema.Int.annotate({ description: "It rises when Ren starts the move again after its run was lost." }),
+  triedMs: Schema.Int.annotate({
+    description: "How long Ren tried until now. Time in which Ren was down does not count.",
+  }),
+  beatAt: Schema.NullOr(Schema.String).annotate({
+    description: "When the run last said that it is alive, as an ISO date.",
+  }),
+  moving: Schema.Array(Schema.String).annotate({ description: "Of a kept machine: the chats whose work moves again." }),
+  held: Schema.Array(Schema.String).annotate({
+    description: "The chats whose work could not move and is still there.",
+  }),
+  until: Schema.NullOr(Schema.String).annotate({ description: "Until when Ren keeps the machine, as an ISO date." }),
+}).annotate({
+  identifier: "Machine.Previous",
+  description: "The machine of an earlier generation, which still has files of chats.",
+})
+
 export const Ability = {
   shell: "shell",
   files: "files",

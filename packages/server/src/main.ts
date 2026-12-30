@@ -61,6 +61,7 @@ import { Retention } from "@ren/core/retention"
 import { MachineEgress } from "@ren/core/machine-egress"
 import { E2BSandbox } from "@ren/core/machine-provider/e2b"
 import { MachineUsage } from "@ren/core/machine-usage"
+import { WorkMoves } from "@ren/core/work-moves"
 import { Usage } from "@ren/core/usage"
 import { Local } from "@ren/core/machine-provider/local"
 import { SessionMoves } from "@ren/core/session-moves"
@@ -241,11 +242,14 @@ servers.pipe(
   Layer.provide(IntakeOrigins.layer),
   Layer.provide([
     Layer.mergeAll(
-      Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer, DeviceWaits.layer, sessionMoves).pipe(
-        Layer.provideMerge(host),
-        Layer.provideMerge(hands),
-        Layer.provide(CredentialEnv.layer),
-      ),
+      Layer.mergeAll(
+        Brains.layer,
+        BrainPush.layer,
+        SpaceShutdown.layer,
+        DeviceWaits.layer,
+        sessionMoves,
+        WorkMoves.layer,
+      ).pipe(Layer.provideMerge(host), Layer.provideMerge(hands), Layer.provide(CredentialEnv.layer)),
       Retention.layer,
       RenInferenceRemoval.layer,
       BillingEnrollment.layer,

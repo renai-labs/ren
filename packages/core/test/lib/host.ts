@@ -33,6 +33,7 @@ import { Local } from "../../src/machine-provider/local.js"
 import { ObjectStorage } from "../../src/object-storage.js"
 import { SessionMoves } from "../../src/session-moves.js"
 import { SpaceCompute } from "../../src/space-compute.js"
+import { WorkMoves } from "../../src/work-moves.js"
 import { Settings } from "../../src/settings.js"
 import { TestDrives } from "./drives.js"
 import { RenApiTest } from "./ren-api.js"
@@ -113,7 +114,11 @@ interface StackOptions<E, R> {
 
 // oxlint-disable-next-line ren/no-comments -- Each brain is a real Bun brain process on this machine (Local), under root. Brains reach Ren on REN_URL, where serve answers. The runner waits at most 100 ms for runs in flight at shutdown. destroyBrains sits between the runner and the sandbox, so it kills the brains under root after the runs have stopped, unless keepBrains leaves them for a later stack on the same root.
 export const stack = <E, R>(options: StackOptions<E, R>) =>
-  Layer.merge(Brains.layer, SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer]))).pipe(
+  Layer.mergeAll(
+    Brains.layer,
+    WorkMoves.layer,
+    SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
+  ).pipe(
     Layer.provide(options.credentialEnv ?? CredentialEnv.layerNone),
     Layer.provide(Billing.layerNone),
     Layer.provideMerge(BrainHost.layerManaged),

@@ -433,10 +433,7 @@ export const layer = Layer.effect(
           })),
         }
       },
-      hosts: Option.match(storage.endpoint, {
-        onNone: () => [`${bucket}.s3.${storage.region}.amazonaws.com`],
-        onSome: (endpoint) => [new URL(endpoint).hostname],
-      }),
+      hosts: ObjectStorage.hostsOf(storage),
       keys: Effect.fn("Drives.keys")(function* (owner) {
         const prefixes = [prefixOf(owner), prefixOf({ organizationId: owner.organizationId })]
         const assumed = yield* send((signal) =>

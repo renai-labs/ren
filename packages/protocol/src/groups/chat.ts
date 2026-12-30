@@ -100,7 +100,8 @@ export const ChatGroup = HttpApiGroup.make("chat")
         OpenApi.annotations({
           identifier: "chat.retryHand",
           summary: "Retry a session’s device",
-          description: "Start the session’s device again after it failed. A device that works is left alone.",
+          description:
+            "Start the session’s device again after it failed. After a replace that could not take the unpushed work along, try to move that work again, unless the session is busy. A device that works is left alone.",
         }),
       )
       .annotate(Mcp.Hidden, "The Retry button of the status line. An agent’s next command tries the device again."),

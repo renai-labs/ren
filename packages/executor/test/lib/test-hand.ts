@@ -39,6 +39,12 @@ export const rooted = (root: string) =>
         move: (from, to) => executor.move(under(from), under(to)),
         copy: (from, to) => executor.copy(under(from), under(to)),
         mkdir: (path) => executor.mkdir(under(path)),
+        sessionFiles: {
+          inspect: (input) => executor.sessionFiles.inspect(Struct.assign(input, { folder: under(input.folder) })),
+          prepare: (input) => executor.sessionFiles.prepare(Struct.assign(input, { folder: under(input.folder) })),
+          pack: (input) => executor.sessionFiles.pack(Struct.assign(input, { folder: under(input.folder) })),
+          unpack: (input) => executor.sessionFiles.unpack(Struct.assign(input, { folder: under(input.folder) })),
+        },
       })
     }),
   ).pipe(Layer.provide(Executor.layer))
