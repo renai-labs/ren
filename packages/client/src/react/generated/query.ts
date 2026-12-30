@@ -90,6 +90,7 @@ import type {
   ChatPrepareInput,
   ChatModelsInput,
   ChatHandsInput,
+  ChatSetHandInput,
   TaskListInput,
   TaskGetInput,
   TaskCreateInput,
@@ -1089,6 +1090,14 @@ export function make(client: ReturnType<typeof Ren.make>) {
           queryOptions({
             queryKey: ["chat", "hands", input] as const,
             queryFn: (context) => client["chat"]["hands"](input, { signal: context.signal }),
+          }),
+      },
+      setHand: {
+        mutationKey: () => ["chat", "setHand"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["chat", "setHand"] as const,
+            mutationFn: (input: ChatSetHandInput) => client["chat"]["setHand"](input),
           }),
       },
     },

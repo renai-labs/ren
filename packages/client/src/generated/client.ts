@@ -183,6 +183,8 @@ import type {
   ChatModelsOutput,
   ChatHandsInput,
   ChatHandsOutput,
+  ChatSetHandInput,
+  ChatSetHandOutput,
   TaskListInput,
   TaskListOutput,
   TaskGetInput,
@@ -1778,6 +1780,18 @@ export function make(options: ClientOptions) {
             path: `/spaces/${encodeURIComponent(input.id)}/hands`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      setHand: (input: ChatSetHandInput, requestOptions?: RequestOptions) =>
+        request<ChatSetHandOutput>(
+          {
+            method: "POST",
+            path: `/sessions/${encodeURIComponent(input.id)}/hand`,
+            body: { hand: input["hand"], files: input["files"], whenDeviceIsBack: input["whenDeviceIsBack"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
             empty: false,
           },
           requestOptions,

@@ -66,6 +66,7 @@ export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
           Effect.catchTag("Primitive.NotFound", (error) => Effect.fail(new NotFoundError({ message: error.message }))),
         ),
       )
+      .handle("chat.setHand", Primitive.update(sessions.setHand))
       .handle("chat.models", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) =>
           sessions.models(actor, request.params.id, request.query),

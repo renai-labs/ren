@@ -1137,6 +1137,19 @@ type ChatHandsInput = { readonly id: ChatHandsRequest["params"]["id"] }
 const EndpointChatHands = (raw: RawClient["chat"]) => (input: ChatHandsInput) =>
   raw["chat.hands"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
 
+type ChatSetHandRequest = Parameters<RawClient["chat"]["chat.setHand"]>[0]
+type ChatSetHandInput = {
+  readonly id: ChatSetHandRequest["params"]["id"]
+  readonly hand: ChatSetHandRequest["payload"]["hand"]
+  readonly files?: ChatSetHandRequest["payload"]["files"]
+  readonly whenDeviceIsBack?: ChatSetHandRequest["payload"]["whenDeviceIsBack"]
+}
+const EndpointChatSetHand = (raw: RawClient["chat"]) => (input: ChatSetHandInput) =>
+  raw["chat.setHand"]({
+    params: { id: input["id"] },
+    payload: { hand: input["hand"], files: input["files"], whenDeviceIsBack: input["whenDeviceIsBack"] },
+  }).pipe(Effect.mapError(mapClientError))
+
 const adaptGroupChat = (raw: RawClient["chat"]) => ({
   access: EndpointChatAccess(raw),
   messages: EndpointChatMessages(raw),
@@ -1146,6 +1159,7 @@ const adaptGroupChat = (raw: RawClient["chat"]) => ({
   prepare: EndpointChatPrepare(raw),
   models: EndpointChatModels(raw),
   hands: EndpointChatHands(raw),
+  setHand: EndpointChatSetHand(raw),
 })
 
 type TaskListRequest = Parameters<RawClient["task"]["task.list"]>[0]

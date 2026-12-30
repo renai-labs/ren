@@ -6,7 +6,14 @@ import { SessionModel } from "@ren/schema/session/model"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import { MessagesQuery } from "../chat.js"
-import { InvalidRequestError, NotFoundError, TooLargeError, UnavailableError } from "../errors.js"
+import {
+  ConflictError,
+  ForbiddenError,
+  InvalidRequestError,
+  NotFoundError,
+  TooLargeError,
+  UnavailableError,
+} from "../errors.js"
 import { Exposure } from "../exposure.js"
 import { Mcp } from "../mcp.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
@@ -138,10 +145,27 @@ export const ChatGroup = HttpApiGroup.make("chat")
           identifier: "chat.hands",
           summary: "List the hands of a space’s chats",
           description:
-            "Return where a chat of the space can run its file and shell tools, for the caller: the space’s own device, the machine templates of the organization, and each device whose owner allows the space. The default of the space is one of them.",
+            "Return where a chat of the space can run its file and shell tools, for the caller: the space’s own device, the machine templates of the organization, and each device whose owner allows the space. Pass one as `hand` to `session.create`.",
         }),
       )
       .annotate(Mcp.Hidden, "The app reads it for the device menu."),
+  )
+  .add(
+    HttpApiEndpoint.post("chat.setHand", "/sessions/:id/hand", {
+      params: { id: Session.ID },
+      payload: SessionHand.SetInput,
+      success: SessionHand.Info,
+      error: [NotFoundError, ForbiddenError, ConflictError, InvalidRequestError],
+    })
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "chat.setHand",
+          summary: "Change where a chat runs its tools",
+          description:
+            "Give a chat another hand, one of `chat.hands`. Today it works only for a chat that has no message yet; `409` means that the chat has one, or that the device is offline.",
+        }),
+      )
+      .annotate(Mcp.Hidden, "Only a person changes the device of a chat, so an agent has no tool for it."),
   )
   .middleware(ActiveOrganization)
   .middleware(Authentication)
