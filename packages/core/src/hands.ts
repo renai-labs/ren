@@ -823,7 +823,7 @@ export const layer = Layer.effect(
           refusals: sql`coalesce((select jsonb_agg(entry) from jsonb_array_elements(${table.refusals}) entry
             where entry ->> 'brain' <> ${refusal.brain} or (entry ->> 'before')::bigint > ${refusal.before}), '[]')`,
         })
-        .where(eq(table.id, machineId))
+        .where(and(eq(table.id, machineId), isHand))
         .pipe(Effect.orDie)
 
     const refuseRetired = Effect.fnUntraced(function* (target: Target) {
