@@ -58,10 +58,21 @@ export const start = (options: Parameters<typeof TestHand.layer>[0]) =>
 
 const letSocketsRun = Effect.promise(() => Bun.sleep(2))
 
-export const advance = (duration: Duration.Duration) =>
+export const advance = (duration: Duration.Duration, link?: Pick<Link, "unanswered">) =>
   Effect.forEach(
     Array.from({ length: Math.ceil(Duration.toSeconds(duration)) }),
-    () => TestClock.adjust(Duration.seconds(1)).pipe(Effect.andThen(letSocketsRun)),
+    () =>
+      TestClock.adjust(Duration.seconds(1)).pipe(
+        Effect.andThen(letSocketsRun),
+        Effect.andThen(
+          link
+            ? Ref.get(link.unanswered).pipe(
+                Effect.tap((count) => (count > 0 ? letSocketsRun : Effect.void)),
+                Effect.repeat({ until: (count) => count === 0 }),
+              )
+            : Effect.void,
+        ),
+      ),
     { discard: true },
   )
 
@@ -94,6 +105,7 @@ interface Link {
   readonly layer: Layer.Layer<HttpClient.HttpClient>
   readonly down: Ref.Ref<boolean>
   readonly requests: Ref.Ref<ReadonlyArray<Request>>
+  readonly unanswered: Ref.Ref<number>
 }
 
 const rpcName = (body: { readonly _tag: string }) =>
@@ -104,6 +116,7 @@ const rpcName = (body: { readonly _tag: string }) =>
 export const link = Effect.gen(function* () {
   const down = yield* Ref.make(false)
   const requests = yield* Ref.make<ReadonlyArray<Request>>([])
+  const unanswered = yield* Ref.make(0)
   const layer = Layer.effect(
     HttpClient.HttpClient,
     Effect.map(HttpClient.HttpClient, (client) =>
@@ -120,6 +133,24 @@ export const link = Effect.gen(function* () {
         }),
       ),
     ),
-  ).pipe(Layer.provide(FetchHttpClient.layer))
-  return { layer, down, requests } satisfies Link
+  ).pipe(
+    Layer.provide(
+      Layer.effect(
+        HttpClient.HttpClient,
+        Effect.map(HttpClient.HttpClient, (client) =>
+          HttpClient.transform(client, (answer, request) =>
+            rpcName(request.body) === "process.output"
+              ? answer
+              : Effect.acquireUseRelease(
+                  Ref.update(unanswered, (count) => count + 1),
+                  () => answer,
+                  () => Ref.update(unanswered, (count) => count - 1),
+                ),
+          ),
+        ),
+      ),
+    ),
+    Layer.provide(FetchHttpClient.layer),
+  )
+  return { layer, down, requests, unanswered } satisfies Link
 })
