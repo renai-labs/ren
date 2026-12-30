@@ -46,6 +46,7 @@ import {
   Effect,
   Layer,
   Option,
+  Predicate,
   Redacted,
   Schedule,
   Schema,
@@ -279,7 +280,10 @@ export const layer = Layer.effect(
         Effect.gen(function* () {
           const brain = Database.Schema.brain
           const currentBrain = yield* transaction
-            .select({ id: brain.id })
+            .select({
+              // oxlint-disable-next-line ren/no-comments -- The hands of a brain refuse its tokens up to the second in which its last generation retired.
+              refusedUntil: sql<number | null>`ceil(extract(epoch from ${table.retired_at}))`.mapWith(Number),
+            })
             .from(brain)
             .innerJoin(table, eq(table.id, brain.machine_id))
             .where(
@@ -291,14 +295,15 @@ export const layer = Layer.effect(
               ),
             )
             .for("share")
-          if (!currentBrain.length) return yield* retired
+          const calling = currentBrain.at(0)
+          if (!calling) return yield* retired
           const chat = (yield* transaction
             .select({ now: sql<number>`extract(epoch from clock_timestamp()) * 1000`.mapWith(Number) })
             .from(chats)
             .where(and(eq(chats.id, caller.sessionId), eq(chats.brain_id, caller.brainId)))
             .for("key share")).at(0)
           if (!chat) return yield* new NotFound({ reason: "noHand", message: "The chat is no longer on this brain." })
-          const iat = Math.floor(chat.now / 1000)
+          const iat = Math.max(Math.floor(chat.now / 1000), (calling.refusedUntil ?? 0) + 1)
           const exp = Math.floor((chat.now + Duration.toMillis(lifetime)) / 1000)
           const claims = {
             machine,
@@ -816,6 +821,68 @@ export const layer = Layer.effect(
       }
     })
 
+    // oxlint-disable-next-line ren/no-comments -- Only a confirmed refusal goes. A later one of the same brain stays.
+    const dropRefusal = (machineId: Machine.ID, refusal: HandApi.RefuseInput) =>
+      database.db
+        .update(table)
+        .set({
+          refusals: sql`coalesce((select jsonb_agg(entry) from jsonb_array_elements(${table.refusals}) entry
+            where entry ->> 'brain' <> ${refusal.brain} or (entry ->> 'before')::bigint > ${refusal.before}), '[]')`,
+        })
+        .where(eq(table.id, machineId))
+        .pipe(Effect.orDie)
+
+    // oxlint-disable-next-line ren/no-comments -- A retired brain can hold a token of this hand for some minutes more. The hand refuses it before Ren gives anyone a new token, so two generations never work there at once. An executor from before this call answers 401: it keeps the old brain until its token ends.
+    const refuseRetired = Effect.fnUntraced(function* (target: Target) {
+      const open = (
+        (yield* database.db
+          .select({ refusals: table.refusals })
+          .from(table)
+          .where(eq(table.id, target.machineId))
+          .pipe(Effect.orDie)).at(0)?.refusals ?? []
+      ).filter((refusal) => Predicate.isNull(refusal.confirmedAt))
+      if (open.length === 0) return
+      const token = Clock.currentTimeMillis.pipe(
+        Effect.flatMap((millis) =>
+          signer.sign("hand", {
+            typ: "executor-refuse",
+            machine: target.machineId,
+            generation: target.generation,
+            exp: Math.floor(millis / 1000) + HandToken.lifetimeSeconds.refuse,
+          }),
+        ),
+        Effect.orDie,
+      )
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const executor = yield* HandClient.make({ url: new URL(target.url), token })
+          yield* Effect.forEach(
+            open,
+            (refusal) =>
+              executor["executor.refuseBrain"]({ brain: refusal.brain, before: refusal.before }).pipe(
+                Effect.catchTag("UnauthorizedError", () =>
+                  Effect.logWarning(`Hand ${target.machineId} cannot refuse the retired brain ${refusal.brain}`),
+                ),
+                Effect.andThen(dropRefusal(target.machineId, refusal)),
+              ),
+            { discard: true },
+          )
+        }),
+      ).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`Hand ${target.machineId} did not confirm its refusals`, cause).pipe(
+            Effect.andThen(hands.check(target.machineId)),
+            Effect.andThen(
+              Effect.flatMap(DateTime.now, (since) =>
+                Effect.fail(new Starting({ message: "The device does not answer yet.", since })),
+              ),
+            ),
+          ),
+        ),
+      )
+    })
+
     const ownAccess = Effect.fnUntraced(function* (subject: Caller, hand: Hand) {
       if (hand.brainId !== subject.brainId || hand.generation !== subject.generation) return yield* retired
       return {
@@ -859,6 +926,7 @@ export const layer = Layer.effect(
       // oxlint-disable-next-line ren/no-comments -- The brain could not reach this hand; a gone or frozen machine is replaced, a running one kept.
       if (options.unreachable) yield* hands.check(assigned)
       const target = yield* ready(assigned)
+      yield* refuseRetired(target)
       return {
         directory: directoryOf(provider.value, subject.sessionId),
         url: new URL(target.url),
