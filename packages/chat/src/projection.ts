@@ -3,6 +3,7 @@ export * as Projection from "./projection.js"
 import type { SessionError } from "@ren/schema/session/error"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
+import { SessionNote } from "@ren/schema/session-note"
 import { Exit, Option, Predicate, Schema } from "effect"
 import { TimelineDetail } from "./timeline-detail.js"
 import { TimelineRow } from "./timeline-row.js"
@@ -11,6 +12,7 @@ import { ChannelConnect } from "./channel-connect.js"
 import { ChannelReply } from "./channel-reply.js"
 import { ShownFile } from "./shown-file.js"
 import { ToolState } from "./tool-state.js"
+import { TurnProblems } from "./turn-problems.js"
 import { WebhookSetup } from "./webhook-setup.js"
 
 export type ReasoningMode = "hidden" | "compact" | "full"
@@ -77,6 +79,22 @@ export const isInterrupted = (error: SessionMessage.Assistant["error"]) =>
 
 const isFailedIdle = (message: SessionMessage.Info): message is FailedIdle =>
   message.type === "idle" && message.outcome === "failed" && Boolean(message.error)
+
+const decodeNote = Schema.decodeUnknownOption(SessionNote.Info)
+
+const stoppedTurn = (message: SessionMessage.Info): FailedIdle | undefined => {
+  if (message.type !== "synthetic" || message.metadata?.source !== SessionNote.source) return undefined
+  const note = Option.getOrUndefined(decodeNote(message.metadata.note))
+  return note?.type === "turnStopped"
+    ? {
+        id: message.id,
+        type: "idle",
+        outcome: "failed",
+        error: { type: TurnProblems.stopped, message: message.description ?? message.text },
+        time: message.time,
+      }
+    : undefined
+}
 
 const shellFailed = (message: SessionMessage.Shell) =>
   message.status === "timeout" || (message.status === "exited" && Boolean(message.exit))
@@ -453,6 +471,7 @@ const messageRows = (
 }
 
 const idleSuppressed = (last: Entry | undefined, lastStep: Entry | undefined) =>
+  (lastStep?.type === "idle" && lastStep.message.error.type === TurnProblems.stopped) ||
   (last?.type === "notice" &&
     last.message.type === "compaction" &&
     last.message.status === "failed" &&
@@ -476,6 +495,8 @@ const turnsOf = (messages: ReadonlyArray<SessionMessage.Info>) => {
     } else start({ id: entry.message.id, entries: [entry] })
   }
   const add = (message: SessionMessage.Info) => {
+    const stopped = stoppedTurn(message)
+    if (stopped) return step({ type: "idle", message: stopped })
     if (isNotice(message)) {
       if (state.current) state.current.entries.push({ type: "notice", message })
       else leading.push(message)
