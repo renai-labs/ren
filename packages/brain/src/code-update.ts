@@ -2,6 +2,7 @@ export * as CodeUpdate from "./code-update.js"
 
 import type { Packages } from "@ren/schema/packages"
 import { BrainRejectedError } from "@ren/brain-api/errors"
+import { HandApi } from "@ren/hand-api/hand-api"
 import { Bundle } from "@ren/schema/bundle"
 import { Context, Effect, FileSystem, Layer, Path, Schema, Semaphore, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -61,20 +62,14 @@ export const layerProcess = (options: {
             )
             if (ran.code !== 0) return yield* new BrainRejectedError({ message: `${failed}: ${ran.error}` })
           })
-          yield* Effect.forEach(
-            steps,
-            (step) =>
-              run(
-                step.user === "root" ? "sudo" : "sh",
-                step.user === "root" ? ["-n", "sh", "-c", step.command] : ["-c", step.command],
-                `The step ${step.command} failed`,
-              ),
-            { discard: true },
-          )
           yield* run(
             process.execPath,
-            [options.script, "prepare", Schema.encodeSync(Bundle.Downloads)(bundles)],
-            "The bundles did not unpack",
+            [
+              options.script,
+              "update",
+              Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({ parts: bundles, steps }),
+            ],
+            "The update failed",
           )
           const running = Object.keys(options.parts)
           if (bundles.length && running.some((kind) => !bundles.some((part) => part.kind === kind)))
