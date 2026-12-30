@@ -172,6 +172,8 @@ const kindWith = (options: {
           return true
         }),
       )
+    // oxlint-disable-next-line ren/no-comments -- What happens between the read of a row and the next write that locks it. It runs once.
+    const between: { work?: Effect.Effect<unknown> } = {}
     const holder: { run?: (id: Hand.ID, epoch: number) => Effect.Effect<void, unknown> } = {}
     const machines = MachineLifecycle.make<Hand.ID, MachineLifecycle.Row<Hand.ID>, string, never>({
       kind: options.kind ?? "hand",
@@ -195,6 +197,9 @@ const kindWith = (options: {
       update,
       change: (owned, decide) =>
         Effect.gen(function* () {
+          const work = between.work
+          delete between.work
+          if (work) yield* work
           const row = rows.get(owned.id)
           if (!row) return Option.none()
           const decided = yield* decide(row)
@@ -301,6 +306,7 @@ const kindWith = (options: {
     }
     return {
       machines,
+      between,
       leases,
       formats,
       boots,
@@ -1122,6 +1128,25 @@ describe("MachineLifecycle stops", () => {
       expect(memory.log).toEqual(["destroy 1"])
     }),
   )
+
+  for (const entry of ["run", "ensure", "access"] as const)
+    it.effect(`${entry} read a sleeping machine, and does not start it again after a stop that ended meanwhile`, () =>
+      Effect.gen(function* () {
+        const memory = yield* brain
+        memory.switches.boots = true
+        const id = memory.add()
+        yield* memory.machines.access(id)
+        yield* TestClock.adjust(Duration.minutes(11))
+        const row = yield* memory.read(id)
+        memory.between.work = memory.machines.stop(id, "shutdown")
+        yield* entry === "run" ? memory.machines.run(id, row.run_epoch) : memory.machines[entry](id)
+        expect(memory.between.work).toBeUndefined()
+        expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2, binding: null })
+        expect(memory.images).toHaveLength(1)
+        yield* memory.machines.retry(id)
+        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2 })
+      }),
+    )
 
   it.effect("a stop that Ren began and lost in a crash ends in the next run", () =>
     Effect.gen(function* () {
