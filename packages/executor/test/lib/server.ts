@@ -13,7 +13,7 @@ import { TestHand } from "./test-hand.js"
 export const machineId = Machine.ID.create()
 export const brain = Brain.ID.create()
 export const workspace = await mkdtemp(join(tmpdir(), "ren-executor-"))
-export const layer = TestHand.layer({ machineId, workspace, generation: 1 }).pipe(
+export const layer = TestHand.layer({ machineId, workspace, generation: 1, version: "installed-executor" }).pipe(
   Layer.provideMerge(FetchHttpClient.layer),
 )
 

@@ -49,6 +49,7 @@ export const layer = (options: {
   readonly executor?: typeof Executor.layer
   readonly publicKeys?: readonly [Signature.PublicKey, ...ReadonlyArray<Signature.PublicKey>]
   readonly generation?: number
+  readonly version?: string
 }) =>
   HttpRouter.serve(Server.layer, { disableListenLog: true, disableLogger: true }).pipe(
     Layer.provide(HttpServer.layerServices),
@@ -61,6 +62,7 @@ export const layer = (options: {
           EXECUTOR_MACHINE_ID: options.machineId,
           HOME: `${options.workspace}.home`,
           EXECUTOR_WORKSPACE: options.workspace,
+          ...(options.version && { REN_EXECUTOR_VERSION: options.version }),
           EXECUTOR_SETUP_DIRECTORY: `${options.workspace}.setup`,
           HAND_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)(options.publicKeys ?? [keys.publicKey]),
           ...(options.generation !== undefined && { EXECUTOR_MACHINE_GENERATION: String(options.generation) }),

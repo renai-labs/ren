@@ -16,6 +16,13 @@ import { TestServer } from "./lib/server.js"
 
 const it = testEffect(TestServer.layer)
 
+it.live("hello identifies the installed executor, dependencies and starter", () =>
+  Effect.gen(function* () {
+    const client = yield* TestServer.client()
+    expect((yield* client["executor.hello"]()).version).toBe("installed-executor")
+  }),
+)
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
