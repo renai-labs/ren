@@ -7,7 +7,7 @@ import { HandToken } from "@ren/hand-api/hand-token"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
-import { Config, Context, Duration, Effect, Layer, Option, Schedule, type Stream } from "effect"
+import { Config, Context, Duration, Effect, Layer, Option, Schedule, type Stream, Struct } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { constants } from "node:fs"
 import { access, realpath } from "node:fs/promises"
@@ -27,6 +27,8 @@ export interface Interface {
   readonly accepts: (claims: HandToken.Accepted) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Each call of a brain runs in this, so that a refusal of the brain can stop it.
   readonly running: <A, E, R>(caller: HandApi.Caller["Service"], call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  // oxlint-disable-next-line ren/no-comments -- The process ids of the commands that run, each the leader of its group. Idle: no command, no call and no output that a brain still reads.
+  readonly activity: Effect.Effect<{ readonly pids: ReadonlyArray<number>; readonly isIdle: boolean }>
   readonly refuse: (input: HandApi.RefuseInput) => Effect.Effect<void, HandApi.FileSystemError>
   readonly stopAll: Effect.Effect<void>
   readonly spawn: (
@@ -176,7 +178,10 @@ export const layer = Layer.effect(
           ...(Option.isSome(config.startScript) ? [ability.update] : []),
         ],
       },
-      ...processes,
+      ...Struct.omit(processes, ["running"]),
+      activity: Effect.all({ commands: processes.running, isQuiet: brains.isIdle }).pipe(
+        Effect.map((found) => ({ pids: found.commands.pids, isIdle: found.commands.isIdle && found.isQuiet })),
+      ),
       accepts: brains.accepts,
       running: brains.running,
       refuse: (input) => Effect.ensuring(brains.refuse(input), processes.stop(input)),

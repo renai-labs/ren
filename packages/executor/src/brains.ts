@@ -59,6 +59,7 @@ export const make = Effect.fnUntraced(function* (path: string) {
   }
 
   return {
+    isIdle: Effect.sync(() => calls.size === 0),
     // oxlint-disable-next-line ren/no-comments -- Whether the brain of a token can still work here. A newer generation of a brain refuses the older ones from its first call.
     accepts: Effect.fnUntraced(function* (claims: HandToken.Accepted) {
       const now = yield* nowSeconds
