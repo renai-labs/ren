@@ -5,7 +5,6 @@ import type { ModelTypes } from "@ren/schema/model-types"
 import { AbsolutePath, Agent, Session, SessionMessage } from "@opencode/client/effect"
 import type { OpenCodeClient } from "@opencode/client/effect"
 import { Location } from "@opencode/schema/location"
-import { Global } from "@opencode/util/global"
 import { SessionInbox } from "@opencode/schema/session-inbox"
 import { HandConnections } from "../../hand/connections.js"
 import { BrainSettings } from "@ren/schema/brain-settings"
@@ -63,6 +62,7 @@ import { RenPlugin } from "./plugin.js"
 import { LostJob } from "./lost-job.js"
 import { OpenCodeServer } from "./server.js"
 import { ChatHand } from "../../chat-hand.js"
+import { OpenCodeConfinement } from "./confinement.js"
 import { InstructionEntries } from "./instruction-entries.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { SessionNote } from "@ren/schema/session-note"
@@ -74,6 +74,8 @@ const handInstructionKey = "ren.environment"
 const notSupported = (sessionId: string) =>
   new BrainRejectedError({ message: `Session ${sessionId} cannot change its environment: not supported yet` })
 
+const keepWork = "Files that are only on this machine can be lost. Push your code, and put finished files in the drive."
+
 const handInstructions = (
   server: OpenCodeServer.Instance,
   handDirectory: Option.Option<string>,
@@ -82,9 +84,8 @@ const handInstructions = (
   if (Option.isSome(handDirectory))
     return {
       [handInstructionKey]:
-        hand?.isOwnMachine === false
-          ? `Your file and shell tools run on a separate machine, in ${handDirectory.value}. You have full access to that machine.`
-          : `Your file and shell tools run in ${handDirectory.value}. You have full access to that machine.`,
+        `Your file and shell tools run ${hand?.isOwnMachine === false ? "on a separate machine, " : ""}in ${handDirectory.value}, the chat folder. ` +
+        `${hand?.isDevice ? "You have" : "Your shell commands have"} full access to that machine.${hand?.isDevice ? "" : " The file tools work only in the chat folder, not in /tmp."}\n\n${keepWork}`,
     }
   if (!server.hasHandConnections) return {}
   return {
@@ -92,16 +93,6 @@ const handInstructions = (
       "This session has no environment, so it has no file or shell tools. The other tools work as usual.",
   }
 }
-
-const pulledHand = (settings: Option.Option<ChatSettings.Interface>, sessionId: string) =>
-  Option.match(settings, {
-    onNone: () => Effect.succeed(undefined),
-    onSome: (saved) =>
-      Effect.map(saved.chats, (chats) => {
-        const chat = chats.find((each) => each.id === sessionId)
-        return chat && ChatHand.of(chat)
-      }),
-  })
 
 // oxlint-disable-next-line ren/no-comments -- Another machine can keep the chat's folder at the same path.
 const isOnBrain = (
@@ -396,7 +387,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
     interactive: input.interactive,
     defaultModels: override.defaultModels,
   })
-  const hand = yield* pulledHand(settings, input.sessionId)
+  const hand = yield* ChatHand.pulled(settings, input.sessionId)
   const handDirectory = yield* handDirectoryOf(server, input, session, hand)
   // oxlint-disable-next-line ren/no-comments -- The folder on the brain's own hand exists from the start, so a restore that finds it missing knows its files were lost.
   if (
@@ -555,10 +546,11 @@ type Opener = (
     readonly sources: GitSources.Interface
     readonly beforeResume: Effect.Effect<void>
     readonly turns: CutOffTurns.Options
+    readonly confinement: RenPlugin.ConfinementOf
   },
 ) => Effect.Effect<OpenCodeServer.Instance, Error, Scope.Scope>
 
-export const layerWith = (opener: Opener) =>
+export const layerWith = (opener: Opener, machine: { readonly home?: string } = {}) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const brain = yield* Brain.Info
@@ -617,6 +609,7 @@ export const layerWith = (opener: Opener) =>
                 ren,
                 {
                   egress: brain.vars.REN_EGRESS === "1",
+                  confinement: OpenCodeConfinement.make(settings, machine),
                   sources,
                   beforeResume: Option.match(sync, {
                     onNone: () => Effect.void,
@@ -645,27 +638,23 @@ export const layerWith = (opener: Opener) =>
     }),
   )
 
-export const layerProcess = (database: string, confinement: RenPlugin.Confinement) =>
-  layerWith((endpoints, refreshKey, connections, config, settings, apps, channels, ren, options) =>
-    OpenCodeServer.openProcess(database, config, endpoints, refreshKey, connections, {
-      saved: Option.map(settings, (each) => each.saved),
-      apps,
-      channels,
-      ren,
-      egress: options.egress,
-      sources: options.sources,
-      beforeResume: options.beforeResume,
-      directoryOf: (sessionId) => `${confinement.workspace}/${sessionId}`,
-      turns: options.turns,
-      confinement: {
-        workspace: confinement.workspace,
-        allow: [
-          ...confinement.allow,
-          ...[Global.Path.data, Global.Path.cache, Global.Path.config, Global.Path.tmp].map((path) => `${path}/`),
-        ],
-      },
-      makeDirectory: (directory) => Effect.promise(() => mkdir(directory, { recursive: true })),
-    }),
+export const layerProcess = (database: string, machine: { readonly home: string; readonly workspace: string }) =>
+  layerWith(
+    (endpoints, refreshKey, connections, config, settings, apps, channels, ren, options) =>
+      OpenCodeServer.openProcess(database, config, endpoints, refreshKey, connections, {
+        saved: Option.map(settings, (each) => each.saved),
+        apps,
+        channels,
+        ren,
+        egress: options.egress,
+        sources: options.sources,
+        confinement: options.confinement,
+        beforeResume: options.beforeResume,
+        turns: options.turns,
+        directoryOf: (sessionId) => `${machine.workspace}/${sessionId}`,
+        makeDirectory: (directory) => Effect.promise(() => mkdir(directory, { recursive: true })),
+      }),
+    machine,
   )
 
 // oxlint-disable-next-line ren/no-comments -- The state of a chat's machine changes often and changes nothing in OpenCode.
@@ -945,7 +934,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             )
             // oxlint-disable-next-line ren/no-comments -- Only the brain's own hand is on this disk: its folder is made before the import, and a folder that was gone means its files were lost.
             const directory = restoredDirectory(server, data, info.location.directory)
-            const isOwnHand = isOnBrain(server, data.chat.id, directory, yield* pulledHand(settings, data.chat.id))
+            const isOwnHand = isOnBrain(server, data.chat.id, directory, yield* ChatHand.pulled(settings, data.chat.id))
             const isLost =
               isOwnHand &&
               !(yield* Effect.promise(() =>

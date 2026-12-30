@@ -90,8 +90,6 @@ const harnessStorage = Layer.succeed(
   }),
 )
 
-const caches = [".bun", ".npm", ".cache"].map((name) => join(home, name))
-
 const info = Layer.succeed(
   Brain.Info,
   Brain.Info.of({
@@ -156,10 +154,7 @@ const runtime = ManagedRuntime.make(
     ),
     Layer.provideMerge(HotReload.layer),
     Layer.provideMerge(
-      OpenCodeHarness.layerProcess(harnessDatabase, {
-        workspace,
-        allow: ["/tmp/", ...caches.map((path) => `${path}/`)],
-      }).pipe(Layer.provide(harnessStorage)),
+      OpenCodeHarness.layerProcess(harnessDatabase, { home, workspace }).pipe(Layer.provide(harnessStorage)),
     ),
     Layer.provideMerge(RenClient.connections),
     Layer.provideMerge(

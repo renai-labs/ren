@@ -65,7 +65,7 @@ import type { HarnessConfig } from "../config.js"
 export interface Options {
   readonly saved: Option.Option<Effect.Effect<ReadonlyMap<string, RenPlugin.Chat>>>
   readonly directoryOf: (sessionId: string) => string
-  readonly confinement?: RenPlugin.Confinement
+  readonly confinement?: RenPlugin.ConfinementOf
   readonly makeDirectory?: (directory: string) => Effect.Effect<void>
   readonly apps?: Option.Option<AppCatalog.Info>
   readonly channels?: ReadonlyArray<Channel.Provider>
