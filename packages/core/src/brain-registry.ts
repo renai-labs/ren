@@ -8,6 +8,7 @@ import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, sql } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
+import { Machines } from "./machines.js"
 import { Primitive } from "./primitive.js"
 
 export interface Interface {
@@ -26,13 +27,14 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
+    const registry = yield* Machines.Registry
 
     return Service.of({
       assign: Effect.fn("BrainRegistry.assign")(function* (placement) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const space = (yield* transaction
-              .select({ scope: Database.Schema.space.brain_scope })
+              .select({ scope: Database.Schema.space.brain_scope, provider: Database.Schema.space.brain_provider })
               .from(Database.Schema.space)
               .where(
                 and(
@@ -41,13 +43,14 @@ export const layer = Layer.effect(
                 ),
               )).at(0)
             if (!space) return yield* Effect.die(new Error(`Space ${placement.spaceId} does not exist`))
+            const scope = Machines.scopeOf(registry, space)
             const brain = Database.Schema.brain
             const machine = Database.Schema.machine
-            const id = space.scope === "session" ? Brain.ofSession(placement.sessionId) : Brain.ID.create()
+            const id = scope === "session" ? Brain.ofSession(placement.sessionId) : Brain.ID.create()
             const owner = { organization_id: placement.organizationId, space_id: placement.spaceId }
-            const insert = transaction.insert(brain).values({ id, ...owner, scope: space.scope })
+            const insert = transaction.insert(brain).values({ id, ...owner, scope })
             const made = yield* (
-              space.scope === "session"
+              scope === "session"
                 ? insert.onConflictDoNothing({ target: brain.id })
                 : insert.onConflictDoNothing({ target: brain.space_id, where: sql`${brain.scope} = 'space'` })
             ).returning({ id: brain.id })
@@ -73,8 +76,8 @@ export const layer = Layer.effect(
                 and(
                   eq(brain.space_id, placement.spaceId),
                   eq(brain.organization_id, placement.organizationId),
-                  eq(brain.scope, space.scope),
-                  space.scope === "session" ? eq(brain.id, id) : undefined,
+                  eq(brain.scope, scope),
+                  scope === "session" ? eq(brain.id, id) : undefined,
                   owned,
                 ),
               )).at(0)

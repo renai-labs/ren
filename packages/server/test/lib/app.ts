@@ -28,6 +28,7 @@ import { AccountDeletion } from "@ren/core/account-deletion"
 import { Billing } from "@ren/core/billing"
 import { BillingEnrollment } from "@ren/core/billing-enrollment"
 import { DurableRunner } from "@ren/core/durable-runner"
+import { Cloudflare } from "@ren/core/machine-provider/cloudflare"
 import { Docker } from "@ren/core/machine-provider/docker"
 import { Hands } from "@ren/core/hands"
 import { ArtifactWorkerd } from "@ren/core/artifact-provider/workerd"
@@ -49,11 +50,12 @@ import { BrainToken } from "@ren/brain-api/brain-token"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import { Signature } from "@ren/schema/signature"
-import { Clock, ConfigProvider, Effect, Layer, Logger, Schema } from "effect"
+import { Clock, type Config, ConfigProvider, Effect, Layer, Logger, Schema } from "effect"
 import { ClusterWorkflowEngine, SingleRunner } from "effect/cluster"
 import { Digest } from "effect/crypto"
 import { FetchHttpClient, HttpRouter } from "effect/http"
 import { PersistedQueue } from "effect/persistence"
+import type { ChildProcessSpawner } from "effect/process"
 import { Routes } from "../../src/routes.js"
 import { Signer } from "@ren/core/signer"
 import { SlackApp } from "@ren/core/slack-app"
@@ -190,7 +192,12 @@ export const servicesWith = (models: Layer.Layer<Models.Service>) =>
     Layer.provideMerge(Drives.layer),
     Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerUnchecked)),
     Layer.provideMerge(EgressControl.layerNone),
-    Layer.provideMerge(Machines.layer([Docker.provider])),
+    Layer.provideMerge(
+      Machines.layer<Config.ConfigError, BrainClient.Service | ChildProcessSpawner.ChildProcessSpawner>([
+        Cloudflare.provider,
+        Docker.provider,
+      ]).pipe(Layer.provide(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal)))),
+    ),
     Layer.provideMerge(Signer.layerLocal),
     Layer.provideMerge(ArtifactWorkerd.layer.pipe(Layer.provide(FetchHttpClient.layer))),
     Layer.provide(BunServices.layer),

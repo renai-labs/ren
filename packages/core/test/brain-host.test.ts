@@ -63,10 +63,13 @@ import { TestProvider } from "./lib/hand-provider.js"
 import { Host } from "./lib/host.js"
 import { TestMachineEgress } from "./lib/machine-egress.js"
 import { Seed } from "./lib/seed.js"
+import { SessionNotes } from "../src/session-notes.js"
+import { SessionSync } from "../src/session-sync.js"
 import { Signer } from "../src/signer.js"
 import { SpaceShutdown } from "../src/space-shutdown.js"
 import { Onboarding } from "../src/onboarding.js"
 import { ModelsStub } from "./lib/models-stub.js"
+import { SyncFixture } from "./lib/sync-fixture.js"
 
 setDefaultTimeout(60_000)
 
@@ -994,11 +997,157 @@ describe("brain tokens", () => {
   )
 })
 
+describe("BrainHost on Cloudflare", () => {
+  const answering = Effect.fnUntraced(function* (answers: Readonly<Record<string, () => Response>>) {
+    const paths: Array<string> = []
+    const server = yield* serve((request) => {
+      const path = new URL(request.url).pathname
+      paths.push(path)
+      return answers[path]?.() ?? new Response(null, { status: 204 })
+    })
+    return { paths, url: server.url.origin }
+  })
+
+  it.live("opening a chat calls its brain first, and not again for a while unless the app cannot reach it", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({ started_at: sql`now()` })
+        .where(eq(Database.Schema.agent_session.id, subject.sessionId))
+      const state = { isUp: false }
+      const brain = yield* answering({
+        "/ren/pull": () => new Response(null, { status: state.isUp ? 202 : 500 }),
+      })
+      yield* Effect.gen(function* () {
+        const brains = yield* Brains.Service
+        const open = (options: { readonly unreachable?: boolean } = {}) =>
+          brains.access(
+            subject.sessionId,
+            { userId: subject.owner.createdBy, memberId: subject.owner.memberId },
+            options,
+          )
+        expect((yield* open()).status).toBe("starting")
+        state.isUp = true
+        brain.paths.length = 0
+        expect([(yield* open()).status, (yield* open()).status]).toEqual(["ready", "ready"])
+        expect(brain.paths).toEqual(["/ren/pull"])
+        expect((yield* open({ unreachable: true })).status).toBe("ready")
+        expect(brain.paths).toEqual(["/ren/pull", "/ren/pull"])
+      }).pipe(Effect.provide(cloudflareBrain(brain.url)))
+    }),
+  )
+
+  it.effect("a stop asks again until the brain saved all its chats, erases it, and then leaves it alone", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const answers = [
+        () => new Response("busy", { status: 500 }),
+        () => Response.json({ drained: false }),
+        () => Response.json({ drained: true }),
+      ]
+      const brain = yield* answering({ "/ren/stop": () => answers.shift()?.() ?? new Response(null, { status: 500 }) })
+      const brainId = Brain.ofSession(subject.sessionId)
+      const stopping = yield* Effect.gen(function* () {
+        const host = yield* BrainHost.Service
+        const problems = yield* host.stop(brainId)
+        yield* host.notify(brainId)
+        return { problems, again: yield* host.stop(brainId), access: (yield* host.access(brainId))._tag }
+      }).pipe(Effect.provide(cloudflareBrain(brain.url)), Effect.forkChild)
+      yield* TestClock.adjust("1 second").pipe(
+        Effect.andThen(Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
+        Effect.repeat({ until: () => stopping.pollUnsafe() !== undefined }),
+      )
+      expect(yield* Fiber.join(stopping)).toEqual({ problems: [], again: [], access: "Stopped" })
+      expect(brain.paths).toEqual(["/ren/stop", "/ren/stop", "/ren/stop", "/ren/erase"])
+    }),
+  )
+
+  it.effect("a stop of a brain that does not answer ends its turns, and tells its chat what was lost", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const caller = SyncFixture.caller(subject.owner.organizationId, subject.sessionId)
+      yield* SyncFixture.pass(
+        caller,
+        SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
+        1,
+        [],
+      ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
+      yield* SessionSync.recordHeld(database, caller, [{ id: subject.sessionId, seq: 5 }])
+      yield* database.transaction((transaction) => SessionNotes.noteBusyChats(transaction, caller.brainId))
+      const brain = yield* answering({
+        "/ren/stop": () => new Response(null, { status: 500 }),
+        "/ren/erase": () => new Response(null, { status: 500 }),
+      })
+      const stopping = yield* BrainHost.Service.use((host) => host.stop(caller.brainId)).pipe(
+        Effect.provide(cloudflareBrain(brain.url)),
+        Effect.forkChild,
+      )
+      yield* TestClock.adjust("1 second").pipe(
+        Effect.andThen(Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
+        Effect.repeat({ until: () => stopping.pollUnsafe() !== undefined }),
+      )
+      expect(yield* Fiber.join(stopping)).toHaveLength(2)
+      const machine = (yield* database.db
+        .select({ generation: Database.Schema.machine.generation, phase: Database.Schema.machine.phase })
+        .from(Database.Schema.machine)
+        .where(eq(Database.Schema.machine.id, Machine.ofBrain(caller.brainId)))).at(0)
+      expect(machine).toEqual({ generation: 2, phase: "stopped" })
+      const turn = (yield* database.db
+        .select({
+          busy: Database.Schema.opencode_session.time_suspended,
+          outcome: Database.Schema.opencode_session.idle_outcome,
+        })
+        .from(Database.Schema.opencode_session)
+        .where(eq(Database.Schema.opencode_session.session_id, subject.sessionId))).at(0)
+      expect(turn).toEqual({ busy: null, outcome: "interrupted" })
+      const notes = yield* database.db
+        .select({ note: Database.Schema.session_note.note, continues: Database.Schema.session_note.continues })
+        .from(Database.Schema.session_note)
+        .where(eq(Database.Schema.session_note.session_id, subject.sessionId))
+      expect(notes).toMatchObject([{ note: { type: "messagesLost" }, continues: false }])
+    }),
+  )
+
+  it.live("the daily run erases a brain whose last chat was deleted, and keeps its rows while it cannot", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const other = yield* Seed.session(subject.owner)
+      const database = yield* Database.Service
+      const sessions = Database.Schema.agent_session
+      const brains = Database.Schema.brain
+      yield* database.db.update(brains).set({ created_at: new Date(Date.now() - Duration.toMillis("2 days")) })
+      yield* database.db.delete(sessions).where(eq(sessions.id, subject.sessionId))
+      const left = Effect.map(database.db.select({ id: brains.id }).from(brains), (rows) =>
+        [subject.sessionId, other].map((id) => rows.some((row) => row.id === Brain.ofSession(id))),
+      )
+      const state = { isUp: false }
+      const brain = yield* answering({
+        "/ren/erase": () => new Response(null, { status: state.isUp ? 204 : 500 }),
+      })
+      yield* Effect.gen(function* () {
+        const host = yield* BrainHost.Service
+        yield* host.cleanup
+        expect([new Set(brain.paths), yield* left]).toEqual([new Set(["/ren/erase"]), [true, true]])
+        state.isUp = true
+        yield* host.cleanup
+        expect(yield* left).toEqual([false, true])
+      }).pipe(Effect.provide(cloudflareBrain(brain.url)))
+    }),
+  )
+})
+
 describe("BrainHost hands", () => {
   const recordingBrain = Effect.fnUntraced(function* (status = 200) {
     const starts: Array<StartBody> = []
     const answer = { status }
     const server = yield* serve(async (request) => {
+      const path = new URL(request.url).pathname
+      if (path === "/ren/stop") return Response.json({ drained: true })
+      if (path === "/ren/erase") return new Response(null, { status: 204 })
+      if (path === "/ren/pull") return new Response(null, { status: 202 })
       const payload = Schema.decodeUnknownSync(StartBody)(await request.json())
       starts.push(payload)
       return answer.status === 200
@@ -1196,11 +1345,12 @@ describe("BrainHost hands", () => {
   it.live("a chat whose start was refused is ready once its brain takes a message", () =>
     Effect.gen(function* () {
       const messageId = Session.MessageID.create()
-      const brainServer = yield* serve((request) =>
-        request.url.endsWith("/messages")
+      const brainServer = yield* serve((request) => {
+        if (request.url.endsWith("/ren/pull")) return new Response(null, { status: 202 })
+        return request.url.endsWith("/messages")
           ? Response.json({ messageId })
-          : Response.json({ _tag: "BrainRejectedError", message: "the brain refused" }, { status: 422 }),
-      )
+          : Response.json({ _tag: "BrainRejectedError", message: "the brain refused" }, { status: 422 })
+      })
       const context = yield* hostWith(brainServer.url.origin)
       const subject = yield* seeded
       const access = Context.get(context, Brains.Service).access(subject.sessionId, {
@@ -1318,7 +1468,7 @@ describe("BrainHost hands", () => {
           .from(Database.Schema.session_hand)
           .where(eq(Database.Schema.session_hand.session_id, subject.sessionId))).at(0)
         expect({ problems, binding }).toEqual({
-          problems: [`Brain ${Brain.ofSession(subject.sessionId)} runs on Cloudflare, which Ren cannot shut down`],
+          problems: [],
           binding: { machineId: null },
         })
       }),
@@ -1377,7 +1527,7 @@ describe("BrainHost hands", () => {
       yield* shutdownProblems(subject.owner.spaceId)
       yield* markShutdown(subject.owner.spaceId)
       yield* Context.get(services, SpaceShutdown.Service).start(subject.owner.spaceId)
-      expect(yield* shutdownProblems(subject.owner.spaceId)).toHaveLength(1)
+      expect(yield* shutdownProblems(subject.owner.spaceId)).toEqual([])
     }),
   )
 })

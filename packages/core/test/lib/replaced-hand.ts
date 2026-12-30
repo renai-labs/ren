@@ -25,6 +25,7 @@ import { DurableRunner } from "../../src/durable-runner.js"
 import { Hands } from "../../src/hands.js"
 import { MachineEgress } from "../../src/machine-egress.js"
 import { MachineNetwork } from "../../src/machine-network.js"
+import { Cloudflare } from "../../src/machine-provider/cloudflare.js"
 import { MachineProvider } from "../../src/machine-provider.js"
 import { MachineTemplates } from "../../src/machine-templates.js"
 import { Machines } from "../../src/machines.js"
@@ -274,7 +275,7 @@ export const make = Effect.fnUntraced(function* (options: {
   const brainHost = Layer.effect(
     BrainHost.Service,
     Effect.map(BrainHost.Service, (host) => BrainHost.Service.of({ ...host, awake: () => Effect.succeedNone })),
-  ).pipe(Layer.provide(BrainHost.layerCloudflare))
+  ).pipe(Layer.provide(BrainHost.layerCloudflare.pipe(Layer.provide(Machines.layer([Cloudflare.provider])))))
   const layer = Layer.fresh(
     Layer.mergeAll(
       WorkMoves.layerWith(limits),
