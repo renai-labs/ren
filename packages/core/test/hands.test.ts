@@ -848,7 +848,13 @@ describe("Hands", () => {
       const session = yield* subjectIn(organizationId)
       yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
       const failure = yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip)
-      expect(failure.message).toContain("different machine or release")
+      expect(failure).toMatchObject({ _tag: "Hands.Unavailable", reason: "failed" })
+      const database = yield* Database.Service
+      const machine = (yield* database.db
+        .select({ failure: Database.Schema.machine.failure })
+        .from(Database.Schema.machine)
+        .where(eq(Database.Schema.machine.kind, "hand"))).at(0)
+      expect(machine?.failure).toContain("different machine or release")
     }),
   )
 
