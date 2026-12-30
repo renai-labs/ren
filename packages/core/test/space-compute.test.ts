@@ -29,6 +29,7 @@ const it = testEffect(Testing.layer)
 const computeWith = Effect.fnUntraced(function* (
   brains: ReadonlyArray<Parameters<typeof TestProvider.make>[0]>,
   hands: Parameters<typeof TestProvider.make>[0] = {},
+  platforms: ReadonlyArray<string> = [],
 ) {
   const probe = yield* TestProvider.make(hands)
   const context = yield* Layer.build(
@@ -42,9 +43,10 @@ const computeWith = Effect.fnUntraced(function* (
         ),
       ),
       Layer.provide(
-        Machines.layer(
-          [...brains, hands].map((options) => Effect.map(TestProvider.make(options), (made) => made.provider)),
-        ),
+        Machines.layer([
+          ...[...brains, hands].map((options) => Effect.map(TestProvider.make(options), (made) => made.provider)),
+          ...platforms.map(TestProvider.platform),
+        ]),
       ),
     ),
   )
@@ -124,6 +126,19 @@ describe("the chats that an older Ren started, with Ren's standard machine", () 
           ])
         }),
       )
+    }),
+  )
+
+  it.live("a brain that names a platform gives them the standard machine, also when the default has machines", () =>
+    Effect.gen(function* () {
+      const service = yield* computeWith([own], standard, ["platform"])
+      const subject = yield* seeded({ provider: "platform" })
+      yield* subject.desire({ placement: "colocated" })
+      yield* service.applySettings(subject.brainId, { machine: "none" })
+      expect((yield* subject.state).hands).toEqual([
+        ["standard", null],
+        ["standard", null],
+      ])
     }),
   )
 

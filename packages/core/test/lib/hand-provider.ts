@@ -219,6 +219,17 @@ export const make = (
     } satisfies Probe
   })
 
+// oxlint-disable-next-line ren/no-comments -- A provider like Cloudflare, whose platform starts the brains: Ren makes no machine there, and a brain needs a hand.
+export const platform = (id: string) =>
+  Effect.map(make({ id, needsHand: true }), (probe): MachineProvider.Provider => ({
+    ...probe.provider,
+    life: {
+      _tag: "OnDemand",
+      address: () => Effect.succeed({ binding: {}, url: "http://platform.test" }),
+      erase: () => Effect.void,
+    },
+  }))
+
 // oxlint-disable-next-line ren/no-comments -- The executors of the machines of several test providers: the first one that knows the machine answers.
 export const executors = (probes: ReadonlyArray<Pick<Probe, "executor">>) =>
   HttpClient.make((request) => Effect.firstSuccessOf(probes.map((probe) => probe.executor.execute(request))))

@@ -97,50 +97,61 @@ describe("ProviderCheck", () => {
     }),
   )
 
+  const starts = (first: "machine" | "platform") => {
+    const machine = Effect.map(TestProvider.make({ id: "machine", canColocate: true }), (probe) => probe.provider)
+    const both = [machine, TestProvider.platform("platform")]
+    return ProviderCheck.run.pipe(Effect.provide(Machines.layer(first === "machine" ? both : both.toReversed())))
+  }
+
+  const chatWith = Effect.fnUntraced(function* (
+    values: Parameters<typeof Seed.updateMachine>[1],
+    options: { readonly isStarted: boolean } = { isStarted: true },
+  ) {
+    const database = yield* Database.Service
+    const owner = yield* Seed.owner()
+    const sessionId = yield* Seed.session(owner)
+    yield* Seed.updateMachine(Brain.ofSession(sessionId), values)
+    yield* database.db
+      .update(Database.Schema.agent_session)
+      .set({ started_at: options.isStarted ? new Date() : null })
+      .where(eq(Database.Schema.agent_session.id, sessionId))
+    return owner.spaceId
+  })
+
+  const named = Effect.fnUntraced(function* (spaceId: Space.ID) {
+    const database = yield* Database.Service
+    const rows = yield* database.db
+      .select({ provider: Database.Schema.space.brain_provider })
+      .from(Database.Schema.space)
+      .where(eq(Database.Schema.space.id, spaceId))
+    return rows.at(0)?.provider
+  })
+
+  const onMachine = MachineProvider.ID.make("machine")
+  const onPlatform = MachineProvider.ID.make("platform")
+
   it.live("a new first provider on the other side of machines and a platform takes no space that has chats", () =>
     Effect.gen(function* () {
-      const database = yield* Database.Service
-      const machine = yield* TestProvider.make({ id: "machine", canColocate: true })
-      const platform = MachineProvider.ID.make("platform")
-      const cloud = {
-        ...machine.provider,
-        id: platform,
-        life: {
-          _tag: "OnDemand" as const,
-          address: () => Effect.succeed({ binding: {}, url: "http://platform.test" }),
-          erase: () => Effect.void,
-        },
-      }
-      const starts = (first: "machine" | "platform") => {
-        const both = [Effect.succeed(machine.provider), Effect.succeed(cloud)]
-        return ProviderCheck.run.pipe(Effect.provide(Machines.layer(first === "machine" ? both : both.toReversed())))
-      }
-      const chatWith = Effect.fnUntraced(function* (values: Parameters<typeof Seed.updateMachine>[1]) {
-        const owner = yield* Seed.owner()
-        yield* Seed.updateMachine(Brain.ofSession(yield* Seed.session(owner)), values)
-        return owner.spaceId
-      })
-      const named = (spaceId: Space.ID) =>
-        Effect.map(
-          database.db
-            .select({ provider: Database.Schema.space.brain_provider })
-            .from(Database.Schema.space)
-            .where(eq(Database.Schema.space.id, spaceId)),
-          (rows) => rows.at(0)?.provider,
-        )
       const empty = (yield* Seed.owner()).spaceId
-      const older = yield* chatWith({ provider: null })
+      const older = yield* chatWith({ provider: null }, { isStarted: false })
       yield* starts("platform")
       const running = yield* chatWith({ provider: "machine", binding: { machineId: "one" } })
       const destroyed = yield* chatWith({ image: "ren:1" })
       yield* starts("platform")
-      expect([yield* named(running), yield* named(destroyed)]).toEqual([
-        MachineProvider.ID.make("machine"),
-        MachineProvider.ID.make("machine"),
-      ])
+      expect([yield* named(running), yield* named(destroyed)]).toEqual([onMachine, onMachine])
       expect([yield* named(older), yield* named(empty)]).toEqual([null, null])
       yield* starts("machine")
-      expect([yield* named(older), yield* named(empty)]).toEqual([platform, null])
+      expect([yield* named(older), yield* named(empty)]).toEqual([onPlatform, null])
+    }),
+  )
+
+  it.live("a machine provider in front of a platform leaves the older brains of the platform there", () =>
+    Effect.gen(function* () {
+      const older = yield* chatWith({ provider: null })
+      const unstarted = yield* chatWith({ provider: null }, { isStarted: false })
+      const hadMachine = yield* chatWith({ provider: null, last_active_at: new Date() })
+      yield* starts("machine")
+      expect([yield* named(older), yield* named(unstarted), yield* named(hadMachine)]).toEqual([onPlatform, null, null])
     }),
   )
 })

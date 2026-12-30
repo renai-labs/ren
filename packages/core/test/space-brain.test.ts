@@ -523,6 +523,21 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("a chat that an older server made on Cloudflare stays there under a new default that has machines", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const chat = yield* Seed.session(yield* Seed.owner())
+      const brain = Brain.ofSession(chat)
+      yield* Seed.updateMachine(brain, { provider: cloudflare })
+      yield* suspended(chat, { isBusy: true })
+      yield* ren.host.cleanup
+      yield* send(ren, chat)
+      expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, brain }])
+      expect((yield* brainOf(chat)).machine).toMatchObject({ provider: cloudflare, binding: null })
+    }),
+  )
+
   it.live("a server without the new provider leaves the change to one that has it", () =>
     Effect.gen(function* () {
       const world = yield* hosts

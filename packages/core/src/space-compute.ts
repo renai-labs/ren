@@ -7,6 +7,7 @@ import type { SessionHand } from "@ren/schema/session-hand"
 import type { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Struct } from "effect"
+import { BrainPlace } from "./brain-place.js"
 import { HandChoices } from "./hand-choices.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
@@ -65,7 +66,6 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const handService = yield* Hands.Service
     const registry = yield* Machines.Registry
-    const deploymentProvider = Option.getOrNull(Option.map(registry.defaultBrain, (provider) => provider.id))
 
     const lockBrain = Effect.fnUntraced(function* (transaction: Database.Transaction, brainId: Brain.ID) {
       const brain = (yield* transaction
@@ -135,7 +135,7 @@ export const layer = Layer.effect(
       const missing = found.filter((chat) => !chat.archived).map((chat) => chat.id)
       if (missing.length === 0) return
       const used = brain.hand
-      yield* HandChoices.give(transaction, missing, used ? yield* usedOf(transaction, brainId, choiceOf(used)) : next, {
+      yield* HandChoices.give(transaction, missing, yield* usedOf(transaction, brainId, used ? choiceOf(used) : next), {
         ...(used?.placement === "remote" && { version: Machine.versionOf(used.version) }),
       })
     })
@@ -162,7 +162,12 @@ export const layer = Layer.effect(
         machine === "running"
           ? Option.some({ provider: row.provider, hasNoHand: row.placement === "remote" })
           : Option.none<Running>()
-      return { brain, plan: plan(running, space.provider ?? deploymentProvider), revision: space.revision }
+      // oxlint-disable-next-line ren/no-comments -- Of its next start: a machine that runs now does not count.
+      const provider = BrainPlace.providerOf(
+        { binding: null, provider: row.provider, spaceProvider: space.provider },
+        registry,
+      )
+      return { brain, plan: plan(running, provider), revision: space.revision }
     })
 
     // oxlint-disable-next-line ren/no-comments -- The default of the space, as a server from before each chat had its own hand reads it. It knows no device.
