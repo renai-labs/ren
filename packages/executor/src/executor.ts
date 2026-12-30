@@ -28,6 +28,7 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Each call of a brain runs in this, so that a refusal of the brain can stop it.
   readonly running: <A, E, R>(caller: HandApi.Caller["Service"], call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   readonly refuse: (input: HandApi.RefuseInput) => Effect.Effect<void, HandApi.FileSystemError>
+  readonly stopAll: Effect.Effect<void>
   readonly spawn: (
     caller: HandApi.Caller["Service"],
     input: HandApi.SpawnInput,
