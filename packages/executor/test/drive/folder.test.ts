@@ -232,7 +232,6 @@ describe("a drive folder", () => {
       yield* open(drive)
       yield* work(drive)
       yield* write(drive.root, "other.txt", "mine")
-      yield* drive.folder.flush
       yield* write(drive.root, ".ren/state.json", "{ broken")
       const again = { ...drive, folder: yield* drive.restart }
       yield* open(again)
@@ -243,20 +242,18 @@ describe("a drive folder", () => {
     }),
   )
 
-  it.live(
-    "a file that was saved just before the device slept is offered again after a restart, also without a list",
-    () =>
-      Effect.gen(function* () {
-        const drive = yield* setup()
-        yield* open(drive)
-        yield* write(drive.root, "report.pdf", "written before the lid closed")
-        yield* drive.folder.check
-        const again = { ...drive, folder: yield* drive.restart }
-        expect(yield* again.folder.waiting).toEqual(["report.pdf"])
-        yield* work(again)
-        expect(drive.storage.text("report.pdf")).toBe("written before the lid closed")
-        expect(yield* again.folder.waiting).toEqual([])
-      }),
+  it.live("a file that was saved just before the device slept is offered again after a restart", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      yield* open(drive)
+      yield* write(drive.root, "report.pdf", "written before the lid closed")
+      yield* drive.folder.check
+      const again = { ...drive, folder: yield* drive.restart }
+      expect(yield* again.folder.waiting).toEqual(["report.pdf"])
+      yield* work(again)
+      expect(drive.storage.text("report.pdf")).toBe("written before the lid closed")
+      expect(yield* again.folder.waiting).toEqual([])
+    }),
   )
 
   it.live("an upload that arrived without its answer makes no second file", () =>

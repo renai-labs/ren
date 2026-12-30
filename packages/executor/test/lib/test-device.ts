@@ -36,7 +36,9 @@ export const serve = Effect.fnUntraced(function* (options: {
       { disableListenLog: true, disableLogger: true },
     ).pipe(
       Layer.provideMerge(DeviceDrives.layer({ root: options.root, settleFor: options.settleFor ?? Duration.zero })),
-      Layer.provideMerge(BunHttpServer.layer({ port: 0, hostname: "127.0.0.1", idleTimeout: 0 })),
+      Layer.provideMerge(
+        BunHttpServer.layer({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, gracefulShutdownTimeout: 0 }),
+      ),
     ),
   )
   const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(address)).pipe(Effect.provide(context))

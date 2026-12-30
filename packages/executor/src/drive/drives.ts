@@ -199,11 +199,13 @@ export const layer = (options: Options) =>
         }),
         work: (brain, ref) =>
           Option.match(found(ref), {
-            onNone: () => Stream.empty,
+            onNone: () => Stream.succeed<DriveApi.Event>({ type: "wantsList" }),
             onSome: (folder) =>
               Stream.merge(
                 folder.work(brain),
-                Stream.tick(idleEvery).pipe(Stream.map((): DriveApi.Event => ({ type: "idle" }))),
+                Stream.tick(idleEvery).pipe(
+                  Stream.map((): DriveApi.Event => ({ type: folder.hasList() ? "idle" : "wantsList" })),
+                ),
               ),
           }),
         transfer: (input) =>

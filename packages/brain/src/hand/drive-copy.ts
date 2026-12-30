@@ -84,6 +84,7 @@ export const make = Effect.fnUntraced(function* (options: {
   const states = new Map<string, FileState>()
   const notices: Array<string> = []
   const working = new Set<Drive.Kind>()
+  const opened = new Map<Drive.Kind, Copied>()
   const turn = { isRunning: false }
   const opening = yield* Semaphore.make(1)
   const keyOf = (kind: Drive.Kind, path: string) => `${kind}:${path}`
@@ -142,8 +143,48 @@ export const make = Effect.fnUntraced(function* (options: {
       )
   })
 
+  const readList = Effect.fnUntraced(function* (drive: Copied) {
+    const listId = crypto.randomUUID()
+    const sent = { page: 0, bytes: 0 }
+    const send = (files: ReadonlyArray<DriveApi.File>, options: { readonly isLast: boolean }) =>
+      withDevice((client) =>
+        client["drive.open"]({
+          ...refOf(drive.kind),
+          folder: drive.folder,
+          access: drive.access,
+          listId,
+          page: sent.page,
+          files,
+          isLast: options.isLast,
+          isCopied: sent.bytes <= copiedUpToBytes,
+        }),
+      ).pipe(Effect.tap(() => Effect.sync(() => void (sent.page += 1))))
+    const rest = yield* Stream.paginate(Option.none<string>(), (cursor) =>
+      options.ren
+        .list({ kind: drive.kind, ...(Option.isSome(cursor) && { cursor: cursor.value }) })
+        .pipe(Effect.map((page) => [page.files, Option.map(Option.fromNullishOr(page.next), Option.some)] as const)),
+    ).pipe(
+      Stream.mapError((error) => new Failed({ message: error.message })),
+      Stream.runFoldEffect(
+        (): ReadonlyArray<DriveApi.File> => [],
+        (before, file) =>
+          Effect.suspend(() => {
+            sent.bytes += file.sizeBytes
+            return before.length < filesPerPage
+              ? Effect.succeed([...before, file])
+              : Effect.as(send(before, { isLast: false }), [file])
+          }),
+      ),
+    )
+    yield* send(rest, { isLast: true })
+  })
+
   const handle = (client: DeviceClient, kind: Drive.Kind) => (event: DriveApi.Event) => {
     if (event.type === "idle") return Effect.void
+    if (event.type === "wantsList") {
+      const drive = opened.get(kind)
+      return drive ? readList(drive).pipe(opening.withPermits(1), Effect.ignore) : Effect.void
+    }
     if (event.type === "saved") return Effect.sync(() => void states.delete(keyOf(kind, event.path)))
     if (event.type === "failed")
       return Effect.sync(() => {
@@ -194,44 +235,9 @@ export const make = Effect.fnUntraced(function* (options: {
     )
   })
 
-  const readList = Effect.fnUntraced(function* (drive: Copied) {
-    const listId = crypto.randomUUID()
-    const sent = { page: 0, bytes: 0 }
-    const send = (files: ReadonlyArray<DriveApi.File>, options: { readonly isLast: boolean }) =>
-      withDevice((client) =>
-        client["drive.open"]({
-          ...refOf(drive.kind),
-          folder: drive.folder,
-          access: drive.access,
-          listId,
-          page: sent.page,
-          files,
-          isLast: options.isLast,
-          isCopied: sent.bytes <= copiedUpToBytes,
-        }),
-      ).pipe(Effect.tap(() => Effect.sync(() => void (sent.page += 1))))
-    const rest = yield* Stream.paginate(Option.none<string>(), (cursor) =>
-      options.ren
-        .list({ kind: drive.kind, ...(Option.isSome(cursor) && { cursor: cursor.value }) })
-        .pipe(Effect.map((page) => [page.files, Option.map(Option.fromNullishOr(page.next), Option.some)] as const)),
-    ).pipe(
-      Stream.mapError((error) => new Failed({ message: error.message })),
-      Stream.runFoldEffect(
-        (): ReadonlyArray<DriveApi.File> => [],
-        (before, file) =>
-          Effect.suspend(() => {
-            sent.bytes += file.sizeBytes
-            return before.length < filesPerPage
-              ? Effect.succeed([...before, file])
-              : Effect.as(send(before, { isLast: false }), [file])
-          }),
-      ),
-    )
-    yield* send(rest, { isLast: true })
-  })
-
   return {
     open: Effect.fn("DriveCopy.open")(function* (drive) {
+      opened.set(drive.kind, drive)
       yield* readList(drive).pipe(opening.withPermits(1))
       yield* work(drive.kind)
     }),

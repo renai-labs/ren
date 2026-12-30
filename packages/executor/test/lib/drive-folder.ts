@@ -25,7 +25,8 @@ export const setup = Effect.fnUntraced(function* (options: { readonly settleFor?
   const storage = yield* DriveStorage.make
   const settings = { settleFor: options.settleFor ?? Duration.zero }
   const folder = yield* DriveFolder.make(root, ref, settings)
-  return { root, storage, folder, restart: Effect.andThen(folder.flush, DriveFolder.make(root, ref, settings)) }
+  // oxlint-disable-next-line ren/no-comments -- The executor stops at once, as in a crash, so it saves nothing of what it knows.
+  return { root, storage, folder, restart: DriveFolder.make(root, ref, settings) }
 })
 
 type Setup = Effect.Success<ReturnType<typeof setup>>
@@ -78,6 +79,7 @@ export const work = Effect.fnUntraced(function* (it: Pick<Setup, "folder" | "sto
     yield* Effect.forEach(
       events,
       (event) => {
+        if (event.type === "wantsList") return open(it)
         if (event.type === "wantsDownload")
           return Effect.exit(
             it.folder.transfer({ path: event.path, direction: "download", link: it.storage.link(event.path) }),
