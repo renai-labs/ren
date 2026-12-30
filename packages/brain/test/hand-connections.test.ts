@@ -679,6 +679,66 @@ it.effect("a process keeps access across turns and expiry only while the device 
   }),
 )
 
+for (const next of ["no other turn", "the next turn"] as const)
+  it.effect(`work whose first contact is still opening when its turn ends can write, with ${next} connected`, () =>
+    Effect.gen(function* () {
+      const subject = yield* controlled(yield* accessAt(yield* TestHand.url))
+      const gate = yield* subject.holdNextOpen
+      const opening = yield* Effect.forkScoped(connect(subject.hands))
+      yield* Deferred.await(gate.entered)
+      yield* subject.hands.release(sessionId)
+      if (next === "the next turn") yield* connect(subject.hands)
+      yield* Deferred.succeed(gate.release, undefined)
+      const work = yield* Fiber.join(opening)
+      const path = `opened-late-${next.replaceAll(" ", "-")}`
+      yield* work.client["files.write"]({ path, bytes: new Uint8Array() })
+      expect(yield* Effect.promise(() => Bun.file(join(workspace, path)).exists())).toBe(true)
+    }),
+  )
+
+it.effect("work whose first contact finds the old device after the next turn has the new one gets no connection", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const subject = yield* controlled(yield* accessAt(url))
+    const gate = yield* subject.holdNextOpen
+    const opening = yield* Effect.forkScoped(Effect.flip(connect(subject.hands)))
+    yield* Deferred.await(gate.entered)
+    yield* subject.hands.release(sessionId)
+    yield* Ref.set(subject.current, yield* accessAt(url, { generation: 2 }))
+    const fresh = yield* connect(subject.hands)
+    yield* Deferred.succeed(gate.release, undefined)
+    expect((yield* Fiber.join(opening)).failure.code).toBe("noAnswer")
+    expect(fresh.generation).toBe(2)
+    yield* fresh.client["files.write"]({ path: "on-the-new-device", bytes: new Uint8Array() })
+    expect(yield* connect(subject.hands)).toBe(fresh)
+  }),
+)
+
+it.effect("work that goes on after its turn writes files and starts commands, until the chat has another device", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const subject = yield* controlled(yield* accessAt(url))
+    const work = yield* connect(subject.hands)
+    const write = (path: string) => work.client["files.write"]({ path, bytes: new TextEncoder().encode(path) })
+    const written = (path: string) => Effect.promise(() => Bun.file(join(workspace, path)).exists())
+    yield* subject.hands.release(sessionId)
+    yield* write("after-its-turn")
+    const next = yield* connect(subject.hands)
+    expect(next).not.toBe(work)
+    yield* write("during-the-next-turn")
+    const command = yield* work.client["process.spawn"]({ command: "true", arguments: [], hasStdin: false })
+    yield* work.client["process.output"]({ id: command.id }).pipe(Stream.runDrain)
+    expect(yield* Effect.forEach(["after-its-turn", "during-the-next-turn"], written)).toEqual([true, true])
+    yield* subject.hands.release(sessionId)
+    yield* Ref.set(subject.current, yield* accessAt(url, { generation: 2 }))
+    expect((yield* connect(subject.hands)).generation).toBe(2)
+    expect(HandConnections.failureOf(yield* Effect.flip(write("on-the-old-device")))?.code).toBe("replaced")
+    const spawned = work.client["process.spawn"]({ command: "true", arguments: [], hasStdin: false })
+    expect(HandConnections.failureOf(yield* Effect.flip(spawned))?.code).toBe("replaced")
+    expect(yield* written("on-the-old-device")).toBe(false)
+  }),
+)
+
 for (const code of ["noToken", "startFailed"] as const)
   it.effect(`a command survives ${code} at the end of a turn and at a refresh until its device token expires`, () =>
     Effect.gen(function* () {
