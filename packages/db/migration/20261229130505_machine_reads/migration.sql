@@ -1,22 +1,46 @@
 -- Written by hand, as each part below with a comment: regenerating this migration drops them, so add them again.
 -- The generated migration also drops the tables environment and session_environment, the machine columns of brain and space.environment_template_id. They stay here, because a server from before this migration still uses them. A later migration drops them.
--- Takes every lock of this migration at once. A try gives all its locks back when it waits longer than 500 ms for one of the three, before Postgres looks for a deadlock, so a request of a running server goes on soon and is not the one that ends. Every tenth try waits 1.5 s for each, because Postgres stops an autovacuum that holds a table only after 1 s.
+-- Takes every lock of this migration in one try of 500 ms, or gives them all back and tries again. A request of a running server looks for a deadlock only after it waited 1 s, so it never ends because of a try.
+-- Postgres stops an autovacuum that holds a table only after a wait of 1 s. So each tenth time the migration first waits up to 1.5 s for one table after the other. It holds no other lock then and gives each one back at once, so no deadlock is possible.
+-- The migrator puts every migration of a deploy into one transaction. This one is the first of its deploy, so it holds nothing while it waits below. In a deploy together with the migration that makes machine, the transaction has all these tables already and never waits.
 -- From then on requests wait. After 10 s Postgres ends the migration, and the running servers go on. Postgres 16 has no such limit.
 DO $$
 DECLARE
   previous_timeout text := current_setting('lock_timeout');
+  wanted text[] := ARRAY[
+    ['machine', 'SHARE ROW EXCLUSIVE'],
+    ['session_hand', 'SHARE ROW EXCLUSIVE'],
+    ['space', 'ACCESS EXCLUSIVE']
+  ];
+  item text[];
+  deadline timestamptz;
 BEGIN
   FOR attempt IN 1..120 LOOP
+    IF attempt % 10 = 0 THEN
+      PERFORM set_config('lock_timeout', '1500ms', true);
+      FOREACH item SLICE 1 IN ARRAY wanted LOOP
+        BEGIN
+          EXECUTE format('LOCK TABLE %I IN %s MODE', item[1], item[2]);
+          -- Ends the subtransaction, which gives the lock back.
+          RAISE EXCEPTION USING ERRCODE = 'RN001';
+        EXCEPTION WHEN lock_not_available OR deadlock_detected OR SQLSTATE 'RN001' THEN
+          NULL;
+        END;
+      END LOOP;
+    END IF;
     BEGIN
-      PERFORM set_config('lock_timeout', CASE WHEN attempt % 10 = 0 THEN '1500ms' ELSE '500ms' END, true);
-      LOCK TABLE machine, session_hand IN SHARE ROW EXCLUSIVE MODE;
-      LOCK TABLE space IN ACCESS EXCLUSIVE MODE;
+      deadline := clock_timestamp() + interval '500 milliseconds';
+      FOREACH item SLICE 1 IN ARRAY wanted LOOP
+        PERFORM set_config('lock_timeout',
+          greatest(1, ceil(extract(epoch FROM deadline - clock_timestamp()) * 1000))::integer || 'ms', true);
+        EXECUTE format('LOCK TABLE %I IN %s MODE', item[1], item[2]);
+      END LOOP;
       PERFORM set_config('lock_timeout', previous_timeout, true);
       IF current_setting('server_version_num')::integer >= 170000 THEN
         PERFORM set_config('transaction_timeout', '10s', true);
       END IF;
       RETURN;
-    EXCEPTION WHEN lock_not_available THEN
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       PERFORM pg_sleep(0.5);
     END;
   END LOOP;
