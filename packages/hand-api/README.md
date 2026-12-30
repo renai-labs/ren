@@ -8,7 +8,8 @@ The Hand API: the internal contract between a brain and the executor on its hand
 - `src/hand-client.ts`: `HandClient`, the typed client of `HandApi.Rpcs` (`make`, `Client`) and the RPC `path`.
 - `src/hand-token.ts`: the token that lets one brain use the executor of one hand. Ren signs `HandToken.Claims` with `typ` `hand` and a `machine` id. While a machine has an `old_id`, Ren signs `HandToken.OldClaims` with `typ` `environment` and that `env_` id. An executor accepts both forms. Ren signs with `ENVIRONMENT_KEYS`, and an executor has only the public keys, so a brain that can read its own files still cannot sign. `HandToken.RefuseClaims` is the token of Ren itself for `executor.refuseBrain`, and is good for nothing else.
 - `src/executor-variables.ts`: the variables that Ren gives an executor. Ren sets each one under its new and its old name, and an executor reads the new one first.
-- `src/device-api.ts`: `DeviceApi`, what a person's own computer calls on Ren with its device token. Ren serves it.
+- `src/relay-frames.ts`, `src/relay-api.ts`: the line between a device and its relay: the frames, their limits, the refusals and the paths.
+- `src/device-token.ts`, `src/device-api.ts`: the tokens of that line, and what the executor of a device and the relay call on Ren.
 - `src/forwarder.ts`: the files that the brain and the executor share with the egress forwarder of their machine.
 - `src/signal.ts`: the signal names a process can get or exit by.
 
