@@ -45,6 +45,23 @@ export const Version = Schema.Struct({
     "One build of a machine template. A machine keeps its version when the template changes, so Ren can make it again after a failure.",
 })
 
+export const Ability = {
+  shell: "shell",
+  files: "files",
+  sessionFiles: "sessionFiles",
+  drivesMount: "drives.mount",
+  driveCopy: "drive.copy",
+  setup: "setup",
+  update: "update",
+  awake: "awake",
+} as const
+
+export const Abilities = Schema.Array(Schema.String).annotate({
+  identifier: "Machine.Abilities",
+  description: "What the executor can do. A program ignores a name that it does not know.",
+})
+export type Abilities = typeof Abilities.Type
+
 // oxlint-disable-next-line ren/no-comments -- The form of a version in the old tables, in the applied hand of a brain and in every durable payload that Ren stored before the machine table.
 export interface OldVersion extends Schema.Schema.Type<typeof OldVersion> {}
 export const OldVersion = Schema.Struct({
