@@ -508,7 +508,7 @@ it.effect("periodic check-ups respect a pending save's backoff but a new change 
   }),
 )
 
-it.effect("a failed save keeps its exponential backoff through periodic check-ups", () =>
+it.effect("a failed save keeps its exponential backoff through periodic check-ups of a chat that keeps changing", () =>
   Effect.gen(function* () {
     const brain = yield* setup
     brain.current.snapshots = [brain.session({ active: true })]
@@ -522,7 +522,11 @@ it.effect("a failed save keeps its exponential backoff through periodic check-up
       ),
     )
     yield* brain.checkUp
-    yield* brain.alarm.pipe(Effect.repeat({ until: () => attempts.length === 9, times: 30 }))
+    const dirty = Context.get(brain.services, Brain.Activity).dirty
+    yield* Ref.set(dirty, true).pipe(
+      Effect.andThen(brain.alarm),
+      Effect.repeat({ until: () => attempts.length === 9, times: 30 }),
+    )
     expect(attempts).toHaveLength(9)
     expect((attempts.at(-1) ?? 0) - (attempts.at(-2) ?? 0)).toBeGreaterThanOrEqual(102_400)
   }),
