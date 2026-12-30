@@ -25,7 +25,7 @@ const folderAfter = Duration.days(7)
 const Since = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number))
 
 export interface Interface {
-  readonly pull: Effect.Effect<void>
+  readonly pull: Effect.Effect<boolean>
   readonly ensureChat: (chat: Session.ID) => Effect.Effect<boolean>
 }
 
@@ -50,7 +50,7 @@ export const layer = Layer.effect(
     const url = info.vars.REN_URL
     if (!url)
       return Service.of({
-        pull: Effect.void,
+        pull: Effect.succeed(true),
         ensureChat: () => Effect.succeed(true),
       })
     const ren = yield* CurrentToken.client(url).pipe(
@@ -68,9 +68,12 @@ export const layer = Layer.effect(
     )
 
     const pull = Effect.gen(function* () {
-      if (yield* fence.isRetired) return
+      if (yield* fence.isRetired) return false
       const token = yield* brainToken.current
-      if (Option.isNone(token)) return yield* Effect.logWarning("The brain has no valid token; it skips a pull")
+      if (Option.isNone(token)) {
+        yield* Effect.logWarning("The brain has no valid token; it skips a pull")
+        return false
+      }
       const inFlight = yield* Ref.get(activity.inFlight)
       const held = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -147,7 +150,7 @@ export const layer = Layer.effect(
       yield* keys.save(reply.publicKeys)
       yield* credentialEnv.apply({ ...reply.env, ...(reply.decryptList && { decryptList: reply.decryptList }) })
       if (reply.providers) yield* catalog.register(reply.providers)
-      yield* settings.save(reply.layers, reply.chats)
+      yield* fence.dispatch(settings.save(reply.layers, reply.chats))
       yield* Effect.scoped(
         Effect.gen(function* () {
           const current = yield* harness.getIfOpen
@@ -179,11 +182,16 @@ export const layer = Layer.effect(
           if (!Equal.equals(next, since)) yield* Effect.promise(() => storage.put(deletedKey, JSON.stringify(next)))
         }),
       )
+      return true
     }).pipe(
-      Effect.catchTag("GenerationRetiredError", (error) => fence.retire(error.message)),
-      Effect.catch((error) => Effect.logWarning("The pull failed; the brain keeps its last settings", error)),
+      Effect.catchTag("GenerationRetiredError", (error) => fence.retire(error.message).pipe(Effect.as(false))),
+      Effect.catch((error) =>
+        Effect.logWarning("The pull failed; the brain keeps its last settings", error).pipe(Effect.as(false)),
+      ),
       // oxlint-disable-next-line ren/no-comments -- A storage write that fails is a defect; the brain keeps its last settings and serves the request that pulled.
-      Effect.catchDefect((defect) => Effect.logError("The pull failed; the brain keeps its last settings", defect)),
+      Effect.catchDefect((defect) =>
+        Effect.logError("The pull failed; the brain keeps its last settings", defect).pipe(Effect.as(false)),
+      ),
       Effect.withSpan("HotReload.pull"),
     )
 

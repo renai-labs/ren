@@ -30045,6 +30045,9 @@
           },
           "timeout": {
             "type": "boolean"
+          },
+          "note": {
+            "description": "A SessionNote.Info when `source` is `ren.note`. Read it with a decode that can fail: then show the message’s `description`."
           }
         },
         "additionalProperties": false

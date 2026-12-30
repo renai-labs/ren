@@ -31,6 +31,7 @@ type Services =
   | Restore.Service
   | Scheduler.Service
   | Sync.Service
+  | Brain.CheckUp
 
 const prefix = "/chat"
 

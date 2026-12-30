@@ -67,6 +67,7 @@ export const make = (
     OpenCodeServer.Instance,
     | "fetch"
     | "client"
+    | "interrupt"
     | "models"
     | "shells"
     | "agents"
@@ -270,7 +271,7 @@ export const make = (
         Effect.flatMap((compaction) => readOne(compaction, Translate.compaction)),
       ),
     interrupt: (sessionId, options) =>
-      api.session
+      host
         .interrupt({ sessionID: SessionID.make(sessionId), ...(options.resume && { resume: true }) })
         .pipe(Effect.catchTags(located, Effect.die), Effect.asVoid),
     background: (sessionId) =>
@@ -281,7 +282,7 @@ export const make = (
       stage: (sessionId, messageId) =>
         Effect.gen(function* () {
           const sessionID = SessionID.make(sessionId)
-          yield* api.session.interrupt({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
+          yield* host.interrupt({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
           yield* api.experimental.session.wait({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
           const staged = yield* api.session.revert
             .stage({ sessionID, messageID: SessionMessage.ID.make(messageId) })

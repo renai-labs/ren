@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { ManagedRuntime, Schema } from "effect"
+import { Effect, ManagedRuntime, Schedule, Schema } from "effect"
 import { Session } from "@ren/schema/session"
+import type { Sync } from "@ren/schema/sync"
 import { FakeRen } from "./lib/ren.js"
 import { Shared } from "./lib/shared.js"
 import { TestBrain } from "./lib/test-brain.js"
@@ -171,6 +172,24 @@ describe("brain contract", () => {
     expect(await missing.json()).toMatchObject({ _tag: "SessionNotFoundError" })
     const invalid = await opened.request("/api/session", { method: "POST", body: JSON.stringify({ id: 5 }) })
     expect(invalid.status).toBe(400)
+  })
+
+  test("a finished turn and a later rename are saved to Ren with no further request", async () => {
+    const opened = await brain()
+    await opened.start()
+    await opened.prompt(`save ${stub.script().marker}`)
+    await opened.opencode.experimental.session.wait({ sessionID: opened.id })
+    const saved = (isSaved: (row: Sync.OpenCodeSessionRow) => boolean) =>
+      Effect.sync(() => shared.ren.synced(Session.ID.make(opened.id))).pipe(
+        Effect.repeat({
+          until: (found) => Boolean(found && isSaved(found.row)),
+          schedule: Schedule.spaced("25 millis"),
+        }),
+        Effect.runPromise,
+      )
+    expect((await saved((row) => row.idle_outcome === "succeeded"))?.row.time_suspended).toBeNull()
+    await opened.opencode.session.update({ sessionID: opened.id, title: "Renamed later" })
+    expect((await saved((row) => row.title === "Renamed later"))?.row.title).toBe("Renamed later")
   })
 
   test("streams a session's events to a client token as they happen", async () => {

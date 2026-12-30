@@ -1,6 +1,7 @@
 export * as OpenCodeServer from "./server.js"
 
 import { Agent } from "@opencode/core/agent"
+import { Bus } from "@opencode/core/bus"
 import { Command } from "@opencode/core/command"
 import { Credential } from "@opencode/core/credential"
 import { Database } from "@opencode/core/database/database"
@@ -14,6 +15,7 @@ import { Plugin } from "@opencode/core/plugin"
 import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Session } from "@opencode/core/session"
 import { Shell } from "@opencode/core/shell"
+import { SessionEvent } from "@opencode/core/session/event"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { Skill } from "@opencode/core/skill"
@@ -30,7 +32,6 @@ import {
   Context,
   Deferred,
   Effect,
-  Fiber,
   Layer,
   ManagedRuntime,
   Option,
@@ -39,7 +40,6 @@ import {
   Semaphore,
   Stream,
   Struct,
-  SynchronizedRef,
 } from "effect"
 import { FetchHttpClient, HttpEffect, HttpRouter, HttpServer } from "effect/http"
 import type { ChildProcessSpawner } from "effect/process"
@@ -52,6 +52,7 @@ import { ModelCredentials } from "./model-credentials.js"
 import { OpenCodeMcp } from "./mcp.js"
 import { RenPlugin } from "./plugin.js"
 import { ClaudeAgent } from "./claude-agent.js"
+import { CutOffTurns } from "./cut-off-turns.js"
 import { OpenCodeArtifacts } from "./artifacts.js"
 import { GitSources } from "../../git-sources.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
@@ -70,6 +71,7 @@ export interface Options {
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
   readonly isRemoteHand?: boolean
+  readonly turns?: CutOffTurns.Options
 }
 
 export const openProcess = Effect.fn("OpenCodeServer.openProcess")(function* (
@@ -109,6 +111,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   routes: (
     replacements: LayerNode.Replacements,
   ) => Layer.Layer<
+    | Bus.Service
     | Credential.Service
     | Database.Service
     | SdkPlugins.Service
@@ -262,28 +265,31 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   )
   yield* pluginsActivated
   yield* synced
-  const resume = Effect.sync(() =>
-    runtime.runFork(
-      Context.get(services, SessionRestart.Service).resumeSuspendedSessions.pipe(
-        Effect.catchCause((cause) => Effect.logError("Resuming the suspended sessions failed", cause)),
-      ),
-    ),
-  )
-  const resuming = yield* SynchronizedRef.make(yield* resume)
-  yield* Effect.addFinalizer(() => Effect.flatMap(SynchronizedRef.get(resuming), Fiber.interrupt))
+  const bus = Context.get(services, Bus.Service)
   const sql = Context.get(services, Database.Service).db.$client
+  const turns = CutOffTurns.make({ sql, bus, sessions }, options.turns)
+  const pending = yield* sql`
+    select 1 where exists (select 1 from session_v2 where time_suspended is not null or doorbell = 1)
+       or exists (select 1 from job) or exists (select 1 from session_inbox where wake_on_restart = 1)
+  `.pipe(Effect.orDie)
   return {
     fetch,
     client: api,
+    interrupt: (input) => Effect.andThen(turns.stopping(input.sessionID), api.session.interrupt(input)),
     // oxlint-disable-next-line ren/no-comments -- OpenCode keeps `time_suspended` from the start of a turn to its end, and rings the doorbell for work that no turn took yet. A staged revert mutes the doorbell.
-    unfinished: sql<{ readonly id: string }>`
-      select id from session_v2 where time_suspended is not null or (doorbell = 1 and revert is null)
+    unfinished: sql<{ readonly id: string; readonly claimed: number }>`
+      select id, time_suspended is not null as claimed from session_v2
+      where time_suspended is not null or (doorbell = 1 and revert is null)
     `.pipe(
       Effect.orDie,
-      Effect.map((rows) => rows.map((row) => row.id)),
+      Effect.map((rows) => new Map(rows.map((row) => [row.id, row.claimed ? "cutOff" : "queued"] as const))),
     ),
-    continueTurns: SynchronizedRef.updateEffect(resuming, (running) =>
-      running.pollUnsafe() ? resume : Effect.succeed(running),
+    changes: bus
+      .subscribe()
+      .pipe(Stream.filter((event) => SessionEvent.DurableDefinitions.some((each) => each.type === event.type))),
+    needsRecovery: pending.length > 0,
+    continueTurns: turns.prepare.pipe(
+      Effect.andThen(Context.get(services, SessionRestart.Service).resumeSuspendedSessions),
     ),
     models: pluginsActivated.pipe(
       Effect.andThen(api.model.list()),
@@ -374,7 +380,10 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
-  readonly unfinished: Effect.Effect<ReadonlyArray<string>>
+  readonly interrupt: OpenCodeClient["session"]["interrupt"]
+  readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
+  readonly changes: Stream.Stream<unknown>
+  readonly needsRecovery: boolean
   readonly continueTurns: Effect.Effect<void>
   readonly models: Effect.Effect<Effect.Success<ReturnType<OpenCodeClient["model"]["list"]>>["data"]>
   readonly shells: <A, E>(

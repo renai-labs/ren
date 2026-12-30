@@ -20,6 +20,9 @@ const StoredLayers = Schema.fromJsonString(SessionSettings.Layers)
 
 const StoredChats = Schema.fromJsonString(Schema.Array(PullChat))
 
+export const archived = (chats: ReadonlyArray<PullChat>): ReadonlySet<string> =>
+  new Set(chats.filter((chat) => chat.archived).map((chat) => chat.id))
+
 export interface Interface {
   readonly layers: Effect.Effect<BrainSettings.Layers>
   readonly chats: Effect.Effect<ReadonlyArray<PullChat>>

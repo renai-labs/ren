@@ -1,8 +1,9 @@
 export * as Fence from "./fence.js"
 
-import { Context, Deferred, Effect, Layer, Option, Ref } from "effect"
+import { Context, Deferred, Effect, Layer, Option, Ref, Semaphore } from "effect"
 
 export interface Interface {
+  readonly dispatch: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   readonly retired: Deferred.Deferred<string>
   readonly retire: (reason: string) => Effect.Effect<void>
   readonly isRetired: Effect.Effect<boolean>
@@ -19,7 +20,9 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const retired = yield* Deferred.make<string>()
     const closing = yield* Ref.make(Option.none<string>())
+    const dispatch = yield* Semaphore.make(1)
     return Service.of({
+      dispatch: dispatch.withPermits(1),
       retired,
       retire: (reason) =>
         Effect.logError("Ren retired this brain's generation; the brain fences itself").pipe(
@@ -27,9 +30,10 @@ export const layer = Layer.effect(
           Effect.andThen(Ref.update(closing, (found) => (Option.isSome(found) ? found : Option.some(reason)))),
           Effect.andThen(Deferred.succeed(retired, reason)),
           Effect.asVoid,
+          dispatch.withPermits(1),
         ),
       isRetired: Deferred.isDone(retired),
-      close: (reason) => Ref.set(closing, Option.some(reason)),
+      close: (reason) => dispatch.withPermit(Ref.set(closing, Option.some(reason))),
       closed: Ref.get(closing),
     })
   }),

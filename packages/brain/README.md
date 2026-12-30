@@ -48,11 +48,23 @@ Rules:
 
 Cloudflare removes a Durable Object from memory also while it works: only an alarm brings it back. So the alarm is set before the work, and comes every `ALARM_INTERVAL_MS` while a turn runs or a chat has unfinished work. A brain with no unfinished work and nothing to save has no alarm.
 
-- A request sets the time of the next check-up before it opens the harness. Its message can then not be lost with the object.
-- The object keeps the next time of each job in `ren:jobs` and sets its one alarm for the earliest. A job that runs has a time too, so another object starts it again. An alarm that fires twice finds no job.
+- A request schedules a check-up before it opens the harness. A read that reopens the harness also restarts periodic pulls.
+- The object keeps each job’s next run in `ren:jobs`. It wakes at the earliest deadline, or within 30 seconds while a save is pending. A wake alone leaves the retry time intact. A new change can trigger a save sooner.
 - A job never runs twice at one time. It ends after 5 minutes, and a job that hangs does not stop the others.
-- The check-up closes the harness when every chat is idle and no request uses it. A process keeps its harness open.
+- The check-up closes the harness when every chat is idle and no request uses it. A process holds the harness open until retirement.
 - Do not wait for a lock, or fork a child fiber, between a request and the opening of the harness. `storage.transaction` holds back each step that waits when it starts, and the object then stops for 30 seconds.
+
+## A turn that was cut off
+
+When the brain opens a harness with unfinished work, it first pulls settings from Ren. That confirms the generation and lets the brain drop deleted chats. If the pull fails, automatic recovery waits for another check-up. Before OpenCode resumes a turn, `harness/opencode/cut-off-turns.ts` checks it:
+
+| The turn                                                                | What happens                                                                                   |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| was stopped by a person, also when the brain died before the stop ended | it ends. The brain stores the claim time in `ren:stopped-turn:<chat>` before stopping the turn |
+| is of an archived chat, or of a subagent of one                         | it ends                                                                                        |
+| was continued 10 times already                                          | it ends with an error and a note, `SessionNote`                                                |
+| waited for an answer                                                    | the question is asked again, and its answer continues the turn                                 |
+| ran a command or another call                                           | the call fails with the text that it may have run, and the turn continues                      |
 
 ## Machines
 

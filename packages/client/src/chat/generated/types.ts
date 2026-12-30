@@ -46,6 +46,7 @@ export type SessionMessageSyntheticMetadata = {
   state?: string
   exit?: number
   timeout?: boolean
+  note?: JsonValue
 }
 
 export type SessionErrorCode =
@@ -151,6 +152,7 @@ export type SessionMessageSyntheticMetadata1 = {
   state?: string
   exit?: number | "Infinity" | "-Infinity" | "NaN"
   timeout?: boolean
+  note?: JsonValue
 }
 
 export type SessionMessageText = { type: "text"; text: string; time?: { created: number; completed?: number } }

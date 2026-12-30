@@ -292,11 +292,13 @@ it.live(
     Effect.gen(function* () {
       const database = yield* Database.Service
       const child = stub.script()
-      const chat = yield* opened(`open ${subagent(child).marker}`)
+      const root = subagent(child)
+      const chat = yield* opened(`open ${root.marker}`)
       yield* Effect.promise(() => child.called())
       yield* chat.idle
       const before = yield* chat.read
       yield* chat.synced
+      root.set({ reply: "started again" })
       yield* database.db
         .delete(Database.Schema.opencode_message)
         .where(eq(Database.Schema.opencode_message.session_id, chat.sessionId))
@@ -304,9 +306,10 @@ it.live(
         .delete(Database.Schema.opencode_session)
         .where(eq(Database.Schema.opencode_session.session_id, chat.sessionId))
       yield* Host.forgetHarness(chat.brainId)
-      const after = yield* chat.read
-      expect(after.children).toEqual(before.children)
-      expect(after.messages).toContain(chat.messageId)
+      const nextCall = root.calls.length + 1
+      expect((yield* chat.read).children).toEqual(before.children)
+      yield* Effect.promise(() => root.called(nextCall))
+      expect((yield* chat.read).messages.filter((id) => id === chat.messageId)).toHaveLength(1)
     }),
 )
 

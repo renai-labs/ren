@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { testEffect } from "@ren/executor/testing"
-import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Ref } from "effect"
+import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { BrainStorage } from "../src/brain-storage.js"
 import { DurableObjectScheduler } from "../src/durable-object/scheduler.js"
@@ -15,7 +15,7 @@ const kept = () => {
   return {
     values,
     alarm,
-    times: () => JSON.parse(values.get(Scheduler.storedTimesKey) ?? "null"),
+    times: () => Schema.decodeUnknownSync(Scheduler.StoredTimes)(values.get(Scheduler.storedTimesKey)),
     storage: BrainStorage.Service.of({
       get: (key) => Promise.resolve(values.get(key)),
       put: (key, value) => Promise.resolve(void values.set(key, value)),
@@ -157,6 +157,140 @@ describe.each([
 })
 
 describe("the alarm of a Durable Object", () => {
+  it.effect("a pull before a legacy alarm preserves the deadline of the other jobs across a restart", () =>
+    Effect.gen(function* () {
+      const state = kept()
+      state.alarm.at = 12_000
+      const first = yield* object(state)
+      yield* first.scheduler.job("pull", Effect.succeed(Scheduler.whenTriggered))
+      yield* first.scheduler.job("reconcile", Effect.never)
+      yield* first.scheduler.job("save", Effect.never)
+      yield* first.scheduler.trigger("pull")
+      yield* TestClock.adjust(0)
+      expect(state.alarm.at).toBe(12_000)
+      const second = yield* object(state)
+      const work = yield* counted(Effect.succeed(Scheduler.whenTriggered))
+      yield* second.scheduler.job("reconcile", work.run)
+      yield* second.scheduler.job("save", work.run)
+      yield* TestClock.adjust(12_000)
+      yield* second.fire
+      yield* TestClock.adjust(0)
+      expect(yield* Queue.clear(work.runs)).toEqual([12_000, 12_000])
+    }),
+  )
+
+  it.effect("a failed write before dispatch leaves the job runnable on retry", () =>
+    Effect.gen(function* () {
+      const state = kept()
+      const put = state.storage.put
+      let fails = true
+      const opened = yield* object({
+        ...state,
+        storage: {
+          ...state.storage,
+          put: (key, value) => (fails ? Promise.reject(new Error("failed to persist")) : put(key, value)),
+        },
+      })
+      const job = yield* counted(Effect.succeed(Scheduler.whenTriggered))
+      yield* opened.scheduler.job("save", job.run)
+      yield* Effect.exit(opened.scheduler.trigger("save"))
+      expect(yield* Queue.clear(job.runs)).toEqual([])
+      fails = false
+      yield* TestClock.adjust("30 seconds")
+      yield* opened.fire
+      yield* TestClock.adjust(0)
+      expect(yield* Queue.clear(job.runs)).toEqual([30_000])
+      expect(state.alarm.at).toBeNull()
+    }),
+  )
+
+  it.effect("a failed write before a queued rerun does not strand the next trigger", () =>
+    Effect.gen(function* () {
+      const state = kept()
+      const gate = yield* Deferred.make<void>()
+      let fails = false
+      const opened = yield* object({
+        ...state,
+        storage: {
+          ...state.storage,
+          put: (key, value) => (fails ? Promise.reject(new Error("write rejected")) : state.storage.put(key, value)),
+        },
+      })
+      const job = yield* counted(Deferred.await(gate).pipe(Effect.as(Scheduler.whenTriggered)))
+      yield* opened.scheduler.job("pull", job.run)
+      yield* opened.scheduler.trigger("pull")
+      yield* Queue.take(job.runs)
+      yield* opened.scheduler.trigger("pull")
+      fails = true
+      yield* Deferred.succeed(gate, undefined)
+      yield* TestClock.adjust("1 second")
+      fails = false
+      yield* opened.scheduler.trigger("pull")
+      yield* TestClock.adjust(0)
+      expect(yield* Queue.clear(job.runs)).toEqual([1000])
+    }),
+  )
+
+  it.effect("an upgrade brings a late alarm forward and keeps an earlier one", () =>
+    Effect.gen(function* () {
+      const state = kept()
+      state.values.set(Scheduler.storedTimesKey, JSON.stringify({ save: 120_000 }))
+      state.alarm.at = 120_000
+      yield* object(state)
+      expect(state.alarm.at).toBe(30_000)
+      yield* TestClock.adjust("29 seconds")
+      yield* object(state)
+      expect(state.alarm.at).toBe(30_000)
+      expect(state.times()).toEqual({ save: 120_000 })
+    }),
+  )
+
+  it.effect("a pull just before the alarm cannot postpone a wake for pending work", () =>
+    Effect.gen(function* () {
+      const state = kept()
+      const opened = yield* object(state)
+      yield* opened.scheduler.job("save", Effect.succeed(Duration.minutes(2)))
+      yield* opened.scheduler.job("pull", Effect.succeed(Scheduler.whenTriggered))
+      yield* opened.scheduler.trigger("save")
+      yield* TestClock.adjust("29 seconds")
+      yield* opened.scheduler.trigger("pull")
+      yield* TestClock.adjust(0)
+      expect(state.alarm.at).toBe(30_000)
+      yield* TestClock.adjust("1 second")
+      yield* opened.fire
+      expect(state.alarm.at).toBe(60_000)
+    }),
+  )
+
+  it.effect("triggers during a slow save do not postpone the alarm", () =>
+    Effect.gen(function* () {
+      const state = kept()
+      const opened = yield* object(state)
+      yield* opened.scheduler.job("save", Effect.never)
+      yield* opened.scheduler.trigger("save")
+      yield* TestClock.adjust("29 seconds")
+      yield* opened.scheduler.trigger("save")
+      expect(state.alarm.at).toBe(30_000)
+    }),
+  )
+
+  it.effect("wakes every 30 seconds for unsaved work without shortening the retry delay", () =>
+    Effect.gen(function* () {
+      const state = kept()
+      const opened = yield* object(state)
+      const save = yield* counted(Effect.succeed(Duration.minutes(2)))
+      yield* opened.scheduler.job("save", save.run)
+      yield* opened.scheduler.trigger("save")
+      yield* TestClock.adjust(0)
+      expect(state.alarm.at).toBe(30_000)
+      yield* TestClock.adjust("30 seconds")
+      yield* opened.fire
+      expect(state.alarm.at).toBe(60_000)
+      expect(state.times()).toEqual({ save: 120_000 })
+      expect(yield* Queue.clear(save.runs)).toEqual([0])
+    }),
+  )
+
   it.effect("is set before the work, and a new object runs the job that the last one did not finish", () =>
     Effect.gen(function* () {
       const state = kept()
@@ -266,3 +400,19 @@ describe("the alarm of a Durable Object", () => {
     }),
   )
 })
+
+it.effect("stopping process jobs interrupts a save and prevents later triggers from starting writers", () =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(Layer.fresh(ProcessScheduler.layer))
+    const scheduler = Context.get(context, Scheduler.Service)
+    const released = yield* Deferred.make<void>()
+    const save = yield* counted(Effect.never.pipe(Effect.ensuring(Deferred.succeed(released, undefined))))
+    yield* scheduler.job("save", save.run)
+    yield* Queue.take(save.runs)
+    yield* Context.get(context, ProcessScheduler.Stop)
+    expect(yield* Deferred.isDone(released)).toBe(true)
+    yield* scheduler.trigger("save")
+    yield* TestClock.adjust("6 minutes")
+    expect(yield* Queue.clear(save.runs)).toEqual([])
+  }),
+)
