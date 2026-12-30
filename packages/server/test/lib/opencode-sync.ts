@@ -182,14 +182,22 @@ export const setup = Effect.fnUntraced(function* (
   const token = { value: yield* tokenFor(root, owner.organizationId, 600) }
   const syncOf =
     (opened: Effect.Success<ReturnType<typeof open>>) =>
-    (input: { readonly store?: OpenCodeSync.Store; readonly version?: string } = {}) =>
+    (
+      input: {
+        readonly store?: OpenCodeSync.Store
+        readonly version?: string
+        readonly generation?: number
+        readonly remote?: (remote: OpenCodeSync.Remote) => OpenCodeSync.Remote
+      } = {},
+    ) =>
       SyncClient.make(
         proxy.url,
         Effect.sync(() => token.value),
       ).pipe(
         Effect.flatMap((remote) =>
           OpenCodeSync.make({
-            remote,
+            remote: input.remote?.(remote) ?? remote,
+            generation: input.generation ?? 1,
             store: input.store ?? opened.store,
             version: input.version ?? "2.0.27",
             restoring: chats(opened.host.restoring),

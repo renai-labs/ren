@@ -44,7 +44,7 @@ const base = (storage: DurableObjectStorage, name: string | undefined, env: unkn
           write: (write) =>
             storage.transactionSync(() => write((query, ...bindings) => storage.sql.exec(query, ...bindings))),
         }),
-        brain.vars.REN_URL,
+        { url: brain.vars.REN_URL, generation: brain.generation, hasOneDisk: true },
       ),
     ),
   )

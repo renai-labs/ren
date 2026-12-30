@@ -56,6 +56,7 @@ export const isReady = (query: OpenCodeSync.Query) =>
   isTable(query, "ren_whole") &&
   isTable(query, "ren_change") &&
   isTable(query, "ren_saved") &&
+  isTable(query, "ren_disk") &&
   missingTriggers(query).length === 0
 
 // oxlint-disable-next-line ren/no-comments -- OpenCode refuses to open a database that has tables but none of its own, so this runs only after OpenCode made its tables. While a trigger was missing, changes and deletes went unrecorded: each chat is sent once more, with the list of all its messages.
@@ -63,7 +64,7 @@ export const prepare = (query: OpenCodeSync.Query) => {
   const hasLog = isTable(query, "ren_change")
   query(table)
   query(wholeTable)
-  query(LastWriter.table)
+  for (const create of LastWriter.tables) query(create)
   const missing = missingTriggers(query)
   if (hasLog && missing.length === 0) return
   for (const [name, create] of missing) {
