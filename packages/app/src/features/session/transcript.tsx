@@ -84,6 +84,7 @@ export interface TranscriptProps {
   readonly busy: boolean
   readonly working: boolean
   readonly starting?: boolean | undefined
+  readonly deviceStarting?: boolean | undefined
   readonly asking?: boolean | undefined
   readonly simple?: boolean | undefined
   readonly waiting?: boolean | undefined
@@ -507,7 +508,7 @@ function History(props: { loading: boolean; onLoadMore: () => void }) {
 }
 
 const markerOf = (props: TranscriptProps, live: { readonly busy: boolean }) => {
-  if (props.starting) return { label: "Starting your computer", labelled: true }
+  if (props.starting) return { label: "Starting your device", labelled: true }
   if (!live.busy && !props.working) return props.waiting ? { label: "Working on the next step", labelled: true } : null
   return { label: "Working on the next step", labelled: props.working || props.background?.blocking === true }
 }
@@ -566,7 +567,7 @@ const liveLine = (
   turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>,
   turn: string | undefined,
 ): LiveLine | undefined => {
-  if (props.starting) return { text: "Starting your computer", kind: "starting" }
+  if (props.starting) return { text: "Starting your device", kind: "starting" }
   if (props.asking) return { text: "Waiting for your answer", kind: "waiting" }
   return Activity.current(turns.get(turn ?? "") ?? [])
 }
@@ -777,6 +778,7 @@ export function Transcript(props: TranscriptProps) {
         view={props.view}
         detail={props.detail}
         files={props.files === true}
+        deviceStarting={props.deviceStarting === true}
         onOpenChild={props.onOpenChild}
       >
         <MessageScrollerProvider autoScroll={false}>

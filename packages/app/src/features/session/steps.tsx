@@ -73,6 +73,7 @@ interface Timeline {
   readonly view: ChatAtoms.View
   readonly detail: TimelineDetail.Detail
   readonly files: boolean
+  readonly deviceStarting: boolean
   readonly onOpenChild: (sessionID: Session.ID) => void
 }
 
@@ -83,7 +84,13 @@ const OpenContext = createContext(false)
 export function StepsProvider(input: Timeline & { children: ReactNode }) {
   return (
     <TimelineContext
-      value={{ view: input.view, detail: input.detail, files: input.files, onOpenChild: input.onOpenChild }}
+      value={{
+        view: input.view,
+        detail: input.detail,
+        files: input.files,
+        deviceStarting: input.deviceStarting,
+        onOpenChild: input.onOpenChild,
+      }}
     >
       {input.children}
     </TimelineContext>
@@ -350,6 +357,7 @@ function SubagentStep(props: { tool: SessionMessage.Tool }) {
 
 function ToolStep(props: { tool: SessionMessage.Tool }) {
   const tool = props.tool
+  const waitsForDevice = useTimeline().deviceStarting && ToolDisplay.runsOnDevice(tool)
   const shellID = ToolState.liveShellID(tool)
   if (shellID) return <LiveShell tool={tool} shellID={shellID} />
   const status = ToolDisplay.status(tool)
@@ -362,7 +370,7 @@ function ToolStep(props: { tool: SessionMessage.Tool }) {
   return (
     <StepRow
       icon={<Icon />}
-      verb={ToolDisplay.label(tool)}
+      verb={waitsForDevice ? "Starting the device" : ToolDisplay.label(tool)}
       subject={[ToolDisplay.subtitle(tool), ToolDisplay.matches(tool)].filter(Boolean).join(" · ") || undefined}
       command={ToolDisplay.command(tool)}
       running={status === "running"}

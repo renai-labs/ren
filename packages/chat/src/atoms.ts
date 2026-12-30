@@ -5,7 +5,7 @@ import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionVcs } from "@ren/schema/session/vcs"
 import type { Shell } from "@ren/schema/shell"
-import { Effect, Option, Queue, Stream, SubscriptionRef } from "effect"
+import { type Duration, Effect, Option, Queue, Schedule, Stream, SubscriptionRef } from "effect"
 import type { HttpClient } from "effect/http"
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity"
 import type { ChatCache } from "./chat-cache.js"
@@ -69,6 +69,7 @@ export interface Options<R, ER> {
   readonly sender?: SessionMessage.Sender
   readonly lifecycle?: (listener: (event: Lifecycle) => void) => () => void
   readonly connection?: ChatSession.Options["connection"]
+  readonly liveInterval?: Duration.Input
 }
 
 export const handoffLimit = 40
@@ -171,6 +172,33 @@ export const make = <R, ER>(options: Options<R, ER>) => {
   const status = Atom.family((sessionID: Session.ID) => watch(sessionID, (opened) => opened.status))
 
   const retryAt = Atom.family((sessionID: Session.ID) => watch(sessionID, (opened) => opened.retryAt))
+
+  const reconnecting = Atom.family((sessionID: Session.ID) =>
+    Atom.make((get): ChatSession.Reconnecting | null => {
+      const since = AsyncResult.getOrElse(get(reconnectingSince(sessionID)), () => null)
+      return since ? { since, retryAt: AsyncResult.getOrElse(get(retryAt(sessionID)), () => 0) } : null
+    }),
+  )
+
+  const reconnectingSince = Atom.family((sessionID: Session.ID) =>
+    watch(sessionID, (opened) => opened.reconnectingSince),
+  )
+
+  // oxlint-disable-next-line ren/no-comments -- What only the brain knows, asked while the event stream is open, so the question never wakes a brain. An older brain has no answer.
+  const live = Atom.family((sessionID: Session.ID) =>
+    Atom.make((get) => {
+      const connection = get(status(sessionID))
+      if (!AsyncResult.isSuccess(connection) || connection.value !== "connected") return Stream.succeed(undefined)
+      return Stream.unwrap(
+        Effect.map(get.result(session(sessionID)), (opened) =>
+          Stream.fromEffectSchedule(
+            opened.live.pipe(Effect.orElseSucceed(() => undefined)),
+            Schedule.spaced(options.liveInterval ?? "30 seconds"),
+          ),
+        ),
+      )
+    }),
+  )
 
   const modelsRevision = Atom.family((sessionID: Session.ID) => watch(sessionID, (opened) => opened.modelsRevision))
 
@@ -359,7 +387,8 @@ export const make = <R, ER>(options: Options<R, ER>) => {
     session,
     state,
     status,
-    retryAt,
+    reconnecting,
+    live,
     boot,
     attention,
     timeline,

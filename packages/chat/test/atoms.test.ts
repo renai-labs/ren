@@ -47,6 +47,7 @@ const setupWith = (intercept?: (path: string, next: () => Promise<Response>) => 
           token: "a-client-token",
           expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
         })),
+      liveInterval: "10 millis",
     })
     const registry = AtomRegistry.make()
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()))
@@ -125,6 +126,26 @@ test("a new chat's first prompt is in the timeline as soon as its session opens,
       AsyncResult.isSuccess(opened) &&
         ChatState.userMessages(opened.value, made.brain.id).map((message) => message.text),
     ).toEqual(["Draft the quarterly report"])
+  }).pipe(Effect.scoped, Effect.runPromise))
+
+test("what only the brain knows is asked while the event stream is open, and an older brain has no answer", () =>
+  Effect.gen(function* () {
+    const live = (path: string) => path.endsWith("/live")
+    const older = { is: true }
+    const made = yield* setupWith((path, next) =>
+      live(path) && older.is ? Promise.resolve(new Response(null, { status: 404 })) : next(),
+    )
+    const atom = made.atoms.live(made.brain.id)
+    yield* Effect.addFinalizer(() => Effect.sync(made.registry.mount(atom)))
+    yield* made.until(
+      made.atoms.status(made.brain.id),
+      (value) => AsyncResult.isSuccess(value) && value.value === "connected",
+    )
+    const none = yield* made.until(atom, AsyncResult.isSuccess)
+    expect(AsyncResult.isSuccess(none) && none.value).toBeUndefined()
+    older.is = false
+    const answered = yield* made.until(atom, (value) => AsyncResult.isSuccess(value) && value.value !== undefined)
+    expect(AsyncResult.isSuccess(answered) && answered.value).toEqual({ unsavedSince: null, claude: null, files: [] })
   }).pipe(Effect.scoped, Effect.runPromise))
 
 test("the file atom searches the session only once the mention has a query", () =>

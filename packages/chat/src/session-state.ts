@@ -1,0 +1,171 @@
+export * as SessionState from "./session-state.js"
+
+import type { SessionHandInfo } from "@ren/client"
+import { type Line, type Live, order } from "@ren/schema/session-state"
+import { DateTime, Match } from "effect"
+import type { ChatSession } from "./chat-session.js"
+
+const longAfter = 30_000
+
+const failedAfter = 10 * 60_000
+
+const reconnectingAfter = 10_000
+
+const unsavedAfter = 10 * 60_000
+
+export interface Input {
+  readonly boot: ChatSession.Boot | undefined
+  readonly hand?: SessionHandInfo | undefined
+  readonly live?: Live | undefined
+  // oxlint-disable-next-line ren/no-comments -- Null while the event stream is open, or was never open.
+  readonly connection?: ChatSession.Reconnecting | null | undefined
+  // oxlint-disable-next-line ren/no-comments -- A turn runs or a message waits: only then a device that starts is a problem.
+  readonly isWorking: boolean
+  readonly now: number
+}
+
+const startingLine = (
+  boot: Extract<ChatSession.Boot, { readonly _tag: "Starting" }>,
+  now: number,
+): Line | undefined => {
+  if (boot.changingTo) return { state: "brainChanging", to: boot.changingTo }
+  const waited = now - boot.since
+  if (waited >= failedAfter)
+    return { state: "startFailed", reason: `It is still starting: ${boot.phase}`, retryAt: null }
+  return waited >= longAfter ? { state: "startingLong" } : undefined
+}
+
+const bootLine = (boot: ChatSession.Boot, now: number) =>
+  Match.valueTags(boot, {
+    Checking: (): Line | undefined => undefined,
+    Ready: () => undefined,
+    Starting: (starting) => startingLine(starting, now),
+    Stopped: () => ({ state: "stopped" }) as const,
+    Failed: (failed) =>
+      failed.isPermanent
+        ? ({ state: "cannotStart", reason: failed.reason } as const)
+        : ({
+            state: "startFailed",
+            reason: failed.reason,
+            retryAt: failed.retryAt ? new Date(failed.retryAt) : null,
+          } as const),
+  })
+
+const handStartingLine = (since: string, now: number): Line | undefined => {
+  const waited = now - Date.parse(since)
+  if (waited >= failedAfter)
+    return { state: "handFailed", reason: "it is still starting after 10 minutes", retryAt: null }
+  return waited >= longAfter ? { state: "handStartingLong" } : undefined
+}
+
+const handLine = (info: SessionHandInfo, input: Pick<Input, "isWorking" | "now">) =>
+  Match.value(info.state).pipe(
+    Match.withReturnType<Line | undefined>(),
+    Match.discriminatorsExhaustive("status")({
+      ready: () => undefined,
+      asleep: () => undefined,
+      offline: (state) => ({
+        state: "deviceOffline",
+        name: info.name,
+        since: new Date(state.since),
+        isWaiting: state.isWaiting,
+      }),
+      removed: (state) =>
+        state.reason === "type"
+          ? { state: "handFailed", reason: "its device type was removed", retryAt: null }
+          : { state: "deviceRemoved", name: info.name },
+      failed: (state) => ({
+        state: "handFailed",
+        reason: state.reason,
+        retryAt: state.retryAt ? new Date(state.retryAt) : null,
+      }),
+      capacity: (state) => (input.isWorking ? { state: "noCapacity", retryAt: new Date(state.retryAt) } : undefined),
+      starting: (state) => (input.isWorking ? handStartingLine(state.since, input.now) : undefined),
+    }),
+  )
+
+const reconnectingLine = (connection: ChatSession.Reconnecting, now: number): Line | undefined =>
+  now - connection.since >= reconnectingAfter
+    ? { state: "reconnecting", retryAt: new Date(connection.retryAt) }
+    : undefined
+
+const liveLines = (live: Live, now: number): ReadonlyArray<Line> => {
+  const since = live.unsavedSince && DateTime.toDateUtc(live.unsavedSince)
+  return [
+    ...(since && now - since.getTime() >= unsavedAfter ? [{ state: "notSaved", since } as const] : []),
+    ...(live.claude ? [{ state: "claudeFailed", retryAt: DateTime.toDateUtc(live.claude.retryAt) } as const] : []),
+  ]
+}
+
+const moveLine = (move: NonNullable<SessionHandInfo["move"]>): Line => ({
+  state: "moving",
+  name: move.name,
+  folder: move.folder,
+  canCancel: move.canCancel,
+})
+
+export const line = (input: Input): Line | null => {
+  const found = [
+    input.boot && bootLine(input.boot, input.now),
+    input.connection && reconnectingLine(input.connection, input.now),
+    input.hand && handLine(input.hand, input),
+    input.hand?.move && moveLine(input.hand.move),
+    ...(input.live ? liveLines(input.live, input.now) : []),
+  ]
+  const byState = new Map(found.flatMap((each) => (each ? [[each.state, each] as const] : [])))
+  return order.flatMap((state) => byState.get(state) ?? []).at(0) ?? null
+}
+
+export interface Shown {
+  readonly tone: "busy" | "warn" | "error" | "info"
+  readonly text: string
+  readonly detail?: string
+}
+
+export const describe = (
+  shown: Line,
+  options: { readonly now: number; readonly timeZone?: string | undefined },
+): Shown => {
+  const format = (parts: Intl.DateTimeFormatOptions) => {
+    const formatter = new Intl.DateTimeFormat("en-GB", { ...parts, timeZone: options.timeZone })
+    return (date: Date | number) => formatter.format(date)
+  }
+  const day = format({ dateStyle: "short" })
+  const clock = format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+  const weekday = format({ weekday: "short" })
+  const time = (date: Date) => (day(date) === day(options.now) ? clock(date) : `${weekday(date)} ${clock(date)}`)
+  const again = (at: Date | null) => (at && at.getTime() > options.now ? ` Trying again at ${time(at)}.` : "")
+  const reconnecting = (at: Date) => {
+    const seconds = Math.ceil((at.getTime() - options.now) / 1000)
+    return seconds > 0 ? `Reconnecting in ${seconds} s…` : "Reconnecting…"
+  }
+  return Match.value(shown).pipe(
+    Match.withReturnType<Shown>(),
+    Match.discriminatorsExhaustive("state")({
+      cannotStart: (each) => ({ tone: "error", text: `This chat can’t start: ${each.reason}` }),
+      startFailed: (each) => ({ tone: "error", text: `Couldn’t start this chat.${again(each.retryAt)}` }),
+      stopped: () => ({ tone: "info", text: "This space was shut down. Send a message to start it again." }),
+      startingLong: () => ({ tone: "busy", text: "Starting is taking longer than usual…" }),
+      brainChanging: (each) => ({ tone: "busy", text: `Switching to ${each.to}. Your messages wait here.` }),
+      reconnecting: (each) => ({ tone: "busy", text: reconnecting(each.retryAt) }),
+      deviceOffline: (each) =>
+        each.isWaiting
+          ? { tone: "warn", text: `Waiting for ${each.name}`, detail: `Offline since ${time(each.since)}` }
+          : { tone: "warn", text: `${each.name} offline since ${time(each.since)}` },
+      deviceRemoved: (each) => ({ tone: "error", text: `This chat can no longer use ${each.name}.` }),
+      handFailed: (each) => ({
+        tone: "error",
+        text: `The device didn’t start: ${each.reason}.${again(each.retryAt)}`,
+      }),
+      noCapacity: (each) => ({ tone: "warn", text: `No devices free.${again(each.retryAt)}` }),
+      handStartingLong: () => ({ tone: "busy", text: "Starting the device is taking longer than usual…" }),
+      notSaved: (each) => ({ tone: "warn", text: `Not saved since ${time(each.since)}. Ren is trying again.` }),
+      moving: (each) => ({
+        tone: "busy",
+        text: `Moving to ${each.name}`,
+        ...(each.folder && { detail: each.folder }),
+      }),
+      claudeFailed: (each) => ({ tone: "error", text: `Claude couldn’t start.${again(each.retryAt)}` }),
+    }),
+  )
+}
