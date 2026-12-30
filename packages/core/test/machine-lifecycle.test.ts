@@ -40,7 +40,7 @@ const kindWith = (options: {
     const rows = new Map<Hand.ID, MachineLifecycle.Row<Hand.ID>>()
     const switches = {
       boots: false,
-      fatal: Option.none<string>(),
+      fatal: Option.none<MachineProvider.BootError>(),
       launch: Option.none<{ readonly image: string; readonly versions: Readonly<Record<string, string>> }>(),
       answers: true,
       release: Option.none<Effect.Effect<Readonly<Record<string, string>>, MachineProvider.Failed>>(),
@@ -365,7 +365,7 @@ describe("MachineLifecycle", () => {
     Effect.gen(function* () {
       const memory = yield* kind
       memory.switches.launch = Option.some({ image: "system", versions: { dependencies: "a".repeat(16) } })
-      memory.switches.fatal = Option.some("The starter failed")
+      memory.switches.fatal = Option.some({ reason: "The starter failed", isRelease: true })
       const id = memory.add()
       const run = yield* memory.machines.run(id, 0).pipe(Effect.forkChild)
       yield* TestClock.adjust(Duration.seconds(30))

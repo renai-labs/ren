@@ -40,6 +40,11 @@ export interface Labels {
   readonly spaceId: Space.ID
 }
 
+export interface BootError {
+  readonly reason: string
+  readonly isRelease: boolean
+}
+
 export type EgressTraffic =
   | { readonly _tag: "None" }
   | { readonly _tag: "All"; readonly proxy: Proxy }
@@ -215,7 +220,7 @@ export interface Definition<Config, Binding> {
   readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Failed>
-  readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<string>>
+  readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
   readonly bootstrapHand?: (
     binding: Binding,
     variables: Readonly<Record<string, string>>,
@@ -348,7 +353,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
     ...(definition.bootstrapHand && { bootstrapHand: bound(definition.bootstrapHand) }),
     ...(bootError && {
       bootError: (value: Schema.Json) =>
-        bound(bootError)(value).pipe(Effect.orElseSucceed(() => Option.none<string>())),
+        bound(bootError)(value).pipe(Effect.orElseSucceed(() => Option.none<BootError>())),
     }),
     ...(definition.samples && { samples: bound(definition.samples) }),
     ...(definition.lost && { lost: definition.lost }),

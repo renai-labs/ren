@@ -43,6 +43,8 @@ export type Event =
   | ResultOf<"Created">
   | ResultOf<"Answered">
   | (ResultOf<"NoAnswer"> & { readonly reason: string })
+  | (ResultOf<"CannotStart"> & { readonly reason: string })
+  | (ResultOf<"UpdateFailed"> & { readonly reason: string })
   | (ResultOf<"Resumed"> & { readonly change: "none" | "update" | "replace" })
   | ResultOf<"Paused">
   | Of<"UpdateAsked">
@@ -235,23 +237,29 @@ const whileStopping = (state: State, event: Event): Next => {
 
 const reasonOf = (event: Event) => ("reason" in event ? event.reason : event._tag)
 
+const waitLonger = (state: State, at: number) => ({
+  retries: state.retries + 1,
+  retryAt: at + (limitsMs.retries[Math.min(state.retries, limitsMs.retries.length - 1)] ?? 0),
+})
+
 const giveUp = (state: State, at: number, reason: string): Next => ({
   state: enterPhase(state, "failed", at, {
     failure: reason,
     failures: limitsMs.tries,
-    retries: state.retries + 1,
-    retryAt: at + (limitsMs.retries[Math.min(state.retries, limitsMs.retries.length - 1)] ?? 0),
+    ...waitLonger(state, at),
   }),
   actions: [{ _tag: "Report", reason }, { _tag: "TellChats" }],
 })
 
-const startFailed = (state: State, at: number, reason: string): Next => {
+const startFailed = (state: State, event: Event): Next => {
+  const at = event.at
+  const reason = reasonOf(event)
   const next = { ...state, generation: state.generation + 1, isBound: false }
   const end: ReadonlyArray<Action> = [
     { _tag: "RetireLogin", generation: state.generation },
     { _tag: "Destroy", generation: state.generation },
   ]
-  if (state.failures + 1 >= limitsMs.tries) {
+  if (event._tag === "CannotStart" || state.failures + 1 >= limitsMs.tries) {
     const failed = giveUp(next, at, reason)
     return { state: failed.state, actions: [...end, ...failed.actions] }
   }
@@ -277,11 +285,10 @@ const updateFailed = (state: State, event: Event): Next => {
       state: enterPhase(state, "updating", at, { failures: state.failures + 1, failure: reason }),
       actions: [{ _tag: "Update" }],
     }
-  if (event._tag !== "NoAnswer") return giveUp(state, at, reason)
-  if (state.kind === "brain") return replacing(state, at)
+  if (event._tag !== "UpdateFailed" && event._tag !== "NoAnswer") return giveUp(state, at, reason)
   return {
-    state: enterPhase(state, "waking", at, { failures: 0, failure: reason }),
-    actions: [{ _tag: "Wake" }],
+    state: enterPhase(state, "waking", at, { failures: 0, failure: reason, ...waitLonger(state, at) }),
+    actions: [{ _tag: "Report", reason }, { _tag: "Wake" }],
   }
 }
 
@@ -312,7 +319,12 @@ const noRoom = (state: State, at: number, retryAfterMs: number): Next => ({
 
 const due = (state: State, event: Event) =>
   event._tag === "TimeLimitReached" && event.at >= (limitOf(state) ?? Number.POSITIVE_INFINITY)
-const failure = (event: Event) => event._tag === "Gone" || event._tag === "NoAnswer" || event._tag === "Failed"
+const failure = (event: Event) =>
+  event._tag === "Gone" ||
+  event._tag === "NoAnswer" ||
+  event._tag === "Failed" ||
+  event._tag === "CannotStart" ||
+  event._tag === "UpdateFailed"
 const lost = (state: State, event: Event) => failure(event) || due(state, event)
 const retry = (state: State, event: Event) =>
   event._tag === "RetryAsked" || due(state, event) || (event._tag === "WorkArrived" && event.at >= (state.retryAt ?? 0))
@@ -323,7 +335,7 @@ const starting = (state: State, event: Event): Next => {
     return { state: enterPhase(state, "booting", at, { isBound: true }), actions: [{ _tag: "Boot" }] }
   if (event._tag === "Answered" && state.phase === "booting") return answered(state, at)
   if (event._tag === "NoRoom") return noRoom(state, at, event.retryAfterMs)
-  return lost(state, event) ? startFailed(state, at, reasonOf(event)) : unchanged(state)
+  return lost(state, event) ? startFailed(state, event) : unchanged(state)
 }
 
 const afterFailure = (state: State, event: Event): Next =>
@@ -335,6 +347,18 @@ const afterFailure = (state: State, event: Event): Next =>
         ...(event._tag === "RetryAsked" && { retries: 0 }),
       })
     : unchanged(state)
+
+const resumed = (state: State, change: "none" | "update" | "replace", at: number): Next => {
+  const waits = change === "update" && (state.retryAt ?? 0) > at
+  if (change === "update" && !waits)
+    return { state: enterPhase(state, "updating", at, { failures: 0 }), actions: [{ _tag: "Update" }] }
+  if (change !== "replace" || state.hasPrevious)
+    return {
+      state: enterPhase(state, "waking", at, waits ? {} : { retries: 0, retryAt: null }),
+      actions: [{ _tag: "Wake" }],
+    }
+  return state.kind === "brain" ? askToStop(state, "replace", at) : replacing(state, at, { keepsWork: true })
+}
 
 const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
   creating: starting,
@@ -360,20 +384,17 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
   resuming: (state, event) => {
     const at = event.at
     if (event._tag === "NoRoom") return noRoom(state, at, event.retryAfterMs)
-    if (event._tag === "Resumed") {
-      if (event.change === "update")
-        return { state: enterPhase(state, "updating", at, { failures: 0 }), actions: [{ _tag: "Update" }] }
-      if (event.change === "none" || state.hasPrevious)
-        return { state: enterPhase(state, "waking", at), actions: [{ _tag: "Wake" }] }
-      return state.kind === "brain" ? askToStop(state, "replace", at) : replacing(state, at, { keepsWork: true })
-    }
+    if (event._tag === "Resumed") return resumed(state, event.change, at)
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
     if (event._tag === "NoAnswer") return replacing(state, at)
     return lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   waking: (state, event) => {
     const at = event.at
-    if (event._tag === "Answered") return answered(state, at)
+    if (event._tag === "Answered") {
+      const next = answered(state, at)
+      return { ...next, state: { ...next.state, retries: state.retries, retryAt: state.retryAt } }
+    }
     return lost(state, event) ? replacing(state, at) : unchanged(state)
   },
   updating: (state, event) => {
@@ -438,7 +459,12 @@ const connected = (state: State, event: Event): Next => {
   }
 }
 
+const isElsewhere = (state: State, event: Event) =>
+  (event._tag === "UpdateFailed" && (state.phase !== "updating" || state.stopping)) ||
+  (event._tag === "CannotStart" && (state.phase !== "booting" || state.stopping))
+
 const stale = (state: State, event: Event) =>
+  isElsewhere(state, event) ||
   event.generation !== state.generation ||
   ("attempt" in event && event.attempt !== state.attempt) ||
   (failure(event) && event.at <= (state.stoppingSince ?? state.phaseSince))
