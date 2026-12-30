@@ -132,6 +132,8 @@ export interface Options {
   readonly databaseUrl?: string
   readonly entries?: Partial<Entries>
   readonly bootWithin?: string
+  // oxlint-disable-next-line ren/no-comments -- More settings of the Ren server, such as the relay for people's computers.
+  readonly env?: Readonly<Record<string, string>>
   readonly egress?: { readonly env: Readonly<Record<string, string>>; readonly host: string }
 }
 
@@ -165,6 +167,9 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
   // oxlint-disable-next-line ren/no-comments -- A brain calls the link, and the link the proxy: a cut or a silence is what the brain itself sees, and the proxy counts the calls that came through.
   const renLink = await Link.make(renProxy.url)
   owned.defer(renLink.stop)
+  // oxlint-disable-next-line ren/no-comments -- The address that a person's browser and computer use. A cut here leaves the brains connected.
+  const publicLink = await Link.make(url)
+  owned.defer(publicLink.stop)
   const databaseLink = await Link.make(database.href)
   owned.defer(databaseLink.stop)
   const brainKey = await Effect.runPromise(Signature.generate("chaos"))
@@ -181,9 +186,9 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     DATABASE_URL: databaseLink.url,
     BETTER_AUTH_SECRET: "e2e-secret-do-not-use-in-production",
     ...TestDrives.config,
-    BETTER_AUTH_URL: url,
-    TRUSTED_ORIGINS: url,
-    APP_URL: url,
+    BETTER_AUTH_URL: publicLink.url,
+    TRUSTED_ORIGINS: `${url},${publicLink.url}`,
+    APP_URL: publicLink.url,
     GOOGLE_CLIENT_ID: "e2e-google-client-id",
     GOOGLE_CLIENT_SECRET: "e2e-google-client-secret",
     SIGNUP_MX_CHECK: "false",
@@ -202,6 +207,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     ENVELOPE_KEYS: JSON.stringify([
       { id: "local:chaos", key: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url") },
     ]),
+    ...options.env,
   }
 
   const server = { child: undefined as Bun.Subprocess | undefined, log: "" }
@@ -256,6 +262,14 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
   await post("/auth/email-otp/verify-email", { email, otp: code })
   const signedIn = await post("/auth/sign-in/email", { email, password })
   const login = { authorization: `Bearer ${signedIn.headers.get("set-auth-token") ?? ""}` }
+  // oxlint-disable-next-line ren/no-comments -- What a page of Ren sends. Ren lets only a browser session approve a computer.
+  const browser = {
+    cookie: signedIn.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(";").at(0))
+      .join("; "),
+    origin: publicLink.url,
+  }
   const listed = await decoded(Spaces, fetch(`${url}/spaces?page=1&pageSize=25`, { headers: login }))
   const spaceId = listed.items[0].id
 
@@ -512,6 +526,11 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
 
   return {
     url,
+    publicLink,
+    login,
+    browser,
+    spaceId,
+    defer: (release: () => unknown) => owned.defer(async () => void (await release())),
     sql,
     provider,
     modelLink,
