@@ -135,7 +135,7 @@ export const layer = Layer.effect(
         return {
           provider,
           hand: { placement: "remote", version: found.version },
-          workspace: Option.some(found.workspace),
+          workspace: found.workspace,
           revision: space.revision,
         } satisfies Desired
       }
@@ -152,7 +152,7 @@ export const layer = Layer.effect(
       hand: Space.AppliedHand | null,
     ) {
       if (hand?.placement !== "remote") return Option.none<string>()
-      return Option.some((yield* versionOf(transaction, hand.version.environmentTemplateId)).workspace)
+      return (yield* versionOf(transaction, hand.version.environmentTemplateId)).workspace
     })
 
     const decide = Effect.fnUntraced(function* (

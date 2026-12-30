@@ -30,9 +30,9 @@ it.live("a brain whose owner process dies is killed with its whole process group
     const owner = Bun.spawn(["sleep", "600"], { stdio: ["ignore", "ignore", "ignore"] })
     yield* Effect.addFinalizer(() => Effect.sync(() => owner.kill("SIGKILL")))
     const pids = yield* Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
+      const provider = yield* BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed))
       const create = (generation: number) =>
-        provider.create({
+        provider.life.create({
           labels: {
             kind: "brain",
             id: Brain.ID.create(),
@@ -47,8 +47,8 @@ it.live("a brain whose owner process dies is killed with its whole process group
         })
       const running = yield* create(1)
       const paused = yield* create(2)
-      yield* provider.keepAlive(paused.binding, Duration.zero)
-      yield* provider
+      yield* provider.keepAlive?.(paused.binding, Duration.zero) ?? Effect.void
+      yield* provider.life
         .status(paused.binding)
         .pipe(Effect.repeat({ until: (status) => status === "paused", schedule: Schedule.spaced("10 millis") }))
       return yield* Effect.forEach([running, paused], (created) =>

@@ -121,7 +121,7 @@ export interface Interface {
     hand: Space.AppliedHand,
   ) => Effect.Effect<void, EffectDrizzleQueryError>
   // oxlint-disable-next-line ren/no-comments -- The folder where a remote hand of the provider keeps its chats' folders.
-  readonly workspaceOf: (provider: MachineProvider.ID) => string
+  readonly workspaceOf: (provider: MachineProvider.ID) => Option.Option<string>
   // oxlint-disable-next-line ren/no-comments -- `unreachable` when the brain could not reach the session's hand at its last URL; Ren checks that machine first.
   readonly access: (
     subject: Caller,
@@ -235,7 +235,6 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const config = yield* Config.all({
       lifetime: Config.Duration("ENVIRONMENT_TOKEN_LIFETIME").pipe(Config.withDefault(Duration.minutes(15))),
-      directory: Config.String("ENVIRONMENT_DIRECTORY").pipe(Config.withDefault("/workspace")),
     })
     const longest = Duration.seconds(HandToken.lifetimeSeconds.hand)
     if (Duration.isGreaterThan(config.lifetime, longest))
@@ -258,16 +257,11 @@ export const layer = Layer.effect(
     const registry = yield* HandProvider.Registry
     // oxlint-disable-next-line ren/no-comments -- A remote hand goes through the egress as a brain does, with its own proxy login, so its processes get placeholders that work.
     const machineEgress = yield* MachineEgress.Service
-    const isBehindEgress = (provider: MachineProvider.Provider) => machineEgress.enabled && provider.canEgress
+    const isBehindEgress = (provider: MachineProvider.Provider) => machineEgress.enabled && provider.egress.length > 0
     const machineVariables = yield* Deployment.machineVariables
-    // oxlint-disable-next-line ren/no-comments -- A chat's folder on a remote hand is fixed when the chat starts, from the provider's workspace.
-    const workspaceIn = (provider: Option.Option<MachineProvider.Provider>) =>
-      Option.getOrElse(
-        Option.flatMap(provider, (found) => found.workspace),
-        () => config.directory,
-      )
-    const directoryOf = (provider: MachineProvider.Provider, sessionId: Session.ID) =>
-      `${workspaceIn(Option.some(provider))}/${sessionId}`
+    const handOf = (provider: string) =>
+      Option.filter(registry.get(provider), (found): found is HandProvider.Provider => Boolean(found.hand))
+    const directoryOf = (provider: HandProvider.Provider, sessionId: Session.ID) => `${provider.hand.root}/${sessionId}`
     const signer = yield* Signer.Service
     const signingKeys = signer.publicKeys("hand").pipe(
       Effect.map((publicKeys) => ({ publicKeys })),
@@ -327,7 +321,7 @@ export const layer = Layer.effect(
         .from(templates)
         .where(and(eq(templates.id, machineTemplateId), isAvailable(placement.organizationId)))
         .for("share", { noWait: true })
-      const provider = Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) => registry.get(row.provider))
+      const provider = Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) => handOf(row.provider))
       if (Option.isNone(provider))
         return yield* new NotFound({
           reason: "typeRemoved",
@@ -747,8 +741,8 @@ export const layer = Layer.effect(
             generation: machine.generation,
           })
           const provider = Option.flatMap(Option.fromNullishOr(machine.provider), registry.get)
-          if (!machine.binding || Option.isNone(provider)) return []
-          return yield* provider.value.destroy(machine.binding).pipe(
+          if (!machine.binding || Option.isNone(provider) || provider.value.life._tag !== "Managed") return []
+          return yield* provider.value.life.destroy(machine.binding).pipe(
             Effect.as([]),
             Effect.catch((error) => Effect.succeed([`Hand machine ${machine.id} was not destroyed: ${error.message}`])),
           )
@@ -826,7 +820,7 @@ export const layer = Layer.effect(
         .innerJoin(templates, eq(templates.id, sessions.template_id))
         .where(and(current, eq(sessions.session_id, subject.sessionId)))
         .pipe(Effect.orDie)
-      const provider = Option.flatMap(Option.fromNullishOr(templateRows.at(0)), (row) => registry.get(row.provider))
+      const provider = Option.flatMap(Option.fromNullishOr(templateRows.at(0)), (row) => handOf(row.provider))
       if (Option.isNone(provider))
         return yield* new NotFound({
           reason: templateRows.length ? "typeRemoved" : "noHand",
@@ -843,7 +837,7 @@ export const layer = Layer.effect(
         generation: target.generation,
         egress: target.egress,
         // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the machine shares.
-        sharedDirectory: `${workspaceIn(provider)}/.ren`,
+        sharedDirectory: `${provider.value.hand.root}/.ren`,
       } satisfies Hand.Access
     })
 
@@ -905,7 +899,7 @@ export const layer = Layer.effect(
           .where(and(current, eq(sessions.session_id, subject.sessionId), isAvailable(subject.organizationId)))
           .pipe(Effect.orDie)
         return Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) =>
-          Option.map(registry.get(row.provider), (provider) => directoryOf(provider, subject.sessionId)),
+          Option.map(handOf(row.provider), (provider) => directoryOf(provider, subject.sessionId)),
         )
       }),
       capabilities: Effect.fn("Hands.capabilities")(function* (
@@ -990,7 +984,7 @@ export const layer = Layer.effect(
           )
           .onConflictDoNothing(currentHand)
       }),
-      workspaceOf: (provider: MachineProvider.ID) => workspaceIn(registry.get(provider)),
+      workspaceOf: (provider: MachineProvider.ID) => Option.map(handOf(provider), (found) => found.hand.root),
       handHosts: Effect.fn("Hands.handHosts")(function* (machineTemplateId: MachineTemplate.ID) {
         const found = (yield* database.db
           .select({ provider: templates.provider })
@@ -998,9 +992,9 @@ export const layer = Layer.effect(
           .where(eq(templates.id, machineTemplateId))
           .pipe(Effect.orDie)).at(0)
         if (!found) return []
-        return Option.match(registry.get(found.provider), {
+        return Option.match(handOf(found.provider), {
           onNone: () => [],
-          onSome: (provider) => provider.machineHosts,
+          onSome: (provider) => provider.hand.hosts,
         })
       }),
       unbind: Effect.fn("Hands.unbind")(function* (subject: Subject) {

@@ -29,20 +29,18 @@ setDefaultTimeout(120_000)
 const runs = await BrainRuns.make()
 
 const pause = (binding: Schema.Json) =>
-  Effect.flatMap(BrainProvider.first, (provider) =>
-    provider
-      .keepAlive(binding, Duration.millis(1))
-      .pipe(
-        Effect.orDie,
-        Effect.andThen(
-          provider
-            .status(binding)
-            .pipe(
-              Effect.orDie,
-              Effect.repeat({ until: (status) => status === "paused", schedule: Schedule.spaced("20 millis") }),
-            ),
-        ),
+  Effect.flatMap(BrainProvider.first.pipe(Effect.flatMap(MachineProvider.managed)), (provider) =>
+    (provider.keepAlive?.(binding, Duration.millis(1)) ?? Effect.void).pipe(
+      Effect.orDie,
+      Effect.andThen(
+        provider.life
+          .status(binding)
+          .pipe(
+            Effect.orDie,
+            Effect.repeat({ until: (status) => status === "paused", schedule: Schedule.spaced("20 millis") }),
+          ),
       ),
+    ),
   )
 
 beforeAll(() => runs.setup())
@@ -78,8 +76,9 @@ describe("brain runs", () => {
     const current = await runs.ren()
     const created = await current.runPromise(
       BrainProvider.first.pipe(
+        Effect.flatMap(MachineProvider.managed),
         Effect.flatMap((provider) =>
-          provider.create({
+          provider.life.create({
             labels: {
               kind: "brain",
               id: Brain.ID.create(),
@@ -144,7 +143,12 @@ describe("brain runs", () => {
     await second.runPromise(Effect.void)
     const ready = await runs.reaches(brainId, "ready")
     expect(ready.binding).toEqual(booting.binding)
-    const sandboxes = await second.runPromise(BrainProvider.first.pipe(Effect.flatMap((provider) => provider.list)))
+    const sandboxes = await second.runPromise(
+      BrainProvider.first.pipe(
+        Effect.flatMap(MachineProvider.managed),
+        Effect.flatMap((provider) => provider.life.list),
+      ),
+    )
     expect(sandboxes.filter((each) => each.id === brainId)).toHaveLength(1)
     await second.dispose()
   })
@@ -597,7 +601,10 @@ describe("brain runs", () => {
     expect((await runs.row(awake.brainId)).keep_alive_until).toEqual(before.keep_alive_until)
     expect(
       await runtime.runPromise(
-        BrainProvider.first.pipe(Effect.flatMap((provider) => Effect.orDie(provider.status(pausedBinding)))),
+        BrainProvider.first.pipe(
+          Effect.flatMap(MachineProvider.managed),
+          Effect.flatMap((provider) => Effect.orDie(provider.life.status(pausedBinding))),
+        ),
       ),
     ).toBe("paused")
     await runtime.dispose()
@@ -681,7 +688,10 @@ describe("brain runs", () => {
     await runs.reaches(found.brainId, "ready")
     const problems = await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.stop(found.brainId)))
     const listed = await current.runPromise(
-      BrainProvider.first.pipe(Effect.flatMap((provider) => provider.list.pipe(Effect.orDie))),
+      BrainProvider.first.pipe(
+        Effect.flatMap(MachineProvider.managed),
+        Effect.flatMap((provider) => provider.life.list.pipe(Effect.orDie)),
+      ),
     )
     const access = await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.access(found.brainId)))
     expect({

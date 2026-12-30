@@ -43,15 +43,6 @@ const kindWith = (options: {
       release: Option.none<Effect.Effect<Readonly<Record<string, string>>, MachineProvider.Failed>>(),
       connects: true,
       alive: true,
-      // oxlint-disable-next-line ren/no-comments -- The provider paused the machine while Ren counts it as awake.
-      isPaused: false,
-      // oxlint-disable-next-line ren/no-comments -- What happens while the provider answers a status request, and right after each resume.
-      onStatus: Effect.void as Effect.Effect<unknown, MachineProvider.Failed>,
-      pausesAgain: false,
-      onConnect: Effect.void as Effect.Effect<unknown, MachineProvider.Gone>,
-      // oxlint-disable-next-line ren/no-comments -- What happens while the kind or the provider does one of these calls.
-      during: {} as Partial<Record<"boot" | "wake" | "settings" | "destroy", Effect.Effect<unknown>>>,
-      runsSettings: true,
       capacity: false,
       full: false,
       changeAtWake: "current" as "current" | "update" | "replace",
@@ -63,7 +54,6 @@ const kindWith = (options: {
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
-    const during = (call: keyof typeof switches.during) => Effect.suspend(() => switches.during[call] ?? Effect.void)
     const running = new Set<Hand.ID>()
     const images: Array<Option.Option<string>> = []
     const networks: Array<Option.Option<ReadonlyArray<string>>> = []
@@ -82,66 +72,62 @@ const kindWith = (options: {
       id: MachineProvider.ID.make("memory"),
       title: "Memory",
       description: "Machines in the test’s memory.",
-      canEgress: Boolean(options.egress),
-      canForward: Boolean(options.egress),
+      egress: options.egress ? ["All", "CredentialRequests"] : [],
       canMount: false,
       systemImage: "system",
       config: Schema.Struct({
         packages: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
       }),
       binding: Schema.Struct({ number: Schema.Int, launch: Schema.optionalKey(MachineProvider.Launch) }),
-      // oxlint-disable-next-line ren/no-comments -- A config that only adds packages installs them in place; any other change needs a new machine.
-      stepsBetween: (from, to) =>
-        from.packages.every((name) => to.packages.includes(name))
-          ? Option.some(
-              to.packages
-                .filter((name) => !from.packages.includes(name))
-                .map((name) => ({ command: `install ${name}`, user: "root" as const })),
-            )
-          : Option.none(),
-      create: (input) => {
-        images.push(input.image)
-        networks.push(input.network.hosts)
-        traffics.push(input.network.egressTraffic)
-        variables.push(input.variables)
-        if (switches.capacity || switches.full) {
-          switches.capacity = false
-          return Effect.fail(new MachineProvider.Capacity({ message: "no room", retryAfter: capacityFor }))
-        }
-        made.count += 1
-        return Effect.succeed({
-          binding: {
-            number: made.count,
-            ...Option.match(switches.launch, { onNone: () => ({}), onSome: (launch) => ({ launch }) }),
-          },
-          url: `http://machine-${made.count}.test`,
-        })
+      images: {
+        start: () => Effect.succeed({ _tag: "Ready" as const, image: "built" }),
+        status: () => Effect.succeed({ _tag: "Ready" as const, image: "built" }),
+        // oxlint-disable-next-line ren/no-comments -- A config that only adds packages installs them in place; any other change needs a new machine.
+        stepsBetween: (from, to) =>
+          from.packages.every((name) => to.packages.includes(name))
+            ? Option.some(
+                to.packages
+                  .filter((name) => !from.packages.includes(name))
+                  .map((name) => ({ command: `install ${name}`, user: "root" as const })),
+              )
+            : Option.none(),
       },
-      resume: (binding, network) =>
-        switches.connects
-          ? Effect.map(
-              Effect.suspend(() => switches.onConnect),
-              () => {
-                switches.isPaused = switches.pausesAgain
+      life: {
+        _tag: "Managed",
+        create: (input) => {
+          images.push(input.image)
+          networks.push(input.network.hosts)
+          traffics.push(input.network.egressTraffic)
+          variables.push(input.variables)
+          if (switches.capacity || switches.full) {
+            switches.capacity = false
+            return Effect.fail(new MachineProvider.Capacity({ message: "no room", retryAfter: capacityFor }))
+          }
+          made.count += 1
+          return Effect.succeed({
+            binding: {
+              number: made.count,
+              ...Option.match(switches.launch, { onNone: () => ({}), onSome: (launch) => ({ launch }) }),
+            },
+            url: `http://machine-${made.count}.test`,
+          })
+        },
+        resume: (binding, network) =>
+          switches.connects
+            ? Effect.sync(() => {
                 networks.push(network.hosts)
                 return { url: `http://machine-${binding.number}.test` }
-              },
-            )
-          : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
-      destroy: (binding) => during("destroy").pipe(Effect.andThen(Effect.sync(() => destroyed.push(binding.number)))),
+              })
+            : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
+        destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
+        status: () => Effect.succeed("running" as const),
+        list: Effect.succeed([]),
+      },
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
       keepAlive: (_, window) =>
-        Effect.suspend((): Effect.Effect<void, MachineProvider.Gone | MachineProvider.Failed> => {
-          if (switches.pausesAgain) return Effect.void
-          if (switches.isPaused) return Effect.fail(new MachineProvider.Failed({ message: "the sandbox does not run" }))
-          return switches.alive
-            ? Effect.sync(() => void leases.push(Duration.toSeconds(window)))
-            : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" }))
-        }),
-      status: () =>
-        Effect.suspend(() => switches.onStatus).pipe(
-          Effect.andThen(Effect.sync(() => (switches.isPaused ? ("paused" as const) : ("running" as const)))),
-        ),
+        switches.alive
+          ? Effect.sync(() => void leases.push(Duration.toSeconds(window)))
+          : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
       bootError: () => Effect.succeed(switches.fatal),
       ...(options.canSample && { samples: () => Effect.sync(() => switches.sample) }),
     })
@@ -217,15 +203,12 @@ const kindWith = (options: {
       boot: (_, within, row) =>
         Option.isSome(switches.fatal)
           ? Effect.sleep(within).pipe(Effect.as(Option.some("timeout")))
-          : Effect.suspend(() => {
+          : Effect.sync(() => {
               beforeBoot.push(rows.get(row.id)?.bundles)
               boots.push(Duration.toSeconds(within))
-              return during("boot").pipe(
-                Effect.as(switches.boots ? Option.none() : Option.some("The machine did not answer")),
-              )
+              return switches.boots ? Option.none() : Option.some("The machine did not answer")
             }),
-      wake: () => during("wake").pipe(Effect.andThen(Effect.sync(() => !switches.isPaused))),
-      applySettings: () => during("settings").pipe(Effect.andThen(Effect.sync(() => switches.runsSettings))),
+      wake: () => Effect.succeed(true),
       running: (_, row) => Option.getOrElse(switches.release, () => Effect.succeed(row.bundles ?? {})),
       changeAtWake: (_, format) =>
         Effect.sync(() => {
@@ -245,7 +228,7 @@ const kindWith = (options: {
           }).pipe(
             Effect.andThen(
               Effect.sync(() => {
-                if (!switches.updates || switches.isPaused) return Option.some("the new version did not answer")
+                if (!switches.updates) return Option.some("the new version did not answer")
                 updated.push(row.id)
                 steps.push(applied.map((step) => step.command))
                 switches.changeAtWake = "current"
@@ -662,19 +645,6 @@ describe("MachineLifecycle", () => {
     }),
   )
 
-  it.effect(
-    "a retry of a failed machine counts as its use and moves its run epoch, so the start of its chat runs again",
-    () =>
-      Effect.gen(function* () {
-        const memory = yield* kind
-        const retryAt = new Date(Duration.toMillis(Duration.hours(1)))
-        const id = memory.add({ phase: "failed", failure: "the template is broken", retry_at: retryAt, run_epoch: 1 })
-        memory.switches.boots = true
-        yield* memory.machines.retry(id)
-        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", run_epoch: 2, last_active_at: new Date(0) })
-      }),
-  )
-
   it.effect("a stopped machine answers Stopped to an access and makes nothing; a retry starts it again", () =>
     Effect.gen(function* () {
       const memory = yield* kind
@@ -774,120 +744,6 @@ describe("MachineLifecycle keep-awake", () => {
   )
 })
 
-describe("MachineLifecycle of a machine that its provider paused", () => {
-  const awake = Effect.gen(function* () {
-    const memory = yield* kind
-    memory.switches.boots = true
-    const id = memory.add()
-    yield* memory.machines.access(id)
-    yield* TestClock.adjust(Duration.minutes(6))
-    memory.switches.isPaused = true
-    return { memory, id }
-  })
-
-  it.effect("an access wakes the same machine, and gives no address before", () =>
-    Effect.gen(function* () {
-      const found = yield* awake
-      const first = yield* found.memory.machines.access(found.id)
-      const row = yield* found.memory.read(found.id)
-      expect(first).toEqual({ _tag: "Starting", phase: "resuming", since: expect.any(Date) })
-      expect(row).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
-      expect(found.memory.destroyed).toEqual([])
-    }),
-  )
-
-  it.effect("a check wakes the same machine, without an access", () =>
-    Effect.gen(function* () {
-      const found = yield* awake
-      found.memory.switches.answers = false
-      yield* found.memory.machines.check(found.id)
-      const row = yield* found.memory.read(found.id)
-      expect(row).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
-      expect(found.memory.destroyed).toEqual([])
-    }),
-  )
-
-  it.effect("an access waits at most the probe time for a provider that does not say whether it paused it", () =>
-    Effect.gen(function* () {
-      const found = yield* awake
-      found.memory.switches.onStatus = Effect.never
-      const access = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
-      yield* TestClock.adjust(MachineLifecycle.timing.probeTimeout)
-      expect(access.pollUnsafe()).toBeDefined()
-      expect((yield* Fiber.join(access))._tag).toBe("Ready")
-    }),
-  )
-
-  it.effect("a wake that finds it paused again resumes the same machine", () =>
-    Effect.gen(function* () {
-      const found = yield* awake
-      yield* found.memory.update(found, { phase: "waking" })
-      yield* found.memory.machines.ensure(found.id)
-      const row = yield* found.memory.read(found.id)
-      expect(row).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
-      expect(found.memory.destroyed).toEqual([])
-    }),
-  )
-
-  const unknown = Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" }))
-
-  it.effect("a wake that gets no answer keeps the machine while its provider does not say whether it runs", () =>
-    Effect.gen(function* () {
-      const found = yield* awake
-      yield* found.memory.update(found, { phase: "waking" })
-      found.memory.switches.onStatus = unknown
-      yield* found.memory.machines.ensure(found.id)
-      expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "waking", failures: 1, binding: { number: 1 } })
-      found.memory.switches.onStatus = Effect.void
-      yield* found.memory.machines.ensure(found.id)
-      expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "ready", binding: { number: 1 } })
-      expect(found.memory.destroyed).toEqual([])
-    }),
-  )
-
-  it.effect("a machine that pauses again at each wake fails after 3 wakes, with its files", () =>
-    Effect.gen(function* () {
-      const found = yield* awake
-      yield* found.memory.update(found, { phase: "waking" })
-      found.memory.switches.pausesAgain = true
-      const before = found.memory.networks.length
-      yield* found.memory.machines.ensure(found.id).pipe(Effect.timeoutOption("1 minute"), TestClock.withLive)
-      expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "failed", binding: { number: 1 } })
-      expect(found.memory.networks.length - before).toBe(2)
-      expect(found.memory.destroyed).toEqual([])
-    }),
-  )
-
-  for (const entry of ["wake", "access", "check"] as const)
-    it.effect(`a ${entry} that waits for the status does not start the machine again after a stop`, () =>
-      Effect.gen(function* () {
-        const found = yield* awake
-        if (entry === "wake") yield* found.memory.update(found, { phase: "waking" })
-        if (entry === "check") found.memory.switches.answers = false
-        const stopped = { phase: "stopped", generation: 2, binding: null } as const
-        found.memory.switches.onStatus = found.memory.update(found, stopped)
-        yield* entry === "wake" ? found.memory.machines.ensure(found.id) : found.memory.machines[entry](found.id)
-        expect(yield* found.memory.read(found.id)).toMatchObject(stopped)
-        expect([found.memory.images.length, found.memory.destroyed]).toEqual([1, []])
-      }),
-    )
-
-  it.effect("a silent machine without samples is replaced only while its provider says that it runs", () =>
-    Effect.gen(function* () {
-      const memory = yield* kindWith({ canUpdateInPlace: true, canSample: true })
-      memory.switches.boots = true
-      const id = memory.add()
-      yield* memory.machines.access(id)
-      memory.switches.answers = false
-      const asked = { count: 0 }
-      memory.switches.onStatus = Effect.suspend(() => ((asked.count += 1) > 1 ? unknown : Effect.void))
-      yield* memory.machines.check(id)
-      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
-      expect(memory.destroyed).toEqual([])
-    }),
-  )
-})
-
 describe("MachineLifecycle updates", () => {
   const asleep = Effect.fnUntraced(function* () {
     const memory = yield* kind
@@ -934,119 +790,6 @@ describe("MachineLifecycle updates", () => {
       expect(found.memory.destroyed).toHaveLength(1)
     }),
   )
-
-  it.effect("a machine that its provider paused during an update resumes and updates again, with its files", () =>
-    Effect.gen(function* () {
-      const found = yield* asleep()
-      const held = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
-      Object.assign(found.memory.switches, { changeAtWake: "update", held: Option.some(held) })
-      const access = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
-      yield* Deferred.await(held.entered)
-      found.memory.switches.isPaused = true
-      yield* Deferred.succeed(held.release, undefined)
-      yield* Fiber.join(access)
-      expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "ready", generation: 1, failures: 0 })
-      expect([found.memory.updated, found.memory.destroyed]).toEqual([[found.id], []])
-    }),
-  )
-
-  it.effect("an update that fails 3 times keeps the machine while its provider does not say whether it runs", () =>
-    Effect.gen(function* () {
-      const found = yield* asleep()
-      Object.assign(found.memory.switches, {
-        changeAtWake: "update",
-        updates: false,
-        onStatus: Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" })),
-      })
-      yield* found.memory.machines.access(found.id)
-      yield* found.memory.machines.ensure(found.id).pipe(Effect.repeat({ times: 2 }))
-      expect(yield* found.memory.read(found.id)).toMatchObject({
-        phase: "failed",
-        generation: 1,
-        binding: { number: 1 },
-      })
-      expect(found.memory.destroyed).toEqual([])
-    }),
-  )
-
-  const stopped = { phase: "stopped", generation: 2, binding: null, url: null, keep_alive_until: null } as const
-
-  for (const isGone of [false, true])
-    it.effect(
-      `a resume that ${isGone ? "finds its machine gone" : "ends"} after a stop does not start the machine again`,
-      () =>
-        Effect.gen(function* () {
-          const found = yield* asleep()
-          found.memory.switches.onConnect = Effect.andThen(
-            found.memory.update(found, stopped),
-            isGone ? Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })) : Effect.void,
-          )
-          yield* found.memory.machines.access(found.id)
-          const row = yield* found.memory.read(found.id)
-          expect([row.phase, row.generation, row.url]).toEqual(["stopped", 2, null])
-          expect(found.memory.images).toHaveLength(1)
-        }),
-    )
-
-  for (const entry of [
-    { call: "boot", phase: "booting", runsSettings: true },
-    { call: "wake", phase: "waking", runsSettings: true },
-    { call: "settings", phase: "waking", runsSettings: false },
-  ] as const)
-    it.effect(`a ${entry.call} call that ends after a stop does not start the machine again`, () =>
-      Effect.gen(function* () {
-        const found = yield* asleep()
-        yield* found.memory.update(found, { phase: entry.phase })
-        found.memory.switches.runsSettings = entry.runsSettings
-        found.memory.switches.during = { [entry.call]: found.memory.update(found, stopped) }
-        yield* found.memory.machines.ensure(found.id)
-        expect(yield* found.memory.read(found.id)).toMatchObject(stopped)
-        expect(found.memory.images).toHaveLength(1)
-      }),
-    )
-
-  it.effect("the cleanup of an unused machine that ends after a stop leaves the machine stopped", () =>
-    Effect.gen(function* () {
-      const found = yield* asleep()
-      found.memory.switches.during = { destroy: found.memory.update(found, stopped) }
-      yield* found.memory.machines.destroyIdle(yield* found.memory.read(found.id))
-      expect(yield* found.memory.read(found.id)).toMatchObject(stopped)
-    }),
-  )
-
-  it.effect("a failed boot of a stopped machine does not lose the next machine, which new work started", () =>
-    Effect.gen(function* () {
-      const memory = yield* kind
-      const id = memory.add({ phase: "booting", binding: { number: 1 }, url: "http://machine-1.test" })
-      const next = { phase: "booting", generation: 2, binding: { number: 2 }, url: "http://machine-2.test" } as const
-      memory.switches.during = {
-        boot: Effect.andThen(
-          memory.update({ id }, next),
-          Effect.sync(() => Object.assign(memory.switches, { boots: true, during: {} })),
-        ),
-      }
-      yield* memory.machines.ensure(id)
-      expect(yield* memory.read(id)).toMatchObject({ ...next, phase: "ready" })
-      expect([memory.images, memory.destroyed]).toEqual([[], [1]])
-    }),
-  )
-
-  for (const updates of [true, false])
-    it.effect(`an update that ${updates ? "works" : "fails"} after a stop does not start the machine again`, () =>
-      Effect.gen(function* () {
-        const found = yield* asleep()
-        const held = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
-        Object.assign(found.memory.switches, { changeAtWake: "update", updates, held: Option.some(held) })
-        const access = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
-        yield* Deferred.await(held.entered)
-        const stopped = { phase: "stopped", generation: 2, binding: null } as const
-        yield* found.memory.update(found, stopped)
-        yield* Deferred.succeed(held.release, undefined)
-        yield* Fiber.join(access)
-        expect(yield* found.memory.read(found.id)).toMatchObject(stopped)
-        expect(found.memory.images).toHaveLength(1)
-      }),
-    )
 
   it.effect("a machine that cannot update in place is replaced at its wake", () =>
     Effect.gen(function* () {

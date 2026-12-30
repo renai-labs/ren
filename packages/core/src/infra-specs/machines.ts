@@ -242,7 +242,7 @@ export const make = Effect.gen(function* () {
         if (!entry) return
         const current = entry.current
         if (!current)
-          return Option.exists(entry.provider, (provider) => Option.isSome(provider.images))
+          return Option.exists(entry.provider, (provider) => Boolean(provider.images))
             ? `Machine “${name}” has no image until its first build is ready. Apply it without this change first, then apply again when it is built.`
             : undefined
         if (current.image || current.buildStatus === "ready") return

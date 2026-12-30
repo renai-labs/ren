@@ -63,7 +63,6 @@ const models = Layer.succeed(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- Every test machine's executor runs in this process and works in one folder, so Ren's ENVIRONMENT_DIRECTORY names a real path on each of them.
 const remote = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-remote-")))
 
 interface Machine {
@@ -110,6 +109,7 @@ const dispose = async (each: Machine) => {
 const stackOf = async (config: CoreConfig) => {
   const probe = await Effect.runPromise(
     TestProvider.make({
+      root: remote,
       place: (machineId) => {
         placed.set(machineId, config.target)
         return Effect.promise(() => config.target.serve(machineId)).pipe(Effect.map((url) => ({ url })))
@@ -127,7 +127,6 @@ const stackOf = async (config: CoreConfig) => {
     root,
     keepBrains: true,
     config: {
-      ENVIRONMENT_DIRECTORY: remote,
       ENVIRONMENT_TOKEN_LIFETIME: "20 seconds",
       ...(config.keys && { ENVIRONMENT_KEYS: encodedKeys(config.keys) }),
     },

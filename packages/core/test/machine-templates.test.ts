@@ -426,6 +426,9 @@ describe("MachineTemplates", () => {
           description: "Environments that live in the test’s memory.",
           canLimitHosts: false,
           canColocate: false,
+          life: "Managed",
+          brain: null,
+          isHand: true,
           configSchema: {
             dialect: "draft-2020-12",
             schema: {

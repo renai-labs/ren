@@ -54,6 +54,7 @@ describe.skipIf(!hasDocker)("the self-hosted Docker provider", () => {
           Effect.sync(() => Bun.spawnSync(["docker", "image", "rm", "--force", tag], { stdout: "ignore" })),
         )
         const provider = yield* SelfHostDocker.provider.pipe(
+          Effect.flatMap(MachineProvider.managed),
           Effect.provide(
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({ SELF_HOST_MACHINE_IMAGE: tag, SELF_HOST_DOCKER_OWNER: owner }),
@@ -74,31 +75,35 @@ describe.skipIf(!hasDocker)("the self-hosted Docker provider", () => {
           image: Option.none(),
           network: MachineProvider.unrestricted,
         }
-        const created = yield* Effect.all([provider.create(input), provider.create(input)], {
+        const created = yield* Effect.all([provider.life.create(input), provider.life.create(input)], {
           concurrency: "unbounded",
         })
         const binding = created[0].binding
         expect(created[1].binding).toEqual(binding)
-        yield* Effect.addFinalizer(() => provider.destroy(binding).pipe(Effect.ignore))
-        const replaced = yield* provider.create({ ...input, labels: { ...input.labels, generation: 2 } })
-        yield* Effect.addFinalizer(() => provider.destroy(replaced.binding).pipe(Effect.ignore))
+        yield* Effect.addFinalizer(() => provider.life.destroy(binding).pipe(Effect.ignore))
+        const replaced = yield* provider.life.create({ ...input, labels: { ...input.labels, generation: 2 } })
+        yield* Effect.addFinalizer(() => provider.life.destroy(replaced.binding).pipe(Effect.ignore))
         expect(replaced.binding).not.toEqual(binding)
-        const url = (yield* provider.resume(binding, MachineProvider.unrestricted)).url
+        const url = (yield* provider.life.resume(binding, MachineProvider.unrestricted)).url
         const answer = yield* Effect.tryPromise(() => fetch(url).then((response) => response.text())).pipe(
           Effect.retry({ times: 50, schedule: Schedule.spaced("200 millis") }),
         )
         expect(answer).toBe(brainId)
         expect(
-          (yield* provider.list).map((listed) => ({ kind: listed.kind, id: listed.id, generation: listed.generation })),
+          (yield* provider.life.list).map((listed) => ({
+            kind: listed.kind,
+            id: listed.id,
+            generation: listed.generation,
+          })),
         ).toEqual(
           expect.arrayContaining([
             { kind: "brain", id: brainId, generation: 1 },
             { kind: "brain", id: brainId, generation: 2 },
           ]),
         )
-        yield* provider.destroy(binding)
-        yield* provider.destroy(binding)
-        expect((yield* provider.resume(binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
+        yield* provider.life.destroy(binding)
+        yield* provider.life.destroy(binding)
+        expect((yield* provider.life.resume(binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
           "MachineProvider.Gone",
         )
       }),
