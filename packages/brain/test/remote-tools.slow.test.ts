@@ -1,4 +1,5 @@
 import { expect } from "bun:test"
+import { SessionMessage } from "@opencode/client/effect"
 import { SessionID } from "@opencode/schema/session-id"
 import { Executor } from "@ren/executor/executor"
 import { TestHand, testEffect } from "@ren/executor/testing"
@@ -65,26 +66,31 @@ listingForever.live(
 )
 
 it.live(
-  "an interrupt on a frozen sandbox, after a command ended and while a question is open, does not wait for a snapshot",
+  "an interrupt on a frozen sandbox, after a command ended and while a question is open, does not wait for a snapshot; the next use of the sandbox takes it first",
   () =>
     Effect.gen(function* () {
       const opened = yield* RemoteHand.open()
       const frozen = yield* FrozenMachine.make
       const sessionId = Session.ID.create()
+      const folder = RemoteHand.folder(sessionId)
+      yield* Effect.promise(() => Bun.$`git init -q ${folder}`.quiet())
       yield* opened.memory.set(sessionId, yield* RemoteHand.accessTo(frozen.url, sessionId))
       yield* opened.harness.start({
         sessionId,
         harness: "opencode",
         interactive: true,
-        directory: RemoteHand.folder(sessionId),
+        directory: folder,
       })
       const question = { question: "Which one?", header: "Pick", options: [{ label: "A", description: "a" }] }
       // oxlint-disable-next-line ren/no-comments -- The question keeps the step open after its command ended, so the command has used the machine since the last snapshot.
-      yield* RemoteHand.sendTo(
+      const first = yield* RemoteHand.sendTo(
         opened.harness,
         sessionId,
         stub.script({
-          parallelTools: [RemoteHand.shell("echo done").tool, { name: "question", input: { questions: [question] } }],
+          parallelTools: [
+            RemoteHand.shell("echo one > first.txt").tool,
+            { name: "question", input: { questions: [question] } },
+          ],
         }),
       )
       const client = yield* OpenCodeServer.client(opened.harness.fetch)
@@ -104,6 +110,15 @@ it.live(
       )
       yield* frozen.freeze
       expect(yield* stopped(opened, sessionId)).toBeLessThan(7_000)
+      yield* frozen.thaw
+      const later = stub.script(RemoteHand.shell("echo two > second.txt"))
+      yield* RemoteHand.sendTo(opened.harness, sessionId, later)
+      yield* RemoteHand.answered(later)
+      yield* client.experimental.session.wait({ sessionID }).pipe(Effect.timeout("20 seconds"))
+      expect(yield* Effect.promise(() => Bun.file(join(folder, "second.txt")).text())).toBe("two\n")
+      const from = SessionMessage.ID.make(first.messageId)
+      const changed = yield* client.session.diff({ sessionID, from, to: from })
+      expect(changed.map((diff) => diff.file)).toEqual(["first.txt"])
     }),
   60_000,
 )
