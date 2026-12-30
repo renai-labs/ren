@@ -45,7 +45,9 @@ import { HarnessStorage } from "../../harness-storage.js"
 import { CurrentToken } from "../../current-token.js"
 import { ModelRefresh } from "../../model-refresh.js"
 import { ModelCatalog } from "../../model-catalog.js"
+import { Jobs } from "../../jobs.js"
 import { RenAddress } from "../../ren-address.js"
+import { Scheduler } from "../../scheduler.js"
 import { Harness } from "../harness.js"
 import { OpenCodeAttachments } from "./attachments.js"
 import { OpenCodeVersion } from "./version.js"
@@ -496,6 +498,7 @@ export const layerWith = (opener: Opener) =>
       const brain = yield* Brain.Info
       const catalog = yield* ModelCatalog.Service
       const refreshKey = yield* ModelRefresh.Service
+      const scheduler = yield* Scheduler.Service
       const connections = yield* Effect.serviceOption(HandConnections.Service)
       const settings = brain.vars.REN_URL ? yield* Effect.serviceOption(ChatSettings.Service) : Option.none()
       const apps = yield* Effect.serviceOption(AppStore.Service)
@@ -538,13 +541,15 @@ export const layerWith = (opener: Opener) =>
                   sources,
                 },
               )
-              return yield* make(
+              const opened = yield* make(
                 server,
                 endpoints,
                 settings,
                 Option.some({ catalog, refreshKey }),
                 Option.isSome(memory) ? yield* memory.value.current : Option.none(),
               )
+              yield* Jobs.watch(opened).pipe(Effect.provideService(Scheduler.Service, scheduler))
+              return opened
             }),
           ),
         ),
@@ -894,6 +899,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             .pipe(Effect.orDie)
         }),
       ),
+    continueTurns: server.continueTurns,
     onTurn: (hooks) =>
       Option.match(server.chats, {
         onNone: () => Effect.void,
@@ -907,17 +913,6 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       const snapshots = yield* Effect.forEach(roots, (info) =>
         Effect.gen(function* () {
           const inbox = yield* client.session.inbox.list({ sessionID: info.id }).pipe(Effect.orDie)
-          const lastRelevantMessage = yield* Stream.paginate(undefined, (cursor: string | undefined) =>
-            client.message.list({ sessionID: info.id, limit: 50, ...(cursor ? { cursor } : { order: "desc" }) }).pipe(
-              Effect.orDie,
-              Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const),
-            ),
-          ).pipe(
-            Stream.filter(
-              (message) => message.type === "idle" || message.type === "user" || message.type === "synthetic",
-            ),
-            Stream.runHead,
-          )
           // oxlint-disable-next-line ren/no-comments -- A shell that still runs, such as one the agent put in the background, keeps the machine awake.
           const background =
             (yield* server.isLoaded(info.id)) &&
@@ -933,10 +928,10 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             inbox,
             background,
             progress: String(DateTime.toEpochMillis(info.time.updated)),
-            unfinished: Option.isSome(lastRelevantMessage) && lastRelevantMessage.value.type !== "idle",
           }
         }),
       )
+      const unfinished = yield* server.unfinished
       const active = Object.keys(yield* client.session.active().pipe(Effect.orDie)).map((id) => Session.ID.make(id))
       const forms = yield* Effect.forEach(active, (sessionID) =>
         client.session.form.list({ sessionID }).pipe(Effect.orDie),
@@ -945,9 +940,10 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       state.firstAskedAt = new Map(forms.map((form) => [form.id, state.firstAskedAt.get(form.id) ?? now]))
       return [
         ...snapshots,
-        ...active
-          .filter((id) => !snapshots.some((session) => session.id === id))
-          .map((id) => ({ id, root: false, inbox: [], background: false, progress: "", unfinished: false })),
+        ...new Set([...active, ...unfinished.map((id) => Session.ID.make(id))])
+          .difference(new Set(snapshots.map((session) => session.id)))
+          .values()
+          .map((id) => ({ id, root: false, inbox: [], background: false, progress: "" })),
       ].map((session) => {
         const questionAgesMs = forms
           .filter((form) => form.sessionID === session.id)
@@ -958,7 +954,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           active: active.includes(session.id),
           progress: session.progress,
           background: session.background,
-          unfinished: session.unfinished,
+          unfinished: unfinished.includes(session.id),
           questionAgeMs: questionAgesMs.reduce<number | undefined>(
             (oldest, ms) => Math.max(oldest ?? ms, ms),
             undefined,
@@ -971,8 +967,6 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               .prompt({ sessionID: item.sessionID, id: item.id, delivery: item.delivery, text: item.payload.text })
               .pipe(Effect.orDie)
           }),
-          wait: (ms: number) =>
-            client.experimental.session.wait({ sessionID: session.id }).pipe(Effect.timeout(ms), Effect.ignore),
           interrupt: client.session.interrupt({ sessionID: session.id }).pipe(Effect.orDie, Effect.asVoid),
         }
       })

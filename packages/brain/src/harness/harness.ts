@@ -28,7 +28,6 @@ interface SessionState extends Reconcile.Snapshot {
   readonly progress: string
   readonly background: boolean
   readonly resend: (id: string) => Effect.Effect<void>
-  readonly wait: (ms: number) => Effect.Effect<void>
   readonly interrupt: Effect.Effect<void>
 }
 
@@ -185,6 +184,7 @@ export interface Instance {
     model: Option.Option<Session.Model>,
   ) => Effect.Effect<void, BrainRejectedError | SessionNotStartedError | SyncUnavailableError>
   readonly sessions: Effect.Effect<ReadonlyArray<SessionState>>
+  readonly continueTurns: Effect.Effect<void>
   readonly onTurn: (hooks: {
     readonly started: (sessionId: string) => Effect.Effect<void>
     readonly ended: (sessionId: string) => Effect.Effect<void>

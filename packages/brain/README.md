@@ -17,11 +17,13 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 
 ## Shared code
 
-- `brain.ts`: `Brain`, the runtime that both starts share: identity and variables (`Brain.Info`), activity, requests and the alarm.
+- `brain.ts`: `Brain`, the runtime that both starts share: identity and variables (`Brain.Info`), activity and requests.
+- `scheduler.ts`: `Scheduler`, the jobs that run again and again. `process/scheduler.ts` waits with timers, `durable-object/scheduler.ts` with the alarm.
+- `jobs.ts`: `Jobs`, the jobs that every brain has: `save`, `reconcile` and `pull`, and what triggers them.
 - `brain-routes.ts`: `BrainRoutes`, the Brain API. `chat.ts`: `Chat`, the Chat API.
 - `entry.ts`: checks the token and the size of each request. A client token reaches only `/chat/*`; every other path needs a Ren token.
 - `harness-users.ts`: `HarnessUsers`, one open harness and the requests that use it. A request uses it until its response ends or the client disconnects. A close waits until nobody uses it, and an open waits for the close.
-- `reconcile.ts`: what a chat needs after a restart: a queued message is sent again, an `Unfinished` turn continues, a question that nobody answers stops its turn.
+- `reconcile.ts`: `Reconcile`, the one check-up of all chats. It starts a queued message, continues a turn that was cut off, stops a question that nobody answers, then saves. An archived chat, and a brain that Ren closed, run nothing.
 - `current-token.ts`: `CurrentToken`, the brain token that the brain shows to Ren. It is renewed in its last hour.
 - `ren-client.ts`: `RenClient`, how a brain asks Ren for a session's hand. An older Ren answers the hand routes with a 404 that has no tagged error; only then does it use the old environment routes.
 - `hot-reload.ts`: gets settings, models, apps, memory and keys from Ren with a pull.
@@ -42,9 +44,15 @@ Rules:
 - When the hand does not answer, the connection closes, so the next call asks Ren again. The failed call is not sent again.
 - The spawner follows a process's output from a cursor. It connects again every second when the stream drops or is silent for 15 seconds, and gives up when the executor no longer knows the process or was not heard from for 30 seconds.
 
-## Alarm of a Durable Object
+## Jobs and the alarm
 
-The next alarm is set before the wait for running turns, so a brain that dies during the wait opens again and continues. A wait lasts at most `WAIT_BUDGET_MS`, or the rest of the time that a question can stay open. The alarm first syncs, then reconciles. It closes the harness only when every chat is idle, no request uses the harness, and no request came meanwhile.
+Cloudflare removes a Durable Object from memory also while it works: only an alarm brings it back. So the alarm is set before the work, and comes every `ALARM_INTERVAL_MS` while a turn runs or a chat has unfinished work. A brain with no unfinished work and nothing to save has no alarm.
+
+- A request sets the time of the next check-up before it opens the harness. Its message can then not be lost with the object.
+- The object keeps the next time of each job in `ren:jobs` and sets its one alarm for the earliest. A job that runs has a time too, so another object starts it again. An alarm that fires twice finds no job.
+- A job never runs twice at one time. It ends after 5 minutes, and a job that hangs does not stop the others.
+- The check-up closes the harness when every chat is idle and no request uses it. A process keeps its harness open.
+- Do not wait for a lock, or fork a child fiber, between a request and the opening of the harness. `storage.transaction` holds back each step that waits when it starts, and the object then stops for 30 seconds.
 
 ## Machines
 

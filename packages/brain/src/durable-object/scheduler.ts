@@ -1,13 +1,15 @@
 export * as DurableObjectScheduler from "./scheduler.js"
 
-import { Clock, Context, Duration, Effect, Layer, Option, Record, Ref, Schema, Semaphore } from "effect"
+import { Clock, Context, Duration, Effect, FiberSet, Layer, Option, Record, Schema } from "effect"
 import { BrainStorage } from "../brain-storage.js"
 import { Scheduler } from "../scheduler.js"
 
 interface Entry {
   readonly run: Effect.Effect<Scheduler.Next>
-  readonly state: "waiting" | "running" | "runningAndTriggered"
+  state: "waiting" | "running" | "runningAndTriggered"
 }
+
+type Times = Readonly<Record<string, number>>
 
 export class Alarm extends Context.Service<Alarm, { readonly fired: Effect.Effect<void> }>()(
   "@ren/brain/DurableObjectScheduler/Alarm",
@@ -16,110 +18,94 @@ export class Alarm extends Context.Service<Alarm, { readonly fired: Effect.Effec
 export const layer = (alarm: Pick<DurableObjectStorage, "getAlarm" | "setAlarm" | "deleteAlarm">) =>
   Layer.effectContext(
     Effect.gen(function* () {
-      const scope = yield* Effect.scope
+      const fork = yield* FiberSet.makeRuntime()
       const storage = yield* BrainStorage.Service
-      const lock = yield* Semaphore.make(1)
-      const jobs = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map())
+      const jobs = new Map<Scheduler.Job, Entry>()
       const stored = yield* Effect.promise(() => storage.get(Scheduler.storedTimesKey))
-      const times = yield* Ref.make(
-        Option.map(Option.fromNullishOr(stored), (text) =>
-          Option.getOrElse(
-            Schema.decodeUnknownOption(Scheduler.StoredTimes)(text),
-            (): Readonly<Record<string, number>> => ({}),
-          ),
+      const state: { times: Option.Option<Times> } = {
+        times: Option.map(Option.fromNullishOr(stored), (text) =>
+          Option.getOrElse(Schema.decodeUnknownOption(Scheduler.StoredTimes)(text), () => ({})),
         ),
-      )
+      }
+      const timesNow = () => Option.getOrElse(state.times, (): Times => ({}))
 
-      const armed = (next: Readonly<Record<string, number>>) =>
-        Effect.promise(() =>
-          Record.size(next) === 0 ? alarm.deleteAlarm() : alarm.setAlarm(Math.min(...Object.values(next))),
-        )
+      const arm = (times: Times) =>
+        Record.size(times) === 0 ? alarm.deleteAlarm() : alarm.setAlarm(Math.min(...Object.values(times)))
 
-      const setTime = Effect.fnUntraced(function* (name: string, after: Scheduler.Next) {
-        const now = yield* Clock.currentTimeMillis
-        const others = Record.remove(
-          Option.getOrElse(yield* Ref.get(times), () => ({})),
-          name,
-        )
-        const next =
-          after === Scheduler.whenTriggered ? others : { ...others, [name]: now + Math.ceil(Duration.toMillis(after)) }
-        yield* Ref.set(times, Option.some(next))
-        yield* Effect.promise(() =>
-          storage.put(Scheduler.storedTimesKey, Schema.encodeSync(Scheduler.StoredTimes)(next)),
-        )
-        yield* armed(next)
-      })
+      const keep = (times: Times) => {
+        state.times = Option.some(times)
+        return Promise.all([
+          storage.put(Scheduler.storedTimesKey, Schema.encodeSync(Scheduler.StoredTimes)(times)),
+          arm(times),
+        ])
+      }
 
-      const mark = (name: string, entry: Entry, state: Entry["state"]) =>
-        Ref.update(jobs, (all) => new Map([...all, [name, { ...entry, state }]]))
+      const withTime = (times: Times, name: Scheduler.Job, now: number, next: Scheduler.Next): Times =>
+        next === Scheduler.whenTriggered
+          ? Record.remove(times, name)
+          : { ...times, [name]: now + Math.ceil(Duration.toMillis(next)) }
 
-      const runAgainAfter = Duration.millis(Scheduler.failedJobAgainMs)
+      const whileRunning = Duration.millis(Scheduler.failedJobAgainMs)
 
-      const loop = (name: Scheduler.Job, run: Effect.Effect<Scheduler.Next>): Effect.Effect<void> =>
+      const loop = (name: Scheduler.Job, entry: Entry): Effect.Effect<void> =>
         Effect.gen(function* () {
-          const next = yield* Scheduler.once(name, run)
-          const isDone = yield* lock.withPermit(
-            Effect.gen(function* () {
-              const entry = (yield* Ref.get(jobs)).get(name)
-              if (entry?.state === "runningAndTriggered") {
-                yield* setTime(name, runAgainAfter)
-                yield* mark(name, entry, "running")
-                return false
-              }
-              yield* setTime(name, next)
-              if (entry) yield* mark(name, entry, "waiting")
-              return true
-            }),
-          )
-          if (!isDone) yield* loop(name, run)
+          const next = yield* Scheduler.once(name, entry.run)
+          const now = yield* Clock.currentTimeMillis
+          const isTriggered = yield* Effect.promise(async () => {
+            const again = entry.state === "runningAndTriggered"
+            entry.state = again ? "running" : "waiting"
+            await keep(withTime(timesNow(), name, now, again ? whileRunning : next))
+            return again
+          })
+          if (isTriggered) yield* loop(name, entry)
         })
 
-      const start = Effect.fnUntraced(function* (name: Scheduler.Job, options: { readonly isTrigger: boolean }) {
-        const entry = (yield* Ref.get(jobs)).get(name)
-        if (!entry) return
-        yield* setTime(name, runAgainAfter)
-        if (entry.state !== "waiting") {
-          if (options.isTrigger) yield* mark(name, entry, "runningAndTriggered")
-          return
-        }
-        yield* mark(name, entry, "running")
-        yield* loop(name, entry.run).pipe(Effect.withErrorReporting, Effect.forkIn(scope))
-      })
+      const start = (names: ReadonlyArray<Scheduler.Job>, options: { readonly isTrigger: boolean }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const waiting = yield* Effect.promise(async () => {
+            const found = names.flatMap((name) => {
+              const entry = jobs.get(name)
+              return entry ? [{ name, entry }] : []
+            })
+            const first = found.filter((each) => each.entry.state === "waiting")
+            for (const each of found) {
+              if (each.entry.state === "waiting") each.entry.state = "running"
+              else if (options.isTrigger) each.entry.state = "runningAndTriggered"
+            }
+            const known = Record.filter(timesNow(), (_, name) => [...jobs.keys()].some((each) => each === name))
+            await keep(found.reduce<Times>((times, each) => withTime(times, each.name, now, whileRunning), known))
+            return first
+          })
+          yield* Effect.sync(() => {
+            for (const each of waiting) fork(loop(each.name, each.entry).pipe(Effect.withErrorReporting))
+          })
+        }).pipe(Effect.uninterruptible)
 
-      const leftWithoutAlarm = Option.filter(yield* Ref.get(times), (found) => Record.size(found) > 0)
-      if (Option.isSome(leftWithoutAlarm) && !(yield* Effect.promise(() => alarm.getAlarm())))
-        yield* armed(leftWithoutAlarm.value)
+      if (Record.size(timesNow()) > 0 && !(yield* Effect.promise(() => alarm.getAlarm())))
+        yield* Effect.promise(() => arm(timesNow()))
 
       return Context.make(
         Scheduler.Service,
         Scheduler.Service.of({
-          job: (name, run) => Ref.update(jobs, (all) => new Map([...all, [name, { run, state: "waiting" }]])),
-          trigger: (name) => lock.withPermit(start(name, { isTrigger: true })).pipe(Effect.uninterruptible),
+          job: (name, run) => Effect.sync(() => void jobs.set(name, { run, state: "waiting" })),
+          trigger: (name) => start([name], { isTrigger: true }),
         }),
       ).pipe(
         Context.add(
           Alarm,
           Alarm.of({
-            fired: lock
-              .withPermit(
-                Effect.gen(function* () {
-                  const now = yield* Clock.currentTimeMillis
-                  const found = yield* Ref.get(times)
-                  const names = [...(yield* Ref.get(jobs)).keys()].filter(Schema.is(Scheduler.Job))
-                  yield* Effect.forEach(
-                    names.filter((name) => Option.isNone(found) || (found.value[name] ?? Infinity) <= now),
-                    (name) => start(name, { isTrigger: false }),
-                    { discard: true },
-                  )
-                  const left = Record.filter(
-                    Option.getOrElse(yield* Ref.get(times), () => ({})),
-                    (_, name) => names.some((each) => each === name),
-                  )
-                  yield* Ref.set(times, Option.some(left))
-                  yield* armed(left)
-                }),
-              )
-              .pipe(Effect.uninterruptible),
+            fired: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              start(
+                [...jobs.keys()].filter((name) =>
+                  Option.match(state.times, {
+                    onNone: () => true,
+                    onSome: (times) => (times[name] ?? Number.POSITIVE_INFINITY) <= now,
+                  }),
+                ),
+                { isTrigger: false },
+              ),
+            ),
           }),
         ),
       )

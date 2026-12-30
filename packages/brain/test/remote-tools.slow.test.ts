@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Effect, Exit, Schedule, Scope } from "effect"
 import { join } from "node:path"
+import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { FrozenMachine } from "./lib/frozen-machine.js"
 import { Pid } from "./lib/pid.js"
 import { RemoteHand } from "./lib/remote-hand.js"
@@ -25,9 +26,10 @@ it.live(
       const own = (yield* opened.harness.sessions).find((state) => String(state.id) === session.sessionId)
       expect(own).toBeDefined()
       if (!own) return
+      const client = yield* OpenCodeServer.client(opened.harness.fetch)
       const startedAt = performance.now()
       yield* own.interrupt.pipe(
-        Effect.andThen(own.wait(20_000)),
+        Effect.andThen(client.experimental.session.wait({ sessionID: own.id }).pipe(Effect.timeout("20 seconds"))),
         Effect.ensuring(Effect.sync(() => void Bun.spawnSync(["kill", "-9", String(pid)]))),
       )
       expect(performance.now() - startedAt).toBeLessThan(15_000)

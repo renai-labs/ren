@@ -58,7 +58,7 @@ const build = Effect.fnUntraced(function* (url: string = ren.url, stored = new M
             generation: 1,
             version: "test",
             vars,
-            alarm: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
+            nextAlarm: Effect.succeedNone,
           }),
         ),
       ),

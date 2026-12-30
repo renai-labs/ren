@@ -2,21 +2,7 @@ export * as Brain from "./brain.js"
 
 import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
-import {
-  Clock,
-  Context,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  FiberHandle,
-  Layer,
-  Option,
-  Ref,
-  Semaphore,
-} from "effect"
+import { Context, DateTime, Deferred, Effect, Exit, Layer, Option, Ref, Semaphore } from "effect"
 import { FetchHttpClient } from "effect/http"
 import type { State as BrainApiState } from "@ren/brain-api/brain-api"
 import { AppStore } from "./app-store.js"
@@ -31,21 +17,15 @@ import { CurrentToken } from "./current-token.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { ModelStore } from "./model-store.js"
 import { ModelRefresh } from "./model-refresh.js"
-import { Reconcile } from "./reconcile.js"
-import { Sync } from "./sync.js"
 import { RenAddress } from "./ren-address.js"
+import { Scheduler } from "./scheduler.js"
 
 export const ID = Brain.ID
-
-export interface Alarm {
-  readonly getAlarm: () => Promise<number | null>
-  readonly setAlarm: (time: number) => Promise<void>
-}
 
 export class Info extends Context.Service<
   Info,
   {
-    readonly alarm: Alarm
+    readonly nextAlarm: Effect.Effect<Option.Option<number>>
     readonly brainId: Brain.ID
     readonly generation: number
     readonly version: string
@@ -54,14 +34,17 @@ export class Info extends Context.Service<
   }
 >()("@ren/brain/Brain/Info") {}
 
+interface Usage {
+  readonly requests: number
+  readonly open: number
+  readonly checkUp: "none" | "asked" | "timed"
+}
+
 export class Activity extends Context.Service<
   Activity,
   {
-    readonly requests: Ref.Ref<number>
-    readonly wait: FiberHandle.FiberHandle<void>
-    readonly waitingSince: Ref.Ref<Option.Option<DateTime.Utc>>
+    readonly usage: Ref.Ref<Usage>
     readonly configuring: Semaphore.Semaphore
-    readonly closedIdle: Ref.Ref<boolean>
     readonly pulledAt: Ref.Ref<Option.Option<DateTime.Utc>>
     // oxlint-disable-next-line ren/no-comments -- The chats whose files or diff a person asked for since the last pull: Ren keeps their reservations on their hands.
     readonly touched: Ref.Ref<ReadonlySet<string>>
@@ -80,15 +63,25 @@ export class Chat extends Context.Service<
 >()("@ren/brain/Brain/Chat") {}
 
 export const acquire = Effect.gen(function* () {
-  const info = yield* Info
   const activity = yield* Activity
   const harness = yield* Harness.Service
-  yield* Ref.update(activity.requests, (count) => count + 1)
-  if (!(yield* Effect.promise(() => info.alarm.getAlarm()))) {
-    const now = yield* Clock.currentTimeMillis
-    yield* Effect.promise(() => info.alarm.setAlarm(now + info.vars.ALARM_INTERVAL_MS))
-  }
+  const scheduler = yield* Scheduler.Service
+  yield* Effect.acquireRelease(
+    Ref.update(activity.usage, (usage) => ({ ...usage, requests: usage.requests + 1, open: usage.open + 1 })),
+    () => Ref.update(activity.usage, (usage) => ({ ...usage, open: usage.open - 1 })),
+  )
+  const isAsked = yield* Ref.modify(activity.usage, (usage) =>
+    usage.checkUp === "timed" ? [false, usage] : [true, { ...usage, checkUp: "asked" as const }],
+  )
+  if (isAsked) yield* scheduler.trigger("reconcile")
   return yield* harness.get
+})
+
+export const checkUpNow = Effect.gen(function* () {
+  const activity = yield* Activity
+  const scheduler = yield* Scheduler.Service
+  yield* Ref.update(activity.usage, (usage) => ({ ...usage, checkUp: "timed" as const }))
+  yield* scheduler.trigger("reconcile")
 })
 
 export const holdInFlight = Effect.fnUntraced(function* (chat: Session.ID) {
@@ -104,16 +97,16 @@ export const state = Effect.gen(function* () {
   const activity = yield* Activity
   const harness = yield* Harness.Service
   const opened = yield* harness.state
-  const alarm = yield* Effect.promise(() => info.alarm.getAlarm())
+  const alarm = yield* info.nextAlarm
   return {
     brain: info.brainId,
     generation: info.generation,
     version: info.runningVersion ? yield* info.runningVersion : info.version,
     isOpen: opened.isOpen,
     holders: opened.holders,
-    waitingSince: Option.getOrNull(yield* Ref.get(activity.waitingSince)),
+    waitingSince: null,
     pulledAt: Option.getOrNull(yield* Ref.get(activity.pulledAt)),
-    nextReconcileAt: alarm ? DateTime.makeUnsafe(alarm) : null,
+    nextReconcileAt: Option.getOrNull(Option.map(alarm, DateTime.makeUnsafe)),
   } satisfies BrainApiState
 })
 
@@ -147,83 +140,11 @@ export const fetch = Effect.fn("Brain.fetch")(function* (request: Request) {
   return yield* Deferred.await(ready)
 })
 
-export const alarm = Effect.fn("Brain.alarm")(function* () {
-  const info = yield* Info
-  const activity = yield* Activity
-  const harness = yield* Harness.Service
-  const sync = yield* Sync.Service
-  const pending = yield* sync.step
-  const schedule = (delay: Duration.Duration) =>
-    Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Effect.promise(() => info.alarm.setAlarm(now + Duration.toMillis(delay))),
-    )
-  const interval = Duration.millis(info.vars.ALARM_INTERVAL_MS)
-  const rearm = schedule(
-    Option.match(pending, { onNone: () => interval, onSome: (delay) => Duration.min(delay, interval) }),
-  )
-  const resync = Option.match(pending, { onNone: () => Effect.void, onSome: schedule })
-  if (activity.wait.state._tag === "Open" && activity.wait.state.fiber) return yield* rearm
-  // oxlint-disable-next-line ren/no-comments -- Only this process's reconcile closed the harness, and any request reopens it, so nothing is left to reconcile. After a restart the flag is false, and reconcile reopens the harness to resume a turn.
-  if ((yield* Ref.get(activity.closedIdle)) && !(yield* harness.state).isOpen) return yield* resync
-  const requests = yield* Ref.get(activity.requests)
-  const idle = yield* Effect.scoped(
-    Effect.gen(function* () {
-      const opened = yield* harness.get
-      const labelled = (yield* opened.sessions).map((session) => ({
-        session,
-        work: Reconcile.work(session, info.vars.PARK_AFTER_MS),
-      }))
-      yield* Effect.forEach(
-        labelled,
-        (entry) => {
-          if (entry.work._tag === "Unanswered") return entry.session.interrupt
-          if (entry.work._tag === "Queued") return entry.session.resend(entry.work.item.id)
-          return Effect.void
-        },
-        { discard: true },
-      )
-      const running = labelled.filter((entry) => entry.work._tag === "Running")
-      if (running.length > 0) {
-        // oxlint-disable-next-line ren/no-comments -- The order is the crash guarantee: the next alarm is set before the wait, so a brain that dies mid-wait reopens and resumes.
-        yield* rearm
-        // ast-grep-ignore: require-fork-error-handling, -- joined below: its failure reaches the alarm
-        const fiber = yield* FiberHandle.run(
-          activity.wait,
-          Effect.gen(function* () {
-            yield* Ref.set(activity.waitingSince, Option.some(yield* DateTime.now))
-            yield* Effect.forEach(
-              running,
-              (entry) =>
-                entry.session.wait(
-                  Option.match(Option.fromNullishOr(entry.session.questionAgeMs), {
-                    onNone: () => info.vars.WAIT_BUDGET_MS,
-                    onSome: (age) => Math.min(info.vars.WAIT_BUDGET_MS, info.vars.PARK_AFTER_MS - age),
-                  }),
-                ),
-              { concurrency: "unbounded", discard: true },
-            )
-          }).pipe(Effect.ensuring(Ref.set(activity.waitingSince, Option.none()))),
-        )
-        yield* Fiber.join(fiber).pipe(Effect.ensuring(Fiber.interrupt(fiber)))
-      }
-      return labelled.every((entry) => entry.work._tag === "Idle")
-    }),
-  )
-  const held = (yield* harness.state).holders > 0
-  if (!idle || held || (yield* Ref.get(activity.requests)) !== requests) return yield* rearm
-  yield* harness.close
-  yield* Ref.set(activity.closedIdle, true)
-  yield* resync
-})
-
 export const activityLayer = Layer.effect(
   Activity,
   Effect.all({
-    requests: Ref.make(0),
-    wait: FiberHandle.make<void>(),
-    waitingSince: Ref.make(Option.none<DateTime.Utc>()),
+    usage: Ref.make<Usage>({ requests: 0, open: 0, checkUp: "none" }),
     configuring: Semaphore.make(1),
-    closedIdle: Ref.make(false),
     pulledAt: Ref.make(Option.none<DateTime.Utc>()),
     touched: Ref.make<ReadonlySet<string>>(new Set()),
     inFlight: Ref.make<ReadonlyArray<Session.ID>>([]),
