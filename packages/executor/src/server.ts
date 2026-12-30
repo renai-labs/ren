@@ -100,12 +100,13 @@ const rpcAuthentication = Layer.effect(
     return (next, request) =>
       Effect.flatMap(check.brain(authorizationOf(request)).pipe(Effect.mapError(() => unauthorized)), (claims) => {
         if (Option.isNone(claims)) return Effect.fail(unauthorized)
-        const brain = claims.value.brain
+        // oxlint-disable-next-line ren/no-comments -- Only a server from before `iat` leaves it out: such a token is older than every refusal.
+        const caller = { brain: claims.value.brain, iat: claims.value.iat ?? 0 }
         // oxlint-disable-next-line ren/no-comments -- The check is inside the running call: a refusal that comes after it stops the call, and one that came before it is seen here.
         return executor.running(
-          brain,
+          caller,
           Effect.flatMap(executor.accepts(claims.value), (isAccepted) =>
-            isAccepted ? Effect.provideService(next, HandApi.Caller, { brain }) : Effect.fail(unauthorized),
+            isAccepted ? Effect.provideService(next, HandApi.Caller, caller) : Effect.fail(unauthorized),
           ),
         )
       })
@@ -129,7 +130,7 @@ const operations = HandApi.Rpcs.toLayer(
     return HandApi.Rpcs.of({
       "executor.hello": () => Effect.succeed(executor.hello),
       "executor.refuseBrain": (input) => executor.refuse(input),
-      "process.spawn": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.spawn(caller.brain, input)),
+      "process.spawn": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.spawn(caller, input)),
       "process.output": (input) =>
         Stream.unwrap(
           Effect.flatMap(HandApi.Caller, (caller) =>

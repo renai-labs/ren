@@ -33,6 +33,7 @@ const stdinCapacity = 16
 interface Entry {
   readonly id: HandApi.ProcessID
   readonly brain: Brain.ID
+  readonly iat: number
   readonly scope: Scope.Closeable
   readonly handle: ChildProcessSpawner.ChildProcessHandle
   readonly stdin: Queue.Queue<Uint8Array, Cause.Done> | undefined
@@ -110,7 +111,7 @@ export const make = Effect.fnUntraced(function* (options: {
     )
   }).pipe(Effect.repeat(Schedule.spaced(sweepEvery)), Effect.withErrorReporting, Effect.forkIn(scope))
 
-  const spawn = Effect.fnUntraced(function* (brain: Brain.ID, input: HandApi.SpawnInput) {
+  const spawn = Effect.fnUntraced(function* (caller: HandApi.Caller["Service"], input: HandApi.SpawnInput) {
     yield* options.writeDecryptList(input.decryptList)
     const entryScope = yield* Scope.fork(scope)
     const outputPath = input.outputFile
@@ -150,7 +151,7 @@ export const make = Effect.fnUntraced(function* (options: {
     const id = HandApi.ProcessID.create()
     const entry: Entry = {
       id,
-      brain,
+      ...caller,
       scope: entryScope,
       handle,
       stdin,
@@ -248,9 +249,9 @@ export const make = Effect.fnUntraced(function* (options: {
       )
   })
 
-  const stop = Effect.fnUntraced(function* (brain: Brain.ID) {
+  const stop = Effect.fnUntraced(function* (refusal: HandApi.RefuseInput) {
     yield* Effect.forEach(
-      [...processes.values()].filter((entry) => entry.brain === brain),
+      [...processes.values()].filter((entry) => entry.brain === refusal.brain && entry.iat <= refusal.before),
       release,
       { concurrency: "unbounded", discard: true },
     )

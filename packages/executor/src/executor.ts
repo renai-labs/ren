@@ -24,10 +24,10 @@ export interface Interface {
   readonly hello: HandApi.Hello
   readonly accepts: (claims: HandToken.Accepted) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Each call of a brain runs in this, so that a refusal of the brain can stop it.
-  readonly running: <A, E, R>(brain: Brain.ID, call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly running: <A, E, R>(caller: HandApi.Caller["Service"], call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   readonly refuse: (input: HandApi.RefuseInput) => Effect.Effect<void, HandApi.FileSystemError>
   readonly spawn: (
-    brain: Brain.ID,
+    caller: HandApi.Caller["Service"],
     input: HandApi.SpawnInput,
   ) => Effect.Effect<HandApi.SpawnResult, HandApi.SpawnFailedError>
   readonly output: (
@@ -164,7 +164,7 @@ export const layer = Layer.effect(
       ...processes,
       accepts: brains.accepts,
       running: brains.running,
-      refuse: (input) => Effect.ensuring(brains.refuse(input), processes.stop(input.brain)),
+      refuse: (input) => Effect.ensuring(brains.refuse(input), processes.stop(input)),
       ...Files.make(workspace),
       unpack: Archive.unpack(workspace),
       pack: Archive.pack(workspace),

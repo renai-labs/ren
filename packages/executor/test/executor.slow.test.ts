@@ -41,10 +41,13 @@ it.live(
         commands,
         (command) =>
           Effect.gen(function* () {
-            const spawned = yield* executor.spawn(command.owner, {
-              command: "sh",
-              arguments: ["-c", `sleep 0.2; echo ${command.number}`],
-            })
+            const spawned = yield* executor.spawn(
+              { brain: command.owner, iat: 0 },
+              {
+                command: "sh",
+                arguments: ["-c", `sleep 0.2; echo ${command.number}`],
+              },
+            )
             return yield* collect(yield* executor.output(command.owner, spawned.id))
           }),
         { concurrency: "unbounded" },
@@ -66,7 +69,10 @@ it.live("streams 50 MB to a reader and keeps only the last 2 MiB of it", () =>
     const executor = yield* Executor.Service
     Bun.gc(true)
     const before = process.memoryUsage().arrayBuffers
-    const spawned = yield* executor.spawn(brain, { command: "sh", arguments: ["-c", "yes | head -c 52428800"] })
+    const spawned = yield* executor.spawn(
+      { brain, iat: 0 },
+      { command: "sh", arguments: ["-c", "yes | head -c 52428800"] },
+    )
     const received = yield* (yield* executor.output(brain, spawned.id)).pipe(
       Stream.runFold(
         () => 0,

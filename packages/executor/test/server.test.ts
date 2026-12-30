@@ -407,6 +407,31 @@ it.live("a refused brain loses its commands and its running calls, and its later
   }),
 )
 
+it.live("a refusal that Ren sends again, or late, spares what the brain started with a newer token", () =>
+  Effect.gen(function* () {
+    const brain = Brain.ID.create()
+    const before = Math.floor(Date.now() / 1000)
+    const api = yield* TestServer.connect(yield* newToken(brain, { brainGeneration: 2, iat: before + 1 }))
+    const spawned = yield* api["process.spawn"]({
+      command: "sh",
+      arguments: ["-c", "echo started; read line"],
+      hasStdin: true,
+    })
+    const started = yield* Deferred.make<void>()
+    const reader = yield* api["process.output"]({ id: spawned.id }).pipe(
+      Stream.tap((event) => (event.type === "stdout" ? Deferred.succeed(started, undefined) : Effect.void)),
+      Stream.runCollect,
+      Effect.forkScoped,
+    )
+    yield* Deferred.await(started)
+    const ren = yield* TestServer.connect(yield* refuseToken())
+    yield* Effect.forEach([before, before, before - 60], (time) => ren["executor.refuseBrain"]({ brain, before: time }))
+    expect(Processes.running(spawned.pid)).toBe(true)
+    yield* api["process.write"]({ id: spawned.id, data: new Uint8Array([10]), end: true })
+    expect((yield* Fiber.join(reader)).at(-1)).toEqual({ type: "exit", exitCode: 0, signal: null })
+  }),
+)
+
 it.live("only a refuse token of this machine and generation refuses a brain, and it does nothing else", () =>
   Effect.gen(function* () {
     const brain = Brain.ID.create()
