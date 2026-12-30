@@ -1285,7 +1285,11 @@ describe("Hands", () => {
         .where(eq(Database.Schema.machine.phase, "capacity"))
         .pipe(Effect.repeat({ until: (rows) => rows.length > 0 }))
       yield* TestClock.adjust(Hands.startingAfter)
-      expect(yield* Fiber.join(pending)).toMatchObject({ _tag: "Hands.Unavailable", reason: "capacity", retryAt: null })
+      expect(yield* Fiber.join(pending)).toMatchObject({
+        _tag: "Hands.Unavailable",
+        reason: "capacity",
+        retryAt: DateTime.makeUnsafe(30_000),
+      })
       yield* TestClock.adjust(Duration.seconds(30))
       expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
     }),
