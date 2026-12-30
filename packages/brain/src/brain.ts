@@ -5,6 +5,7 @@ import type { Session } from "@ren/schema/session"
 import { Context, DateTime, Deferred, Effect, Exit, Layer, Option, Ref, Scope, Semaphore } from "effect"
 import { FetchHttpClient } from "effect/http"
 import type { State as BrainApiState } from "@ren/brain-api/brain-api"
+import type { PullNote } from "@ren/brain-api/ren-api"
 import { AppStore } from "./app-store.js"
 import { ChannelStore } from "./channel-store.js"
 import { MemoryStore } from "./memory-store.js"
@@ -55,6 +56,8 @@ export class Activity extends Context.Service<
     // oxlint-disable-next-line ren/no-comments -- The chats whose files or diff a person asked for since the last pull: Ren keeps their reservations on their hands.
     readonly touched: Ref.Ref<ReadonlySet<string>>
     readonly inFlight: Ref.Ref<ReadonlyArray<Session.ID>>
+    // oxlint-disable-next-line ren/no-comments -- The notes of Ren that this brain has not added yet. Each pull sends all that no save has confirmed, so nothing here needs to outlive the process.
+    readonly notes: Ref.Ref<ReadonlyArray<PullNote>>
   }
 >()("@ren/brain/Brain/Activity") {}
 
@@ -175,6 +178,7 @@ export const activityLayer = Layer.effect(
     pulledAt: Ref.make(Option.none<DateTime.Utc>()),
     touched: Ref.make<ReadonlySet<string>>(new Set()),
     inFlight: Ref.make<ReadonlyArray<Session.ID>>([]),
+    notes: Ref.make<ReadonlyArray<PullNote>>([]),
   }),
 )
 

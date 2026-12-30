@@ -19,7 +19,7 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 
 - `brain.ts`: `Brain`, the runtime that both starts share: identity and variables (`Brain.Info`), activity and requests.
 - `scheduler.ts`: `Scheduler`, the jobs that run again and again. `process/scheduler.ts` waits with timers, `durable-object/scheduler.ts` with the alarm.
-- `jobs.ts`: `Jobs`, the jobs that every brain has: `save`, `reconcile` and `pull`, and what triggers them.
+- `jobs.ts`: `Jobs`, the jobs that every brain has: `save`, `reconcile`, `pull` and `notes`, and what triggers them.
 - `brain-routes.ts`: `BrainRoutes`, the Brain API. `chat.ts`: `Chat`, the Chat API.
 - `entry.ts`: checks the token and the size of each request. A client token reaches only `/chat/*`; every other path needs a Ren token.
 - `harness-users.ts`: `HarnessUsers`, one open harness and the requests that use it. A request uses it until its response ends or the client disconnects. A close waits until nobody uses it, and an open waits for the close.
@@ -55,6 +55,8 @@ Cloudflare removes a Durable Object from memory also while it works: only an ala
 - Do not wait for a lock, or fork a child fiber, between a request and the opening of the harness. `storage.transaction` holds back each step that waits when it starts, and the object then stops for 30 seconds.
 
 ## A turn that was cut off
+
+Ren writes a note for each chat that a lost machine cut off, and each pull carries the notes that no save has confirmed. The job `notes` opens these chats, and `Restore` adds the notes before anything else reaches the chat. A brain that is closing leaves them for the next process.
 
 When the brain opens a harness with unfinished work, it first pulls settings from Ren. That confirms the generation and lets the brain drop deleted chats. If the pull fails, automatic recovery waits for another check-up. Before OpenCode resumes a turn, `harness/opencode/cut-off-turns.ts` checks it:
 
