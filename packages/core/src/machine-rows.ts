@@ -10,7 +10,7 @@ import type { Space } from "@ren/schema/space"
 import { and, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Cause, Effect, Option, Schedule, Schema } from "effect"
+import { Cause, DateTime, Duration, Effect, Option, Schedule, Schema } from "effect"
 import { SqlError } from "effect/sql"
 import { MachineState } from "./machine-state.js"
 
@@ -106,7 +106,8 @@ export const change = <A, E>(
     .pipe(Effect.retry({ times: 8, schedule: Schedule.exponential("10 millis"), while: isDeadlock }), Effect.orDie)
 
 export const isOverdue = (at: Date) => {
-  const before = (ms: number) => new Date(at.getTime() - ms)
+  const before = (ms: number) =>
+    DateTime.toDateUtc(DateTime.subtractDuration(DateTime.makeUnsafe(at), Duration.millis(ms)))
   return or(
     lt(table.stopping_since, before(MachineState.limitsMs.stop)),
     and(
