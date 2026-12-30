@@ -8,7 +8,7 @@ import { Schedule } from "@ren/schema/schedule"
 import { ScheduleRun } from "@ren/schema/schedule-run"
 import { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
-import type { SessionMessage } from "@ren/schema/session/message"
+import { SessionMessage } from "@ren/schema/session/message"
 import { and, eq } from "drizzle-orm"
 import { Duration, Effect, Layer } from "effect"
 import { DeviceWaits } from "../src/device-waits.js"
@@ -164,7 +164,10 @@ const chatOn = Effect.fnUntraced(function* (device: Laptop) {
 
 const sweep = (at: Date) => Effect.flatMap(Database.Service, (database) => DeviceWaits.continueReady(database, at))
 
-const isBack = (turn: string) => ({ note: { type: "deviceIsBack", name: "Studio", turn }, continues: true })
+const isBack = (turn: Session.MessageID) => ({
+  note: { type: "deviceIsBack" as const, name: "Studio", turn: SessionMessage.ID.make(turn) },
+  continues: true,
+})
 
 describe("a chat whose laptop went to sleep", () => {
   it.live("goes on once when the laptop is back, also when two servers look and the old turn is saved again", () =>

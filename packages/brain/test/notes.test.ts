@@ -15,13 +15,15 @@ type Brain = Effect.Success<ReturnType<typeof BrainTest.make>>
 const noteFor = (
   chat: { readonly id: Session.ID },
   text: string,
-  options: { readonly continues: boolean; readonly turn?: SessionMessage.ID },
+  options: { readonly continues: boolean; readonly turn?: SessionMessage.ID; readonly deviceName?: string },
 ): PullNote => ({
   sessionId: chat.id,
   id: SessionMessage.ID.create(),
   text,
   description: "Ren replaced the device",
-  note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true, ...(options.turn && { turn: options.turn }) },
+  note: options.deviceName
+    ? { type: "deviceIsBack", name: options.deviceName }
+    : { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true, ...(options.turn && { turn: options.turn }) },
   continues: options.continues,
 })
 
@@ -197,6 +199,34 @@ it.live("the agent reads a note that the pull of a message brings before that me
     const asked = JSON.stringify(script.calls.at(0)?.body.messages)
     expect(asked.indexOf("The device was lost twice.")).toBeGreaterThan(-1)
     expect(asked.indexOf("The device was lost twice.")).toBeLessThan(asked.indexOf(script.marker))
+  }),
+)
+
+it.live("a laptop that is back starts a chat whose turn ended by itself, but not one that a person stopped last", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const isBack = (text: string) => noteFor(brain, text, { continues: true, deviceName: "Studio" })
+    const ended = Shared.stub().script()
+    yield* brain.driver.prompt(brain.id, ended.marker)
+    yield* brain.driver.wait(brain.id)
+    const first = Shared.stub().script()
+    yield* brain.offer([isBack(first.marker)])
+    yield* Effect.promise(() => first.called())
+    yield* brain.driver.wait(brain.id)
+    const stopped = Shared.stub().script({ hold: true })
+    yield* Effect.addFinalizer(() => Effect.sync(stopped.release))
+    yield* brain.driver.prompt(brain.id, stopped.marker)
+    yield* Effect.promise(() => stopped.called())
+    yield* brain.chat.session["session.interrupt"]({ params: { sessionID: brain.id }, query: {} })
+    yield* brain.driver.wait(brain.id)
+    const second = Shared.stub().script()
+    const note = isBack(second.marker)
+    yield* brain.offer([note])
+    yield* added(brain)
+    yield* brain.driver.wait(brain.id)
+    expect(second.calls).toHaveLength(0)
+    expect(yield* places(brain, note)).toEqual({ inbox: 1, history: 0 })
   }),
 )
 
