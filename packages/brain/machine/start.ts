@@ -378,6 +378,20 @@ export const prepare = async (
   })
 }
 
+const requestLine = /^REN_BUNDLES='(.*)'$/mu
+
+const requestIn = async (home: string) =>
+  requestLine
+    .exec(await readText(join(home, ".ren", "brain.env")))
+    ?.at(1)
+    ?.replaceAll(`'"'"'`, "'") ?? ""
+
+const endRequest = async (home: string, request?: string) => {
+  if (!request || (await requestIn(home)) !== request) return
+  const path = join(home, ".ren", "brain.env")
+  await writeAtomic(path, (await Bun.file(path).text()).replace(requestLine, "REN_BUNDLES='[]'"))
+}
+
 const caVariables = [
   "SSL_CERT_FILE",
   "REQUESTS_CA_BUNDLE",
@@ -692,17 +706,18 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     bundles.filter((bundle) => needed.includes(bundle.kind)),
   )
   if (mode === "hand") {
-    const path = join(ren, "brain.env")
+    if (bundles.length) await endRequest(home, env.REN_BUNDLES)
     const receive = async () => {
-      const line = /^REN_BUNDLES='(.*)'$/mu.exec(await readText(path))?.at(1)
-      if (!line) return
-      const parts = decodeDownloads(line.replaceAll(`'"'"'`, "'"))
+      const request = await requestIn(home)
+      if (!request) return
+      const parts = decodeDownloads(request)
       if (!Bundle.complete(parts, Bundle.needs.hand) && !Bundle.complete(parts, legacyHand)) return
       await prepare(home, parts)
+      await endRequest(home, request)
     }
     const changed = () =>
       void receive().catch(() => process.stderr.write("The executor update failed; Ren can retry it\n"))
-    watchFile(path, { interval: 500 }, changed)
+    watchFile(join(ren, "brain.env"), { interval: 500 }, changed)
     if (!(await readText(versionFile(home, "starter"))) && !(await exists(join(ren, "executor.failed")))) changed()
   }
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
@@ -802,7 +817,9 @@ if (import.meta.main) {
       )
       if (isHand && (await readText(failed)) === wanted && Date.now() - Bun.file(failed).lastModified < refusedFor)
         throw new Error("This release did not start here just now. The hand goes on with the one from before it.")
-      return prepare(home, update.parts, { keepsExecutor: isHand })
+      const request = isHand && update.parts.length ? await requestIn(home) : ""
+      await prepare(home, update.parts, { keepsExecutor: isHand })
+      await endRequest(home, request)
     }
     const isPrepared = await run().then(
       () => true,

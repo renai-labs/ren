@@ -706,6 +706,41 @@ describe("start.sh", () => {
     expect(await Bun.file(join(folder, "iron-proxy")).text()).toContain("c8")
     expect(await Bun.file(join(home, "workspace/unsaved")).text()).toBe("work")
   }, 10000)
+
+  test("a hand that Ren rolled back with a call stays there, whatever its start file asked for", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const image = await starter("b8")
+    const folder = join(home, ".ren/code/starter", image.version)
+    await mkdir(folder, { recursive: true })
+    await Bun.$`tar -xzf ${join(work, "starter-b8.tar.gz")} -C ${folder}`.quiet()
+    await Bun.write(join(folder, ".ready"), "")
+    const files = { "packages/executor/src/main.ts": reporting("executor", "REN_EXECUTOR_VERSION") }
+    const frozen = await bundle("executor", "b9", files)
+    const newer = await bundle("executor", "ba", files)
+    const separate = await starter("bb")
+    await booted(home, [separate, dependencies, newer], "hand")
+    const first = (await startsOf(home, "executor", 1)).at(0)
+    const script = join(home, ".ren/code/starter", separate.version, "start.js")
+    const input = Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+      parts: [dependencies, frozen],
+      steps: [],
+    })
+    const update = Bun.spawn([process.execPath, script, "update", input], {
+      env: { HOME: home, PATH: process.env.PATH, REN_HAND: "1" },
+    })
+    expect(await update.exited).toBe(0)
+    process.kill(first?.pid ?? 0, "SIGTERM")
+    const second = (await startsOf(home, "executor", 2)).at(1)
+    process.kill(second?.pid ?? 0, "SIGTERM")
+    expect((await startsOf(home, "executor", 3)).map((each) => each.value)).toEqual([
+      `${newer.tree}-${separate.version}`,
+      frozen.tree,
+      frozen.tree,
+    ])
+    expect(await reported(home, "starter", 2)).toEqual(["bb", "b8"])
+    expect(await Bun.file(join(home, ".ren/brain.env")).text()).toContain("REN_BUNDLES='[]'\nREPORTS=")
+  }, 20_000)
+
   test("a corrupt fallback forwarder cannot be activated at rollback", async () => {
     const home = await mkdtemp(join(work, "home-"))
     const seed = await starter("ff")
