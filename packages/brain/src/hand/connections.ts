@@ -114,8 +114,8 @@ export interface Interface {
   readonly checkpoint: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Closes every connection after Ren applied another hand at the brain's start or wake; the next call of each session asks Ren for its access again.
   readonly reset: Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep.
-  readonly keepAwake: (working: Working) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep. A device that sends the last copy of a chat's work stays awake too. True when a device must stay awake after the turns too, so the caller has to come again.
+  readonly keepAwake: (working: Working) => Effect.Effect<boolean>
   readonly lost: Lost
 }
 
@@ -183,6 +183,8 @@ export const layer = Layer.effect(
     const setCanSleep = (sessionId: Session.ID, options: { readonly isSleeper: boolean }) =>
       options.isSleeper ? canSleep.add(sessionId) : canSleep.delete(sessionId)
     const used = new Set<Session.ID>()
+    // oxlint-disable-next-line ren/no-comments -- The copies that go to Ren now. Each one has its own connection, which outlives the turn, and an end.
+    const copying = new Map<Scope.Closeable, { readonly sessionId: Session.ID; readonly hold: Effect.Effect<void> }>()
     const holding: { turns: ReadonlySet<Session.ID> } = { turns: new Set() }
     const openAccess = Effect.fn("HandConnections.openAccess")(function* (
       sessionId: Session.ID,
@@ -428,6 +430,16 @@ export const layer = Layer.effect(
         const held = yield* Scope.fork(layerScope)
         yield* RcMap.get(connections, sessionId).pipe(
           Scope.provide(held),
+          Effect.tap((entry) =>
+            Effect.sync(() => copying.set(held, { sessionId, hold: entry.hold })).pipe(
+              Effect.andThen(
+                Scope.addFinalizer(
+                  held,
+                  Effect.sync(() => copying.delete(held)),
+                ),
+              ),
+            ),
+          ),
           Effect.flatMap((entry) => copy(sessionId, { access: entry.access, client: entry.connection.client, held })),
           Effect.onError(() => Scope.close(held, Exit.void)),
           Effect.ignore,
@@ -450,17 +462,21 @@ export const layer = Layer.effect(
         const wanted = [...canSleep].filter(
           (sessionId) => working.background.has(sessionId) || (working.turns.has(sessionId) && used.has(sessionId)),
         )
+        const copies = [...copying.values()].filter((each) => canSleep.has(each.sessionId))
         yield* Effect.forEach(
-          wanted,
-          (sessionId) =>
-            RcMap.get(connections, sessionId).pipe(
-              Effect.flatMap((entry) => entry.hold),
-              Effect.scoped,
-              Effect.timeoutOption(holdWithin),
-              Effect.ignore,
+          [
+            ...wanted.map((sessionId) =>
+              RcMap.get(connections, sessionId).pipe(
+                Effect.flatMap((entry) => entry.hold),
+                Effect.scoped,
+              ),
             ),
+            ...copies.map((each) => each.hold),
+          ],
+          (hold) => hold.pipe(Effect.timeoutOption(holdWithin), Effect.ignore),
           { concurrency: "unbounded", discard: true },
         )
+        return copies.length > 0 || wanted.some((sessionId) => working.background.has(sessionId))
       }),
       lost: makeLost(),
       drop: (sessionId: Session.ID) =>
