@@ -13,7 +13,11 @@ import { RenWorkspaceDriver } from "../harness/opencode/workspace-driver.js"
 
 // oxlint-disable-next-line ren/no-comments -- OpenCode calls the global `fetch` for the code of the execute tool. Every object of the isolate shares that one, so it cannot have the login of one brain.
 const keysNote =
-  "In the code of the `execute` tool, `fetch` cannot use a key that starts with `ren:`. Use the tools of the app there, or call the service from a shell command."
+  "In the code of the `execute` tool, `fetch` cannot use a key that starts with `ren:`. Use the tools of the app there."
+
+// oxlint-disable-next-line ren/no-comments -- An idle object closes its harness, which ends the commands that still run. The person sees the start of a command only, so the agent must tell them.
+const backgroundNote =
+  "A command in the background ends soon after your reply, also when it is not finished, and you get no result. Wait for its result before you reply. When the person asks for something that must run on after the reply, such as a server, tell them first that it stops then."
 
 export const layer = (storage: DurableObjectStorage, fetch: EgressFetch.Fetch) =>
   OpenCodeHarness.layerWith((endpoints, refreshKey, connections, config, settings, apps, channels, ren, options) => {
@@ -46,7 +50,7 @@ export const layer = (storage: DurableObjectStorage, fetch: EgressFetch.Fetch) =
         channels,
         ren,
         egress: options.egress,
-        notes: [keysNote],
+        notes: [keysNote, backgroundNote],
         sources: options.sources,
         beforeResume: options.beforeResume,
         turns: options.turns,
