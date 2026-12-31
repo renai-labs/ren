@@ -161,6 +161,77 @@ const withSource = (machine: MachineRow, from: Machine.Previous, next: Machine.P
   return { kept: next ? [...others, next] : others }
 }
 
+// oxlint-disable-next-line ren/no-comments -- What Ren does with one old machine outside a move.
+export const oldMachines = (database: Database.Interface, registry: Machines.Providers) => {
+  const providerOf = (previous: Machine.Previous) =>
+    registry.get(previous.provider).pipe(
+      Effect.flatMap(MachineProvider.managed),
+      Effect.mapError((error) => outside(error)),
+    )
+
+  const destroyOld = (machine: Owned, from: Machine.Previous, options: { readonly isShutdown?: boolean } = {}) =>
+    Effect.flatMap(providerOf(from), (provider) =>
+      MachineRemoval.destroy(
+        database,
+        provider.life,
+        { kind: machine.kind, id: machine.id, generation: from.generation, binding: from.binding, owner: machine },
+        options,
+      ),
+    )
+
+  // oxlint-disable-next-line ren/no-comments -- A kept machine goes after its time, when its chats are deleted or archived, or with a shutdown of its space. First nobody can ask for its work any more, and Ren forgets it only when it is destroyed.
+  const expire = Effect.fnUntraced(function* (machine: MachineRow, generation: number) {
+    const isShutdown = machine.phase === "stopped"
+    const changeKept = (change: (kept: Machine.Previous) => ReadonlyArray<Machine.Previous>) =>
+      database
+        .transaction((transaction) =>
+          Effect.gen(function* () {
+            const now = (yield* transaction.select().from(machines).where(isStill(machine)).for("update")).at(0)
+            const kept = now?.kept.find((each) => each.generation === generation)
+            if (!now || !kept) return
+            if (
+              !isShutdown &&
+              Option.isSome(
+                yield* MachineRemoval.whyNot(
+                  transaction,
+                  { kind: now.kind, id: now.id, generation, owner: now },
+                  { tellsChats: true },
+                ),
+              )
+            )
+              return
+            yield* transaction
+              .update(machines)
+              .set({ kept: now.kept.flatMap((each) => (each === kept ? change(each) : [each])) })
+              .where(eq(machines.id, machine.id))
+            // oxlint-disable-next-line ren/no-comments -- Also the chats that still wait for a move that never began, because Ren could not make their new machine.
+            const waiting = yield* PendingWork.waiting(transaction, now.id)
+            yield* PendingWork.settle(
+              transaction,
+              now.id,
+              waiting.flatMap((chat) => (kept.moving.includes(chat.sessionId) ? [chat.handId] : [])),
+              { work: "nothing" },
+            )
+            yield* PendingWork.loseHeld(transaction, now.id, [...new Set([...kept.held, ...kept.moving])], {
+              hasEnded: true,
+            })
+            return kept
+          }),
+        )
+        .pipe(Effect.orDie)
+    const ended = yield* changeKept((kept) => [
+      Struct.assign(kept, { moving: [], held: [], arrived: [], beatAt: null }),
+    ])
+    if (!ended || !(yield* destroyOld(machine, ended, { isShutdown }))) return
+    yield* changeKept(() => [])
+    yield* Effect.logWarning(
+      `The old machine ${generation} of ${machine.id} went with the work of ${ended.held.length + ended.moving.length} chats`,
+    )
+  })
+
+  return { providerOf, destroyOld, expire }
+}
+
 export const layerWith = (limits: Limits) =>
   Layer.effect(
     Service,
@@ -172,6 +243,7 @@ export const layerWith = (limits: Limits) =>
       const credentialEnv = yield* CredentialEnv.Service
       const storage = yield* ObjectStorage.Service
       const engine = yield* WorkflowEngine.WorkflowEngine
+      const earlier = oldMachines(database, registry)
       // oxlint-disable-next-line ren/no-comments -- By default the client signs the checksum of an empty body into an upload link, and the store then refuses every file.
       const signer = yield* Effect.acquireRelease(
         Effect.sync(
@@ -224,12 +296,6 @@ export const layerWith = (limits: Limits) =>
       const update = (owned: Owned, payload: PendingWork.Payload, next: (from: Machine.Previous) => Machine.Previous) =>
         change(owned, payload, (_transaction, machine, from) =>
           Effect.succeed({ next: withSource(machine, from, next(from)), result: undefined }),
-        )
-
-      const providerOf = (previous: Machine.Previous) =>
-        registry.get(previous.provider).pipe(
-          Effect.flatMap(MachineProvider.managed),
-          Effect.mapError((error) => outside(error)),
         )
 
       const signed = (command: PutObjectCommand | GetObjectCommand) =>
@@ -287,7 +353,7 @@ export const layerWith = (limits: Limits) =>
         Effect.catchDefect(call, (defect) => Effect.fail(new Stays({ because: "failed", message: String(defect) })))
 
       // oxlint-disable-next-line ren/no-comments -- Only this answer proves that a machine is gone: to other calls a provider can say so of one that sleeps.
-      const resumeOld = (row: Row, provider: Effect.Success<ReturnType<typeof providerOf>>) =>
+      const resumeOld = (row: Row, provider: Effect.Success<ReturnType<typeof earlier.providerOf>>) =>
         provider.life
           .resume(row.from.binding, {
             egressTraffic: MachineProvider.noEgressTraffic,
@@ -302,7 +368,7 @@ export const layerWith = (limits: Limits) =>
 
       // oxlint-disable-next-line ren/no-comments -- The old machine wakes with no login of the egress, which Ren retired, and reaches only the storage. Its brains are refused and their commands end, so nothing writes to the files while they are packed.
       const wakeOld = Effect.fnUntraced(function* (row: Row) {
-        const provider = yield* providerOf(row.from)
+        const provider = yield* earlier.providerOf(row.from)
         const found = yield* resumeOld(row, provider)
         const own = provider.brain?._tag === "HasOwnHand" ? provider.brain.ownHand(row.from.binding) : undefined
         const root = row.brainId ? own?.root : provider.hand?.root
@@ -543,7 +609,7 @@ export const layerWith = (limits: Limits) =>
       // oxlint-disable-next-line ren/no-comments -- The provider pauses a machine that nobody keeps awake.
       const letRest = (row: Row) =>
         Effect.gen(function* () {
-          const provider = yield* providerOf(row.from)
+          const provider = yield* earlier.providerOf(row.from)
           if (provider.rest) yield* provider.rest(row.from.binding)
           else if (provider.keepAlive) yield* provider.keepAlive(row.from.binding, Duration.minutes(1))
         }).pipe(Effect.catch((error) => Effect.logWarning("An old machine stays awake for its idle time", error)))
@@ -591,7 +657,7 @@ export const layerWith = (limits: Limits) =>
           return yield* letRest(row)
         }
         // oxlint-disable-next-line ren/no-comments -- A chat waits for it again. The sweep starts the next run.
-        if (!(yield* destroyOld(row, row.from))) return
+        if (!(yield* earlier.destroyOld(row, row.from))) return
         yield* database
           .transaction((transaction) =>
             Effect.gen(function* () {
@@ -608,16 +674,6 @@ export const layerWith = (limits: Limits) =>
           )
           .pipe(Effect.orDie)
       })
-
-      const destroyOld = (machine: Owned, from: Machine.Previous, options: { readonly isShutdown?: boolean } = {}) =>
-        Effect.flatMap(providerOf(from), (provider) =>
-          MachineRemoval.destroy(
-            database,
-            provider.life,
-            { kind: machine.kind, id: machine.id, generation: from.generation, binding: from.binding, owner: machine },
-            options,
-          ),
-        )
 
       // oxlint-disable-next-line ren/no-comments -- Says that the run is alive and counts its time, and ends it when another one has the move.
       const beat = (owned: Owned, payload: PendingWork.Payload) =>
@@ -676,56 +732,6 @@ export const layerWith = (limits: Limits) =>
         yield* DurableRunner.ensure(PendingWork.MoveRun, { ...payload, epoch: payload.epoch + 1 })
       })
 
-      // oxlint-disable-next-line ren/no-comments -- A kept machine goes after its time, when its chats are deleted or archived, or with a shutdown of its space. First nobody can ask for its work any more, and Ren forgets it only when it is destroyed.
-      const expire = Effect.fnUntraced(function* (machine: MachineRow, generation: number) {
-        const isShutdown = machine.phase === "stopped"
-        const changeKept = (change: (kept: Machine.Previous) => ReadonlyArray<Machine.Previous>) =>
-          database
-            .transaction((transaction) =>
-              Effect.gen(function* () {
-                const now = (yield* transaction.select().from(machines).where(isStill(machine)).for("update")).at(0)
-                const kept = now?.kept.find((each) => each.generation === generation)
-                if (!now || !kept) return
-                if (
-                  !isShutdown &&
-                  Option.isSome(
-                    yield* MachineRemoval.whyNot(
-                      transaction,
-                      { kind: now.kind, id: now.id, generation, owner: now },
-                      { tellsChats: true },
-                    ),
-                  )
-                )
-                  return
-                yield* transaction
-                  .update(machines)
-                  .set({ kept: now.kept.flatMap((each) => (each === kept ? change(each) : [each])) })
-                  .where(eq(machines.id, machine.id))
-                // oxlint-disable-next-line ren/no-comments -- Also the chats that still wait for a move that never began, because Ren could not make their new machine.
-                const waiting = yield* PendingWork.waiting(transaction, now.id)
-                yield* PendingWork.settle(
-                  transaction,
-                  now.id,
-                  waiting.flatMap((chat) => (kept.moving.includes(chat.sessionId) ? [chat.handId] : [])),
-                  { work: "nothing" },
-                )
-                yield* PendingWork.loseHeld(transaction, now.id, [...new Set([...kept.held, ...kept.moving])], {
-                  hasEnded: true,
-                })
-                return kept
-              }),
-            )
-            .pipe(Effect.orDie)
-        const ended = yield* changeKept((kept) => [
-          Struct.assign(kept, { moving: [], held: [], arrived: [], beatAt: null }),
-        ])
-        if (!ended || !(yield* destroyOld(machine, ended, { isShutdown }))) return
-        yield* changeKept(() => [])
-        yield* Effect.logWarning(
-          `The old machine ${generation} of ${machine.id} went with the work of ${ended.held.length + ended.moving.length} chats`,
-        )
-      })
-
       const sweep = Effect.gen(function* () {
         const open = yield* database.db
           .select()
@@ -747,7 +753,7 @@ export const layerWith = (limits: Limits) =>
                 !isWorking(kept) || (machine.phase !== "ready" && !MachineRemoval.hasRun(kept, now))
               yield* Effect.forEach(
                 machine.kept.filter((each) => isResting(each) || machine.phase === "stopped"),
-                (kept) => expire(machine, kept.generation),
+                (kept) => earlier.expire(machine, kept.generation),
                 { discard: true },
               )
             },
