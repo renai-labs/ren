@@ -1,7 +1,7 @@
 export * as Holds from "./holds.js"
 
 import { SessionFiles } from "@ren/schema/session-files"
-import { Clock, Context, Effect, Layer, Option, Ref, Schema } from "effect"
+import { Clock, Context, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect"
 import { BrainStorage } from "./brain-storage.js"
 
 const key = "ren:holds"
@@ -34,8 +34,9 @@ export interface Interface {
     chat: string,
     input: { readonly moveId: SessionFiles.MoveID; readonly forMs: number; readonly isWorking: boolean },
   ) => Effect.Effect<Hold>
-  readonly startEnding: (chat: string) => Effect.Effect<void>
-  readonly end: (chat: string) => Effect.Effect<void>
+  readonly startEnding: (chat: string, moveId: SessionFiles.MoveID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Ends the hold of this move. False: another move holds the chat by now, and only that one may give it back.
+  readonly end: (chat: string, moveId: SessionFiles.MoveID) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Ren ended this move. A hold for it that is still on its way must not stop the chat again.
   readonly forget: (moveId: SessionFiles.MoveID) => Effect.Effect<void>
   readonly isForgotten: (moveId: SessionFiles.MoveID) => Effect.Effect<boolean>
@@ -59,12 +60,15 @@ export const layer = Layer.effect(
         ),
       ),
     )
+    const writing = yield* Semaphore.make(1)
+    // oxlint-disable-next-line ren/no-comments -- One write at a time, and each one starts from the holds that the one before it left.
     const save = (change: (all: ReadonlyMap<string, Hold>) => Map<string, Hold>) =>
       Effect.gen(function* () {
         const next = change(yield* Ref.get(holds))
         yield* Effect.promise(() => storage.put(key, Schema.encodeSync(Saved)(Object.fromEntries(next))))
         yield* Ref.set(holds, next)
-      }).pipe(Effect.uninterruptible)
+        return next
+      }).pipe(Effect.uninterruptible, (work) => writing.withPermit(work))
     const chatsWhere = (matches: (hold: Hold, now: number) => boolean) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
@@ -84,23 +88,35 @@ export const layer = Layer.effect(
       isEmpty: Effect.map(Ref.get(holds), (all) => all.size === 0),
       take: Effect.fn("Holds.take")(function* (chat, input) {
         const now = yield* Clock.currentTimeMillis
-        const before = (yield* Ref.get(holds)).get(chat)
-        const isSame = before?.moveId === input.moveId && now < before.until && !before.isEnding
-        const hold = {
-          moveId: input.moveId,
-          heldSince: isSame ? before.heldSince : now,
-          until: now + input.forMs,
-          wasRunning: input.isWorking || (before?.wasRunning ?? false),
-          isEnding: false,
+        const holdAfter = (before: Hold | undefined): Hold => {
+          const isSame = before?.moveId === input.moveId && now < before.until && !before.isEnding
+          return {
+            moveId: input.moveId,
+            heldSince: isSame ? before.heldSince : now,
+            until: now + input.forMs,
+            wasRunning: input.isWorking || (before?.wasRunning ?? false),
+            isEnding: false,
+          }
         }
-        yield* save((all) => new Map([...all, [chat, hold]]))
-        return hold
+        const saved = yield* save((all) => new Map([...all, [chat, holdAfter(all.get(chat))]]))
+        return saved.get(chat) ?? holdAfter(undefined)
       }),
-      startEnding: (chat) =>
-        save((all) => new Map([...all].map(([id, hold]) => [id, id === chat ? { ...hold, isEnding: true } : hold]))),
+      startEnding: (chat, moveId) =>
+        save(
+          (all) =>
+            new Map(
+              [...all].map(([id, hold]) => [
+                id,
+                id === chat && hold.moveId === moveId ? { ...hold, isEnding: true } : hold,
+              ]),
+            ),
+        ).pipe(Effect.asVoid),
       forget: (moveId) => Effect.sync(() => void forgotten.add(moveId)),
       isForgotten: (moveId) => Effect.sync(() => forgotten.has(moveId)),
-      end: (chat) => save((all) => new Map([...all].filter(([id]) => id !== chat))),
+      end: (chat, moveId) =>
+        save((all) => new Map([...all].filter(([id, hold]) => id !== chat || hold.moveId !== moveId))).pipe(
+          Effect.map((left) => !left.has(chat)),
+        ),
     })
   }),
 )

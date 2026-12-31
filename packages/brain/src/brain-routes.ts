@@ -257,7 +257,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             const restore = yield* Restore.Service
             yield* fence.dispatch(holds.forget(request.payload.moveId))
             const hold = Option.filter(yield* holds.find(chat), (found) => found.moveId === request.payload.moveId)
-            if (Option.isSome(hold)) yield* holds.startEnding(chat)
+            if (Option.isSome(hold)) yield* holds.startEnding(chat, request.payload.moveId)
             yield* leaveHand(chat)
             // oxlint-disable-next-line ren/no-comments -- The pull moves the chat to its new folder. Without it the chat would go on in the old one. Ren sends this call again.
             if (!(yield* hotReload.pull) && note)
@@ -265,13 +265,13 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
                 message: "The brain could not read the chat’s new hand from Ren",
               })
             const harness = yield* Brain.acquire
-            const goesOn = Option.isSome(hold) && hold.value.wasRunning && !note?.continues
+            // oxlint-disable-next-line ren/no-comments -- The next move can have stopped the chat since. It knows that the chat worked, and it starts the chat again.
+            const isBack = yield* holds.end(chat, request.payload.moveId)
+            const goesOn = isBack && Option.isSome(hold) && hold.value.wasRunning && !note?.continues
             if (!note) {
               if (goesOn) yield* harness.transcript.resume(chat)
-              if (Option.isSome(hold)) yield* holds.end(chat)
               return
             }
-            if (Option.isSome(hold)) yield* holds.end(chat)
             yield* ModelAccess.ensure
             yield* restore
               .ensure(chat)
@@ -280,7 +280,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
                   Effect.fail(new SyncUnavailableError({ message: error.message })),
                 ),
               )
-            yield* harness.transcript.addNote({ ...note, sessionId: chat })
+            yield* harness.transcript.addNote({ ...note, continues: note.continues && isBack, sessionId: chat })
             if (goesOn) yield* harness.transcript.resume(chat)
           }),
         ),

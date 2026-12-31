@@ -105,8 +105,7 @@ export const layer = Layer.effect(
               yield* holds.expired,
               Effect.fnUntraced(function* (chat) {
                 const hold = yield* holds.find(chat)
-                yield* holds.end(chat)
-                if (Option.isSome(hold) && hold.value.wasRunning)
+                if (Option.isSome(hold) && (yield* holds.end(chat, hold.value.moveId)) && hold.value.wasRunning)
                   yield* instance.transcript.resume(Session.ID.make(chat))
               }),
               { discard: true },
