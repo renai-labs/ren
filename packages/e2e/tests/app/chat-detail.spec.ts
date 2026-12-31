@@ -5,6 +5,10 @@ const brainStart = 30_000
 
 test.describe.configure({ timeout: 120_000 })
 
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => localStorage.setItem("ren.chat.steps.v1", JSON.stringify("chat"))),
+)
+
 test("a member hides steps with Messages only and keeps them in the timeline with fold off", async ({ page }) => {
   await createOrganization(page.request, { name: "Grace Hopper" })
   const marker = await script(page.request, {
@@ -13,7 +17,7 @@ test("a member hides steps with Messages only and keeps them in the timeline wit
   })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill(`Look around ${marker}`)
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page).toHaveURL(/\/sessions\/ses_\w+$/, { timeout: brainStart })
   const chat = page.url()
   await expect(page.getByText("All done")).toBeVisible({ timeout: brainStart })
@@ -45,7 +49,7 @@ test("expansion preferences update open chats without discarding unrelated manua
   })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill(`Run the command ${marker}`)
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
   await page.getByRole("button", { name: /^Worked/ }).click()
   const shell = page.getByRole("button", { name: /^Ran\b/ })
