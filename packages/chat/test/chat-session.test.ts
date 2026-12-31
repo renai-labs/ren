@@ -841,6 +841,60 @@ test("a chat whose start failed starts again on retry, without a new session, an
     }),
   ))
 
+test.each([
+  ["failed", false],
+  ["waits until the timed start is done", true],
+] as const)("messages whose restart %s stay unsent, and the timed start sends each once, in order", (_name, isHeld) =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const ren = { failed: true }
+      const manual = yield* Deferred.make<void>()
+      const scripts = [stub.script({ reply: "first answer" }), stub.script({ reply: "second answer" })]
+      const stored: { items: ReadonlyArray<Outbox.Kept> } = { items: [] }
+      const chat = yield* ChatSession.make({
+        sessionID: brain.id,
+        access: () =>
+          Effect.gen(function* () {
+            if (ren.failed) return { status: "failed" as const, reason: "no capacity", retryAt: yield* DateTime.now }
+            return yield* access()
+          }),
+        restart: Effect.suspend(() =>
+          ren.failed && !isHeld ? Effect.fail(new Error("offline")) : Deferred.await(manual),
+        ),
+        outbox: { load: Effect.succeed([]), keep: (items) => Effect.sync(() => void (stored.items = items)) },
+        sender: { userId: "user_1" },
+      }).pipe(Effect.provide(http(brain)))
+      yield* ChatTest.until(chat.boot, (boot) => boot._tag === "Failed")
+      const sent = yield* Effect.forEach(scripts, (script) =>
+        chat.prompt({ text: script.marker }).pipe(Effect.result, Effect.forkChild),
+      )
+      if (!isHeld) {
+        yield* Effect.forEach(sent, Fiber.join)
+        expect([...(yield* SubscriptionRef.get(chat.state)).stalled.values()]).toEqual(["unsent", "unsent"])
+      }
+      const retried = isHeld ? yield* Effect.forkChild(chat.retry) : undefined
+      ren.failed = false
+      yield* ChatTest.until(chat.boot, (boot) => boot._tag === "Ready")
+      yield* Deferred.succeed(manual, undefined)
+      if (retried) yield* Fiber.join(retried)
+      yield* ChatTest.until(
+        chat.state,
+        (state) => state.outbox.size === 0 && scripts.every((script) => script.calls.length > 0),
+      )
+      yield* brain.driver.wait(brain.id)
+      yield* chat.open(brain.id)
+      const users = ChatState.messages(yield* SubscriptionRef.get(chat.state), brain.id).flatMap((message) =>
+        message.type === "user" ? [message.text] : [],
+      )
+      expect(users).toEqual(scripts.map((script) => script.marker))
+      expect(stored.items).toEqual([])
+      expect((yield* SubscriptionRef.get(chat.boot))._tag).toBe("Ready")
+    }),
+  ),
+)
+
 test("a permission request arrives live and leaves once the member answers it", () =>
   ChatTest.live(
     Effect.gen(function* () {
