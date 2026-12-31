@@ -5,6 +5,7 @@ import { migrate } from "drizzle-orm/effect-postgres/migrator"
 import { Effect, Redacted } from "effect"
 import { SqlClient } from "effect/sql"
 import { Database } from "../../src/database.js"
+import { Postgres } from "../../src/postgres.js"
 
 const folder = new URL("../../migration", import.meta.url).pathname
 
@@ -61,7 +62,10 @@ export const prepare = Effect.fn("TestDatabase.prepare")(function* (base: URL, m
     Effect.gen(function* () {
       const database = yield* Database.Service
       yield* migrate(database.db, { migrationsFolder })
-    }).pipe(Effect.provide(Database.layer), Effect.provide(PgClient.layer({ url: Redacted.make(target.href) }))),
+    }).pipe(
+      Effect.provide(Database.layer),
+      Effect.provide(PgClient.layer({ url: Redacted.make(target.href), applicationName: Postgres.applicationName })),
+    ),
   )
   if ((yield* key(migrationsFolder)) !== name) {
     return yield* Effect.die(new Error("Migrations changed while preparing the test database; run the tests again"))
