@@ -8,7 +8,7 @@ import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import { SpaceChanges } from "@ren/schema/space-changes"
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm"
-import { Array, Context, DateTime, Duration, Effect, Layer, Option, Ref, Schedule, Schema } from "effect"
+import { Array, Context, DateTime, Duration, Effect, Layer, Option, Predicate, Ref, Schedule, Schema } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainHost } from "./brain-host.js"
 import { Brains } from "./brains.js"
@@ -43,6 +43,7 @@ const brains = Database.Schema.brain
 const chats = Database.Schema.agent_session
 const machines = Database.Schema.machine
 const hands = Database.Schema.session_hand
+const erases = Database.Schema.brain_erase
 
 const checkEvery = Duration.seconds(1)
 
@@ -215,6 +216,8 @@ export const layer = Layer.effect(
               kind: "brain" as const,
               ...owner,
               phase: "stopped" as const,
+              // oxlint-disable-next-line ren/no-comments -- The same rule as for the brain of a new chat, in BrainRegistry.
+              generation: sql`coalesce((select ${erases.next_generation} from ${erases} where ${eq(erases.brain_id, brain.id)}), 1)`,
             })),
           )
           yield* transaction
@@ -326,10 +329,25 @@ export const layer = Layer.effect(
       return false
     })
 
+    const providersOf = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
+      const from = yield* database.db
+        .selectDistinct({ machine: machines.provider, space: spaces.brain_provider })
+        .from(spaces)
+        .leftJoin(
+          machines,
+          and(eq(machines.space_id, spaces.id), eq(machines.kind, "brain"), ne(machines.phase, "stopped")),
+        )
+        .where(eq(spaces.id, payload.spaceId))
+        .pipe(Effect.orDie)
+      const all = [input.brain.provider, ...from.flatMap((row) => [row.machine, row.space])]
+      return [...new Set(all.filter(Predicate.isNotNull))]
+    })
+
     const apply = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
-      // oxlint-disable-next-line ren/no-comments -- During a deploy, the run can be on a server that does not have the new provider yet. It would give the brains the wrong scope, so it tries again until a server that has the provider takes it.
-      if (Option.isNone(Machines.brain(registry, input.brain.provider)))
-        return yield* Effect.die(new Error(`This Ren has no provider ${input.brain.provider} for brains`))
+      // oxlint-disable-next-line ren/no-comments -- During a deploy, the run can be on a server that does not have the new or the old provider. It would give the brains the wrong scope, or not stop the old ones, so it tries again until a server that has both takes it.
+      const missing = (yield* providersOf(payload, input)).filter((id) => Option.isNone(Machines.brain(registry, id)))
+      if (missing.length > 0)
+        return yield* Effect.die(new Error(`This Ren has no provider ${missing.join(", ")} for brains`))
       const problems = yield* Ref.make<ReadonlyArray<string>>([])
       yield* Effect.gen(function* () {
         if (!(yield* enter(payload, "stop"))) return true
