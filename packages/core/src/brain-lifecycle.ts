@@ -8,7 +8,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
-import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, lte, notExists, or, sql, type SQL } from "drizzle-orm"
+import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, lte, not, or, sql, type SQL } from "drizzle-orm"
 import {
   Cause,
   Clock,
@@ -749,6 +749,12 @@ export const layer = Layer.effect(
 
     const cleanup = Effect.gen(function* () {
       const chats = Database.Schema.agent_session
+      const hasChats = exists(
+        database.db
+          .select({ id: chats.id })
+          .from(chats)
+          .where(and(eq(chats.brain_id, brains.id), isNull(chats.archived_at))),
+      )
       const hourAgo = MachineLifecycle.earlier(yield* now, "1 hour")
       const unused = (only?: SQL) =>
         database.db
@@ -765,25 +771,26 @@ export const layer = Layer.effect(
                 inArray(table.phase, ["capacity", "replacing"]),
                 and(eq(table.phase, "creating"), gt(table.phase_since, hourAgo)),
               ),
-              or(
-                isNotNull(Database.Schema.space.archived_at),
-                notExists(
-                  database.db
-                    .select({ id: chats.id })
-                    .from(chats)
-                    .where(and(eq(chats.brain_id, brains.id), isNull(chats.archived_at))),
-                ),
-              ),
+              or(isNotNull(Database.Schema.space.archived_at), not(hasChats)),
             ),
           )
           .pipe(Effect.orDie)
       // oxlint-disable-next-line ren/no-comments -- Each destroy waits for a provider, and a person can begin to use the next brain meanwhile. So Ren asks for each one again just before its destroy.
       yield* Effect.forEach(
         yield* unused(),
-        (found) =>
-          Effect.flatMap(unused(eq(brains.id, found.brain.id)), (still) =>
-            Effect.forEach(still.map(rowOf), machines.destroyIdle, { discard: true }),
-          ),
+        Effect.fnUntraced(function* (found) {
+          const still = (yield* unused(eq(brains.id, found.brain.id))).map(rowOf).at(0)
+          if (!still) return
+          yield* machines.destroyIdle(still)
+          // oxlint-disable-next-line ren/no-comments -- A chat can come after the question above. The run that its message started ended with the machine, so this starts the next one.
+          const needed = yield* database.db
+            .select({ id: brains.id })
+            .from(brains)
+            .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, brains.space_id))
+            .where(and(eq(brains.id, still.id), isNull(Database.Schema.space.archived_at), hasChats))
+            .pipe(Effect.orDie)
+          if (needed.length > 0) yield* machines.ensure(still.id)
+        }),
         { discard: true },
       )
       yield* MachineProvider.destroyStray(registry.providers, "brain", (ids) =>
