@@ -73,6 +73,9 @@ export const refreshBefore = Duration.minutes(5)
 
 const holdWithin = Duration.seconds(10)
 
+// oxlint-disable-next-line ren/no-comments -- A server that a chat leaves running must not keep a person's computer awake for ever. A machine in the cloud has the same limit.
+const backgroundFor = Duration.hours(2)
+
 const canGetKeys = (access: Hand.Access) => access.canGetKeys !== false
 
 const isSameHand = (held: Hand.Access, fresh: Hand.Access) =>
@@ -114,7 +117,7 @@ export interface Interface {
   readonly checkpoint: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Closes every connection after Ren applied another hand at the brain's start or wake; the next call of each session asks Ren for its access again.
   readonly reset: Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep. A device that sends the last copy of a chat's work stays awake too. True when a device must stay awake after the turns too, so the caller has to come again.
+  // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep. A background command does so for two hours after the last turn. A device that sends the last copy of a chat's work stays awake too. True when a device must stay awake after the turns too, so the caller has to come again.
   readonly keepAwake: (working: Working) => Effect.Effect<boolean>
   readonly lost: Lost
 }
@@ -183,6 +186,8 @@ export const layer = Layer.effect(
     const setCanSleep = (sessionId: Session.ID, options: { readonly isSleeper: boolean }) =>
       options.isSleeper ? canSleep.add(sessionId) : canSleep.delete(sessionId)
     const used = new Set<Session.ID>()
+    // oxlint-disable-next-line ren/no-comments -- When each chat with a background command had its last turn.
+    const lastTurns = new Map<Session.ID, number>()
     // oxlint-disable-next-line ren/no-comments -- The copies that go to Ren now. Each one has its own connection, which outlives the turn, and an end.
     const copying = new Map<Scope.Closeable, { readonly sessionId: Session.ID; readonly hold: Effect.Effect<void> }>()
     const holding: { turns: ReadonlySet<Session.ID> } = { turns: new Set() }
@@ -459,8 +464,15 @@ export const layer = Layer.effect(
       }),
       keepAwake: Effect.fn("HandConnections.keepAwake")(function* (working: Working) {
         holding.turns = working.turns
+        const now = yield* Clock.currentTimeMillis
+        for (const sessionId of lastTurns.keys()) if (!working.background.has(sessionId)) lastTurns.delete(sessionId)
+        for (const sessionId of working.background)
+          if (working.turns.has(sessionId) || !lastTurns.has(sessionId)) lastTurns.set(sessionId, now)
+        const background = new Set(
+          [...lastTurns].flatMap(([sessionId, at]) => (now - at < Duration.toMillis(backgroundFor) ? [sessionId] : [])),
+        )
         const wanted = [...canSleep].filter(
-          (sessionId) => working.background.has(sessionId) || (working.turns.has(sessionId) && used.has(sessionId)),
+          (sessionId) => background.has(sessionId) || (working.turns.has(sessionId) && used.has(sessionId)),
         )
         const copies = [...copying.values()].filter((each) => canSleep.has(each.sessionId))
         yield* Effect.forEach(
@@ -476,7 +488,7 @@ export const layer = Layer.effect(
           (hold) => hold.pipe(Effect.timeoutOption(holdWithin), Effect.ignore),
           { concurrency: "unbounded", discard: true },
         )
-        return copies.length > 0 || wanted.some((sessionId) => working.background.has(sessionId))
+        return copies.length > 0 || wanted.some((sessionId) => background.has(sessionId))
       }),
       lost: makeLost(),
       drop: (sessionId: Session.ID) =>
