@@ -3,12 +3,13 @@ export * as TaskTurns from "./task-turns.js"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Cause, Effect, Layer, Result } from "effect"
 import { SqlError } from "effect/sql/SqlError"
+import type { BrainHost } from "./brain-host.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Task } from "./task.js"
 import { TurnEnd } from "./turn-end.js"
 
-// oxlint-disable-next-line ren/no-comments -- A brain that starts, moves or is replaced takes the reminder later. Database.transaction turns a database failure into a defect, so the defect is checked too.
-const transient = (cause: Cause.Cause<unknown>) => {
+// oxlint-disable-next-line ren/no-comments -- A brain that does not answer now takes the reminder later. A brain that refuses it does not come here. Database.transaction turns a database failure into a defect, so the defect is checked too.
+const transient = (cause: Cause.Cause<BrainHost.BrainUnavailable>) => {
   const defect = Cause.findDefect(cause)
   return (
     Cause.hasFails(cause) ||

@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Database } from "@ren/db/database"
 import type { Agent } from "@ren/schema/agent"
+import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import type { Task as TaskSchema } from "@ren/schema/task"
 import { eq } from "drizzle-orm"
@@ -391,55 +392,86 @@ describe("Task factory", () => {
     15_000,
   )
 
+  // oxlint-disable-next-line ren/no-comments -- Ends a turn without a handoff and waits for its run. The brain does not answer the first reminder, which asks 5 times, and takes every later one. `lost` runs before the last of these answers.
+  const reminded = Effect.fnUntraced(function* (
+    f: Effect.Success<typeof TaskFixture.governed>,
+    sessionId: Session.ID,
+    lost: Effect.Effect<unknown, unknown, Database.Service> = Effect.void,
+  ) {
+    const context = yield* Effect.context<Database.Service>()
+    const sends: Array<{ readonly messageId: unknown; readonly status: number }> = []
+    const brain = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        const body: unknown = await request.json().catch(() => null)
+        if (!Predicate.hasProperty(body, "messageId")) return new Response(null, { status: 404 })
+        const status = sends.length < 5 ? 503 : 200
+        sends.push({ messageId: body.messageId, status })
+        if (sends.length === 5) await Effect.runPromiseWith(context)(lost)
+        return status === 200 ? Response.json({ messageId: body.messageId }) : new Response(null, { status })
+      },
+    })
+    yield* Effect.addFinalizer(() => Effect.promise(() => brain.stop(true)))
+    const turn = { sessionId, idle: Date.now() + 60_000 }
+    yield* SyncFixture.pass(
+      SyncFixture.caller(f.o.organizationId, sessionId),
+      SyncFixture.session(sessionId, { time_idle: turn.idle, idle_outcome: "succeeded" }),
+      1,
+      [],
+    ).pipe(
+      Effect.andThen(TurnEnd.TaskRun.executionId(turn)),
+      Effect.flatMap((executionId) =>
+        TurnEnd.TaskRun.poll(executionId).pipe(
+          Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("50 millis") }),
+          Effect.timeout("20 seconds"),
+        ),
+      ),
+      Effect.provide(
+        Layer.merge(
+          SessionSync.layer,
+          TaskTurns.layer.pipe(
+            Layer.provide(
+              Layer.effect(Task.Service, Task.Service).pipe(Layer.provide(harness.layerAt(brain.url.origin))),
+            ),
+          ),
+        ).pipe(Layer.provideMerge(Host.runner)),
+      ),
+    )
+    expect(new Set(sends.map((send) => send.messageId))).toEqual(new Set([TurnEnd.reminderId("task", turn)]))
+    return sends.map((send) => send.status)
+  })
+
+  const unanswered = [503, 503, 503, 503, 503]
+
   it.live("the reminder after a turn without a handoff is sent once the brain answers, one time", () =>
     Effect.gen(function* () {
       const f = yield* TaskFixture.governed
       const run = yield* startedRun(f, f.builder)
-      const sends: Array<{ readonly messageId: unknown; readonly status: number }> = []
-      const brain = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: async (request) => {
-          const body: unknown = await request.json().catch(() => null)
-          if (!Predicate.hasProperty(body, "messageId")) return new Response(null, { status: 404 })
-          // oxlint-disable-next-line ren/no-comments -- One send asks 5 times before it says that the brain is unavailable.
-          const status = sends.length < 5 ? 503 : 200
-          sends.push({ messageId: body.messageId, status })
-          return status === 200 ? Response.json({ messageId: body.messageId }) : new Response(null, { status })
-        },
-      })
-      yield* Effect.addFinalizer(() => Effect.promise(() => brain.stop(true)))
-      const idle = Date.now() + 60_000
-      yield* SyncFixture.pass(
-        SyncFixture.caller(f.o.organizationId, run.sessionId),
-        SyncFixture.session(run.sessionId, { time_idle: idle, idle_outcome: "succeeded" }),
-        1,
-        [],
-      ).pipe(
-        Effect.andThen(TurnEnd.TaskRun.executionId({ sessionId: run.sessionId, idle })),
-        Effect.flatMap((executionId) =>
-          TurnEnd.TaskRun.poll(executionId).pipe(
-            Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("50 millis") }),
-            Effect.timeout("40 seconds"),
-          ),
-        ),
-        Effect.provide(
-          Layer.merge(
-            SessionSync.layer,
-            TaskTurns.layer.pipe(
-              Layer.provide(
-                Layer.effect(Task.Service, Task.Service).pipe(Layer.provide(harness.layerAt(brain.url.origin))),
-              ),
-            ),
-          ).pipe(Layer.provideMerge(Host.runner)),
-        ),
+      expect(yield* reminded(f, run.sessionId)).toEqual([...unanswered, 200])
+    }),
+  )
+
+  it.live("a reminder that was not sent is dropped when a person shuts the space down", () =>
+    Effect.gen(function* () {
+      const f = yield* TaskFixture.governed
+      const run = yield* startedRun(f, f.builder)
+      const stopped = Seed.updateMachine(Brain.ofSession(run.sessionId), { phase: "stopped" })
+      expect(yield* reminded(f, run.sessionId, stopped)).toEqual(unanswered)
+    }),
+  )
+
+  it.live("a reminder is not sent again after a shutdown that began before it", () =>
+    Effect.gen(function* () {
+      const f = yield* TaskFixture.governed
+      const run = yield* startedRun(f, f.builder)
+      const begun = Effect.flatMap(Database.Service, (database) =>
+        database.db
+          .update(Database.Schema.space)
+          .set({ shutdown_state: "running" })
+          .where(eq(Database.Schema.space.id, f.o.factory.id)),
       )
-      expect(sends).toEqual(
-        [503, 503, 503, 503, 503, 200].map((status) => ({
-          messageId: TurnEnd.reminderId("task", { sessionId: run.sessionId, idle }),
-          status,
-        })),
-      )
+      expect(yield* reminded(f, run.sessionId, begun)).toEqual(unanswered)
     }),
   )
 })
