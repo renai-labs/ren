@@ -39,10 +39,12 @@ export interface Found {
   // oxlint-disable-next-line ren/no-comments -- git does not know them, but a bare repository is none without its own.
   readonly emptyFolders: ReadonlyArray<string>
   readonly leftBehind: ReadonlyArray<string>
+  // oxlint-disable-next-line ren/no-comments -- Those of `leftBehind` that are work, and that nobody can make again.
+  readonly onlyHere: ReadonlyArray<string>
   readonly ignored: ReadonlyArray<string>
 }
 
-const nothing: Found = { repositories: [], files: [], emptyFolders: [], leftBehind: [], ignored: [] }
+const nothing: Found = { repositories: [], files: [], emptyFolders: [], leftBehind: [], onlyHere: [], ignored: [] }
 
 const unfinished = [
   { file: "MERGE_HEAD", work: "merge" },
@@ -169,6 +171,9 @@ export const make = (git: Git.Run) => {
           "\0",
         )
     const isIgnoredRepository = (each: string) => existsSync(join(directory, each, ".git"))
+    const ignoredRepositories = changes.ignored
+      .filter(isIgnoredRepository)
+      .map((each) => `the repository ${join(path, each)}, which ${path} ignores`)
     return {
       above: {
         ignored: new Set(changes.ignored.map((each) => join(directory, each))),
@@ -190,10 +195,9 @@ export const make = (git: Git.Run) => {
           ...history.leftBehind,
           ...place.hooks.map((name) => `the hook ${name} of ${path}`),
           ...changes.leftBehind.map((each) => join(path, each)),
-          ...changes.ignored
-            .filter(isIgnoredRepository)
-            .map((each) => `the repository ${join(path, each)}, which ${path} ignores`),
+          ...ignoredRepositories,
         ],
+        onlyHere: [...history.onlyHere, ...changes.onlyHere.map((each) => join(path, each)), ...ignoredRepositories],
       },
     }
   })
@@ -219,6 +223,7 @@ export const make = (git: Git.Run) => {
       ...nothing,
       files: examined.flatMap((each) => each.files),
       leftBehind: examined.flatMap((each) => each.leftBehind),
+      onlyHere: paths.filter(Folder.isUnreadable),
     }
   })
 
@@ -249,6 +254,7 @@ export const make = (git: Git.Run) => {
           ...(listed.length === 0 && directory !== folder ? [relative(folder, directory)] : []),
         ],
         leftBehind: [...new Set(parts.flatMap((part) => part.leftBehind))],
+        onlyHere: [...new Set(parts.flatMap((part) => part.onlyHere))],
         ignored: parts.flatMap((part) => part.ignored),
       }
     })
@@ -268,6 +274,11 @@ export const sizeOf = (found: Found) =>
   ].reduce(
     (total, entry) => total + entry.size,
     found.repositories.reduce((total, repository) => total + repository.commitBytes, 0),
+  )
+
+export const isEmpty = (found: Found) =>
+  [found.repositories, found.files, found.emptyFolders, found.leftBehind, found.ignored].every(
+    (each) => each.length === 0,
   )
 
 const maxIgnored = 200

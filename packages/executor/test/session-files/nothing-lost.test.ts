@@ -295,9 +295,9 @@ it.live("no program in the settings of the chat's repository runs, and a file th
       await rm(ran, { force: true })
     })
     const inspection = yield* chat.hand.inspect({ folder: chat.chat })
-    yield* chat.move()
+    const packed = (yield* chat.move()).packed
     expect(existsSync(ran)).toBe(false)
-    expect(inspection.leftBehind).toEqual(["app/a.nb"])
+    expect([inspection.leftBehind, packed.onlyHere]).toEqual([["app/a.nb"], ["app/a.nb"]])
     expect(yield* Effect.promise(() => Chat.contents(join(chat.arrived, "app")))).toMatchObject({ "b.txt": "edited\n" })
   }),
 )
@@ -777,5 +777,17 @@ it.live("empty folders move, and the name and email of a repository are named", 
     // oxlint-disable-next-line ren/no-comments -- After gc all its branches are in one file, and git takes no folder without `refs` for a repository.
     const log = yield* Effect.promise(() => chat.git(join(chat.arrived, "backup.git"), "log", "--format=%s", "main"))
     expect(log).toBe("first\n")
+  }),
+)
+
+it.live("a folder with only empty folders is not empty, and one that a person emptied is", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    const isEmpty = Effect.map(chat.hand.inspect({ folder: chat.chat }), (found) => found.isEmpty)
+    expect(yield* isEmpty).toBe(true)
+    yield* Effect.promise(() => mkdir(chat.chat, { recursive: true }))
+    expect(yield* isEmpty).toBe(true)
+    yield* Effect.promise(() => mkdir(join(chat.chat, "inbox/pending"), { recursive: true }))
+    expect(yield* isEmpty).toBe(false)
   }),
 )

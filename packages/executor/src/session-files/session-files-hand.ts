@@ -77,6 +77,7 @@ export const make = (hand: {
           changedFiles: repository.changedFiles,
           isWorktree: repository.isWorktree,
         })),
+        isEmpty: Survey.isEmpty(found),
         ...(found.isMissing && { isMissing: true as const }),
         otherFiles: found.files.length,
         sizeBytes: Survey.sizeOf(found),
@@ -104,6 +105,7 @@ export const make = (hand: {
             new SessionFilesApi.PackFailedError({
               reason: failure.code === Storage.linkExpired ? "linkExpired" : "failed",
               message: failure.message,
+              ...(failure.code === Storage.isAway && { isStorageAway: true }),
             }),
           ),
         ),
@@ -135,5 +137,6 @@ const unpackFailure = (failure: Failure.Failed) => {
   return new SessionFilesApi.UnpackFailedError({
     reason: Failure.isDiskFull(failure) ? "noSpace" : "failed",
     message: failure.message,
+    ...(failure.code === Storage.isAway && { isStorageAway: true }),
   })
 }
