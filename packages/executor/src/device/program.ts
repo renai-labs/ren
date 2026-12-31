@@ -81,17 +81,22 @@ const asked = Effect.gen(function* () {
 })
 
 // oxlint-disable-next-line ren/no-comments -- The groups of the commands, for the case that this program dies without ending them.
-const tellCommands = Effect.gen(function* () {
+const makeTeller = Effect.gen(function* () {
   const executor = yield* Executor.Service
   const told: { pids: ReadonlyArray<number> } = { pids: [] }
-  yield* executor.activity.pipe(
-    Effect.flatMap((activity) => {
-      if (Equal.equals(activity.pids, told.pids)) return Effect.void
-      told.pids = activity.pids
-      return send({ type: "commands", pids: activity.pids })
+  const tell = Effect.flatMap(executor.activity, (activity) => {
+    if (Equal.equals(activity.pids, told.pids)) return Effect.void
+    told.pids = activity.pids
+    return send({ type: "commands", pids: activity.pids })
+  })
+  return {
+    executor: Executor.Service.of({
+      ...executor,
+      // oxlint-disable-next-line ren/no-comments -- Before the brain hears of the command: this program can die at any time after that.
+      spawn: (caller, input) => Effect.tap(executor.spawn(caller, input), tell),
     }),
-    Effect.repeat(Schedule.spaced(watchEvery)),
-  )
+    everySecond: Effect.repeat(tell, Schedule.spaced(watchEvery)),
+  }
 })
 
 const quiet = Effect.gen(function* () {
@@ -108,9 +113,13 @@ const run = Effect.fn("DeviceProgram.run")(function* (options: {
   readonly root: string
 }) {
   const wanted = yield* asked
-  yield* Effect.forkScoped(tellCommands)
+  const teller = yield* makeTeller
+  yield* Effect.forkScoped(teller.everySecond)
   return yield* Effect.raceAllFirst([
-    DeviceExecutor.run({ ...options, onStatus: report }).pipe(Effect.as(0)),
+    DeviceExecutor.run({ ...options, onStatus: report }).pipe(
+      Effect.provideService(Executor.Service, teller.executor),
+      Effect.as(0),
+    ),
     wanted.stop.pipe(Effect.as(0)),
     wanted.update.pipe(Effect.andThen(quiet), Effect.as(DeviceProcess.updateExitCode)),
   ])

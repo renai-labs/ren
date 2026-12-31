@@ -230,6 +230,12 @@ test("a person connects a computer, a chat runs a command on it, and the program
   const alive = () => Bun.spawnSync(["pgrep", "-f", forever]).exitCode === 0
   await Bun.write(forever, "")
   await start(`exec tail -f ${forever}`)
+  await crash()
+  const crashed = await laptop.sees("Starting it again", whole)
+  expect(alive()).toBe(false)
+  await laptop.sees("● Connected", crashed)
+
+  await start(`exec tail -f ${forever}`)
   await TestLaptop.until(alive, "the command")
   laptop.type("\u0003")
   await laptop.child.exited
