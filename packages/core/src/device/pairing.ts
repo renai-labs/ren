@@ -3,7 +3,7 @@ export * as DevicePairing from "./pairing.js"
 import { Database } from "@ren/db/database"
 import { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
-import { and, eq, gt, isNull } from "drizzle-orm"
+import { and, eq, gt, isNull, lt, notExists, or, type SQL } from "drizzle-orm"
 import { Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { RateLimiter } from "effect/persistence"
 import { Access } from "../access.js"
@@ -14,6 +14,7 @@ import { Primitive } from "../primitive.js"
 import { SpaceQueries } from "../space/queries.js"
 import { DevicePolicy } from "./policy.js"
 import { DeviceQueries } from "./queries.js"
+import { DeviceRemoval } from "./removal.js"
 
 export class Limited extends Schema.TaggedError<Limited>()("DevicePairing.Limited", {
   message: Schema.String,
@@ -41,6 +42,9 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@ren/core/DevicePairing") {}
 
 const lifetime = Duration.minutes(10)
+
+// oxlint-disable-next-line ren/no-comments -- From the approval to the first connection. A terminal that has its token tries for as long as it is open, for example while Ren has no network.
+const connectsWithin = Duration.days(1)
 
 const window = Duration.minutes(1)
 
@@ -74,6 +78,32 @@ const toRequest = (row: typeof pairing.$inferSelect): Device.PairingRequest => (
   address: row.address,
   expiresAt: DateTime.fromDateUnsafe(row.expires_at),
 })
+
+// oxlint-disable-next-line ren/no-comments -- A device that no terminal can finish any more: its terminal stopped before it had the token, or it never connected. A chat cannot have used it.
+export const removeUnfinished = (database: Database.Interface, now: Date) => {
+  const open = (client: Pick<Database.Transaction, "select">): SQL =>
+    notExists(
+      client
+        .select({ id: pairing.id })
+        .from(pairing)
+        .where(and(eq(pairing.device_id, device.id), gt(pairing.expires_at, now))),
+    )
+  return database.transaction((transaction) =>
+    DeviceRemoval.remove(
+      transaction,
+      and(
+        isNull(device.executor_version),
+        or(
+          and(isNull(device.token_hash), open(transaction)),
+          lt(
+            device.created_at,
+            DateTime.toDateUtc(DateTime.subtractDuration(DateTime.fromDateUnsafe(now), connectsWithin)),
+          ),
+        ),
+      ),
+    ),
+  )
+}
 
 export const layer = Layer.effect(
   Service,

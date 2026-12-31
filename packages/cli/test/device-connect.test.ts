@@ -19,7 +19,11 @@ const approved = {
 }
 
 // oxlint-disable-next-line ren/no-comments -- A stand-in for Ren's pairing routes: the browser's answer is there at the first claim.
-const ren = (answer: Record<string, string>, program?: { readonly served: string; readonly named?: string }) => {
+const ren = (
+  answer: Record<string, string>,
+  program?: { readonly served: string; readonly named?: string },
+  options: { leavesToRefuse: number } = { leavesToRefuse: 0 },
+) => {
   const left: Array<string | null> = []
   const started: Array<unknown> = []
   const server = Bun.serve({
@@ -54,6 +58,8 @@ const ren = (answer: Record<string, string>, program?: { readonly served: string
       if (program && url.pathname === "/file") return new Response(program.served)
       if (url.pathname !== "/device/leave")
         return Response.json({ _tag: "NotFoundError", message: "Not found" }, { status: 404 })
+      options.leavesToRefuse -= 1
+      if (options.leavesToRefuse >= 0) return new Response(null, { status: 503 })
       left.push(request.headers.get("authorization"))
       return new Response(null, { status: 204 })
     },
@@ -133,6 +139,15 @@ test.each([
   expect(result.code).not.toBe(0)
   expect(result.stored).toBeUndefined()
   expect(server.left).toEqual(["Bearer rdt_new"])
+})
+
+test("a no reaches a Ren that did not answer at first, and one that never answers is no secret", async () => {
+  const slow = ren(approved, undefined, { leavesToRefuse: 1 })
+  expect((await inTerminal(slow.url, { keys: "n\r" })).screen).not.toContain("Ren could not be told")
+  expect(slow.left).toEqual(["Bearer rdt_new"])
+  const down = ren(approved, undefined, { leavesToRefuse: Number.POSITIVE_INFINITY })
+  const result = await inTerminal(down.url, { keys: "n\r" })
+  expect(result.screen).toContain(`Remove it in ${down.url}/settings/machines`)
 })
 
 test("an approver’s name cannot write over the question with control characters", async () => {

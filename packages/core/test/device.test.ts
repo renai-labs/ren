@@ -155,6 +155,33 @@ describe("DevicePairing", () => {
     }),
   )
 
+  it.live("a device that its terminal never finished goes away, and one that can still be finished stays", () =>
+    Effect.gen(function* () {
+      const pairings = yield* DevicePairing.Service
+      const devices = yield* Device.Service
+      const database = yield* Database.Service
+      const { ada } = yield* team
+      const approved = Effect.gen(function* () {
+        const started = yield* pairings.start(laptop, home)
+        return { started, device: yield* pairings.approve(ada, started.id, choices(ada)) }
+      })
+      const stopped = yield* approved
+      const asking = yield* approved
+      const silent = yield* connect(ada)
+      const online = yield* connect(ada)
+      yield* database.db.update(table).set({ executor_version: "1.0.0" }).where(eq(table.id, online.device.id))
+      yield* Effect.forEach([stopped.started, silent.started, online.started], (started) => expire(started.id))
+      const left = Effect.map(visible(ada), (found) => new Set(found.map((device) => device.id)))
+      const sweep = (hours: number) =>
+        DevicePairing.removeUnfinished(database, new Date(Date.now() + hours * 3_600_000))
+      yield* sweep(0)
+      expect(yield* left).toEqual(new Set([asking.device.id, silent.device.id, online.device.id]))
+      yield* sweep(25)
+      expect(yield* left).toEqual(new Set([online.device.id]))
+      expect(yield* devices.authenticate(silent.token)).toEqual(Option.none())
+    }),
+  )
+
   it.live("neither the secret nor the device token is stored, only its hash", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
