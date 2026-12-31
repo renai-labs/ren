@@ -4,7 +4,7 @@ import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
 import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Session } from "@ren/schema/session"
-import { Deferred, type Duration, Effect, Fiber, Layer, Schedule, Schema, Stream } from "effect"
+import { Deferred, type Duration, Effect, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -40,6 +40,17 @@ const crashing = Effect.gen(function* () {
     brain,
     folder,
     sessionID,
+    stopBeforeWaiting: () => {
+      const database = new Database(copy)
+      const stop = database
+        .query(
+          `select time_suspended as claimed, min(enqueued_seq) - 1 as seq from session_v2 s
+          join session_inbox i on i.session_id = s.id`,
+        )
+        .get()
+      database.close()
+      stored.set(`ren:stop:${id}`, JSON.stringify({ ...Object(stop), keepsSteers: true }))
+    },
     crash: (change = "") =>
       Effect.sync(() => {
         const source = new Database(first)
@@ -361,6 +372,38 @@ it.live(
 )
 
 it.live(
+  "a stop as the first request after a crash ends the old turn, and the message that waited to steer it runs once",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ hold: true })
+      yield* chat.brain.send(script.marker)
+      yield* Effect.promise(() => script.called())
+      const waiting = Shared.stub().script({ hold: true })
+      yield* chat.brain.send(waiting.marker, { delivery: "steer" })
+      yield* chat.crash()
+      const restarted = yield* chat.restart([], { cold: true })
+      yield* restarted.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      })
+      yield* Effect.promise(() => waiting.called())
+      waiting.release()
+      yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+      expect((yield* kinds(restarted, chat.sessionID)).filter((kind) => kind !== "system")).toEqual([
+        "user",
+        "idle:interrupted",
+        "user",
+        "assistant",
+        "idle:succeeded",
+      ])
+      expect(script.calls).toHaveLength(1)
+      expect(waiting.calls).toHaveLength(1)
+    }),
+  limit,
+)
+
+it.live(
   "a check-up that finds a stop opening the harness cannot recover that turn first",
   () =>
     Effect.gen(function* () {
@@ -455,6 +498,28 @@ it.live(
 )
 
 it.live(
+  "a message that a person wrote right after a stop runs when the brain dies before the turn ended",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ hold: true })
+      yield* chat.brain.send(script.marker)
+      yield* Effect.promise(() => script.called())
+      const next = Shared.stub().script({ reply: "next" })
+      yield* chat.brain.send(next.marker, { delivery: "queue" })
+      yield* chat.crash()
+      chat.stopBeforeWaiting()
+      script.set({ reply: "unexpected restart" })
+      const restarted = yield* chat.restart()
+      yield* ended(restarted)
+      yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+      expect(script.calls).toHaveLength(1)
+      expect(next.calls).toHaveLength(1)
+    }),
+  limit,
+)
+
+it.live(
   "a stop holds for a message whose turn had not begun when the brain died",
   () =>
     Effect.gen(function* () {
@@ -472,73 +537,170 @@ it.live(
   limit,
 )
 
-it.live(
-  "the answer to a stop comes after Ren has the end of the turn, so a new machine does not continue it",
-  () =>
-    Effect.gen(function* () {
-      const folder = yield* Effect.acquireRelease(
-        Effect.promise(() => mkdtemp(join(tmpdir(), "ren-stop-saved-"))),
-        (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-      )
-      const id = Session.ID.create()
-      const claims: Array<unknown> = []
-      const ren = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          Bun.serve({
-            hostname: "127.0.0.1",
-            port: 0,
-            fetch: async (request) => {
-              const path = new URL(request.url).pathname
-              if (path === "/host/sync/checkpoints")
-                return Response.json({ sessions: [{ id, syncSeq: null, timeSuspended: null, savedUpload: null }] })
-              if (path === "/host/sync/restore")
-                return Response.json({
-                  chats: [
-                    {
-                      id,
-                      harness: "opencode",
-                      harnessVersion: null,
-                      parentId: null,
-                      revertMessageId: null,
-                      session: null,
-                      inbox: [],
-                    },
-                  ],
-                })
-              if (path === `/host/sync/sessions/${id}/uploads`) return Response.json({ upload: 1 })
-              if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
-              if (path.endsWith("/commit")) {
-                const body = Schema.decodeUnknownSync(
-                  Schema.Struct({ session: Schema.Struct({ time_suspended: Schema.NullOr(Schema.Number) }) }),
-                )(await request.json())
-                await Bun.sleep(200)
-                claims.push(body.session.time_suspended)
-              }
-              return new Response(null, { status: 204 })
-            },
-          }),
-        ),
-        (server) => Effect.promise(() => server.stop(true)),
-      )
-      const database = join(folder, "opencode.db")
-      const brain = yield* BrainTest.make({
-        database,
-        directory: folder,
-        id,
-        sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
-          Layer.provide(RenAddress.layerFixed(ren.url.origin)),
-        ),
+const savedClaim = Schema.Struct({ session: Schema.Struct({ time_suspended: Schema.NullOr(Schema.Number) }) })
+
+const saving = Effect.gen(function* () {
+  const folder = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp(join(tmpdir(), "ren-stop-saved-"))),
+    (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+  )
+  const id = Session.ID.create()
+  const claims = new Map<string, number | null>()
+  const held = new Map<string, PromiseWithResolvers<void>>()
+  const answer = async (request: Request) => {
+    const path = new URL(request.url).pathname
+    const chat = path.split("/").at(4) ?? ""
+    if (path === "/host/sync/checkpoints")
+      return Response.json({
+        sessions: [...claims].map(([sessionId, timeSuspended]) => ({
+          id: sessionId,
+          syncSeq: null,
+          timeSuspended,
+          savedUpload: null,
+        })),
       })
-      yield* brain.start()
+    if (path === "/host/sync/restore") {
+      const asked = Schema.decodeUnknownSync(Schema.Struct({ sessionId: Schema.String }))(await request.json())
+      const chatOfRen = {
+        id: asked.sessionId,
+        harness: "opencode",
+        harnessVersion: null,
+        parentId: null,
+        revertMessageId: null,
+        session: null,
+        inbox: [],
+      }
+      return Response.json({ chats: [chatOfRen] })
+    }
+    if (path.endsWith("/uploads")) return Response.json({ upload: 1 })
+    if (request.method === "GET") return Response.json({ messages: [], next: null })
+    if (path.endsWith("/commit")) {
+      const body = Schema.decodeUnknownSync(savedClaim)(await request.json())
+      await held.get(chat)?.promise
+      claims.set(chat, body.session.time_suspended)
+    }
+    return new Response(null, { status: 204 })
+  }
+  const ren = yield* Effect.acquireRelease(
+    Effect.sync(() => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer })),
+    (server) =>
+      Effect.promise(() => {
+        for (const each of held.values()) each.resolve()
+        return server.stop(true)
+      }),
+  )
+  const database = join(folder, "opencode.db")
+  const brain = yield* BrainTest.make({
+    database,
+    directory: folder,
+    id,
+    sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
+      Layer.provide(RenAddress.layerFixed(ren.url.origin)),
+    ),
+  })
+  yield* brain.start()
+  return {
+    brain,
+    id,
+    claims,
+    hold: (chat: string) => held.set(chat, Promise.withResolvers<void>()),
+    release: (chat: string) => {
+      held.get(chat)?.resolve()
+      held.delete(chat)
+    },
+    running: Effect.fnUntraced(function* (chat: Session.ID) {
       const script = Shared.stub().script({ hold: true })
-      yield* brain.send(script.marker)
+      yield* brain.driver.prompt(chat, script.marker)
       yield* Effect.promise(() => script.called())
-      yield* Effect.sync(() => claims.at(-1)).pipe(
+      yield* brain.sync.saveSoon(chat)
+      yield* Effect.sync(() => claims.get(chat)).pipe(
         Effect.repeat({ until: (claim) => typeof claim === "number", schedule: Schedule.spaced("20 millis") }),
         Effect.timeout("10 seconds"),
       )
-      yield* brain.chat.session["session.interrupt"]({ params: { sessionID: id }, query: { resume: true } })
-      expect(claims.at(-1)).toBeNull()
+      return script
+    }),
+  }
+})
+
+it.live(
+  "the answer to a stop comes when Ren has the end of the turn, and does not wait for another chat",
+  () =>
+    Effect.gen(function* () {
+      const ren = yield* saving
+      const other = Session.ID.create()
+      yield* ren.brain.start({ sessionId: other })
+      yield* ren.running(other)
+      yield* ren.running(ren.id)
+      ren.hold(other)
+      yield* ren.brain.driver.prompt(other, "One more thing.")
+      yield* ren.brain.chat.session["session.interrupt"]({
+        params: { sessionID: ren.id },
+        query: { resume: true },
+      }).pipe(Effect.timeout("4 seconds"))
+      expect(ren.claims.get(ren.id)).toBeNull()
+      expect(ren.claims.get(other)).toBeNumber()
+    }),
+  limit,
+)
+
+it.live(
+  "a stop that Ren does not get says so, and the next stop saves it",
+  () =>
+    Effect.gen(function* () {
+      const ren = yield* saving
+      yield* ren.running(ren.id)
+      ren.hold(ren.id)
+      const stop = ren.brain.chat.session["session.interrupt"]({
+        params: { sessionID: ren.id },
+        query: { resume: true },
+      })
+      expect(yield* stop.pipe(Effect.result)).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "UnavailableError" },
+      })
+      expect(ren.claims.get(ren.id)).toBeNumber()
+      ren.release(ren.id)
+      yield* stop
+      expect(ren.claims.get(ren.id)).toBeNull()
+    }),
+  limit,
+)
+
+it.live(
+  "a stop that waits while a note starts its turn ends this turn, also when the brain dies first",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ hold: true })
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const note = yield* chat.brain
+        .continuing(chat.brain.id, Option.none(), () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(entered, undefined)
+            yield* Deferred.await(release)
+            yield* chat.brain.driver.prompt(chat.brain.id, script.marker)
+            yield* Effect.promise(() => script.called())
+            yield* chat.crash()
+          }).pipe(Effect.orDie),
+        )
+        .pipe(Effect.forkChild)
+      yield* Deferred.await(entered)
+      const stop = yield* chat.brain.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      }).pipe(Effect.forkChild({ startImmediately: true }))
+      yield* Effect.repeat(chat.brain.chat.session["session.get"]({ params: { sessionID: chat.brain.id } }), {
+        times: 20,
+      })
+      yield* Deferred.succeed(release, undefined)
+      yield* Fiber.join(note)
+      yield* Fiber.join(stop)
+      script.set({ reply: "unexpected restart" })
+      const restarted = yield* chat.restart()
+      yield* ended(restarted)
+      expect(script.calls).toHaveLength(1)
+      expect((yield* kinds(restarted, chat.sessionID)).at(-1)).toBe("idle:interrupted")
     }),
   limit,
 )

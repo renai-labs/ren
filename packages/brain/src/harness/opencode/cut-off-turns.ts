@@ -149,17 +149,20 @@ export const make = Effect.fnUntraced(function* (
     where time_suspended is not null
   `.pipe(Effect.orDie)
 
-  const release = (sessionID: SessionID, options?: { readonly keepsSteers: boolean }) =>
+  const release = (sessionID: SessionID, options?: { readonly keepsSteers: boolean; readonly seq?: number | null }) =>
     services.sql`
       update session_v2 set time_suspended = null, resume_attempts = 0,
-        doorbell = ${options?.keepsSteers ? 1 : 0} and exists (
-          select 1 from session_inbox where session_id = ${sessionID} and delivery = 'steer'
+        doorbell = exists (
+          select 1 from session_inbox where session_id = ${sessionID} and (
+            (${options?.keepsSteers ? 1 : 0} and delivery = 'steer')
+            or (type = 'user' and enqueued_seq > ${options?.seq ?? Number.MAX_SAFE_INTEGER})
+          )
         )
       where id = ${sessionID}
     `.pipe(Effect.orDie, Effect.asVoid)
 
   const endOf = Effect.fnUntraced(function* (claim: { readonly id: string; readonly claimed: number }) {
-    if (!options) return Option.none<{ readonly keepsSteers: boolean }>()
+    if (!options) return Option.none<{ readonly keepsSteers: boolean; readonly seq?: number | null }>()
     const stop = yield* stopOf(claim.id)
     if (Option.isSome(stop) && stop.value.claimed === claim.claimed) return stop
     const ending = yield* Effect.promise(() => options.storage.get(endKey(claim.id)))
@@ -186,13 +189,20 @@ export const make = Effect.fnUntraced(function* (
     })
   })
 
-  const stop = Effect.fnUntraced(function* (sessionID: SessionID, options?: { readonly keepsSteers: boolean }) {
+  const stop = Effect.fnUntraced(function* (sessionID: SessionID, options?: Parameters<typeof release>[1]) {
     yield* settle(sessionID)
     yield* services.bus.publish(
       SessionEvent.Execution.Interrupted,
       { sessionID, reason: "user" },
       { commit: () => release(sessionID, options) },
     )
+  })
+
+  const stopClaim = Effect.fnUntraced(function* (
+    claim: { readonly id: string; readonly claimed: number },
+    options: Parameters<typeof release>[1],
+  ) {
+    if ((yield* positionOf(claim.id)).claimed === claim.claimed) yield* stop(SessionID.make(claim.id), options)
   })
 
   const giveUp = Effect.fnUntraced(function* (sessionID: SessionID) {
@@ -235,17 +245,24 @@ export const make = Effect.fnUntraced(function* (
     }),
     stopping: <A, E>(id: string, stopOptions: { readonly keepsSteers: boolean }, interrupt: Effect.Effect<A, E>) =>
       Effect.gen(function* () {
-        const position = yield* positionOf(id)
-        const done = yield* alone(id, Effect.andThen(keepStop(id, { ...position, ...stopOptions }), interrupt))
-        if (position.claimed)
+        const claimed = yield* alone(
+          id,
+          Effect.gen(function* () {
+            const position = yield* positionOf(id)
+            yield* keepStop(id, { ...position, ...stopOptions })
+            if (position.claimed && !(yield* services.sessions.active).has(SessionID.make(id)))
+              yield* stopClaim({ id, claimed: position.claimed }, { ...position, ...stopOptions })
+            yield* interrupt
+            return position.claimed
+          }),
+        )
+        if (!claimed) return true
+        return Option.isSome(
           yield* positionOf(id).pipe(
-            Effect.repeat({
-              while: (now) => now.claimed === position.claimed,
-              schedule: Schedule.spaced("50 millis"),
-            }),
+            Effect.repeat({ while: (now) => now.claimed === claimed, schedule: Schedule.spaced("50 millis") }),
             Effect.timeoutOption("5 seconds"),
-          )
-        return done
+          ),
+        )
       }).pipe(Effect.withSpan("CutOffTurns.stopping")),
     stoppingAbsent: (id: string) => alone(id, keepStop(id, { claimed: null, seq: null, keepsSteers: false })),
     continuing: <A, E>(id: string, turn: Option.Option<string>, work: (mayStart: boolean) => Effect.Effect<A, E>) =>
@@ -310,7 +327,7 @@ export const make = Effect.fnUntraced(function* (
             return yield* stop(sessionID)
           }
           const end = yield* endOf(claim)
-          if (Option.isSome(end)) return yield* stop(sessionID, end.value)
+          if (Option.isSome(end)) return yield* alone(claim.id, stopClaim(claim, end.value))
           if (claim.tries >= maxTries && root === sessionID) return yield* giveUp(sessionID)
           yield* tellCalls(sessionID)
         }),

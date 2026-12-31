@@ -119,6 +119,7 @@ export interface Interface {
   readonly check: Effect.Effect<void, SyncError>
   readonly hasAside: Effect.Effect<boolean, SyncError>
   readonly step: (options?: StepOptions) => Effect.Effect<Step, SyncError>
+  readonly isTurnSaved: (sessionId: Session.ID) => Effect.Effect<boolean, SyncError>
   readonly restore: <E, R>(input: Restore<E, R>) => Effect.Effect<void, SyncError | E, R>
   readonly beforeMigration: Effect.Effect<void, SyncError>
   readonly afterMigration: Effect.Effect<void, SyncError>
@@ -599,7 +600,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       const checkpoint = checkpoints.get(session.id)
       const until = (lastPass.get(session.id) ?? Number.NEGATIVE_INFINITY) + Duration.toMillis(busyInterval)
       const isAsked = session.asked_seq > (checkpoint?.syncSeq ?? -1)
-      return session.time_suspended && checkpoint?.timeSuspended && !isAsked && now < until
+      return session.time_suspended && checkpoint?.timeSuspended === session.time_suspended && !isAsked && now < until
         ? Option.some(until)
         : Option.none()
     }
@@ -741,6 +742,12 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
             Effect.fail(new SyncError({ reason: "unavailable", message: "Saving chats exceeded three minutes" })),
         }),
       ),
+    isTurnSaved: Effect.fn("OpenCodeSync.isTurnSaved")(function* (sessionId) {
+      const saved = (yield* fetched).get(sessionId)
+      if (!saved) return false
+      const same = "select 1 from session_v2 where id = ? and time_suspended is ?"
+      return (yield* read((query) => [...query(same, sessionId, saved.timeSuspended)])).length > 0
+    }),
     restore: (input) =>
       TxReentrantLock.withReadLock(
         migration,

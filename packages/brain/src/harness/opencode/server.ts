@@ -418,7 +418,9 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
-  readonly interrupt: OpenCodeClient["session"]["interrupt"]
+  readonly interrupt: (
+    input: Parameters<OpenCodeClient["session"]["interrupt"]>[0],
+  ) => Effect.Effect<boolean, Effect.Error<ReturnType<OpenCodeClient["session"]["interrupt"]>>>
   readonly end: (sessionID: SessionID) => ReturnType<OpenCodeClient["session"]["interrupt"]>
   readonly stoppingAbsent: Turns["stoppingAbsent"]
   readonly continuing: Turns["continuing"]

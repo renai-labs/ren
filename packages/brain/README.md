@@ -80,7 +80,7 @@ A Stop wins over everything that wants to continue the chat after it: a note of 
 
 The next message of a person ends the Stop.
 
-The answer to a Stop waits until Ren has the end of the turn, for 5 seconds at most. A new machine then does not continue the turn when this one is lost right after the Stop.
+A Stop succeeds only when Ren has the end of the turn, so a new machine does not continue it when this one is lost right after. When the turn does not end, or Ren does not get its end, the Stop fails after a few seconds and says which. The Stop itself holds, and the brain keeps trying to save it.
 
 ## Machines
 

@@ -322,6 +322,8 @@ export const make = Effect.fnUntraced(function* (
     opencode,
     driver: OpenCodeDriver.make(opencode, directory),
     transcript,
+    continuing: host.continuing,
+    sync: Context.get(brain, Sync.Service),
     harness: host.fetch,
     chat,
     chatAs,

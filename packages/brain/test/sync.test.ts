@@ -15,6 +15,7 @@ const scripted = Effect.fnUntraced(function* () {
   const sync = yield* Sync.make(
     Option.some({
       step: () => Effect.suspend(() => steps.shift() ?? Effect.succeed({ drained: true })),
+      isTurnSaved: () => Effect.succeed(true),
       check: Effect.void,
       hasAside: Effect.succeed(false),
       restore: () => Effect.void,
