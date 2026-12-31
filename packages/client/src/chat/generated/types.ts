@@ -230,6 +230,12 @@ export type PreviewState = "starting" | "live" | "sleeping" | "reconnecting" | "
 
 export type PreviewRunID = string
 
+export type PreviewPlatformName = "web" | "ios" | "android"
+
+export type PreviewPlatformState = "checking" | "ready" | "setupRequired" | "unsupported" | "unableToVerify"
+
+export type PreviewPlatformMissing = { name: string; howTo: string; sizeBytes?: number }
+
 export type PreviewGrantID = string
 
 export type SessionEventSessionAgentSelected = {
@@ -830,6 +836,13 @@ export type PreviewInfo = {
   viewers: number
   createdAtMs: number
   presentedAtMs: number
+}
+
+export type PreviewPlatformReadiness = {
+  platform: PreviewPlatformName
+  state: PreviewPlatformState
+  detail: string | null
+  missing: Array<PreviewPlatformMissing>
 }
 
 export type PreviewOpened = {
@@ -1917,6 +1930,14 @@ export type VcsDiffOutput = Array<SessionInfoFileDiff>
 export type PreviewListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
 
 export type PreviewListOutput = Array<PreviewInfo>
+
+export type PreviewPlatformsInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type PreviewPlatformsOutput = Array<PreviewPlatformReadiness>
+
+export type PreviewCheckPlatformsInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type PreviewCheckPlatformsOutput = Array<PreviewPlatformReadiness>
 
 export type PreviewOpenInput = {
   readonly sessionID: { readonly sessionID: string; readonly previewID: string }["sessionID"]

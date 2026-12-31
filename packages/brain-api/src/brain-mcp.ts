@@ -35,6 +35,7 @@ export const brainTools = [
   "list_devices",
   "move_chat",
   "preview_show",
+  "preview_platforms",
   "preview_addressed",
 ] as const
 

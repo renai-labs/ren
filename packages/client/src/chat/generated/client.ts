@@ -80,6 +80,10 @@ import type {
   VcsDiffOutput,
   PreviewListInput,
   PreviewListOutput,
+  PreviewPlatformsInput,
+  PreviewPlatformsOutput,
+  PreviewCheckPlatformsInput,
+  PreviewCheckPlatformsOutput,
   PreviewOpenInput,
   PreviewOpenOutput,
   PreviewRenewInput,
@@ -734,6 +738,28 @@ export function make(options: ClientOptions) {
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview`,
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      platforms: (input: PreviewPlatformsInput, requestOptions?: RequestOptions) =>
+        request<PreviewPlatformsOutput>(
+          {
+            method: "GET",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview-platform`,
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      checkPlatforms: (input: PreviewCheckPlatformsInput, requestOptions?: RequestOptions) =>
+        request<PreviewCheckPlatformsOutput>(
+          {
+            method: "POST",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview-platform/check`,
             successStatus: 200,
             declaredStatuses: [403, 404, 503],
             empty: false,

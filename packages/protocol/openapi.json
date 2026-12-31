@@ -26069,6 +26069,13 @@
           "networking": {
             "$ref": "#/components/schemas/MachineTemplate.Networking"
           },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewPlatform.Name"
+            },
+            "description": "The platforms that a machine of the template can show running apps on. Left out: nobody declared them."
+          },
           "buildStatus": {
             "$ref": "#/components/schemas/MachineTemplate.BuildStatus"
           },
@@ -28477,6 +28484,10 @@
         "required": ["route", "role", "label"],
         "additionalProperties": false,
         "description": "The element of an app that a note is about."
+      },
+      "PreviewPlatform.Name": {
+        "type": "string",
+        "enum": ["web", "ios", "android"]
       },
       "Primitive.HttpsUrl": {
         "type": "string"

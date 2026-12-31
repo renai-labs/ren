@@ -5,6 +5,7 @@ import type { PreviewClient } from "@ren/hand-api/preview-client"
 import type { PreviewFrames } from "@ren/hand-api/preview-frames"
 import { Machine } from "@ren/schema/machine"
 import { Preview } from "@ren/schema/preview"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Session } from "@ren/schema/session"
 import {
   Clock,
@@ -92,6 +93,11 @@ export interface View {
 type Frames = Stream.Stream<PreviewFrames.Frame, PreviewClient.Unreached | HandConnections.Unavailable>
 
 export interface Interface {
+  // oxlint-disable-next-line ren/no-comments -- What the chat's device can show. It asks the device, so it can wake one that sleeps. A device that does not answer gives `unableToVerify`, never an error.
+  readonly platforms: (
+    sessionID: Session.ID,
+    input: PreviewApi.PlatformsInput,
+  ) => Effect.Effect<ReadonlyArray<PreviewPlatform.Readiness>>
   readonly list: (sessionID: Session.ID) => Effect.Effect<ReadonlyArray<Preview.Info>>
   // oxlint-disable-next-line ren/no-comments -- The list for a person. While somebody looks, Ren checks each preview that it lost by itself, in the background and once for everybody.
   readonly look: (sessionID: Session.ID) => Effect.Effect<ReadonlyArray<Preview.Info>>
@@ -148,6 +154,17 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/Previews") {}
 
 const noHand = HandError.failed("noHand", "This chat has no device.")
+
+const unverified = (detail: string, input: { readonly isWebReady: boolean }) =>
+  PreviewPlatform.Name.literals.map((platform): PreviewPlatform.Readiness => {
+    const isReady = platform === "web" && input.isWebReady
+    return {
+      platform,
+      state: isReady ? "ready" : "unableToVerify",
+      detail: isReady ? null : detail,
+      missing: [],
+    }
+  })
 
 const digest = (secret: string) =>
   Effect.promise(async () =>
@@ -439,6 +456,23 @@ export const layer = Layer.effect(
     }
 
     return Service.of({
+      platforms: Effect.fn("Previews.platforms")(
+        function* (sessionID, input) {
+          const connection = yield* connect(sessionID)
+          const abilities = connection.hello.abilities ?? []
+          if (abilities.includes(Machine.Ability.previewPlatforms))
+            return yield* connection.client["preview.platforms"](input)
+          return unverified("Ren on this device is too old to check this. Update Ren on the device and try again.", {
+            isWebReady: abilities.includes(Machine.Ability.preview),
+          })
+        },
+        Effect.scoped,
+        Effect.catch((error) =>
+          Effect.succeed(
+            unverified(HandConnections.failureOf(error)?.what ?? "The device did not answer.", { isWebReady: false }),
+          ),
+        ),
+      ),
       list,
       look: (sessionID) => Effect.andThen(checkLost(sessionID), list(sessionID)),
       show: Effect.fn("Previews.show")(function* (sessionID, input) {

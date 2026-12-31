@@ -449,6 +449,16 @@ type PreviewListInput = { readonly sessionID: PreviewListRequest["params"]["sess
 const EndpointPreviewList = (raw: RawClient["preview"]) => (input: PreviewListInput) =>
   raw["preview.list"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
 
+type PreviewPlatformsRequest = Parameters<RawClient["preview"]["preview.platforms"]>[0]
+type PreviewPlatformsInput = { readonly sessionID: PreviewPlatformsRequest["params"]["sessionID"] }
+const EndpointPreviewPlatforms = (raw: RawClient["preview"]) => (input: PreviewPlatformsInput) =>
+  raw["preview.platforms"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+
+type PreviewCheckPlatformsRequest = Parameters<RawClient["preview"]["preview.checkPlatforms"]>[0]
+type PreviewCheckPlatformsInput = { readonly sessionID: PreviewCheckPlatformsRequest["params"]["sessionID"] }
+const EndpointPreviewCheckPlatforms = (raw: RawClient["preview"]) => (input: PreviewCheckPlatformsInput) =>
+  raw["preview.checkPlatforms"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+
 type PreviewOpenRequest = Parameters<RawClient["preview"]["preview.open"]>[0]
 type PreviewOpenInput = {
   readonly sessionID: PreviewOpenRequest["params"]["sessionID"]
@@ -509,6 +519,8 @@ const EndpointPreviewStop = (raw: RawClient["preview"]) => (input: PreviewStopIn
 
 const adaptGroupPreview = (raw: RawClient["preview"]) => ({
   list: EndpointPreviewList(raw),
+  platforms: EndpointPreviewPlatforms(raw),
+  checkPlatforms: EndpointPreviewCheckPlatforms(raw),
   open: EndpointPreviewOpen(raw),
   renew: EndpointPreviewRenew(raw),
   close: EndpointPreviewClose(raw),

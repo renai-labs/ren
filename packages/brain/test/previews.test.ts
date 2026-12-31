@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import { pageScript } from "@ren/annotations/page-script"
-import { TestApp, TestHand } from "@ren/executor/testing"
+import { Executor, TestApp, TestHand } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Preview } from "@ren/schema/preview"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Session } from "@ren/schema/session"
-import { Effect, ManagedRuntime, Option, Schema } from "effect"
+import { DateTime, Effect, Layer, ManagedRuntime, Option, Schema, Struct } from "effect"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -21,6 +22,24 @@ const stub = Shared.stub()
 const machineId = Machine.ID.create()
 const directory = await realpath(await mkdtemp(join(tmpdir(), "ren-previews-")))
 const hand = ManagedRuntime.make(TestHand.layer({ machineId, workspace: directory }))
+const oldHand = ManagedRuntime.make(
+  TestHand.layer({
+    machineId,
+    workspace: directory,
+    executor: Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (executor) =>
+        Executor.Service.of({
+          ...executor,
+          hello: Struct.assign(executor.hello, {
+            abilities: (executor.hello.abilities ?? []).filter((name) => name !== Machine.Ability.previewPlatforms),
+          }),
+          platforms: { ...executor.platforms, report: () => Effect.die("An old executor does not have this call") },
+        }),
+      ),
+    ).pipe(Layer.provide(Layer.fresh(Executor.layer))),
+  }),
+)
 const host = "https://app.ren.test"
 let runtime: Shared.Runtime
 
@@ -31,6 +50,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await runtime.dispose()
   await hand.dispose()
+  await oldHand.dispose()
 })
 
 const freePort = async () => {
@@ -55,12 +75,12 @@ const startApp = async (port: number, cwd: string, name = "Shop") => {
   }
 }
 
-const begin = async () => {
+const begin = async (options: { readonly hand?: typeof hand } = {}) => {
   const chat = await TestBrain.make({ ...runtime, url: runtime.url })
   const sessionId = Session.ID.make(chat.id)
   const folder = join(directory, sessionId)
   await mkdir(folder, { recursive: true })
-  const url = await hand.runPromise(TestHand.url)
+  const url = await (options.hand ?? hand).runPromise(TestHand.url)
   runtime.ren.answer(sessionId, async () => ({
     type: "access",
     access: await Effect.runPromise(TestHand.access({ url, machineId, brain: chat.brainId, directory: folder })),
@@ -93,28 +113,34 @@ const begin = async () => {
     })
     return { status: response.status, body: response.status === 204 ? undefined : await response.json() }
   }
+  const callTool = async (name: string, input: unknown) => {
+    const script = stub.script({
+      tool: { name: "execute", input: { code: `return await tools.ren.${name}(${JSON.stringify(input)})` } },
+    })
+    const sent = await chat.brain(`/ren/sessions/${sessionId}/messages`, {
+      messageId: Session.MessageID.create(),
+      prompt: { text: `${script.marker} do it` },
+      sender: { userId: "user_ana" },
+    })
+    expect(sent.status).toBe(200)
+    const call = await script.called(2)
+    return JSON.stringify(call.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
+  }
   const infoOf = (answer: { readonly body?: unknown }) => Schema.decodeUnknownSync(Preview.Info)(answer.body)
   return {
     chat,
     folder,
     person,
     api,
-    show: async (port: number, name = "Shop") => {
-      const script = stub.script({
-        tool: {
-          name: "execute",
-          input: { code: `return await tools.ren.preview_show(${JSON.stringify({ port, name })})` },
-        },
-      })
-      const sent = await chat.brain(`/ren/sessions/${sessionId}/messages`, {
-        messageId: Session.MessageID.create(),
-        prompt: { text: `${script.marker} show it` },
-        sender: { userId: "user_ana" },
-      })
-      expect(sent.status).toBe(200)
-      const call = await script.called(2)
-      return JSON.stringify(call.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
+    callTool,
+    show: (port: number, name = "Shop") => callTool("preview_show", { port, name }),
+    platforms: async (way: "read" | "check") => {
+      const answer = await (way === "read" ? api("GET", "-platform") : api("POST", "-platform/check"))
+      expect(answer.status).toBe(200)
+      return Schema.decodeUnknownSync(Schema.Array(PreviewPlatform.Readiness))(answer.body)
     },
+    goOffline: () =>
+      runtime.ren.answer(sessionId, () => ({ type: "offline", name: "Laptop", since: DateTime.makeUnsafe(0) })),
     list: async () => {
       const answer = await api("GET", "")
       return Schema.decodeUnknownSync(Schema.Array(Preview.Info))(answer.body)
@@ -385,4 +411,38 @@ test("a brain that starts again keeps the previews and the access of their viewe
   expect(await chat.check(shown.id)).toMatchObject({ id: shown.id, state: "live", runID: opened.runID })
   expect((await visit(`${opened.origin}/`, { headers: { cookie } })).status).toBe(200)
   await app.stop()
+})
+
+const tooOld = "Ren on this device is too old to check this. Update Ren on the device and try again."
+
+test("a person and the agent read on which platforms the device can show an app", async () => {
+  const chat = await begin()
+  const expected = [
+    { platform: "web", state: "ready", detail: null, missing: [] },
+    { platform: "ios", state: "unsupported", detail: "The iOS Simulator runs only on a Mac.", missing: [] },
+    { platform: "android" },
+  ]
+  expect(await chat.callTool("preview_platforms", { checkAgain: true })).toContain(
+    "The iOS Simulator runs only on a Mac.",
+  )
+  expect(await chat.platforms("read")).toMatchObject(expected)
+  expect((await chat.platforms("check")).map((each) => each.platform)).toEqual(["web", "ios", "android"])
+})
+
+test("a device with an old Ren says that nobody knows, and to update Ren", async () => {
+  const chat = await begin({ hand: oldHand })
+  expect(await chat.platforms("read")).toEqual([
+    { platform: "web", state: "ready", detail: null, missing: [] },
+    { platform: "ios", state: "unableToVerify", detail: tooOld, missing: [] },
+    { platform: "android", state: "unableToVerify", detail: tooOld, missing: [] },
+  ])
+  expect(await chat.callTool("preview_platforms", {})).toContain(tooOld)
+})
+
+test("a device that is offline is neither ready nor in need of a setup", async () => {
+  const chat = await begin()
+  chat.goOffline()
+  const found = await chat.platforms("read")
+  expect(found.map((each) => each.state)).toEqual(["unableToVerify", "unableToVerify", "unableToVerify"])
+  expect(found[0]?.detail).toContain("offline")
 })

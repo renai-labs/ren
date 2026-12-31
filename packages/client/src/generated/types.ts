@@ -55,6 +55,8 @@ export type OrganizationInviteLinkState = "pending" | "expired" | "revoked" | "i
 
 export type HostNamePattern = string
 
+export type PreviewPlatformName = "web" | "ios" | "android"
+
 export type MachineTemplateBuildStatus = "queued" | "building" | "ready" | "failed"
 
 export type MachineTemplateAffectedSpaces = { spaces: Array<{ id: string; name: string }> }
@@ -1634,6 +1636,7 @@ export type MachineTemplateInfo = {
   sessionsPerMachine: number
   sessionsPerEnvironment: number
   networking: MachineTemplateNetworking
+  platforms?: Array<PreviewPlatformName>
   buildStatus: MachineTemplateBuildStatus
   image: string | null
   buildError: string | null
