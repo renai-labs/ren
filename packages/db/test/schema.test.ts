@@ -2,7 +2,7 @@ import { PgClient } from "@effect/sql-pg"
 import { expect, test } from "bun:test"
 import { getColumns, is } from "drizzle-orm"
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core"
-import { Effect, Fiber, Latch, Redacted } from "effect"
+import { Cause, Effect, Exit, Fiber, Latch, Redacted } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import { Database } from "../src/database.js"
 import { Migration } from "./lib/migration.js"
@@ -94,6 +94,28 @@ test("the drop waits while a server that still uses the old tables is connected"
       const result = yield* Effect.all([older, connected.await.pipe(Effect.andThen(run))], { concurrency: 2 })
       expect(result[0]).toEqual([{ session_id: "ses_a" }])
       expect(yield* sql`select to_regclass('session_environment') as old`).toEqual([{ old: null }])
+    }),
+  )
+}, 20_000)
+
+test("a deploy that makes the new reads and drops the old tables refuses at once beside an older server", async () => {
+  await Migration.before(["machine_reads", "machine_only"], (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const database = (yield* sql<{ readonly name: string }>`select current_database() as name`).at(0)?.name
+      const url = new URL(yield* Testing.url)
+      url.pathname = `/${database}`
+      const refused = yield* Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient
+        yield* client`select 1`
+        const exit = yield* run.pipe(Effect.exit, Effect.timeout("5 seconds"))
+        yield* client`select environment_template_id from space`
+        yield* client`select id from environment`
+        return exit
+      }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url.href) })))
+      expect(Exit.isFailure(refused) && Cause.pretty(refused.cause)).toContain("in the same deploy")
+      yield* run
+      expect(yield* sql`select to_regclass('environment') as old`).toEqual([{ old: null }])
     }),
   )
 }, 20_000)
