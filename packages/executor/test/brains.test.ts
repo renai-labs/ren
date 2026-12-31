@@ -42,6 +42,25 @@ test("a refusal holds over a restart, and goes when every token that it refuses 
   )
 })
 
+test("after a damaged file each brain needs a token from after the start, also after one more start", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ren-brains-")), "brains.json")
+  const refused = Brain.ID.create()
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now * 1000)
+      yield* (yield* Brains.make(path)).refuse({ brain: refused, before: now })
+      yield* Effect.promise(() => Bun.write(path, "{"))
+      yield* TestClock.adjust(Duration.seconds(5))
+      const damaged = yield* Brains.make(path)
+      yield* damaged.refuse({ brain: Brain.ID.create(), before: now })
+      for (const brains of [damaged, yield* Brains.make(path)]) {
+        expect(yield* brains.accepts(claims(refused, now))).toBe(false)
+        expect(yield* brains.accepts(claims(refused, now + 5, 2))).toBe(true)
+      }
+    }).pipe(Effect.provide(TestClock.layer())),
+  )
+})
+
 test("a refusal that cannot be stored counts and fails, and the one that Ren sends again is stored", async () => {
   const folder = await mkdtemp(join(tmpdir(), "ren-brains-"))
   const blocked = join(folder, "blocked")
