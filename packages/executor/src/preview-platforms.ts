@@ -2,7 +2,7 @@ export * as PreviewPlatforms from "./preview-platforms.js"
 
 import type { PreviewApi } from "@ren/hand-api/preview-api"
 import type { PreviewPlatform } from "@ren/schema/preview-platform"
-import { Clock, Duration, Effect, Fiber, FiberMap, Option, Schema } from "effect"
+import { Clock, Duration, Effect, Fiber, FiberMap, Option, Predicate, Schema } from "effect"
 import { join } from "node:path"
 import { Computer } from "./computer.js"
 
@@ -102,8 +102,12 @@ export const make = Effect.fnUntraced(function* (options: {
   })
 
   const roomFor = Effect.fnUntraced(function* (folder: string, diskGigabytes: number) {
-    const disk = (yield* computer.freeDiskBytes(folder)) ?? Number.POSITIVE_INFINITY
-    const memory = (yield* freeMemoryBytes) ?? Number.POSITIVE_INFINITY
+    const disk = yield* computer.freeDiskBytes(folder)
+    if (Predicate.isUndefined(disk))
+      return yield* new Unverified({ message: "Ren could not read how much disk space is free." })
+    const memory = yield* freeMemoryBytes
+    if (Predicate.isUndefined(memory))
+      return yield* new Unverified({ message: "Ren could not read how much memory is free." })
     return [
       ...(disk < diskGigabytes * gigabyte ? [room(diskGigabytes, "disk space")] : []),
       ...(memory < leastFreeMemoryGigabytes * gigabyte ? [room(leastFreeMemoryGigabytes, "memory")] : []),
@@ -344,14 +348,8 @@ export const make = Effect.fnUntraced(function* (options: {
     adb: Effect.map(androidFolder, (sdk) =>
       Option.match(sdk, { onNone: () => "adb", onSome: (folder) => join(folder, "platform-tools/adb") }),
     ),
-    // oxlint-disable-next-line ren/no-comments -- For a launch. Only the launch waits, only for its own platform, and it never trusts an old answer that says no.
-    verify: Effect.fn("PreviewPlatforms.verify")(function* (platform: Mobile) {
-      const last = settled.get(platform)
-      const isFresh = last && (yield* Clock.currentTimeMillis) - last.atMs < Duration.toMillis(staleAfter)
-      if (isFresh && last.readiness.state === "ready") return last.readiness
-      settled.delete(platform)
-      return yield* verified(platform)
-    }),
+    // oxlint-disable-next-line ren/no-comments -- For a launch. Only the launch waits, only for its own platform, and it never trusts an old answer: a person can remove a tool at any time.
+    verify: Effect.fn("PreviewPlatforms.verify")(verified),
     // oxlint-disable-next-line ren/no-comments -- A brain connects. The checks go on by themselves, and one that could not end before gets another try.
     connected: Effect.suspend(() => {
       for (const [platform, last] of settled) if (last.readiness.state === "unableToVerify") settled.delete(platform)

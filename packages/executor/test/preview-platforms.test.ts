@@ -146,6 +146,34 @@ const answers: ReadonlyArray<
     "2 GB of free memory is missing.",
   ],
   [
+    "a disk that does not answer",
+    "android",
+    { ...linux, freeDiskBytes: undefined },
+    "unableToVerify",
+    "Ren could not read how much disk space is free.",
+  ],
+  [
+    "a disk that does not answer",
+    "ios",
+    { ...mac, freeDiskBytes: undefined },
+    "unableToVerify",
+    "Ren could not read how much disk space is free.",
+  ],
+  [
+    "memory that Linux describes in another way",
+    "android",
+    having(linux, { files: { "/proc/meminfo": "MemAvailable: plenty\n" } }),
+    "unableToVerify",
+    "Ren could not read how much memory is free.",
+  ],
+  [
+    "memory that macOS describes in another way",
+    "ios",
+    having(mac, { commands: { "/usr/bin/vm_stat": "Pages free: many.\n" } }),
+    "unableToVerify",
+    "Ren could not read how much memory is free.",
+  ],
+  [
     "only the command line tools of Apple",
     "ios",
     having(without(mac, "Xcode.app"), {
@@ -231,6 +259,22 @@ test("a check runs once for everybody, and again after a setup or when it is old
     yield* ask()
     expect(count()).toBe(3)
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
+
+for (const [platform, part] of [
+  ["android", "system-images"],
+  ["ios", "Xcode.app"],
+] as const)
+  test(`a launch of ${platform} looks again, also right after a check that found everything`, () =>
+    Effect.gen(function* () {
+      const { ask, become, platforms, ran } = yield* platformsOf(mac)
+      expect((yield* ask()).get(platform)?.state).toBe("ready")
+      expect((yield* platforms.verify(platform)).state).toBe("ready")
+      const other = platform === "ios" ? "hv_support" : "simctl"
+      expect(ran.filter((command) => command.includes(other))).toHaveLength(1)
+      become(without(mac, part))
+      expect((yield* platforms.verify(platform)).state).toBe("setupRequired")
+      expect((yield* ask()).get(platform)?.state).toBe("setupRequired")
+    }).pipe(Effect.scoped, Effect.runPromise))
 
 test("a check after a setup does not wait for one that hangs", () =>
   Effect.gen(function* () {

@@ -49,7 +49,7 @@ interface Setup {
   readonly files: Readonly<Record<string, string>>
   readonly readOnly: ReadonlyArray<string>
   readonly commands: Readonly<Record<string, string | Partial<Computer.Output>>>
-  readonly freeDiskBytes: number
+  readonly freeDiskBytes: number | undefined
 }
 
 export const hangs = "hangs"
