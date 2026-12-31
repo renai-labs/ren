@@ -166,26 +166,8 @@ const logLinesShown = 8
 
 const startCommand = "/opt/ren/start.sh"
 
-const managers = ["apt", "npm", "pip", "go"] as const
-
-// oxlint-disable-next-line ren/no-comments -- A config that keeps the size, keeps every package and only appends build commands changes a machine in place, with the steps of what it adds.
-const stepsBetween = (from: typeof TemplateConfig.Type, to: typeof TemplateConfig.Type) => {
-  const added = (manager: (typeof managers)[number]) =>
-    (to.packages[manager] ?? []).filter((name) => !(from.packages[manager] ?? []).includes(name))
-  const keeps =
-    from.cpuCount === to.cpuCount &&
-    from.memoryMiB === to.memoryMiB &&
-    managers.every((manager) => (from.packages[manager] ?? []).every((name) => to.packages[manager]?.includes(name))) &&
-    from.buildCommands.every((command, index) => to.buildCommands[index] === command)
-  return keeps
-    ? Option.some(
-        Packages.steps({
-          packages: Object.fromEntries(managers.map((manager) => [manager, added(manager)])),
-          buildCommands: to.buildCommands.slice(from.buildCommands.length),
-        }),
-      )
-    : Option.none()
-}
+const stepsBetween = (from: typeof TemplateConfig.Type, to: typeof TemplateConfig.Type) =>
+  from.cpuCount === to.cpuCount && from.memoryMiB === to.memoryMiB ? Packages.stepsBetween(from, to) : Option.none()
 
 const failed = (operation: string) => (error: { readonly message: string }) =>
   new MachineProvider.Failed({ message: `E2B ${operation}: ${error.message}` })

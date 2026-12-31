@@ -1,6 +1,6 @@
 export * as Packages from "./packages.js"
 
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 
 const list = (title: string, example: string) =>
   Schema.optionalKey(Schema.Array(Schema.NonEmptyString).annotate({ title, examples: [[example]] }))
@@ -61,4 +61,23 @@ export const steps = (setup: Setup): ReadonlyArray<Step> => {
       : []),
     ...setup.buildCommands.map((command): Step => ({ command, user: "user" })),
   ]
+}
+
+const managers = ["apt", "npm", "pip", "go"] as const
+
+// oxlint-disable-next-line ren/no-comments -- A setup that keeps every package and only appends build commands changes a machine in place, with the steps of what it adds.
+export const stepsBetween = (from: Setup, to: Setup) => {
+  const added = (manager: (typeof managers)[number]) =>
+    (to.packages[manager] ?? []).filter((name) => !(from.packages[manager] ?? []).includes(name))
+  const keeps =
+    managers.every((manager) => (from.packages[manager] ?? []).every((name) => to.packages[manager]?.includes(name))) &&
+    from.buildCommands.every((command, index) => to.buildCommands[index] === command)
+  return keeps
+    ? Option.some(
+        steps({
+          packages: Object.fromEntries(managers.map((manager) => [manager, added(manager)])),
+          buildCommands: to.buildCommands.slice(from.buildCommands.length),
+        }),
+      )
+    : Option.none()
 }

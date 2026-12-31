@@ -63,6 +63,13 @@ export type MachineTemplateUpdatePreview = { updated: number; replaced: number; 
 
 export type MachineProviderBrainKind = "HasOwnHand" | "NeedsHand"
 
+export type MachineProviderPrice = {
+  microUsdPerHour: number
+  billedEverySeconds: number
+  minimumSeconds: number
+  renewsEverySeconds: number | null
+}
+
 export type DeviceOs = "macos" | "linux"
 
 export type DeviceArch = "arm64" | "x64"
@@ -807,16 +814,11 @@ export type MachineTemplateNetworking =
   | { type: "unrestricted" }
   | { type: "limited"; allowPackageManagers: boolean; allowMcpServers: boolean; allowedHosts: Array<HostNamePattern> }
 
-export type MachineProviderInfo = {
-  id: MachineProviderID
-  title: string
-  description: string
-  configSchema: JsonValue
-  canLimitHosts: boolean
-  canColocate: boolean
-  life: "Managed" | "OnDemand" | "Connected"
-  brain: MachineProviderBrainKind | null
-  isHand: boolean
+export type MachineProviderOffer = {
+  config: { [x: string]: JsonValue }
+  providerPrice: MachineProviderPrice
+  customerPrice: MachineProviderPrice | null
+  notIncluded: Array<string>
 }
 
 export type DeviceInfo = {
@@ -1628,7 +1630,18 @@ export type InfraMachineDeclaration = {
   sessionsPerEnvironment?: never
 }
 
-export type MachineProviderInfos = Array<MachineProviderInfo>
+export type MachineProviderInfo = {
+  id: MachineProviderID
+  title: string
+  description: string
+  configSchema: JsonValue
+  canLimitHosts: boolean
+  canColocate: boolean
+  life: "Managed" | "OnDemand" | "Connected"
+  brain: MachineProviderBrainKind | null
+  isHand: boolean
+  prices?: Array<MachineProviderOffer>
+}
 
 export type DevicePage = {
   items: Array<DeviceInfo>
@@ -2052,6 +2065,8 @@ export type FactoryInfo = { maxHandoffs?: number; agents: Array<FactoryEntry> }
 export type SpaceMemberPage = { items: Array<SpaceMemberInfo>; page: number; pageSize: number; total: number }
 
 export type MachineTemplatePage = { items: Array<MachineTemplateInfo>; page: number; pageSize: number; total: number }
+
+export type MachineProviderInfos = Array<MachineProviderInfo>
 
 export type SettingsInfo = {
   instructions?: string

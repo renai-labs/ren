@@ -25902,6 +25902,13 @@
           "isHand": {
             "type": "boolean",
             "description": "Its machines can be a separate hand."
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineProvider.Offer"
+            },
+            "description": "What its machines cost while they run. Absent: this Ren knows no price."
           }
         },
         "required": [
@@ -25922,6 +25929,113 @@
         "items": {
           "$ref": "#/components/schemas/MachineProvider.Info"
         }
+      },
+      "MachineProvider.Offer": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "type": "object",
+            "description": "The values of the provider’s config that have this price."
+          },
+          "providerPrice": {
+            "$ref": "#/components/schemas/MachineProvider.Price"
+          },
+          "customerPrice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineProvider.Price_1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Ren charges a customer. Null: this Ren knows no such price; do not show the provider’s as one."
+          },
+          "notIncluded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the provider also bills to the account of this Ren, outside this price."
+          }
+        },
+        "required": ["config", "providerPrice", "customerPrice", "notIncluded"],
+        "additionalProperties": false
+      },
+      "MachineProvider.Price": {
+        "type": "object",
+        "properties": {
+          "microUsdPerHour": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "billedEverySeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "A run is billed in steps of this length."
+          },
+          "minimumSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The least time that one run is billed for. 0: no minimum."
+          },
+          "renewsEverySeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The term after which the machine is billed again until someone ends it. Null: no term; it is billed only while it runs."
+          }
+        },
+        "required": ["microUsdPerHour", "billedEverySeconds", "minimumSeconds", "renewsEverySeconds"],
+        "additionalProperties": false,
+        "description": "What the provider charges this Ren, at its public list price."
+      },
+      "MachineProvider.Price_1": {
+        "type": "object",
+        "properties": {
+          "microUsdPerHour": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "billedEverySeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "A run is billed in steps of this length."
+          },
+          "minimumSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The least time that one run is billed for. 0: no minimum."
+          },
+          "renewsEverySeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The term after which the machine is billed again until someone ends it. Null: no term; it is billed only while it runs."
+          }
+        },
+        "required": ["microUsdPerHour", "billedEverySeconds", "minimumSeconds", "renewsEverySeconds"],
+        "additionalProperties": false
       },
       "MachineTemplate.AffectedSpaces": {
         "type": "object",
