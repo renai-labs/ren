@@ -239,6 +239,21 @@ it.effect("the brain comes again for a command after its turn, and not for a tur
   }),
 )
 
+it.effect("a command that never ends keeps its laptop awake for two hours after the last turn, not for ever", () =>
+  Effect.gen(function* () {
+    const hands = yield* handsOf(["shell", "files", "awake"])
+    yield* hands.use
+    yield* hands.checkUp({ turns: chat, background: chat })
+    yield* TestClock.adjust("119 minutes")
+    expect(yield* hands.checkUp({ background: chat })).toBe(true)
+    yield* TestClock.adjust("2 minutes")
+    expect(yield* hands.checkUp({ background: chat })).toBe(false)
+    yield* hands.checkUp({ turns: chat, background: chat })
+    yield* TestClock.adjust("1 hour")
+    expect(yield* hands.checkUp({ background: chat })).toBe(true)
+  }),
+)
+
 it.effect("a chat that moves away lets its laptop sleep, also with a background command", () =>
   Effect.gen(function* () {
     const hands = yield* handsOf(["shell", "files", "awake"])
