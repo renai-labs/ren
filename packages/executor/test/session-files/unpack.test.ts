@@ -16,8 +16,12 @@ const archiveOf = (
   entries: ReadonlyArray<Tar.Entry>,
   format = SessionFiles.packFormat,
   repositories: ReadonlyArray<SessionFiles.Repository> = [],
+  emptyFolders: ReadonlyArray<string> = [],
 ) =>
-  Stream.fromIterable([Tar.file("manifest.json", JSON.stringify({ format, repositories })), ...entries]).pipe(
+  Stream.fromIterable([
+    Tar.file("manifest.json", JSON.stringify({ format, repositories, emptyFolders })),
+    ...entries,
+  ]).pipe(
     Stream.pipeThroughChannel(Tar.encode()),
     Stream.runCollect,
     Effect.map((chunks) => Bun.gzipSync(Buffer.concat(chunks))),
@@ -257,6 +261,78 @@ it.live("two names that are one file on this machine stop the unpack, in a repos
       yield* archiveOf([Tar.file("files/a/Readme.md", "1"), Tar.file("files/a/README.md", "2")]),
     )
     expect(yield* outcome).toEqual(isFolding ? ["sameName", ["a/Readme.md", "a/README.md"]] : "arrived")
+  }),
+)
+
+it.live("two folders that are one folder on this machine stop the unpack, and nothing of the chat changes", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    const isFolding = existsSync(chat.root.toUpperCase())
+    yield* Effect.promise(() => Chat.put(join(chat.arrived, "own.txt"), "of the person"))
+    const outcomeOf = Effect.fnUntraced(function* (names: ReadonlyArray<string>, emptyFolders: ReadonlyArray<string>) {
+      chat.storage.objects.set(
+        "/pack.tar.gz",
+        yield* archiveOf(
+          names.map((name) => Tar.file(`files/${name}`, name)),
+          SessionFiles.packFormat,
+          [],
+          emptyFolders,
+        ),
+      )
+      return yield* chat.hand.unpack({ ...unpackOf(chat), staysAside: true }).pipe(
+        Effect.match({
+          onSuccess: () => "arrived",
+          onFailure: (error) => `${error.reason} ${error.paths?.join(" and ")}`,
+        }),
+      )
+    })
+    const expected = (paths: string) => (isFolding ? `sameName ${paths}` : "arrived")
+    expect(yield* outcomeOf(["Reports/a.txt", "reports/b.txt"], [])).toEqual(expected("Reports and reports"))
+    expect(yield* outcomeOf(["x/Reports/y/a.txt", "x/reports/z/b.txt"], [])).toEqual(
+      expected("x/Reports and x/reports"),
+    )
+    expect(yield* outcomeOf(["Reports/a.txt"], ["reports/in"])).toEqual(expected("Reports and reports"))
+    expect(yield* outcomeOf(["Reports/a.txt", "Reports/b.txt"], ["Reports/in"])).toBe("arrived")
+    expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "own.txt": "of the person" })
+  }),
+)
+
+it.live("files that stay aside change nothing of the chat until the call that puts them in place", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      await chat.clone("app", { "a.txt": "one\n" })
+      await Chat.put(join(chat.arrived, "own.txt"), "of the person")
+    })
+    const packed = yield* chat.hand.pack(chat.pack)
+    const input = unpackOf(chat)
+    yield* chat.hand.prepare({ ...input, repositories: packed.repositories, variables: chat.variables })
+    const aside = chat.hand.unpack({ ...input, staysAside: true })
+    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [] })
+    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [] })
+    expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "own.txt": "of the person" })
+    const unpacked = yield* chat.hand.unpack(input)
+    expect(yield* aside).toEqual(unpacked)
+    expect(yield* Effect.promise(() => Chat.contents(unpacked.renamedFolder ?? ""))).toEqual({
+      "own.txt": "of the person",
+    })
+    expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "app/a.txt": "one\n" })
+    expect(yield* Effect.promise(() => chat.git(join(chat.arrived, "app"), "status", "--porcelain"))).toBe("")
+    expect(chat.storage.requests).toEqual(["PUT /pack.tar.gz", "GET /pack.tar.gz"])
+  }),
+)
+
+it.live("a move after one that stopped between its two renames says where the person's own folder is", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      await Chat.put(join(chat.chat, "work.txt"), "work")
+      await Chat.put(join(chat.arrived, "own.txt"), "of the person")
+    })
+    const first = yield* chat.move()
+    yield* Effect.promise(() => rename(chat.arrived, `${chat.arrived}.incoming-${SessionFiles.MoveID.create()}`))
+    const second = yield* chat.move()
+    expect(second.unpacked).toEqual({ renamedFolder: null, olderFolders: [first.unpacked.renamedFolder ?? ""] })
   }),
 )
 
