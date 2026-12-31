@@ -1,7 +1,9 @@
 import { Preview } from "@ren/schema/preview"
 import { Session } from "@ren/schema/session"
 import { expect } from "bun:test"
-import { Effect } from "effect"
+import { Effect, Fiber } from "effect"
+import { TestClock } from "effect/testing"
+import { DeviceSimulator } from "../src/device-simulator.js"
 import { testEffect } from "./lib/effect.js"
 import { TestServer } from "./lib/server.js"
 import { ShownDevice } from "./lib/shown-device.js"
@@ -27,6 +29,29 @@ const ready = having(mac, {
     [simctl(`openurl ${simulatorID} ${link}`)]: "",
   },
 })
+
+const bootedAt = (time: string | undefined) =>
+  having(ready, {
+    commands: {
+      [simctl("list -j devices")]: JSON.stringify({
+        devices: {
+          "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
+            { udid: "another", state: "Booted", lastBootedAt: "2026-12-31T07:00:00Z" },
+            { udid: simulatorID, state: time ? "Booted" : "Shutdown", lastBootedAt: time ?? "2026-12-30T07:00:00Z" },
+          ],
+        },
+      }),
+    },
+  })
+
+const morning = "2026-12-31T08:00:00Z"
+
+const noon = "2026-12-31T12:00:00Z"
+
+const tell = (port: number, state: { readonly isBroken?: boolean; readonly isBooted?: boolean }) =>
+  Effect.promise(() =>
+    fetch(`http://127.0.0.1:${port}/test/simulator`, { method: "POST", body: JSON.stringify(state) }),
+  )
 
 const fake = TestComputer.make(ready)
 
@@ -95,6 +120,79 @@ it.live("offers what the simulator can do, and does it", () =>
         simctl(`ui ${simulatorID} appearance dark`),
       ]),
     )
+  }),
+)
+
+it.live("asks before it shows a simulator that a person turned on after a start of the chat failed", () =>
+  Effect.gen(function* () {
+    fake.become(bootedAt(undefined))
+    const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
+    yield* tell(hub.port, { isBroken: true })
+    expect(yield* Effect.flip(attach(hub, { device }))).toMatchObject({ reason: "noAnswer" })
+    fake.become(bootedAt(morning))
+    yield* tell(hub.port, { isBroken: false, isBooted: true })
+    expect(yield* Effect.flip(attach(hub, { device }))).toMatchObject({ reason: "notOwned" })
+    const run = yield* attach(hub, { device, mayUseRunningDevice: true })
+    expect(yield* Effect.flip(attach(hub, { device }))).toMatchObject({ reason: "notOwned" })
+    expect(yield* hub.client["preview.stop"]({ runID: run.runID })).toMatchObject({ hasStoppedDevice: false })
+    expect(yield* hub.logged).toEqual([])
+  }),
+)
+
+it.live("shows its own simulator again without a question, until a person turns it off and on", () =>
+  Effect.gen(function* () {
+    fake.become(bootedAt(morning))
+    const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
+    const run = yield* attach(hub, { device })
+    expect((yield* attach(hub, { device })).runID).toBe(run.runID)
+    fake.become(bootedAt(noon))
+    expect(yield* Effect.flip(attach(hub, { device }))).toMatchObject({ reason: "notOwned" })
+  }),
+)
+
+it.live("keeps its own simulator when Ren itself turns it off and on", () =>
+  Effect.gen(function* () {
+    fake.become(bootedAt(morning))
+    const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
+    const run = yield* attach(hub, { device })
+    fake.become(bootedAt(noon))
+    yield* hub.client["preview.act"]({ runID: run.runID, action: { type: "restartDevice" } })
+    expect((yield* attach(hub, { device })).runID).toBe(run.runID)
+  }),
+)
+
+const commandR = [
+  { tag: 6, type: "down", usage: 0xe3 },
+  { tag: 6, type: "down", usage: 0x15 },
+  { tag: 6, type: "up", usage: 0x15 },
+  { tag: 6, type: "up", usage: 0xe3 },
+]
+
+it.live("reloads with Command-R", () =>
+  Effect.gen(function* () {
+    fake.become(ready)
+    const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
+    const run = yield* attach(hub, { device })
+    expect(yield* hub.next).toEqual({ booted: simulatorID })
+    yield* hub.client["preview.act"]({ runID: run.runID, action: { type: "reload" } })
+    const inputs = yield* Effect.all(commandR.map(() => hub.next))
+    expect(inputs.map((entry) => entry.input)).toEqual(commandR)
+  }),
+)
+
+it.live("lets go of Command and R when a reload is interrupted", () =>
+  Effect.gen(function* () {
+    const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
+    const line = DeviceSimulator.open(`http://127.0.0.1:${hub.port}`, simulatorID, {
+      adb: Effect.succeed("adb"),
+      run: () => Effect.die(new Error("A reload runs no command")),
+    }).openInput(() => undefined)
+    const reloading = yield* line.reload.pipe(Effect.provide(TestClock.layer()), Effect.forkChild)
+    const pressed = yield* Effect.all([hub.next, hub.next])
+    yield* Fiber.interrupt(reloading)
+    const released = yield* Effect.all([hub.next, hub.next])
+    expect([...pressed, ...released].map((entry) => entry.input)).toEqual(commandR)
+    line.close()
   }),
 )
 

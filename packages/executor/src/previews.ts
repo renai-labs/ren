@@ -149,7 +149,7 @@ export const make = Effect.fnUntraced(function* (
   platforms: Pick<PreviewPlatforms.Interface, "adb" | "run" | "verify">,
 ) {
   const runs = new Map<Preview.RunID, Run>()
-  const simulatorChats = new Map<string, Chat>()
+  const simulatorBoots = new Map<string, Chat & { readonly boot: string }>()
   const attachingDevice = yield* Semaphore.make(1)
   const ownScope = yield* Effect.scope
 
@@ -191,8 +191,10 @@ export const make = Effect.fnUntraced(function* (
     options: { readonly isRunning: boolean },
   ) {
     if (reference.platform === "ios") {
-      const starter = options.isRunning ? simulatorChats.get(reference.id) : chat
-      return starter ? isSameChat(starter, chat) : false
+      if (!options.isRunning) return true
+      const own = simulatorBoots.get(reference.id)
+      if (!own || !isSameChat(own, chat)) return false
+      return Option.contains(yield* DeviceSimulator.bootOf(platforms, reference.id), own.boot)
     }
     const found = yield* Ports.at(consolePort(reference.id))
     const owners = yield* Effect.forEach(found.listeners, (listener) => commands.ownerOf(listener.lineage))
@@ -292,6 +294,15 @@ export const make = Effect.fnUntraced(function* (
       ),
     )
 
+  // oxlint-disable-next-line ren/no-comments -- Called only after a start that worked. A simulator that a person turns on later has another boot, and needs their consent.
+  const rememberBoot = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
+    if (reference.platform !== "ios") return
+    const boot = yield* DeviceSimulator.bootOf(platforms, reference.id)
+    if (Option.isSome(boot))
+      simulatorBoots.set(reference.id, { ...Struct.pick(chat, ["brain", "sessionID"]), boot: boot.value })
+    else simulatorBoots.delete(reference.id)
+  })
+
   const hubFailed = (error: DeviceHub.Failed) =>
     new PreviewApi.AttachError({ reason: "noAnswer", message: error.message })
 
@@ -329,13 +340,16 @@ export const make = Effect.fnUntraced(function* (
         message: `This chat did not start ${listed.value.name}. Start another ${noun} from this chat, or ask the person whether Ren may show this one to everyone in the chat.`,
         needsConsent: true,
       })
-    const hub = (reference.platform === "android" ? DeviceEmulator : DeviceSimulator).open(
+    const opened = (reference.platform === "android" ? DeviceEmulator : DeviceSimulator).open(
       origin,
       reference.id,
       platforms,
     )
-    if (reference.platform === "ios" && isOwn) simulatorChats.set(reference.id, chat)
+    const hub = isOwn
+      ? { ...opened, restart: opened.restart.pipe(Effect.andThen(rememberBoot(chat, reference))) }
+      : opened
     yield* hub.start.pipe(Effect.mapError(hubFailed))
+    if (isOwn) yield* rememberBoot(chat, reference)
     yield* hub.video.pipe(
       Stream.filter((frame) => frame.kind === "key"),
       Stream.runHead,
@@ -529,7 +543,7 @@ export const make = Effect.fnUntraced(function* (
 
   const stopDevice = Effect.fnUntraced(function* (run: Run, device: RunDevice) {
     if (!device.isOwn || !(yield* isStillOwn(run, device))) return false
-    simulatorChats.delete(device.reference.id)
+    simulatorBoots.delete(device.reference.id)
     return yield* device.hub.shutDown.pipe(
       Effect.as(true),
       Effect.catch(() => Effect.succeed(false)),

@@ -8,7 +8,7 @@ export const source = `
 const simulatorID = process.env.HUB_SIMULATOR ?? ""
 const consolePort = Number(process.env.HUB_CONSOLE_PORT ?? 0)
 const serial = process.env.HUB_SERIAL || \`emulator-\${consolePort}\`
-const state = { isBooted: process.env.HUB_IS_BOOTED === "1", pose: "portrait", night: "no", title: "Cart" }
+const state = { isBroken: false, isBooted: process.env.HUB_IS_BOOTED === "1", pose: "portrait", night: "no", title: "Cart" }
 const videos = new Set()
 const encoder = new TextEncoder()
 
@@ -123,7 +123,11 @@ const server = Bun.serve({
         return Response.json({ ok: true })
       case "GET /vendor/serve-emu/api/accessibility":
         return Response.json(emulatorTree())
+      case "POST /test/simulator":
+        Object.assign(state, body)
+        return Response.json({})
       case "POST /vendor/serve-sim/grid/api/start":
+        if (state.isBroken) return new Response(null, { status: 500 })
         if (!state.isBooted) log({ booted: body.udid })
         state.isBooted = true
         return Response.json({ ok: true })

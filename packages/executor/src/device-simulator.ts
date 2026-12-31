@@ -21,6 +21,17 @@ const noAnswer = new DeviceHub.Failed({ message: "The iOS Simulator did not answ
 
 const noShake = new DeviceHub.Failed({ message: "Ren cannot shake an iOS simulator." })
 
+const Devices = Schema.fromJsonString(
+  Schema.Struct({
+    devices: Schema.Record(
+      Schema.String,
+      Schema.Array(
+        Schema.Struct({ udid: Schema.String, state: Schema.String, lastBootedAt: Schema.optional(Schema.String) }),
+      ),
+    ),
+  }),
+)
+
 const Screen = Schema.Struct({
   width: Schema.Finite,
   height: Schema.Finite,
@@ -120,6 +131,21 @@ const envelopes = (source: Stream.Stream<Uint8Array, DeviceHub.Failed>) =>
     )
   })
 
+// oxlint-disable-next-line ren/no-comments -- When the simulator that runs now was turned on. It names one boot: a simulator that somebody turned off and on again has another one. None: it does not run, or this Xcode does not say it.
+export const bootOf = (tools: Pick<DeviceHub.Tools, "run">, id: string) =>
+  tools.run("/usr/bin/xcrun", "simctl", "list", "-j", "devices").pipe(
+    Effect.flatMap((listed) => Schema.decodeEffect(Devices)(listed.stdout)),
+    Effect.map((found) =>
+      Option.fromUndefinedOr(
+        Object.values(found.devices)
+          .flat()
+          .find((device) => device.udid === id && device.state === "Booted")?.lastBootedAt,
+      ),
+    ),
+    Effect.timeoutOrElse({ duration: DeviceHub.answerWithin, orElse: () => Effect.succeedNone }),
+    Effect.catch(() => Effect.succeedNone),
+  )
+
 export const open = (origin: string, id: string, tools: DeviceHub.Tools): DeviceHub.Device => {
   const simctl = (command: string, ...words: ReadonlyArray<string>) =>
     tools.run("/usr/bin/xcrun", "simctl", command, ...words)
@@ -218,9 +244,17 @@ export const open = (origin: string, id: string, tools: DeviceHub.Tools): Device
       }
       return {
         close: line.close,
-        reload: Effect.sync(() => key("down", "KeyR", "r")).pipe(
+        reload: Effect.sync(() => {
+          key("down", "MetaLeft")
+          key("down", "KeyR")
+        }).pipe(
           Effect.andThen(Effect.sleep(keyLasts)),
-          Effect.ensuring(Effect.sync(() => key("up", "KeyR"))),
+          Effect.ensuring(
+            Effect.sync(() => {
+              key("up", "KeyR")
+              key("up", "MetaLeft")
+            }),
+          ),
         ),
         rotate: screen.pipe(
           Effect.map((found) =>
