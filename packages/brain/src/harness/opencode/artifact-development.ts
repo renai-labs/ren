@@ -4,7 +4,8 @@ import { Tool } from "@opencode/schema/tool"
 import type { HandClient } from "@ren/hand-api/hand-client"
 import { Artifact } from "@ren/schema/artifact"
 import { Effect, Option, Schema } from "effect"
-import { join } from "node:path"
+import { Hex } from "effect/encoding"
+import { basename, join } from "node:path"
 
 const root = ".ren/artifacts"
 
@@ -51,10 +52,17 @@ const objectsOf = Effect.fnUntraced(function* (client: HandClient.Client, direct
   return read.durableObjects ?? {}
 })
 
+// oxlint-disable-next-line ren/no-comments -- Two drafts can have folders of the same name, such as `dist`, or be of the same artifact. Each has its own configuration and database.
+const draftOf = (directory: string) =>
+  Effect.map(
+    Effect.promise(() => crypto.subtle.digest("SHA-256", encoder.encode(directory))),
+    (digest) => `${basename(directory)}-${Hex.encode(new Uint8Array(digest)).slice(0, 16)}`,
+  )
+
 // oxlint-disable-next-line ren/no-comments -- The runtime that serves published artifacts, on the folder itself, so an edit shows at once. Its database is a new one in the chat's folder, never the live data.
 export const prepare = Effect.fnUntraced(function* (
   client: HandClient.Client,
-  input: { readonly folder: string; readonly directory: string; readonly name: string; readonly port: number },
+  input: { readonly folder: string; readonly directory: string; readonly port: number },
 ) {
   const found = yield* client["files.stat"]({ path: input.directory }).pipe(Effect.option)
   if (Option.isNone(found)) return yield* new Tool.Error({ message: `${input.directory} does not exist.` })
@@ -65,7 +73,7 @@ export const prepare = Effect.fnUntraced(function* (
     return yield* new Tool.Error({
       message: `${Artifact.manifestPath} names Durable Objects, but there is no ${Artifact.workerPath} that exports them.`,
     })
-  const own = join(input.folder, root, input.name)
+  const own = join(input.folder, root, yield* draftOf(input.directory))
   if (own.startsWith(join(input.directory, "/")))
     return yield* new Tool.Error({ message: "Keep the files of the artifact in a folder of their own." })
   const config = join(own, "wrangler.json")

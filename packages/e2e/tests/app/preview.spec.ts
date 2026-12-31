@@ -219,7 +219,7 @@ test("a person tries an artifact with its own data and sees an edit, before Ren 
       {
         name: "shell",
         input: {
-          command: `CI=1 node '${wrangler}' dev --config .ren/artifacts/votes/wrangler.json --ip 127.0.0.1 --port ${port} --inspector-port 0 --live-reload --persist-to .ren/artifacts/votes/data`,
+          command: `cd .ren/artifacts/votes-* && CI=1 node '${wrangler}' dev --config wrangler.json --ip 127.0.0.1 --port ${port} --inspector-port 0 --live-reload --persist-to data`,
           description: "Start the artifact",
           background: true,
         },

@@ -13,7 +13,7 @@ import { Session } from "@ren/schema/session"
 import { Duration, Effect, Option, Predicate, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import type { HttpApiClient } from "effect/http-api"
-import { basename, resolve } from "node:path"
+import { resolve } from "node:path"
 import { CurrentToken } from "../../current-token.js"
 import { ArtifactDevelopment } from "./artifact-development.js"
 import { OpenCodeMcp } from "./mcp.js"
@@ -332,7 +332,6 @@ export const make = (input: {
                   const prepared = yield* ArtifactDevelopment.prepare(client, {
                     folder,
                     directory,
-                    name: args.id ?? basename(directory),
                     port: args.port,
                   })
                   const known = args.id ? yield* ArtifactDevelopment.recall(client, folder, args.id) : Option.none()
