@@ -276,6 +276,11 @@ const notRestored = <A, R>(restored: Effect.Effect<A, Effect.Error<ReturnType<Re
       ),
   })
 
+const stopSaved = Effect.gen(function* () {
+  const sync = yield* Sync.Service
+  yield* sync.flush.pipe(Effect.timeoutOption("5 seconds"))
+})
+
 // oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its reservation on its hand.
 const touching = Effect.map(
   Effect.service(Brain.Activity),
@@ -451,7 +456,7 @@ const handlers = Layer.mergeAll(
             (harness) =>
               harness.chat
                 .interrupt(request.params.sessionID, { resume: request.query.resume === true })
-                .pipe(notFound),
+                .pipe(notFound, Effect.tap(stopSaved)),
             { isStopping: true },
           ),
         )
