@@ -66,9 +66,9 @@ const defaultAfter = (
   space: typeof spaces.$inferSelect,
   input: SpaceChanges.ChangeBrainInput,
 ) => {
-  const goesWithBrain = space.hand_placement === "colocated" || input.ownHandTo?.placement === "colocated"
+  const isOwnHand = space.hand_placement === "colocated"
   const wanted = input.hand ? Space.choiceOf(input.hand) : undefined
-  return handAfter(registry, input, space.hand_placement, wanted ?? (goesWithBrain ? input.ownHandTo : undefined))
+  return handAfter(registry, input, space.hand_placement, wanted ?? (isOwnHand ? input.ownHandTo : undefined))
 }
 
 const decodeInput = Schema.decodeUnknownEffect(SpaceChanges.ChangeBrainInput)
@@ -279,7 +279,7 @@ export const layer = Layer.effect(
       )
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A chat that an older Ren started has no hand of its own yet, only the one that its old brain applied. It must have it before that brain is gone.
+    // oxlint-disable-next-line ren/no-comments -- A chat that an older Ren started has no hand of its own yet, only the one that its old brain applied. A brain forgets that one when it stops, so this runs before; and again after, for a chat that came meanwhile.
     const giveMissingHands = Effect.fnUntraced(function* (payload: Payload) {
       const found = yield* database.db
         .select({ id: brains.id })
@@ -352,6 +352,7 @@ export const layer = Layer.effect(
       yield* Effect.gen(function* () {
         if (!(yield* enter(payload, "stop"))) return true
         if (!(yield* keepsFiles(payload, input))) return true
+        yield* giveMissingHands(payload)
         yield* stopAll(payload, problems)
         if (!(yield* enter(payload, "switch"))) return true
         yield* giveMissingHands(payload)

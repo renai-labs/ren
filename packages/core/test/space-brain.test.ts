@@ -9,7 +9,7 @@ import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Session } from "@ren/schema/session"
 import { SpaceChanges } from "@ren/schema/space-changes"
-import { and, eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import {
   Context,
   Effect,
@@ -23,6 +23,7 @@ import {
   Schedule,
   Schema,
   Scope,
+  Struct,
 } from "effect"
 import { SqlClient } from "effect/sql"
 import { Access } from "../src/access.js"
@@ -726,6 +727,19 @@ describe("a change of a space's brain", () => {
       }),
     )
 
+  it.live("a template that a running change names cannot be archived", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      const ownHandTo = { placement: "remote", machineTemplateId } as const
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta, { ownHandTo }))
+      const archived = yield* Effect.flip(ren.templates.archive(subject.actor, machineTemplateId))
+      expect(archived._tag).toBe("Primitive.Conflict")
+    }),
+  )
+
   it.live("the old brain can neither save nor reach a hand after the switch", () =>
     Effect.gen(function* () {
       const world = yield* hosts
@@ -847,6 +861,89 @@ describe("a change of a space's brain", () => {
       const changed = yield* settled(subject)
       expect([changed.brain_provider, changed.hand_placement]).toEqual([beta, "remote"])
       expect(yield* handsOf(subject.chats)).toEqual(["remote", "remote"])
+    }),
+  )
+
+  it.live("a sleeping chat of an older Ren keeps the machine that its brain gave it, not today's default", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const [first, second] = [
+        yield* Seed.machineTemplate(subject.owner.organizationId),
+        yield* Seed.machineTemplate(subject.owner.organizationId),
+      ]
+      yield* send(ren, subject.chats[0])
+      yield* database.db.delete(tables.session_hand).where(inArray(tables.session_hand.session_id, [...subject.chats]))
+      const version = yield* database.transaction((transaction) => HandChoices.versionOf(transaction, first))
+      yield* database.db
+        .update(tables.brain)
+        .set({
+          hand: {
+            placement: "remote",
+            version: { ...Struct.omit(version, ["machineTemplateId"]), environmentTemplateId: first },
+          },
+        })
+        .where(eq(tables.brain.id, subject.shared))
+      yield* database.db
+        .update(tables.space)
+        .set({ hand_placement: "remote", hand_template_id: second })
+        .where(eq(tables.space.id, subject.owner.spaceId))
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      const rows = yield* database.db.select().from(tables.session_hand)
+      expect(rows.map((row) => row.template_id)).toEqual([first, first])
+    }),
+  )
+
+  it.live("a machine for the chats of the old brain that cannot work is refused, also beside a default that can", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      const hand = { placement: "remote", machineTemplateId } as const
+      const gone = { placement: "remote", machineTemplateId: MachineTemplate.ID.create() } as const
+      expect(yield* Effect.flip(change(ren, subject, to(beta, { hand, ownHandTo: gone })))).toMatchObject({
+        _tag: "Primitive.Invalid",
+        field: "ownHandTo",
+      })
+      yield* database.transaction((transaction) =>
+        HandChoices.give(transaction, [subject.chats[0]], { placement: "colocated" }),
+      )
+      expect(yield* Effect.flip(change(ren, subject, to(beta, { hand })))).toMatchObject({
+        _tag: "Primitive.Invalid",
+        field: "ownHandTo",
+      })
+      expect((yield* spaceOf(subject)).brain_change_state).toBeNull()
+      expect(world.calls).toEqual([])
+    }),
+  )
+
+  it.live("another machine for the chats of the old brain does not take the default that a person picked", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      const deviceId = yield* Seed.device(
+        { organizationId: subject.owner.organizationId, userId: subject.owner.createdBy },
+        { name: "Mac mini", spaceIds: [subject.owner.spaceId] },
+      )
+      yield* database.db
+        .update(tables.space)
+        .set({ hand_placement: "device", hand_device_id: deviceId })
+        .where(eq(tables.space.id, subject.owner.spaceId))
+      yield* change(ren, subject, to(alpha, { ownHandTo: { placement: "colocated" } }))
+      expect(yield* settled(subject)).toMatchObject({
+        brain_provider: alpha,
+        hand_placement: "device",
+        hand_device_id: deviceId,
+      })
     }),
   )
 

@@ -194,15 +194,43 @@ const brainChangeOf = (space: typeof Database.Schema.space.$inferSelect): Space.
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- The hand that a changed space gives the chats of its brains' machines. A brain that needs a hand gives them Ren's standard machine when nobody picks another one.
-const checkOwnHand = Effect.fnUntraced(function* (
+// oxlint-disable-next-line ren/no-comments -- What a changed space gives in place of the brain's machine, if it has to: to its archived chats too, because a person can open them again. This is what the space and its chats stored, not how it reads now: chats without tools lose none.
+const placementForOwnHand = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  space: typeof Database.Schema.space.$inferSelect,
+  input: SpaceChanges.ChangeBrainInput,
+) {
+  if (input.ownHandTo) return input.ownHandTo.placement
+  if (!input.hand && space.hand_placement === "colocated") return "colocated"
+  const onOwnHand = yield* transaction
+    .select({ id: Database.Schema.agent_session.id })
+    .from(Database.Schema.agent_session)
+    .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, Database.Schema.agent_session.brain_id))
+    .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.agent_session.space_id))
+    .leftJoin(Database.Schema.session_hand, SpaceQueries.handOfChat)
+    .where(and(SpaceQueries.isChatOf([space.id]), sql`${SpaceQueries.placementOf} = 'colocated'`))
+    .limit(1)
+  return onOwnHand.length > 0 ? "colocated" : undefined
+})
+
+// oxlint-disable-next-line ren/no-comments -- The default of a changed space, and the hand that it gives the chats of its brains' machines. A brain that needs a hand gives them Ren's standard machine when nobody picks another one.
+const checkChange = Effect.fnUntraced(function* (
   registry: Machines.Registry["Service"],
   transaction: Database.Transaction,
   actor: Actor.Info,
   input: SpaceChanges.ChangeBrainInput,
   space: typeof Database.Schema.space.$inferSelect,
 ) {
-  yield* checkBrain(registry, transaction, actor, SpaceQueries.brainMachineOf(input.brain))
+  if (!input.brain.provider)
+    return yield* new Primitive.Invalid({ message: "Pick where the brain runs.", field: "brain" })
+  const brain = SpaceQueries.brainMachineOf(input.brain)
+  if (input.hand)
+    yield* checkMachines(registry, transaction, actor, space.id, {
+      brain,
+      hand: Space.choiceOf(input.hand),
+      isHandPicked: true,
+    })
+  else yield* checkBrain(registry, transaction, actor, brain)
   const kind = StandardHand.brainKindOf(registry, input.brain.provider)
   const wanted = input.ownHandTo
   if (
@@ -214,8 +242,7 @@ const checkOwnHand = Effect.fnUntraced(function* (
       message: "Pick Ren’s standard machine or a machine of a template for the chats that use the brain’s machine.",
       field: "ownHandTo",
     })
-  // oxlint-disable-next-line ren/no-comments -- What the space stored, not how it reads now: chats without tools lose none.
-  const needsOne = wanted?.placement ?? (space.hand_placement === "colocated" ? "colocated" : undefined)
+  const needsOne = yield* placementForOwnHand(transaction, space, input)
   if (needsOne && StandardHand.placementFor(kind, needsOne) === "standard" && !StandardHand.isAvailable(registry))
     return yield* new Primitive.Invalid({ message: StandardHand.missing, field: "ownHandTo" })
   if (wanted?.placement === "remote")
@@ -530,17 +557,9 @@ export const layer = Layer.effect(
               return yield* new Primitive.Conflict({
                 message: "This space is shutting down. Change its brain when that has finished.",
               })
-            if (!input.brain.provider)
-              return yield* new Primitive.Invalid({ message: "Pick where the brain runs.", field: "brain" })
             const current = SpaceQueries.brainMachine(space, deploymentProvider)
             const brain = SpaceQueries.brainMachineOf(input.brain)
-            if (input.hand)
-              yield* checkMachines(registry, transaction, actor, id, {
-                brain,
-                hand: Space.choiceOf(input.hand),
-                isHandPicked: true,
-              })
-            else yield* checkOwnHand(registry, transaction, actor, input, space)
+            yield* checkChange(registry, transaction, actor, input, space)
             // oxlint-disable-next-line ren/no-comments -- A brain can name a platform that its space does not. A change to the provider that the space has already brings it back.
             const platforms = BrainPlace.onDemandIds(registry).filter((provider) => provider !== brain.provider)
             const elsewhere = yield* transaction.$count(

@@ -80,19 +80,18 @@ export const handColumns = (hand: SessionHand.Choice) => ({
 })
 
 // oxlint-disable-next-line ren/no-comments -- Where a chat runs its commands. One that an older Ren started has no hand of its own yet: it uses the one that its brain applied.
-const placementOf = sql`coalesce(${Database.Schema.session_hand.placement}, ${Database.Schema.brain.hand}->>'placement', ${Database.Schema.space.hand_placement})`
+export const placementOf = sql`coalesce(${Database.Schema.session_hand.placement}, ${Database.Schema.brain.hand}->>'placement', ${Database.Schema.space.hand_placement})`
 
-const handOfChat = and(
+export const handOfChat = and(
   eq(Database.Schema.session_hand.session_id, Database.Schema.agent_session.id),
   eq(Database.Schema.session_hand.state, "current"),
 )
 
+export const isChatOf = (spaceIds: ReadonlyArray<Space.ID>) =>
+  and(inArray(Database.Schema.agent_session.space_id, [...spaceIds]), isNull(Database.Schema.agent_session.parent_id))
+
 const isOpenChatOf = (spaceIds: ReadonlyArray<Space.ID>) =>
-  and(
-    inArray(Database.Schema.agent_session.space_id, [...spaceIds]),
-    isNull(Database.Schema.agent_session.parent_id),
-    isNull(Database.Schema.agent_session.archived_at),
-  )
+  and(isChatOf(spaceIds), isNull(Database.Schema.agent_session.archived_at))
 
 // oxlint-disable-next-line ren/no-comments -- The chats of each space that people can open, by where they run their commands now.
 export const brainChangePreviews = Effect.fnUntraced(function* (
