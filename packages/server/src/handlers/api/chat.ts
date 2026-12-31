@@ -86,6 +86,10 @@ export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
         Effect.gen(function* () {
           const actor = yield* Primitive.currentActor
           const id = request.params.id
+          if (request.payload.whenDeviceIsBack)
+            return yield* new ConflictError({
+              message: "Ren cannot wait for a device yet. Move the chat now, or when the device is online.",
+            })
           const result = yield* sessions.setHand(actor, id, request.payload)
           if (result === "needsMove")
             yield* moves.start({

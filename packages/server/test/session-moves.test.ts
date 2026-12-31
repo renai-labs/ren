@@ -34,6 +34,8 @@ describe("chat.setHand", () => {
       const to = { placement: "remote", machineTemplateId } as const
       expect((yield* post(stranger.cookie, "", { hand: to })).status).toBe(404)
       expect((yield* post(owner.cookie, "", { hand: { placement: "none" } })).status).toBe(400)
+      expect((yield* post(owner.cookie, "", { hand: to, whenDeviceIsBack: true })).status).toBe(409)
+      expect(yield* database.db.select().from(Database.Schema.session_move)).toEqual([])
       const asked = yield* read(yield* post(owner.cookie, "", { hand: to }))
       expect((asked.move ?? asked.failedMove)?.to).toEqual(to)
       expect(asked.hand).not.toEqual(to)
