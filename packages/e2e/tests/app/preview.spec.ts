@@ -1,4 +1,6 @@
+import { createRequire } from "node:module"
 import { createServer } from "node:net"
+import path from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import { createOrganization, script } from "../lib/servers.js"
 
@@ -174,4 +176,78 @@ test("notes survive a failed send and an element that is gone", async ({ page })
   await page.getByRole("button", { name: "Try again" }).click()
   await expect(page.getByRole("button", { name: "Remove note 1" })).toHaveCount(0)
   await expect(page.getByRole("region", { name: "Messages" }).getByText("Make this button red")).toBeVisible()
+})
+
+// oxlint-disable-next-line ren/no-comments -- The runtime that artifact_preview names, from the packages of the brain, so the test downloads nothing.
+const brain = createRequire(new URL("../../../brain/package.json", import.meta.url))
+
+const lunch = (title: string) => `<!doctype html><html><head><title>Votes</title></head><body><h1>${title}</h1>
+<button onclick="fetch('/api/votes', { method: 'POST' }).then((r) => r.text()).then((n) => (count.textContent = n + ' votes'))">Vote</button>
+<p id="count">No votes</p></body></html>`
+
+const votes = `import { DurableObject } from "cloudflare:workers"
+export class Votes extends DurableObject {
+  async add() {
+    const count = ((await this.ctx.storage.get("count")) ?? 0) + 1
+    await this.ctx.storage.put("count", count)
+    return count
+  }
+}
+export default {
+  async fetch(request, env) {
+    if (new URL(request.url).pathname !== "/api/votes") return env.ASSETS.fetch(request)
+    return new Response(String(await env.VOTES.getByName("all").add()))
+  },
+}`
+
+test("a person tries an artifact with its own data and sees an edit, before Ren publishes it", async ({ page }) => {
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  const port = await freePort()
+  const wrangler = path.join(path.dirname(brain.resolve("wrangler/package.json")), "bin/wrangler.js")
+  const marker = await script(page.request, {
+    tools: [
+      { name: "write", input: { path: "votes/index.html", content: lunch("Lunch") } },
+      { name: "write", input: { path: "votes/_worker.js", content: votes } },
+      {
+        name: "write",
+        input: { path: "votes/ren-artifact.json", content: JSON.stringify({ durableObjects: { VOTES: "Votes" } }) },
+      },
+      {
+        name: "execute",
+        input: { code: `return await tools.ren.artifact_preview(${JSON.stringify({ directory: "votes", port })})` },
+      },
+      {
+        name: "shell",
+        input: {
+          command: `cd .ren/artifacts/votes-* && CI=1 node '${wrangler}' dev --config wrangler.json --ip 127.0.0.1 --port ${port} --inspector-port 0 --live-reload --persist-to data`,
+          description: "Start the artifact",
+          background: true,
+        },
+      },
+      {
+        name: "execute",
+        input: {
+          code: `return await tools.ren.preview_show(${JSON.stringify({ port, name: "Votes", kind: "artifact" })})`,
+        },
+      },
+    ],
+    reply: "Try it before I publish.",
+  })
+  await page.goto("/")
+  await send(page, `${marker} Build a vote for lunch`)
+  const panel = page.getByRole("complementary", { name: "Workspace" })
+  const artifact = panel.locator("iframe").contentFrame()
+  await expect(artifact.getByRole("heading", { name: "Lunch" })).toBeVisible(start)
+  await artifact.getByRole("button", { name: "Vote" }).click()
+  await expect(artifact.getByText("1 votes")).toBeVisible()
+
+  await expect(page.getByText("Try it before I publish.")).toBeVisible(start)
+  const edit = await script(page.request, {
+    tools: [{ name: "write", input: { path: "votes/index.html", content: lunch("Lunch on Friday") } }],
+    reply: "The title is new.",
+  })
+  await send(page, `${edit} Say which day`)
+  await expect(artifact.getByRole("heading", { name: "Lunch on Friday" })).toBeVisible(start)
+  await artifact.getByRole("button", { name: "Vote" }).click()
+  await expect(artifact.getByText("2 votes")).toBeVisible()
 })

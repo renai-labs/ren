@@ -88,6 +88,9 @@ export const workerPath = "_worker.js"
 
 export const manifestPath = "ren-artifact.json"
 
+// oxlint-disable-next-line ren/no-comments -- The behavior of the Workers runtime that published artifacts and their previews get.
+export const compatibilityDate = "2026-06-01"
+
 export const maxFileBytes = 25 * 1024 * 1024
 
 export const maxTotalBytes = 200 * 1024 * 1024
@@ -182,6 +185,8 @@ export const DurableObjects = Schema.Record(
     identifier: "Artifact.DurableObjects",
     description: "Binding names mapped to exported SQLite Durable Object class names. Keep names stable.",
   })
+
+export const ManifestFile = Schema.fromJsonString(Schema.Struct({ durableObjects: Schema.optional(DurableObjects) }))
 
 export interface Config extends Schema.Schema.Type<typeof Config> {}
 export const Config = Schema.Struct({

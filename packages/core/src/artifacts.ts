@@ -96,8 +96,6 @@ export const NameRun = DurableRunner.make("ArtifactName", {
   idempotencyKey: (payload) => `${payload.name}:${payload.epoch}`,
 })
 
-const Manifest = Schema.fromJsonString(Schema.Struct({ durableObjects: Schema.optional(Artifact.DurableObjects) }))
-
 const configOf = Effect.fnUntraced(function* (
   files: Artifact.Files,
   entry: string | undefined,
@@ -117,7 +115,7 @@ const configOf = Effect.fnUntraced(function* (
     return yield* new Primitive.Invalid({ message: `The entry ${chosen} is not one of the files.`, field: "entry" })
   const manifest = files[Artifact.manifestPath]
   const durableObjects = manifest
-    ? (yield* Schema.decodeUnknownEffect(Manifest)(new TextDecoder().decode(manifest)).pipe(
+    ? (yield* Schema.decodeUnknownEffect(Artifact.ManifestFile)(new TextDecoder().decode(manifest)).pipe(
         Effect.mapError(
           (error) =>
             new Primitive.Invalid({

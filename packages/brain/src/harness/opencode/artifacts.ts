@@ -8,12 +8,14 @@ import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import type { RenApi } from "@ren/brain-api/ren-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Identifier } from "@ren/schema/identifier"
+import { Preview } from "@ren/schema/preview"
 import { Session } from "@ren/schema/session"
 import { Duration, Effect, Option, Predicate, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import type { HttpApiClient } from "effect/http-api"
 import { resolve } from "node:path"
 import { CurrentToken } from "../../current-token.js"
+import { ArtifactDevelopment } from "./artifact-development.js"
 import { OpenCodeMcp } from "./mcp.js"
 import { RenPlugin } from "./plugin.js"
 import { Tar } from "./tar.js"
@@ -81,6 +83,23 @@ const ReadToolInput = Schema.Struct({
         "A folder on the environment that does not exist yet. Every file of the artifact goes there, binary files included, ready to change and publish again with directory.",
     }),
   ),
+})
+
+const PreviewToolInput = Schema.Struct({
+  directory: Schema.String.annotate({
+    description:
+      "The folder with the artifact’s files. For a published artifact, get it with artifact_read and directory.",
+  }),
+  id: Schema.optional(Artifact.ID).annotate({ description: "The artifact’s ID (art_…). Omit it for a new one." }),
+  port: Preview.Port.annotate({ description: "A free port." }),
+})
+
+const Prepared = Schema.Struct({
+  command: Schema.String.annotate({ description: "Run it as a background command in the chat’s folder." }),
+  data: Schema.String.annotate({ description: "The folder of the preview’s own database. Delete it to start empty." }),
+  baseDeploymentId: Schema.NullOr(Artifact.DeploymentID).annotate({
+    description: "The published version that these files came from: the baseDeploymentId of your next artifact_update.",
+  }),
 })
 
 const DeleteToolInput = Schema.Struct({
@@ -217,6 +236,13 @@ export const make = (input: {
                 },
               }),
             )
+            if (Predicate.isNotUndefined(directory))
+              yield* onHand((client) =>
+                ArtifactDevelopment.remember(client, folder, id, {
+                  directory: resolve(folder, directory),
+                  baseDeploymentId: info.deploymentId,
+                }),
+              ).pipe(Effect.ignore)
             return {
               output: {
                 id: info.artifactId,
@@ -279,10 +305,45 @@ export const make = (input: {
                       maxBytes: Artifact.maxTotalBytes,
                       maxFiles: Artifact.maxFiles,
                     })
+                    yield* ArtifactDevelopment.remember(client, folder, args.id, {
+                      directory: path,
+                      baseDeploymentId: info.publishedDeploymentId,
+                    })
                   }),
                 )
                 return { output: { info, directory: path } }
               }).pipe(Effect.mapError(failure)),
+          })
+          editor.add({
+            name: "artifact_preview" satisfies BrainMcp.BrainTool,
+            description: [
+              "Prepare a private preview of an artifact on the chat’s device, to change it and let the person review it before you publish.",
+              "The published artifact keeps its version and its data; the preview has an empty database of its own.",
+              "Run the command that this returns as a background command, then call preview_show with the port and kind artifact. Edits in the folder show at once.",
+              "The first run downloads the runtime. Publish with artifact_update, the same directory and the baseDeploymentId from here, once the person agrees.",
+            ].join(" "),
+            input: PreviewToolInput,
+            output: Prepared,
+            options,
+            execute: (args) =>
+              onHand((client) =>
+                Effect.gen(function* () {
+                  const directory = resolve(folder, args.directory)
+                  const prepared = yield* ArtifactDevelopment.prepare(client, {
+                    folder,
+                    directory,
+                    port: args.port,
+                  })
+                  const known = args.id ? yield* ArtifactDevelopment.recall(client, folder, args.id) : Option.none()
+                  const base = Option.filter(known, (record) => record.directory === directory)
+                  return {
+                    output: {
+                      ...prepared,
+                      baseDeploymentId: Option.getOrNull(Option.map(base, (record) => record.baseDeploymentId)),
+                    },
+                  }
+                }),
+              ).pipe(Effect.mapError(failure)),
           })
           editor.add({
             name: "artifact_delete" satisfies BrainMcp.BrainTool,
