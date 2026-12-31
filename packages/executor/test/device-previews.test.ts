@@ -1,4 +1,6 @@
+import { Preview } from "@ren/schema/preview"
 import { PreviewDevice } from "@ren/schema/preview-device"
+import { Session } from "@ren/schema/session"
 import { expect } from "bun:test"
 import { Effect, Queue, Stream } from "effect"
 import { TestClock } from "effect/testing"
@@ -11,7 +13,7 @@ import { testEffect } from "./lib/effect.js"
 import { TestServer } from "./lib/server.js"
 import { ShownDevice } from "./lib/shown-device.js"
 
-const { attach, freePort, people, shown, startEmulatorHub, touch, touched, watch } = ShownDevice
+const { attach, freePort, hand, people, shown, startEmulatorHub, touch, touched, watch } = ShownDevice
 
 const it = testEffect(TestServer.layer)
 
@@ -243,6 +245,86 @@ it.live("shows a device that the chat did not start only with consent, and never
     })
     expect(yield* hub.logged).toEqual([])
   }),
+)
+
+// oxlint-disable-next-line ren/no-comments -- An emulator that the chat started and that people watch. `takeOver` ends it and starts one of somebody else with the same serial number.
+const startedByChat = Effect.fnUntraced(function* () {
+  const consolePort = yield* freePort
+  const sessionID = Session.ID.create()
+  const client = yield* TestServer.client()
+  const listen = `Bun.listen({ hostname: "127.0.0.1", port: ${consolePort}, socket: { data() {} } }); console.log("on")`
+  const emulator = yield* client["process.spawn"]({ command: process.execPath, arguments: ["-e", listen], sessionID })
+  yield* client["process.output"]({ id: emulator.id }).pipe(
+    Stream.takeUntil((event) => event.type === "stdout"),
+    Stream.runDrain,
+  )
+  const hub = yield* startEmulatorHub({ sessionID, serial: `emulator-${consolePort}` })
+  const run = yield* attach(hub, { device: hub.device })
+  const [grant] = people.map((person) => ({ id: Preview.GrantID.create(), forMs: 60_000, person }))
+  if (!grant) return yield* Effect.die(new Error("Somebody looks"))
+  yield* client["preview.lease"]({ runID: run.runID, grants: [grant] })
+  const viewer = yield* watch({ hand: yield* hand, runID: run.runID }, grant.id)
+  yield* viewer.nextFrame
+  const takeOver = Effect.gen(function* () {
+    yield* client["process.kill"]({ id: emulator.id, signal: "SIGKILL" })
+    yield* client["process.output"]({ id: emulator.id }).pipe(Stream.runDrain)
+    yield* Effect.acquireRelease(
+      Effect.sync(() => Bun.listen({ hostname: "127.0.0.1", port: consolePort, socket: { data: () => undefined } })),
+      (theirs) => Effect.sync(() => theirs.stop(true)),
+    )
+  })
+  return { ...hub, run, grant, viewer, takeOver }
+})
+
+it.live("ends every view of an emulator that somebody else started in the place of the chat’s, and asks again", () =>
+  Effect.gen(function* () {
+    const hub = yield* startedByChat()
+    expect(hub.run.isOwnDevice).toBe(true)
+    yield* hub.takeOver
+    expect((yield* hub.viewer.ended.pipe(Effect.timeout("8 seconds"))).type).toBe("failed")
+    yield* hub.viewer.input(0, touch("down", 0.3), touch("up", 0.3))
+    const lease = hub.client["preview.lease"]({ runID: hub.run.runID, grants: [hub.grant] })
+    expect(yield* Effect.flip(lease)).toMatchObject({ _tag: "PreviewRunGoneError" })
+    expect(yield* Effect.flip(attach(hub, { device: hub.device }))).toMatchObject({ reason: "notOwned" })
+    const agreed = yield* attach(hub, { device: hub.device, mayUseRunningDevice: true })
+    expect(agreed).toMatchObject({ isOwnDevice: false })
+    expect(agreed.runID).not.toBe(hub.run.runID)
+    expect(yield* hub.client["preview.stop"]({ runID: agreed.runID })).toMatchObject({ hasStoppedDevice: false })
+    expect(yield* hub.logged).toEqual([])
+  }),
+)
+
+it.live("never acts on or turns off an emulator that somebody else started a moment ago", () =>
+  Effect.gen(function* () {
+    const stopped = yield* startedByChat()
+    yield* stopped.takeOver
+    expect(yield* stopped.client["preview.stop"]({ runID: stopped.run.runID })).toMatchObject({
+      hasStoppedDevice: false,
+    })
+    expect(yield* stopped.logged).toEqual([])
+    const driven = yield* startedByChat()
+    yield* driven.takeOver
+    const act = driven.client["preview.act"]({
+      runID: driven.run.runID,
+      action: { type: "tap", at: { x: 0.2, y: 0.5 } },
+    })
+    expect(yield* Effect.flip(act)).toMatchObject({ _tag: "PreviewRunGoneError" })
+    expect(yield* driven.logged).toEqual([])
+  }),
+)
+
+it.live(
+  "keeps showing and turning off the emulator that the chat started",
+  () =>
+    Effect.gen(function* () {
+      const hub = yield* startedByChat()
+      yield* Effect.sleep("5 seconds")
+      yield* hub.viewer.input(0, touch("down", 0.3))
+      expect(yield* hub.next).toMatchObject(touched("down", 0.3))
+      expect((yield* attach(hub, { device: hub.device })).runID).toBe(hub.run.runID)
+      expect(yield* hub.client["preview.stop"]({ runID: hub.run.runID })).toMatchObject({ hasStoppedDevice: true })
+    }),
+  20_000,
 )
 
 const viewsOf = (sent: Queue.Queue<DeviceHub.Gesture | "closed">) =>

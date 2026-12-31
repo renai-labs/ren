@@ -37,6 +37,11 @@ const sweepEvery = Duration.seconds(1)
 
 const verifyEvery = Duration.seconds(5)
 
+const verifyShownDeviceEvery = Duration.seconds(2)
+
+// oxlint-disable-next-line ren/no-comments -- A finger that moves sends many inputs a second, so they share a look. No device turns off and on again within this time, so none of them reaches a device that somebody else started meanwhile.
+const trustsDeviceFor = Duration.seconds(3)
+
 const probeWithin = Duration.seconds(30)
 
 const pictureWithin = Duration.seconds(25)
@@ -178,15 +183,29 @@ export const make = Effect.fnUntraced(function* (
     return found.filter(({ listener }) => !found.some((other) => other.listener.host === listener.host && !other.isOwn))
   })
 
+  const isOwnDevice = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
+    const found = yield* Ports.at(consolePort(reference.id))
+    const owners = yield* Effect.forEach(found.listeners, (listener) => commands.ownerOf(listener.lineage))
+    return owners.some((owner) => owner?.brain === chat.brain && owner.sessionID === chat.sessionID)
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- A person can turn off the device that this chat started, and start one of their own that has the same name.
+  const isStillOwn = (run: Run, device: RunDevice) =>
+    device.isOwn ? isOwnDevice(run, device.reference) : Effect.succeed(true)
+
   const stillServes = Effect.fnUntraced(function* (run: Run) {
+    const beganAtMs = yield* Clock.currentTimeMillis
     const found = yield* Ports.at(run.port)
     const own = yield* owned(run, found.listeners)
-    return own.some(
+    const serves = own.some(
       ({ listener }) =>
         listener.pid === run.listener.pid &&
         listener.startedAt === run.listener.startedAt &&
         listener.host === run.listener.host,
     )
+    if (!serves || (run.device && !(yield* isStillOwn(run, run.device)))) return false
+    run.verifiedAtMs = beganAtMs
+    return true
   })
 
   // oxlint-disable-next-line ren/no-comments -- A program can let go of its port and live on while another one takes the port. So a request waits for a check that begins after it. A page asks for many files at once, and all that wait share the next check.
@@ -207,6 +226,9 @@ export const make = Effect.fnUntraced(function* (
       )
     })
 
+  const isServedOrDropped = (run: Run) =>
+    Effect.tap(isServedNow(run), (isServed) => (isServed ? Effect.void : drop(run)))
+
   const find = Effect.fnUntraced(function* (brain: Brain.ID, id: Preview.RunID) {
     const run = runs.get(id)
     if (run?.brain !== brain) return
@@ -221,8 +243,8 @@ export const make = Effect.fnUntraced(function* (
       for (const [id, grant] of run.grants) if (grant.untilMs <= now) yield* endGrant(run, id)
       if (run.grants.size > 0 && run.owner) yield* commands.keep(run.owner.id)
       if (run.grants.size > 0 && run.device) yield* commands.keepChat(run.brain, run.sessionID)
-      if (now - run.verifiedAtMs < Duration.toMillis(verifyEvery)) continue
-      run.verifiedAtMs = now
+      const isShown = run.device && run.grants.size > 0
+      if (now - run.verifiedAtMs < Duration.toMillis(isShown ? verifyShownDeviceEvery : verifyEvery)) continue
       if (!(yield* stillServes(run))) yield* drop(run)
     }
   }).pipe(Effect.repeat(Schedule.spaced(sweepEvery)), Effect.withErrorReporting, Effect.forkScoped)
@@ -260,12 +282,6 @@ export const make = Effect.fnUntraced(function* (
       ),
     )
 
-  const isOwnDevice = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
-    const found = yield* Ports.at(consolePort(reference.id))
-    const owners = yield* Effect.forEach(found.listeners, (listener) => commands.ownerOf(listener.lineage))
-    return owners.some((owner) => owner?.brain === chat.brain && owner.sessionID === chat.sessionID)
-  })
-
   const hubFailed = (error: DeviceHub.Failed) =>
     new PreviewApi.AttachError({ reason: "noAnswer", message: error.message })
 
@@ -301,6 +317,7 @@ export const make = Effect.fnUntraced(function* (
       return yield* new PreviewApi.AttachError({
         reason: "notOwned",
         message: `This chat did not start ${listed.value.name}. Start another ${noun} from this chat, or ask the person whether Ren may show this one to everyone in the chat.`,
+        needsConsent: true,
       })
     const hub = DeviceEmulator.open(origin, reference.id, platforms)
     yield* hub.start.pipe(Effect.mapError(hubFailed))
@@ -341,12 +358,13 @@ export const make = Effect.fnUntraced(function* (
       const same = before.find(
         (run) =>
           run.device?.reference.id === input.device.id &&
+          run.device.isOwn === opened.isOwn &&
           run.listener.pid === own.listener.pid &&
           run.listener.startedAt === own.listener.startedAt,
       )
       if (same) {
         same.device?.views.setApp(input.device.app)
-        return { runID: same.id, status: 200, model: opened.model }
+        return { runID: same.id, status: 200, model: opened.model, isOwnDevice: opened.isOwn }
       }
       yield* Effect.forEach(
         before.filter((run) => run.device?.reference.id === input.device.id || !run.device),
@@ -374,7 +392,7 @@ export const make = Effect.fnUntraced(function* (
         verifiedAtMs: yield* Clock.currentTimeMillis,
       }
       runs.set(run.id, run)
-      return { runID: run.id, status: 200, model: opened.model }
+      return { runID: run.id, status: 200, model: opened.model, isOwnDevice: opened.isOwn }
     },
     (attached) => attachingDevice.withPermit(attached),
   )
@@ -472,7 +490,8 @@ export const make = Effect.fnUntraced(function* (
     },
   ) {
     const run = yield* find(brain, input.runID)
-    if (!run) return yield* new PreviewApi.RunGoneError({ runID: input.runID })
+    if (!run || (run.device && !(yield* isServedOrDropped(run))))
+      return yield* new PreviewApi.RunGoneError({ runID: input.runID })
     const now = yield* Clock.currentTimeMillis
     const kept = new Set(input.grants.map((grant) => grant.id))
     for (const id of run.grants.keys()) if (!kept.has(id)) yield* endGrant(run, id)
@@ -491,14 +510,15 @@ export const make = Effect.fnUntraced(function* (
     input: { readonly runID: Preview.RunID; readonly action: PreviewDevice.Action },
   ) {
     const run = yield* find(brain, input.runID)
-    if (!run?.device) return yield* new PreviewApi.RunGoneError({ runID: input.runID })
+    if (!run?.device || !(yield* isServedOrDropped(run)))
+      return yield* new PreviewApi.RunGoneError({ runID: input.runID })
     return yield* run.device.views
       .act(input.action)
       .pipe(Effect.mapError((error) => new PreviewApi.ActError({ message: error.message })))
   })
 
-  const stopDevice = Effect.fnUntraced(function* (device: RunDevice) {
-    if (!device.isOwn) return false
+  const stopDevice = Effect.fnUntraced(function* (run: Run, device: RunDevice) {
+    if (!device.isOwn || !(yield* isStillOwn(run, device))) return false
     return yield* device.hub.shutDown.pipe(
       Effect.as(true),
       Effect.catch(() => Effect.succeed(false)),
@@ -510,7 +530,7 @@ export const make = Effect.fnUntraced(function* (
     if (!run) return yield* new PreviewApi.RunGoneError({ runID })
     yield* drop(run)
     if (!run.device) return yield* stopApp(run)
-    const hasStoppedDevice = yield* stopDevice(run.device)
+    const hasStoppedDevice = yield* stopDevice(run, run.device)
     const isShared = [...runs.values()].some((other) => other.listener.pid === run.listener.pid)
     return { ...(isShared ? { hasStoppedApp: false } : yield* stopApp(run)), hasStoppedDevice }
   })
@@ -707,10 +727,10 @@ export const make = Effect.fnUntraced(function* (
     const grant = run.grants.get(head.grantID)
     if (!grant || grant.untilMs <= (yield* Clock.currentTimeMillis))
       return Stream.make(failed("grantEnded", "This view of the app ended."))
-    if (head.type === "connect" && !(yield* isServedNow(run))) {
-      yield* drop(run)
-      return Stream.make(appStopped)
-    }
+    const isTrusted =
+      head.type !== "connect" &&
+      (!run.device || (yield* Clock.currentTimeMillis) - run.verifiedAtMs < Duration.toMillis(trustsDeviceFor))
+    if (!isTrusted && !(yield* isServedOrDropped(run))) return Stream.make(appStopped)
     const answered = framesOf(run, grant, head, frames)
     return withPings(answered).pipe(
       Stream.interruptWhen(Deferred.await(grant.ended)),

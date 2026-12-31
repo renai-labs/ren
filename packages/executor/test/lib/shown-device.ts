@@ -84,7 +84,7 @@ export const attach = (
     ...input,
   })
 
-const hand = Effect.gen(function* () {
+export const hand = Effect.gen(function* () {
   return { url: new URL(yield* TestHand.url), token: yield* TestServer.token() }
 })
 

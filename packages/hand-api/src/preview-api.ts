@@ -39,6 +39,7 @@ export const Attached = Schema.Struct({
   }),
   status: Schema.Int.annotate({ description: "What the app answered for the page." }),
   model: Schema.optionalKey(Schema.String).annotate({ description: "Of a device: its name and version, for people." }),
+  isOwnDevice: Schema.optionalKey(Schema.Boolean).annotate({ description: "This chat started the device." }),
 }).annotate({ identifier: "Executor.PreviewAttached" })
 
 export class AttachError extends Schema.TaggedError<AttachError>()("PreviewAttachError", {
@@ -46,6 +47,9 @@ export class AttachError extends Schema.TaggedError<AttachError>()("PreviewAttac
   message: Schema.String,
   readiness: Schema.optionalKey(PreviewPlatform.Readiness).annotate({
     description: "Why this computer cannot show the platform of the device, as its own check says.",
+  }),
+  needsConsent: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "This chat did not start the device that runs, so a person has to agree first.",
   }),
 }) {
   override readonly [ErrorReporter.ignore] = true

@@ -236,6 +236,22 @@ const infoOf = (saved: Saved, now: number): Preview.Info => ({
   viewers: new Set(saved.grants.filter(isLive(now)).map((grant) => grant.userID)).size,
 })
 
+const liveAs = (saved: Saved, found: PreviewApi.Attached & { readonly canSleep: boolean }): Partial<Saved> => ({
+  state: "live",
+  detail: null,
+  ...Struct.pick(found, ["runID", "canSleep"]),
+  ...(found.model && { address: found.model }),
+  // oxlint-disable-next-line ren/no-comments -- The chat uses its own device, so nobody's agreement was needed. A device that a person starts later in its place needs a new one.
+  ...(found.isOwnDevice && { mayUseRunningDevice: false }),
+  ...(found.runID !== saved.runID && { grants: [] }),
+})
+
+// oxlint-disable-next-line ren/no-comments -- The words of the error tell the agent what to do. A person reads who has to agree.
+const whyFailed = (saved: Saved, error: PreviewApi.AttachError) =>
+  error.needsConsent
+    ? `This chat did not start the ${kindNames[saved.kind]} that runs now. Ren may show it only if a person in this chat agrees.`
+    : error.message
+
 const isLost = (saved: Saved) => saved.state === "reconnecting" || saved.state === "offline"
 
 // oxlint-disable-next-line ren/no-comments -- What a brain that starts again remembers, it did not check. It also does not start a paused machine for a preview that nobody watches: a person resumes that one.
@@ -432,15 +448,8 @@ export const layer = Layer.effect(
         return Option.some("A person stopped this preview.")
       }
       if (attached._tag === "Success") {
-        const isSame = attached.success.runID === saved.runID
         unreachedSinceMs.delete(saved.id)
-        yield* change(saved.id, {
-          state: "live",
-          detail: null,
-          ...Struct.pick(attached.success, ["runID", "canSleep"]),
-          ...(attached.success.model && { address: attached.success.model }),
-          ...(!isSame && { grants: [] }),
-        })
+        yield* change(saved.id, liveAs(saved, attached.success))
         return Option.none<string>()
       }
       const error = attached.failure
@@ -448,7 +457,7 @@ export const layer = Layer.effect(
       if (previews.get(saved.id)?.presentedAtMs !== saved.presentedAtMs) return Option.some(error.message)
       if (error._tag === "PreviewAttachError") {
         unreachedSinceMs.delete(saved.id)
-        yield* change(saved.id, { state: "failed", detail: error.message, runID: null, grants: [] })
+        yield* change(saved.id, { state: "failed", detail: whyFailed(saved, error), runID: null, grants: [] })
         return Option.some(error.message)
       }
       const failure = HandConnections.failureOf(error)
