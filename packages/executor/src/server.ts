@@ -143,7 +143,7 @@ const renAuthentication = Layer.effect(
 export const operations = Effect.gen(function* () {
   const executor = yield* Executor.Service
   return HandApi.Rpcs.of({
-    "executor.hello": () => Effect.succeed(executor.hello),
+    "executor.hello": () => Effect.as(executor.platforms.connected, executor.hello),
     "executor.refuseBrain": (input) => executor.refuse(input),
     "executor.update": (input) => executor.update(input),
     "process.spawn": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.spawn(caller, input)),
@@ -181,8 +181,10 @@ export const operations = Effect.gen(function* () {
     "sessionFiles.unpack": (input) => executor.sessionFiles.unpack(input),
     "preview.attach": (input) =>
       Effect.flatMap(HandApi.Caller, (caller) => executor.previews.attach(caller.brain, input)),
+    "preview.platforms": (input) => executor.platforms.report(input),
     "preview.lease": (input) =>
       Effect.flatMap(HandApi.Caller, (caller) => executor.previews.lease(caller.brain, input)),
+    "preview.act": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.previews.act(caller.brain, input)),
     "preview.stop": (input) =>
       Effect.flatMap(HandApi.Caller, (caller) => executor.previews.stop(caller.brain, input.runID)),
   })

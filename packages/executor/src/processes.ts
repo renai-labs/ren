@@ -304,6 +304,13 @@ export const make = Effect.fnUntraced(function* (options: {
         const entry = processes.get(id)
         if (entry) entry.seenAtMs = now
       }),
+    keepChat: (brain, sessionID) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        for (const owner of owners.values()) {
+          const entry = owner.brain === brain && owner.sessionID === sessionID && processes.get(owner.id)
+          if (entry) entry.seenAtMs = now
+        }
+      }),
   }
 
   return { commands, spawn, output, writeStdin, heartbeat, kill, stop, stopAll: releaseAll(() => true), running }

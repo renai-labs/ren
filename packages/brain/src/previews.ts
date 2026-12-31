@@ -3,8 +3,11 @@ export * as Previews from "./previews.js"
 import { PreviewApi } from "@ren/hand-api/preview-api"
 import type { PreviewClient } from "@ren/hand-api/preview-client"
 import type { PreviewFrames } from "@ren/hand-api/preview-frames"
+import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Preview } from "@ren/schema/preview"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
+import { PreviewDevice } from "@ren/schema/preview-device"
 import { Session } from "@ren/schema/session"
 import {
   Clock,
@@ -25,6 +28,7 @@ import { BrainStorage } from "./brain-storage.js"
 import { HandConnections } from "./hand/connections.js"
 import { HandError } from "./hand/error.js"
 import { PreviewAddress } from "./preview-address.js"
+import { PreviewPage } from "./preview-page.js"
 
 export const storageKey = "ren:previews"
 
@@ -52,6 +56,7 @@ const Grant = Schema.Struct({
   id: Preview.GrantID,
   secret: Schema.String.annotate({ description: "The SHA-256 of the secret that the browser holds." }),
   userID: Schema.String,
+  name: Schema.optionalKey(Schema.String),
   hostOrigin: Schema.NullOr(Schema.String),
   isTab: Schema.Boolean,
   untilMs: Schema.Finite,
@@ -61,6 +66,8 @@ type Grant = typeof Grant.Type
 const Saved = Schema.Struct({
   ...Struct.omit(Preview.Info.fields, ["viewers"]),
   port: Preview.Port,
+  device: Schema.optionalKey(PreviewDevice.Reference),
+  mayUseRunningDevice: Schema.optionalKey(Schema.Boolean),
   grants: Schema.Array(Grant),
   // oxlint-disable-next-line ren/no-comments -- The preview is on a machine that Ren pauses, so a check can start the machine again.
   canSleep: Schema.optionalKey(Schema.Boolean),
@@ -92,6 +99,11 @@ export interface View {
 type Frames = Stream.Stream<PreviewFrames.Frame, PreviewClient.Unreached | HandConnections.Unavailable>
 
 export interface Interface {
+  // oxlint-disable-next-line ren/no-comments -- What the chat's device can show. It asks the device, so it can wake one that sleeps. A device that does not answer gives `unableToVerify`, never an error.
+  readonly platforms: (
+    sessionID: Session.ID,
+    input: PreviewApi.PlatformsInput,
+  ) => Effect.Effect<ReadonlyArray<PreviewPlatform.Readiness>>
   readonly list: (sessionID: Session.ID) => Effect.Effect<ReadonlyArray<Preview.Info>>
   // oxlint-disable-next-line ren/no-comments -- The list for a person. While somebody looks, Ren checks each preview that it lost by itself, in the background and once for everybody.
   readonly look: (sessionID: Session.ID) => Effect.Effect<ReadonlyArray<Preview.Info>>
@@ -102,8 +114,15 @@ export interface Interface {
       readonly name: string
       readonly port: number
       readonly path: string
+      readonly device?: PreviewDevice.Reference
+      readonly mayUseRunningDevice?: boolean
     },
   ) => Effect.Effect<Preview.Info, Refused>
+  readonly act: (
+    sessionID: Session.ID,
+    id: Preview.ID,
+    action: PreviewDevice.Action,
+  ) => Effect.Effect<{ readonly tree?: PreviewDevice.Tree }, NotFound | Refused>
   readonly open: (
     sessionID: Session.ID,
     id: Preview.ID,
@@ -134,6 +153,7 @@ export interface Interface {
     id: Preview.ID,
     code: string,
   ) => Effect.Effect<Option.Option<{ readonly token: string; readonly path: string }>>
+  readonly isDevice: (id: Preview.ID) => boolean
   readonly viewOf: (id: Preview.ID, tokens: ReadonlyArray<string>) => Effect.Effect<Option.Option<View>>
   // oxlint-disable-next-line ren/no-comments -- What the app answers. A request that the hand refused before the app got it goes there once more, after the hand learned of the view again.
   readonly ask: (
@@ -147,7 +167,38 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/Previews") {}
 
+const kindNames = { web: "app", artifact: "app", android: "emulator", ios: "simulator" } as const
+
+const isSameTarget = (saved: Saved, input: { readonly port: number; readonly device?: PreviewDevice.Reference }) =>
+  saved.device || input.device ? saved.device?.id === input.device?.id : saved.port === input.port
+
 const noHand = HandError.failed("noHand", "This chat has no device.")
+
+const unverified = (detail: string, input: { readonly isWebReady: boolean }) =>
+  PreviewPlatform.Name.literals.map((platform): PreviewPlatform.Readiness => {
+    const isReady = platform === "web" && input.isWebReady
+    return {
+      platform,
+      state: isReady ? "ready" : "unableToVerify",
+      detail: isReady ? null : detail,
+      missing: [],
+    }
+  })
+
+// oxlint-disable-next-line ren/no-comments -- A template that declares a platform must bring all that the platform needs. What is missing is a problem of the template, and no work for the person in the chat.
+const withTemplate = (found: ReadonlyArray<PreviewPlatform.Readiness>, template: Hand.Access["template"]) =>
+  found.map((readiness): PreviewPlatform.Readiness => {
+    const isBroken = readiness.state === "setupRequired" || readiness.state === "unsupported"
+    if (!isBroken || !template?.platforms.includes(readiness.platform)) return readiness
+    const label = PreviewPlatform.labels[readiness.platform]
+    return {
+      platform: readiness.platform,
+      state: "unsupported",
+      detail: `This is a problem of the machine template “${template.name}”: it declares ${label}, but its machine cannot show it. ${readiness.detail ?? ""} An admin must fix the template.`,
+      missing: readiness.missing,
+      template: template.name,
+    }
+  })
 
 const digest = (secret: string) =>
   Effect.promise(async () =>
@@ -164,10 +215,42 @@ const endOf = (now: number, input: { readonly isTab: boolean; readonly viewer: V
     input.viewer.accessUntilMs ?? Number.POSITIVE_INFINITY,
   )
 
+const grantFor = (
+  now: number,
+  input: { readonly viewer: Viewer; readonly isTab: boolean; readonly hostOrigin: string | null },
+  secret: string,
+): Grant => ({
+  id: Preview.GrantID.create(),
+  secret,
+  userID: input.viewer.userID,
+  ...(input.viewer.name && { name: input.viewer.name }),
+  hostOrigin: input.isTab ? null : input.hostOrigin,
+  isTab: input.isTab,
+  untilMs: endOf(now, input),
+})
+
+const entranceOf = (saved: Saved) => (saved.device ? PreviewDevice.path : PreviewPage.openPath)
+
 const infoOf = (saved: Saved, now: number): Preview.Info => ({
-  ...Struct.omit(saved, ["port", "grants", "canSleep"]),
+  ...Struct.omit(saved, ["port", "device", "mayUseRunningDevice", "grants", "canSleep"]),
   viewers: new Set(saved.grants.filter(isLive(now)).map((grant) => grant.userID)).size,
 })
+
+const liveAs = (saved: Saved, found: PreviewApi.Attached & { readonly canSleep: boolean }): Partial<Saved> => ({
+  state: "live",
+  detail: null,
+  ...Struct.pick(found, ["runID", "canSleep"]),
+  ...(found.model && { address: found.model }),
+  // oxlint-disable-next-line ren/no-comments -- The chat uses its own device, so nobody's agreement was needed. A device that a person starts later in its place needs a new one.
+  ...(found.isOwnDevice && { mayUseRunningDevice: false }),
+  ...(found.runID !== saved.runID && { grants: [] }),
+})
+
+// oxlint-disable-next-line ren/no-comments -- The words of the error tell the agent what to do. A person reads who has to agree.
+const whyFailed = (saved: Saved, error: PreviewApi.AttachError) =>
+  error.needsConsent
+    ? `This chat did not start the ${kindNames[saved.kind]} that runs now. Ren may show it only if a person in this chat agrees.`
+    : error.message
 
 const isLost = (saved: Saved) => saved.state === "reconnecting" || saved.state === "offline"
 
@@ -276,7 +359,12 @@ export const layer = Layer.effect(
       Effect.suspend(() => {
         const saved = previews.get(id)
         return saved && saved.state !== "stopped"
-          ? change(id, { state: "reconnecting", detail: "The app stopped.", runID: null, grants: [] })
+          ? change(id, {
+              state: "reconnecting",
+              detail: saved.device ? `The ${kindNames[saved.kind]} no longer answers.` : "The app stopped.",
+              runID: null,
+              grants: [],
+            })
           : Effect.void
       })
 
@@ -293,7 +381,12 @@ export const layer = Layer.effect(
           Effect.flatMap((connection) =>
             connection.client["preview.lease"]({
               runID,
-              grants: grants.map((grant) => ({ id: grant.id, forMs: Math.ceil(grant.untilMs - now) })),
+              grants: grants.map((grant) => {
+                const forMs = Math.ceil(grant.untilMs - now)
+                return saved.device
+                  ? { id: grant.id, forMs, person: { id: grant.userID, name: grant.name ?? null } }
+                  : { id: grant.id, forMs }
+              }),
             }),
           ),
           Effect.andThen(
@@ -320,7 +413,13 @@ export const layer = Layer.effect(
 
     const attach = Effect.fnUntraced(function* (saved: Saved, waitMs: number) {
       const connection = yield* connect(saved.sessionID)
-      if (!connection.hello.abilities?.includes(Machine.Ability.preview))
+      const blamed = (error: PreviewApi.AttachError) => {
+        const readiness = error.readiness && withTemplate([error.readiness], connection.template).at(0)
+        return readiness
+          ? new PreviewApi.AttachError({ reason: error.reason, message: readiness.detail ?? error.message, readiness })
+          : error
+      }
+      if (!connection.hello.abilities?.includes(saved.device ? Machine.Ability.devicePreview : Machine.Ability.preview))
         return yield* new PreviewApi.AttachError({
           reason: "unsupported",
           message: "Ren on this device is too old to show previews. Update it and try again.",
@@ -331,8 +430,9 @@ export const layer = Layer.effect(
         directory: connection.directory,
         path: saved.path,
         waitMs,
-      })
-      return { runID: attached.runID, canSleep: canSleep(connection) }
+        ...Struct.pick(saved, ["device", "mayUseRunningDevice"]),
+      }).pipe(Effect.catchTag("PreviewAttachError", (error) => Effect.fail(blamed(error))))
+      return { ...attached, canSleep: canSleep(connection) }
     }, Effect.scoped)
 
     const stopRun = (sessionID: Session.ID, runID: Preview.RunID) =>
@@ -348,14 +448,8 @@ export const layer = Layer.effect(
         return Option.some("A person stopped this preview.")
       }
       if (attached._tag === "Success") {
-        const isSame = attached.success.runID === saved.runID
         unreachedSinceMs.delete(saved.id)
-        yield* change(saved.id, {
-          state: "live",
-          detail: null,
-          ...attached.success,
-          ...(!isSame && { grants: [] }),
-        })
+        yield* change(saved.id, liveAs(saved, attached.success))
         return Option.none<string>()
       }
       const error = attached.failure
@@ -363,7 +457,7 @@ export const layer = Layer.effect(
       if (previews.get(saved.id)?.presentedAtMs !== saved.presentedAtMs) return Option.some(error.message)
       if (error._tag === "PreviewAttachError") {
         unreachedSinceMs.delete(saved.id)
-        yield* change(saved.id, { state: "failed", detail: error.message, runID: null, grants: [] })
+        yield* change(saved.id, { state: "failed", detail: whyFailed(saved, error), runID: null, grants: [] })
         return Option.some(error.message)
       }
       const failure = HandConnections.failureOf(error)
@@ -439,11 +533,30 @@ export const layer = Layer.effect(
     }
 
     return Service.of({
+      platforms: Effect.fn("Previews.platforms")(
+        function* (sessionID, input) {
+          const connection = yield* connect(sessionID)
+          const abilities = connection.hello.abilities ?? []
+          if (abilities.includes(Machine.Ability.previewPlatforms))
+            return withTemplate(yield* connection.client["preview.platforms"](input), connection.template)
+          return unverified("Ren on this device is too old to check this. Update Ren on the device and try again.", {
+            isWebReady: abilities.includes(Machine.Ability.preview),
+          })
+        },
+        Effect.scoped,
+        Effect.catch((error) =>
+          Effect.succeed(
+            unverified(HandConnections.failureOf(error)?.what ?? "The device did not answer.", { isWebReady: false }),
+          ),
+        ),
+      ),
       list,
       look: (sessionID) => Effect.andThen(checkLost(sessionID), list(sessionID)),
       show: Effect.fn("Previews.show")(function* (sessionID, input) {
         const now = yield* Clock.currentTimeMillis
-        const known = [...previews.values()].find((saved) => saved.sessionID === sessionID && saved.port === input.port)
+        const known = [...previews.values()].find(
+          (saved) => saved.sessionID === sessionID && isSameTarget(saved, input),
+        )
         if (!known) removeOldest(sessionID)
         const saved: Saved = {
           id: Preview.ID.create(),
@@ -453,7 +566,10 @@ export const layer = Layer.effect(
           ...known,
           sessionID,
           ...input,
-          address: `localhost:${input.port}`,
+          ...(input.device && {
+            device: Struct.assign(known?.device?.platform === input.device.platform ? known.device : {}, input.device),
+          }),
+          address: input.device ? (known?.address ?? input.device.id) : `localhost:${input.port}`,
           state: known?.state === "live" ? "live" : "starting",
           detail: null,
           presentedAtMs: now,
@@ -467,8 +583,31 @@ export const layer = Layer.effect(
         if (Option.isSome(failed)) return yield* new Refused({ message: failed.value })
         return yield* shown(saved.id).pipe(Effect.orDie)
       }),
+      act: Effect.fn("Previews.act")(function* (sessionID, id, action) {
+        const saved = yield* find(sessionID, id)
+        const runID = saved.runID
+        if (!saved.device || !runID)
+          return yield* new Refused({ message: "This preview shows no device now. Show it again with preview_show." })
+        return yield* connect(sessionID).pipe(
+          Effect.flatMap((connection) => connection.client["preview.act"]({ runID, action })),
+          Effect.scoped,
+          Effect.catchTag("PreviewRunGoneError", (error) => Effect.andThen(ended(id), Effect.fail(error))),
+          Effect.mapError(
+            (error) =>
+              new Refused({
+                message:
+                  error._tag === "PreviewActError"
+                    ? error.message
+                    : (HandConnections.failureOf(error)?.what ?? "The device of this preview no longer answers."),
+              }),
+          ),
+        )
+      }),
+      isDevice: (id) => Boolean(previews.get(id)?.device),
       open: Effect.fn("Previews.open")(function* (sessionID, id, input) {
         const saved = yield* find(sessionID, id)
+        if (saved.device && input.isTab)
+          return yield* new Refused({ message: "Ren shows an emulator or a simulator only inside the chat." })
         const origin = PreviewAddress.originOf(info.vars.REN_PREVIEW_URL, input.brainUrl, {
           preview: id,
           brain: info.brainId,
@@ -479,14 +618,7 @@ export const layer = Layer.effect(
         if (saved.state !== "live" || !runID) return yield* new Refused({ message: "This preview is not live now." })
         const now = yield* Clock.currentTimeMillis
         const secret = random()
-        const grant: Grant = {
-          id: Preview.GrantID.create(),
-          secret: yield* digest(secret),
-          userID: input.viewer.userID,
-          hostOrigin: input.isTab ? null : input.hostOrigin,
-          isTab: input.isTab,
-          untilMs: endOf(now, input),
-        }
+        const grant = grantFor(now, input, yield* digest(secret))
         yield* change(id, { grants: [...(previews.get(id)?.grants ?? []), grant] })
         if (!(yield* lease(id))) return yield* new Refused({ message: "This preview is not live now." })
         for (const [code, waiting] of codes) if (waiting.untilMs <= now) codes.delete(code)
@@ -498,7 +630,7 @@ export const layer = Layer.effect(
           untilMs: now + Duration.toMillis(openWithin),
         })
         return {
-          url: `${origin.value}/.ren/open?code=${code}`,
+          url: `${origin.value}${entranceOf(saved)}?code=${code}`,
           origin: origin.value,
           grantID: grant.id,
           runID,
@@ -535,13 +667,17 @@ export const layer = Layer.effect(
         const runID = saved.runID
         if (runID)
           yield* stopRun(sessionID, runID).pipe(
-            Effect.flatMap(({ hasStoppedApp }) =>
-              hasStoppedApp
+            Effect.flatMap(({ hasStoppedApp, hasStoppedDevice }) =>
+              (hasStoppedDevice ?? hasStoppedApp)
                 ? Effect.void
-                : change(id, { detail: `${by} The app still runs: this chat did not start it.` }),
+                : change(id, {
+                    detail: `${by} The ${kindNames[saved.kind]} still runs: this chat did not start it.`,
+                  }),
             ),
             Effect.catchTag("PreviewRunGoneError", () => Effect.void),
-            Effect.catch(() => change(id, { detail: `${by} The device did not answer, so the app can still run.` })),
+            Effect.catch(() =>
+              change(id, { detail: `${by} The device did not answer, so the ${kindNames[saved.kind]} can still run.` }),
+            ),
           )
         return yield* shown(id)
       }),

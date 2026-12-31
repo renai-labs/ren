@@ -2,6 +2,7 @@ import { FileSystem } from "@ren/schema/file-system"
 import { Form } from "@ren/schema/form"
 import { Permission } from "@ren/schema/permission"
 import { Preview } from "@ren/schema/preview"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Session } from "@ren/schema/session"
 import { SessionCatalog } from "@ren/schema/session/catalog"
 import { SessionEvent } from "@ren/schema/session/event"
@@ -774,6 +775,34 @@ export const PreviewGroup = HttpApiGroup.make("preview")
         summary: "List previews",
         description:
           "Return the running apps that the session’s chat can show, oldest first, also the ones that stopped. It answers from what the brain knows and never waits for the device.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("preview.platforms", "/chat/session/:sessionID/preview-platform", {
+      params,
+      success: Schema.Array(PreviewPlatform.Readiness),
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.platforms",
+        summary: "List what the device can preview",
+        description:
+          "Return on which platforms the session’s device can show a running app. It answers at once: a platform whose check still runs is `checking`, so ask again. It installs nothing, but it can wake the device. A device that does not answer gives `unableToVerify`.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("preview.checkPlatforms", "/chat/session/:sessionID/preview-platform/check", {
+      params,
+      success: Schema.Array(PreviewPlatform.Readiness),
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.checkPlatforms",
+        summary: "Check again what the device can preview",
+        description:
+          "Forget what the device found before and start each check anew, such as after a setup. It answers at once, so follow the checks with `preview.platforms`.",
       }),
     ),
   )

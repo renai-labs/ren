@@ -111,6 +111,7 @@ const toInfo = (row: typeof table.$inferSelect): MachineTemplate.Info => ({
   sessionsPerMachine: row.sessions_per_machine,
   sessionsPerEnvironment: row.sessions_per_machine,
   networking: row.networking,
+  ...MachineTemplate.platformsOf(row.config),
   buildStatus: row.build_status,
   image: row.image,
   buildError: row.build_error,

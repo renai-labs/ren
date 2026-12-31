@@ -776,6 +776,18 @@ const previewHandlers = HttpApiBuilder.group(ChatApi, "preview", (group) =>
       Effect.map(scopeOf, (scope) => Session.ID.make(Option.getOrElse(scope.sid, () => target)))
     return group
       .handle("preview.list", (request) => Effect.flatMap(rootOf(request.params.sessionID), previews.look))
+      .handle("preview.platforms", (request) =>
+        Effect.flatMap(rootOf(request.params.sessionID), (root) =>
+          previews.platforms(root, { checkAgain: false, waitMs: 0 }),
+        ),
+      )
+      .handle("preview.checkPlatforms", (request) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(request.params.sessionID)
+          yield* touch(root)
+          return yield* previews.platforms(root, { checkAgain: true, waitMs: 0 })
+        }),
+      )
       .handle("preview.open", (request) =>
         Effect.gen(function* () {
           const root = yield* rootOf(request.params.sessionID)

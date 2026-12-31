@@ -1,11 +1,11 @@
 import { expect, setDefaultTimeout } from "bun:test"
-import { TestApp, TestHand, testEffect } from "@ren/executor/testing"
+import { TestApp, TestDeviceHub, TestHand, testEffect } from "@ren/executor/testing"
 import { DeviceExecutor } from "@ren/executor/device/device"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { Machine } from "@ren/schema/machine"
 import type { Preview } from "@ren/schema/preview"
 import { Session } from "@ren/schema/session"
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { Context, Effect, Layer, Option, Redacted, Schema, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { mkdtemp, realpath } from "node:fs/promises"
@@ -31,11 +31,16 @@ const offline = HandError.failed("offline", "Ana’s Mac offline since 2026-12-3
 
 const silent = HandError.failed("noAnswer", "The device does not answer.")
 
+const freePort = async () => {
+  const taken = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
+  const port = taken.port ?? 0
+  await taken.stop(true)
+  return port
+}
+
 const startApp = (directory: string) =>
   Effect.promise(async () => {
-    const taken = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
-    const port = taken.port ?? 0
-    await taken.stop(true)
+    const port = await freePort()
     const run = async () => {
       const child = Bun.spawn([process.execPath, "-e", TestApp.source], {
         cwd: directory,
@@ -96,6 +101,7 @@ const setup = Effect.fnUntraced(function* (
           generation: 1,
           egress: false,
           ...machines[options.machine],
+          template: undefined,
         })
       }),
     answers: () => Effect.succeed(true),
@@ -139,7 +145,7 @@ const setup = Effect.fnUntraced(function* (
       hostOrigin: null,
       brainUrl: new URL("http://localhost:4000"),
     })
-  return { previews, app, device, shown, open, startBrain }
+  return { previews, app, device, shown, open, startBrain, client }
 })
 
 const look = (previews: Previews.Interface) =>
@@ -271,3 +277,54 @@ for (const machine of ["laptop", "own"] as const)
       expect(yield* sees(nobody, "live")).toMatchObject({ runID: shown.runID })
     }),
   )
+
+it.effect("an agreement that the chat did not need does not count for a device that a person starts later", () =>
+  Effect.gen(function* () {
+    const { previews, client } = yield* setup()
+    const [consolePort, port] = yield* Effect.promise(() => Promise.all([freePort(), freePort()]))
+    const listen = `Bun.listen({ hostname: "127.0.0.1", port: ${consolePort}, socket: { data() {} } }); console.log("on")`
+    const start = Effect.fnUntraced(function* (input: {
+      readonly command: string
+      readonly arguments: ReadonlyArray<string>
+      readonly variables?: Readonly<Record<string, string>>
+    }) {
+      const { id } = yield* client["process.spawn"]({ ...input, sessionID })
+      yield* Effect.addFinalizer(() => client["process.kill"]({ id, signal: "SIGKILL" }).pipe(Effect.ignore))
+      yield* client["process.output"]({ id }).pipe(
+        Stream.takeUntil((event) => event.type === "stdout"),
+        Stream.runDrain,
+      )
+      return id
+    })
+    const emulator = yield* start({ command: process.execPath, arguments: ["-e", listen] })
+    const serial = `emulator-${consolePort}`
+    yield* start({
+      command: "sh",
+      arguments: TestDeviceHub.command,
+      variables: {
+        HUB_SOURCE: TestDeviceHub.source,
+        HUB_CONSOLE_PORT: String(consolePort),
+        HUB_SERIAL: serial,
+        HUB_PORT: String(port),
+      },
+    })
+    const phone = yield* previews.show(sessionID, {
+      kind: "android",
+      name: "Phone",
+      port,
+      path: "/",
+      device: { platform: "android", id: serial },
+      mayUseRunningDevice: true,
+    })
+    expect(phone.state).toBe("live")
+    yield* client["process.kill"]({ id: emulator, signal: "SIGKILL" })
+    yield* client["process.output"]({ id: emulator }).pipe(Stream.runDrain)
+    yield* Effect.acquireRelease(
+      Effect.sync(() => Bun.listen({ hostname: "127.0.0.1", port: consolePort, socket: { data: () => undefined } })),
+      (theirs) => Effect.sync(() => theirs.stop(true)),
+    )
+    const asked = yield* previews.check(sessionID, phone.id)
+    expect(asked).toMatchObject({ state: "failed", viewers: 0 })
+    expect(asked.detail).toContain("only if a person in this chat agrees")
+  }),
+)

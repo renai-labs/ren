@@ -1,7 +1,9 @@
 import { useRef, useState, type ReactNode } from "react"
 import type { WorkspaceTabs } from "@ren/chat"
+import type { SessionHandInfo } from "@ren/client"
 import { ChatReact } from "@ren/chat/react"
 import type { Preview } from "@ren/schema/preview"
+import type { PreviewPlatform } from "@ren/schema/preview-platform"
 import type { Session } from "@ren/schema/session"
 import { IconArrowBackUp, IconChevronDown, IconDots, IconFileDiff, IconSubtask, IconX } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
@@ -16,8 +18,18 @@ import { useChatLinks } from "../../lib/use-chat-links.js"
 import { Keyboard } from "../../platform/keyboard.js"
 import { Platform } from "../../platform/platform.js"
 import { useWork, type SubagentRun } from "./chat-view.js"
+import { PreviewDisplay } from "./preview-display.js"
+import { PlatformSection } from "./preview-platforms.js"
 import { PreviewIcon, PreviewState } from "./preview-state.js"
 import { QuickActions } from "./quick-actions.js"
+import {
+  anyDevice,
+  newDevice,
+  textOf,
+  titleOf,
+  usePreviewPlatforms,
+  type PreviewPlatforms,
+} from "./use-preview-platforms.js"
 
 interface OpenTab {
   readonly tab: WorkspaceTabs.Tab
@@ -32,6 +44,8 @@ interface Entry {
   readonly icon: ReactNode
   readonly note?: string | undefined
   readonly state?: Preview.State | undefined
+  // oxlint-disable-next-line ren/no-comments -- Other names that a search finds it by.
+  readonly words?: string | undefined
   readonly run: () => void
 }
 
@@ -41,13 +55,14 @@ const fields = "input, textarea, select, [contenteditable]:not([contenteditable=
 
 const layers = '[role="dialog"], [role="alertdialog"], [role^="menu"], [role="listbox"]'
 
-const matches = (entry: Entry, query: string) => {
-  const text = `${entry.label} ${entry.note ?? ""} ${entry.state ?? ""}`.toLowerCase()
-  return query
+const hasWords = (text: string, query: string) =>
+  query
     .toLowerCase()
     .split(/\s+/u)
-    .every((word) => text.includes(word))
-}
+    .every((word) => text.toLowerCase().includes(word))
+
+const matches = (entry: Entry, query: string) =>
+  hasWords(`${entry.label} ${entry.note ?? ""} ${entry.state ?? ""} ${entry.words ?? ""}`, query)
 
 const rowClass =
   "h-8 cursor-pointer hover:bg-muted data-selected:bg-transparent group-focus-within/new-tab:data-selected:bg-muted"
@@ -197,12 +212,14 @@ function NoResults(props: { query: string; onClear: () => void }) {
 
 interface NewTabProps {
   readonly root: Session.ID
+  readonly hand: SessionHandInfo | undefined
   readonly previews: ReadonlyArray<Preview.Info>
   readonly openTabs: ReadonlyArray<OpenTab>
   readonly changedFiles: number
   readonly reopenable: boolean
   readonly onQuick: (kind: QuickActions.Kind) => void
   readonly onPreview: (preview: Preview.Info) => void
+  readonly onPlatform: (platform: PreviewPlatform.Name) => void
   readonly onFile: (path: string) => void
   readonly onSelect: (id: string) => void
   readonly onReopen: () => void
@@ -220,9 +237,10 @@ function useEntries(props: NewTabProps) {
   const previews = props.previews.map((preview): Entry => ({
     key: `preview:${preview.id}`,
     label: preview.name,
-    icon: <PreviewIcon kind={preview.kind} />,
-    note: preview.kind === "web" ? preview.address : "Artifact",
+    icon: <PreviewIcon preview={preview} />,
+    note: preview.kind === "web" ? preview.address : PreviewDisplay.kind(preview),
     state: preview.state,
+    words: PreviewDisplay.words(preview.kind),
     run: () => props.onPreview(preview),
   }))
   const tabs = props.openTabs.map((each): Entry => ({
@@ -273,7 +291,11 @@ function MoreRows(props: { entries: ReadonlyArray<Entry> }) {
   )
 }
 
-function Launcher(props: { entries: Entries }) {
+function Launcher(props: {
+  entries: Entries
+  platforms: PreviewPlatforms | null
+  onPlatform: NewTabProps["onPlatform"]
+}) {
   const [isAllShown, setIsAllShown] = useState(false)
   const entries = props.entries
   const openNow = [...entries.previews.filter((entry) => entry.state !== "stopped"), ...entries.tabs]
@@ -290,6 +312,15 @@ function Launcher(props: { entries: Entries }) {
       <Section title="Open now" entries={openNow.slice(0, openNow.length - hidden)}>
         {hidden > 0 ? <Row entry={rest} /> : null}
       </Section>
+      {props.platforms ? (
+        <PlatformSection
+          platforms={props.platforms}
+          shown={props.platforms.platforms}
+          wish={anyDevice}
+          rowClass={rowClass}
+          onPlatform={props.onPlatform}
+        />
+      ) : null}
       <MoreRows entries={entries.more} />
     </CommandList>
   )
@@ -299,15 +330,20 @@ function Results(props: {
   root: Session.ID
   query: string
   entries: Entries
+  platforms: PreviewPlatforms | null
+  onPlatform: NewTabProps["onPlatform"]
   onFile: (path: string) => void
   onClear: () => void
 }) {
-  const { entries, query } = props
+  const { entries, platforms, query } = props
   const files = ChatReact.useFileMentions(props.root, query)
   const found = {
     open: [...entries.previews, ...entries.tabs].filter((entry) => matches(entry, query)),
     progress: entries.progress.all.filter((entry) => matches(entry, query)),
     actions: [...entries.quick, ...entries.more].filter((entry) => matches(entry, query)),
+    platforms: platforms
+      ? platforms.platforms.filter((each) => hasWords(`${titleOf(platforms)} ${textOf(each)}`, query))
+      : [],
     files: files.items.map((file): Entry => ({
       key: `file:${file.id}`,
       label: FileName.base(file.id),
@@ -322,6 +358,15 @@ function Results(props: {
       <CommandList className={cn("max-h-none overflow-visible", isNothingFound && "hidden")}>
         <Section title="Tabs and previews" entries={found.open} />
         <Section title="In progress" entries={found.progress} />
+        {platforms ? (
+          <PlatformSection
+            platforms={platforms}
+            shown={found.platforms}
+            wish={newDevice}
+            rowClass={rowClass}
+            onPlatform={props.onPlatform}
+          />
+        ) : null}
         <Section title="Actions" entries={found.actions} />
         <Section title="Files" entries={found.files} />
       </CommandList>
@@ -340,6 +385,7 @@ export function NewTab(props: NewTabProps) {
   const [text, setText] = useState("")
   const query = text.trim()
   const entries = useEntries(props)
+  const platforms = usePreviewPlatforms(props.root, props.hand)
   return (
     <search className="group/new-tab block min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-[clamp(--spacing(4),8cqh,--spacing(18))] pb-6">
       <Command
@@ -368,11 +414,13 @@ export function NewTab(props: NewTabProps) {
             root={props.root}
             query={query}
             entries={entries}
+            platforms={platforms}
+            onPlatform={props.onPlatform}
             onFile={props.onFile}
             onClear={() => setText("")}
           />
         ) : (
-          <Launcher entries={entries} />
+          <Launcher entries={entries} platforms={platforms} onPlatform={props.onPlatform} />
         )}
       </Command>
     </search>

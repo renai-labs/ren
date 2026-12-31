@@ -34,7 +34,7 @@ export const Target = Schema.Struct({
 }).annotate({ identifier: "PreviewNote.Target", description: "The element of an app that a note is about." })
 
 export const Issue = Schema.Struct({
-  status: Schema.Literals(["missing", "ambiguous", "changed"]),
+  status: Schema.Literals(["missing", "ambiguous", "changed", "unchecked"]),
   current: Schema.optionalKey(text(2000)),
 }).annotate({
   identifier: "PreviewNote.Issue",

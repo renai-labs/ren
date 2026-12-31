@@ -16,11 +16,11 @@ export type ID = DeviceIdentity.ID
 export const PairingID = Identifier.make("dpr", "Device.PairingID")
 export type PairingID = typeof PairingID.Type
 
-export const Os = Schema.Literals(["macos", "linux"]).annotate({ identifier: "Device.Os" })
-export type Os = typeof Os.Type
+export const Os = DeviceIdentity.Os
+export type Os = DeviceIdentity.Os
 
-export const Arch = Schema.Literals(["arm64", "x64"]).annotate({ identifier: "Device.Arch" })
-export type Arch = typeof Arch.Type
+export const Arch = DeviceIdentity.Arch
+export type Arch = DeviceIdentity.Arch
 
 export const maximumNameLength = 64
 

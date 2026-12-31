@@ -8,6 +8,8 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Computer } from "../../src/computer.js"
+import { Executor } from "../../src/executor.js"
 import { TestHand } from "./test-hand.js"
 
 export const machineId = Machine.ID.create()
@@ -16,6 +18,14 @@ export const workspace = await mkdtemp(join(tmpdir(), "ren-executor-"))
 export const layer = TestHand.layer({ machineId, workspace, generation: 1, version: "installed-executor" }).pipe(
   Layer.provideMerge(FetchHttpClient.layer),
 )
+
+export const on = (computer: Computer.Interface) =>
+  TestHand.layer({
+    machineId,
+    workspace,
+    generation: 1,
+    executor: Executor.layer.pipe(Layer.provide(Layer.succeed(Computer.Service, computer))),
+  }).pipe(Layer.provideMerge(FetchHttpClient.layer))
 
 export const token = Effect.fnUntraced(function* (
   claims: { readonly machineId?: Machine.ID; readonly brain?: Brain.ID; readonly generation?: number } = {},

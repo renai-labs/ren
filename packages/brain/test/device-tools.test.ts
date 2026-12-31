@@ -16,7 +16,10 @@ const machineId = Machine.ID.create()
 const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
 const it = testEffect(TestHand.layer({ machineId, workspace }))
 
-const cloud = (name: string): SessionHand.Offer => ({
+const cloud = (
+  name: string,
+  computer: Pick<SessionHand.Offer, "os" | "arch" | "platforms"> = {},
+): SessionHand.Offer => ({
   hand: { placement: "colocated" },
   group: "cloud",
   name,
@@ -25,6 +28,7 @@ const cloud = (name: string): SessionHand.Offer => ({
   isOnline: true,
   offlineSince: null,
   sessionsPerMachine: null,
+  ...computer,
 })
 
 it.live("an agent lists the devices and asks Ren for a move by name, and reads why Ren refuses", () =>
@@ -48,7 +52,11 @@ it.live("an agent lists the devices and asks Ren for a move by name, and reads w
         },
       ),
     )
-    ren.offers([cloud("Space device"), cloud("Twin"), cloud("Twin")])
+    ren.offers([
+      cloud("Space device", { os: "linux", arch: "x64", platforms: ["web", "android"] }),
+      cloud("Twin"),
+      cloud("Twin"),
+    ])
     const call = (code: string) => chat.tool("execute", { code })
     const tools = () => call('return (await search({ namespace: "ren", limit: 100 })).items.map((item) => item.path)')
     expect(JSON.stringify(yield* tools())).not.toContain("move_chat")
@@ -56,7 +64,14 @@ it.live("an agent lists the devices and asks Ren for a move by name, and reads w
     expect(JSON.stringify(yield* tools())).toContain("move_chat")
     const move = (device: string) =>
       call(`return await tools.ren.move_chat({ device: ${JSON.stringify(device)}, reason: "asked" })`)
-    expect(JSON.stringify(yield* call("return await tools.ren.list_devices({})"))).toContain("Space device")
+    const listed = JSON.stringify(yield* call("return JSON.stringify(await tools.ren.list_devices({}))")).replaceAll(
+      "\\",
+      "",
+    )
+    expect(listed).toContain(
+      '"name":"Space device","group":"cloud","ownerName":null,"isOnline":true,"os":"linux","arch":"x64","platforms":["web","android"]}',
+    )
+    expect(listed).toContain('"name":"Twin","group":"cloud","ownerName":null,"isOnline":true}')
     expect(JSON.stringify(yield* move("Mac Pro"))).toContain("cannot move to")
     expect(JSON.stringify(yield* move("Twin"))).toContain("2 devices have the name")
     expect(ren.moves).toEqual([])

@@ -8,11 +8,12 @@ import { cn } from "cn"
 import { useScrolledIntoView } from "../../lib/use-scrolled-into-view.js"
 import { NotesContext } from "./notes-context.js"
 
-const issueText = (issue: PreviewNote.Issue) => {
+const issueText = (issue: PreviewNote.Issue, place: "page" | "screen") => {
   if (issue.status === "changed") return `The app now says “${issue.current ?? ""}”.`
+  if (issue.status === "unchecked") return "Ren couldn’t check this element on the screen."
   return issue.status === "missing"
-    ? "This element is no longer on the page."
-    : "Several elements on the page fit this note."
+    ? `This element is no longer on the ${place}.`
+    : `Several elements on the ${place} fit this note.`
 }
 
 function NoteWords(props: { quote: SessionMessage.Quote; note: PreviewNote.Info }) {
@@ -97,7 +98,11 @@ function DraftNote(props: {
       quote={{ type: "quote", text: props.quote.text, ...(props.quote.comment && { comment: props.quote.comment }) }}
       note={note}
       onOpen={notes && (() => notes.onOpen(note))}
-      extra={issue ? <span className="text-xs text-chart-3">{issueText(issue)}</span> : null}
+      extra={
+        issue ? (
+          <span className="text-xs text-chart-3">{issueText(issue, notes?.isOnDevice(note) ? "screen" : "page")}</span>
+        ) : null
+      }
     >
       {issue && notes ? (
         <Button

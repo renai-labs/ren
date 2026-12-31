@@ -1,11 +1,25 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import { pageScript } from "@ren/annotations/page-script"
-import { TestApp, TestHand } from "@ren/executor/testing"
+import {
+  Computer,
+  Executor,
+  PreviewPlatforms,
+  TestApp,
+  TestComputer,
+  TestDeviceHub,
+  TestHand,
+} from "@ren/executor/testing"
+import { HandClient } from "@ren/hand-api/hand-client"
 import { Brain } from "@ren/schema/brain"
+import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Preview } from "@ren/schema/preview"
+import { PreviewDevice } from "@ren/schema/preview-device"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Session } from "@ren/schema/session"
-import { Effect, ManagedRuntime, Option, Schema } from "effect"
+import { DateTime, Effect, Layer, ManagedRuntime, Option, Redacted, Schema, Stream, Struct } from "effect"
+import { TestClock } from "effect/testing"
+import { FetchHttpClient } from "effect/http"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -21,6 +35,33 @@ const stub = Shared.stub()
 const machineId = Machine.ID.create()
 const directory = await realpath(await mkdtemp(join(tmpdir(), "ren-previews-")))
 const hand = ManagedRuntime.make(TestHand.layer({ machineId, workspace: directory }))
+const oldHand = ManagedRuntime.make(
+  TestHand.layer({
+    machineId,
+    workspace: directory,
+    executor: Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (executor) =>
+        Executor.Service.of({
+          ...executor,
+          hello: Struct.assign(executor.hello, {
+            abilities: (executor.hello.abilities ?? []).filter((name) => name !== Machine.Ability.previewPlatforms),
+          }),
+          platforms: {
+            ...executor.platforms,
+            report: () => Effect.die(new Error("An old executor does not have this call")),
+          },
+        }),
+      ),
+    ).pipe(Layer.provide(Layer.fresh(Executor.layer))),
+  }),
+)
+const handOn = (computer: Computer.Interface) =>
+  TestHand.layer({
+    machineId,
+    workspace: directory,
+    executor: Layer.fresh(Executor.layer).pipe(Layer.provide(Layer.succeed(Computer.Service, computer))),
+  })
 const host = "https://app.ren.test"
 let runtime: Shared.Runtime
 
@@ -31,6 +72,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await runtime.dispose()
   await hand.dispose()
+  await oldHand.dispose()
 })
 
 const freePort = async () => {
@@ -55,15 +97,18 @@ const startApp = async (port: number, cwd: string, name = "Shop") => {
   }
 }
 
-const begin = async () => {
+const begin = async (options: { readonly hand?: typeof hand; readonly template?: Hand.Template } = {}) => {
   const chat = await TestBrain.make({ ...runtime, url: runtime.url })
   const sessionId = Session.ID.make(chat.id)
   const folder = join(directory, sessionId)
   await mkdir(folder, { recursive: true })
-  const url = await hand.runPromise(TestHand.url)
+  const url = await (options.hand ?? hand).runPromise(TestHand.url)
   runtime.ren.answer(sessionId, async () => ({
     type: "access",
-    access: await Effect.runPromise(TestHand.access({ url, machineId, brain: chat.brainId, directory: folder })),
+    access: {
+      ...(await Effect.runPromise(TestHand.access({ url, machineId, brain: chat.brainId, directory: folder }))),
+      ...(options.template && { template: options.template }),
+    },
   }))
   expect((await chat.models(Shared.access(), await FakeRen.brainToken(chat.brainId))).status).toBe(204)
   const started = await chat.brain("/ren/sessions", {
@@ -93,28 +138,37 @@ const begin = async () => {
     })
     return { status: response.status, body: response.status === 204 ? undefined : await response.json() }
   }
+  const runTool = async (name: string, input: Readonly<Record<string, unknown>>) => {
+    const script = stub.script({ tool: { name, input } })
+    const sent = await chat.brain(`/ren/sessions/${sessionId}/messages`, {
+      messageId: Session.MessageID.create(),
+      prompt: { text: `${script.marker} do it` },
+      sender: { userId: "user_ana" },
+    })
+    expect(sent.status).toBe(200)
+    const call = await script.called(2)
+    return JSON.stringify(call.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
+  }
+  const execute = (code: string) => runTool("execute", { code })
+  const callTool = (name: string, input: unknown) => execute(`return await tools.ren.${name}(${JSON.stringify(input)})`)
   const infoOf = (answer: { readonly body?: unknown }) => Schema.decodeUnknownSync(Preview.Info)(answer.body)
   return {
     chat,
     folder,
     person,
     api,
-    show: async (port: number, name = "Shop") => {
-      const script = stub.script({
-        tool: {
-          name: "execute",
-          input: { code: `return await tools.ren.preview_show(${JSON.stringify({ port, name })})` },
-        },
-      })
-      const sent = await chat.brain(`/ren/sessions/${sessionId}/messages`, {
-        messageId: Session.MessageID.create(),
-        prompt: { text: `${script.marker} show it` },
-        sender: { userId: "user_ana" },
-      })
-      expect(sent.status).toBe(200)
-      const call = await script.called(2)
-      return JSON.stringify(call.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
+    runTool,
+    execute,
+    callTool,
+    show: (port: number, name = "Shop", device: { readonly device?: PreviewDevice.Reference } = {}) =>
+      callTool("preview_show", { port, name, ...device }),
+    platforms: async (way: "read" | "check") => {
+      const answer = await (way === "read" ? api("GET", "-platform") : api("POST", "-platform/check"))
+      expect(answer.status).toBe(200)
+      return Schema.decodeUnknownSync(Schema.Array(PreviewPlatform.Readiness))(answer.body)
     },
+    goOffline: () =>
+      runtime.ren.answer(sessionId, () => ({ type: "offline", name: "Laptop", since: DateTime.makeUnsafe(0) })),
     list: async () => {
       const answer = await api("GET", "")
       return Schema.decodeUnknownSync(Schema.Array(Preview.Info))(answer.body)
@@ -385,4 +439,238 @@ test("a brain that starts again keeps the previews and the access of their viewe
   expect(await chat.check(shown.id)).toMatchObject({ id: shown.id, state: "live", runID: opened.runID })
   expect((await visit(`${opened.origin}/`, { headers: { cookie } })).status).toBe(200)
   await app.stop()
+})
+
+const tooOld = "Ren on this device is too old to check this. Update Ren on the device and try again."
+
+test("a person and the agent read on which platforms the device can show an app", async () => {
+  const chat = await begin()
+  const expected = [
+    { platform: "web", state: "ready", detail: null, missing: [] },
+    { platform: "ios", state: "unsupported", detail: "The iOS Simulator runs only on a Mac.", missing: [] },
+    { platform: "android" },
+  ]
+  expect(await chat.callTool("preview_platforms", { checkAgain: true })).toContain(
+    "The iOS Simulator runs only on a Mac.",
+  )
+  expect(await chat.platforms("read")).toMatchObject(expected)
+  expect((await chat.platforms("check")).map((each) => each.platform)).toEqual(["web", "ios", "android"])
+})
+
+test("the agent asks a person for what a platform needs, and cannot ask without saying what", async () => {
+  const chat = await begin()
+  const request = {
+    platform: "android",
+    ask: "install",
+    steps: [{ name: "Android Emulator", detail: "Runs the phone", by: "ren" }],
+  }
+  const answer = await chat.callTool("preview_request", { request })
+  expect(answer).toContain("prq_")
+  expect(answer).toContain("Android Emulator")
+  expect(await chat.callTool("preview_request", { request: { ...request, steps: [] } })).not.toContain("prq_")
+})
+
+test("a device with an old Ren says that nobody knows, and to update Ren", async () => {
+  const chat = await begin({ hand: oldHand })
+  expect(await chat.platforms("read")).toEqual([
+    { platform: "web", state: "ready", detail: null, missing: [] },
+    { platform: "ios", state: "unableToVerify", detail: tooOld, missing: [] },
+    { platform: "android", state: "unableToVerify", detail: tooOld, missing: [] },
+  ])
+  expect(await chat.callTool("preview_platforms", {})).toContain(tooOld)
+})
+
+test("a device that is offline is neither ready nor in need of a setup", async () => {
+  const chat = await begin()
+  chat.goOffline()
+  const found = await chat.platforms("read")
+  expect(found.map((each) => each.state)).toEqual(["unableToVerify", "unableToVerify", "unableToVerify"])
+  expect(found[0]?.detail).toContain("offline")
+})
+
+test("a template that declares a platform without its tools is the problem, not a setup for the person", async () => {
+  const fake = TestComputer.make(TestComputer.without(TestComputer.mac, "emulator"))
+  const incomplete = ManagedRuntime.make(handOn(fake.computer))
+  const readinessOf = async (platforms: Hand.Template["platforms"]) => {
+    const chat = await begin({ hand: incomplete, template: { name: "Shop build", platforms } })
+    const answer = await chat.callTool("preview_platforms", { checkAgain: true })
+    const launch = await chat.show(await freePort(), "Pixel 9", {
+      device: { platform: "android", id: "emulator-5554" },
+    })
+    return { answer, launch, found: new Map((await chat.platforms("read")).map((each) => [each.platform, each])) }
+  }
+  const declared = await readinessOf(["web", "android"])
+  expect(declared.found.get("web")).toEqual({ platform: "web", state: "ready", detail: null, missing: [] })
+  expect(declared.found.get("android")).toMatchObject({
+    state: "unsupported",
+    template: "Shop build",
+    detail:
+      "This is a problem of the machine template “Shop build”: it declares Android, but its machine cannot show it. Android Emulator is missing. An admin must fix the template.",
+  })
+  expect(declared.answer).toContain("problem of the machine template “Shop build”")
+  expect(declared.launch).toContain(declared.found.get("android")?.detail ?? "no words")
+  const undeclared = await readinessOf(["web"])
+  expect(undeclared.found.get("android")).toMatchObject({
+    state: "setupRequired",
+    detail: "Android Emulator is missing.",
+  })
+  expect(undeclared.found.get("android")).not.toHaveProperty("template")
+  expect(undeclared.launch).toContain("Android Emulator is missing.")
+  await incomplete.dispose()
+})
+
+test("the agent reads that Ren cannot show a simulator yet, and the check still answers for iOS", async () => {
+  const mac = ManagedRuntime.make(handOn(TestComputer.make(TestComputer.mac).computer))
+  const chat = await begin({ hand: mac })
+  const answer = await chat.show(await freePort(), "iPhone 17", {
+    device: { platform: "ios", id: "0A1B2C3D-0000-4000-8000-0123456789AB" },
+  })
+  expect(answer).toContain("Ren cannot show an iOS simulator yet")
+  await chat.callTool("preview_platforms", {})
+  expect(await chat.platforms("read")).toContainEqual({ platform: "ios", state: "ready", detail: null, missing: [] })
+  await mac.dispose()
+})
+
+for (const platform of ["android", "ios"] as const) {
+  const label = PreviewPlatform.labels[platform]
+  const command = TestComputer.commandOf[platform]
+
+  test(`a chat uses files, commands and a web preview while its device checks ${label}, after the time limit and after a reconnect`, async () => {
+    const fake = TestComputer.make(
+      TestComputer.having(TestComputer.mac, { commands: { [command]: TestComputer.hangs } }),
+    )
+    const held = ManagedRuntime.make(handOn(fake.computer).pipe(Layer.provideMerge(TestClock.layer())))
+    const chat = await begin({ hand: held })
+    const port = await freePort()
+    const app = await startApp(port, chat.folder)
+    const tries = () => fake.ran.filter((line) => line === command).length
+    const stateOf = async () => (await chat.platforms("read")).find((each) => each.platform === platform)?.state
+    const timeOut = () => held.runPromise(TestClock.adjust(PreviewPlatforms.checkWithin))
+    const works = async (round: string) => {
+      await chat.runTool("write", { path: `${round}.txt`, content: `kept ${round}` })
+      expect(await chat.runTool("read", { path: `${round}.txt` })).toContain(`kept ${round}`)
+      expect(
+        await chat.runTool("shell", { command: `echo "$((40 + 2)) ${round}"`, description: "Add two numbers" }),
+      ).toContain(`42 ${round}`)
+      await chat.show(port)
+      const shown = (await chat.list()).at(0)
+      if (!shown) throw new Error("no preview")
+      expect(shown.state).toBe("live")
+      const opened = await chat.open(shown.id)
+      const { cookie } = await enter(opened)
+      expect((await visit(`${opened.origin}/`, { headers: { cookie } })).status).toBe(200)
+    }
+
+    await works("connected")
+    expect(await stateOf()).toBe("checking")
+    expect(tries()).toBe(1)
+    await timeOut()
+    expect(await stateOf()).toBe("unableToVerify")
+    await works("timed-out")
+
+    await runtime.kill()
+    await runtime.start()
+    await works("connected-again")
+    expect(await stateOf()).toBe("checking")
+    expect(tries()).toBe(2)
+    await timeOut()
+    expect(await stateOf()).toBe("unableToVerify")
+    await works("timed-out-again")
+
+    await app.stop()
+    await held.dispose()
+  })
+}
+
+const startDeviceHub = async (chat: Awaited<ReturnType<typeof begin>>) => {
+  const consolePort = await freePort()
+  const port = await freePort()
+  await hand.runPromise(
+    Effect.gen(function* () {
+      const url = yield* TestHand.url
+      const access = yield* TestHand.access({
+        url,
+        machineId,
+        brain: chat.chat.brainId,
+        directory: chat.folder,
+      })
+      const client = yield* HandClient.make({
+        url: new URL(url),
+        token: Effect.succeed(Redacted.value(access.token)),
+      })
+      const spawned = yield* client["process.spawn"]({
+        command: "sh",
+        arguments: TestDeviceHub.command,
+        variables: { HUB_SOURCE: TestDeviceHub.source, HUB_CONSOLE_PORT: String(consolePort), HUB_PORT: String(port) },
+        sessionID: Session.ID.make(chat.chat.id),
+      })
+      yield* client["process.output"]({ id: spawned.id }).pipe(
+        Stream.filter((event) => event.type === "stdout"),
+        Stream.runHead,
+      )
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  )
+  return { port, device: { platform: "android", id: `emulator-${consolePort}` } as const }
+}
+
+test("a person watches the emulator that the agent shows, until their access ends", async () => {
+  const chat = await begin()
+  const hub = await startDeviceHub(chat)
+  expect(await chat.show(hub.port, "Pixel 9", { device: hub.device })).toContain("Pixel 9, Android 16.0")
+  const [shown] = await chat.list()
+  if (!shown) throw new Error("no preview")
+  expect(shown).toMatchObject({ kind: "android", name: "Pixel 9", state: "live", address: "Pixel 9, Android 16.0" })
+  expect((await chat.api("POST", `/${shown.id}/open`, { isTab: true })).status).toBe(409)
+
+  const watch = (opened: Preview.Opened, origin = host) => {
+    const url = new URL(opened.url)
+    const socket = new WebSocket(`${runtime.url.replace("http", "ws")}${url.pathname}${url.search}`, {
+      headers: { origin, host: url.host },
+    })
+    socket.binaryType = "arraybuffer"
+    const picture = new Promise<PreviewDevice.VideoFrame | undefined>((resolve) =>
+      socket.addEventListener("message", (event: MessageEvent<unknown>) => {
+        if (event.data instanceof ArrayBuffer) resolve(PreviewDevice.decodeVideo(event.data))
+      }),
+    )
+    const holder = new Promise<string | null>((resolve) =>
+      socket.addEventListener("message", (event: MessageEvent<unknown>) => {
+        if (typeof event.data !== "string") return
+        const message = Schema.decodeUnknownSync(Schema.fromJsonString(PreviewDevice.ToViewer))(event.data)
+        if (message.type === "control" && message.control.holder) resolve(message.control.holder.kind)
+      }),
+    )
+    const closed = new Promise<number>((resolve) => socket.addEventListener("close", (event) => resolve(event.code)))
+    return { socket, picture, holder, closed }
+  }
+  const opened = await chat.open(shown.id)
+  expect((await visit(opened.url)).status).toBe(404)
+  expect((await visit(`${opened.origin}/`)).status).toBe(404)
+  expect((await visit(`${opened.origin}/.ren/open${new URL(opened.url).search}`)).status).toBe(404)
+  const view = watch(opened)
+  expect(await view.picture).toMatchObject({ kind: "key", bytes: new Uint8Array(TestDeviceHub.picture) })
+  expect(await watch(opened).closed).not.toBe(1000)
+  expect(await watch(await chat.open(shown.id), "https://evil.test").closed).not.toBe(1000)
+
+  const renamed = await chat.show(hub.port, "Pixel 9", { device: { ...hub.device, app: "com.shop" } })
+  expect(renamed).toContain(shown.id)
+  const act = (action: PreviewDevice.Action) =>
+    `await tools.ren.preview_act(${JSON.stringify({ previewID: shown.id, action })})`
+  const looked = await chat.execute(
+    `const seen = ${act({ type: "look" })}; ${act({ type: "button", button: "home" })}; return seen`,
+  )
+  expect(looked).toContain("com.shop:id/title")
+  expect(await chat.show(hub.port, "Pixel 9", { device: hub.device })).toContain(shown.id)
+  expect(await chat.execute(`${act({ type: "restartApp" })}; return "app started again"`)).toContain(
+    "app started again",
+  )
+  expect(await view.holder).toBe("agent")
+
+  expect((await chat.api("POST", `/${shown.id}/close`, { grantID: opened.grantID })).status).toBe(204)
+  expect(await view.closed).not.toBe(1000)
+  const other = watch(await chat.open(shown.id))
+  await other.picture
+  expect(await chat.api("POST", `/${shown.id}/stop`)).toMatchObject({ status: 200, body: { state: "stopped" } })
+  expect(await other.closed).not.toBe(1000)
+  expect(await fetch(`http://127.0.0.1:${hub.port}/api/devices`).catch(() => "stopped")).toBe("stopped")
 })

@@ -26069,6 +26069,13 @@
           "networking": {
             "$ref": "#/components/schemas/MachineTemplate.Networking"
           },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewPlatform.Name"
+            },
+            "description": "The platforms that the config says a machine of the template can show running apps on. Left out: nobody declared them."
+          },
           "buildStatus": {
             "$ref": "#/components/schemas/MachineTemplate.BuildStatus"
           },
@@ -28397,7 +28404,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["missing", "ambiguous", "changed"]
+            "enum": ["missing", "ambiguous", "changed", "unchecked"]
           },
           "current": {
             "type": "string",
@@ -28477,6 +28484,10 @@
         "required": ["route", "role", "label"],
         "additionalProperties": false,
         "description": "The element of an app that a note is about."
+      },
+      "PreviewPlatform.Name": {
+        "type": "string",
+        "enum": ["web", "ios", "android"]
       },
       "Primitive.HttpsUrl": {
         "type": "string"
@@ -31332,6 +31343,19 @@
               }
             ],
             "description": "Null for a hand with no limit."
+          },
+          "os": {
+            "$ref": "#/components/schemas/Device.Os"
+          },
+          "arch": {
+            "$ref": "#/components/schemas/Device.Arch"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewPlatform.Name"
+            },
+            "description": "The platforms that its machine template declares for previews. Ren did not check them. Left out: nobody declared them."
           }
         },
         "required": [
@@ -31345,7 +31369,7 @@
           "sessionsPerMachine"
         ],
         "additionalProperties": false,
-        "description": "One row of the device menu."
+        "description": "One row of the device menu. `os` and `arch` are left out when Ren does not know them."
       },
       "SessionHand.Offers": {
         "type": "array",

@@ -120,7 +120,16 @@ it.live("says hello with what it can do, and ignores a frame of a newer relay", 
     expect(JSON.parse(yield* Queue.take(relay.hellos))).toMatchObject({
       type: "hello",
       machineId: computer.machine,
-      abilities: ["shell", "files", "sessionFiles", "preview", "drive.copy", "awake"],
+      abilities: [
+        "shell",
+        "files",
+        "sessionFiles",
+        "preview",
+        "device.preview",
+        "preview.platforms",
+        "drive.copy",
+        "awake",
+      ],
       executorVersion: expect.any(String),
     })
   }),

@@ -1,6 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test"
 import { Shared } from "@ren/brain/testing"
 import { BrainTest } from "@ren/brain/testing/brain"
+import type { PreviewPlatform } from "@ren/schema/preview-platform"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Shell } from "@ren/schema/shell"
 import { readdirSync } from "node:fs"
@@ -340,6 +341,29 @@ test("an open chat reads the brain's model list again when the brain's models ch
     const after = yield* made.until(made.atoms.models(id), (value) => ids(value).includes("stub-new"))
     expect(ids(after)).toContain("stub-new")
     expect(streams).toBe(1)
+  }).pipe(Effect.scoped, Effect.runPromise))
+
+test("platforms are read again while a check runs, and a device that sleeps is not asked", () =>
+  Effect.gen(function* () {
+    const reads: { state: PreviewPlatform.State; count: number } = { state: "checking", count: 0 }
+    const made = yield* setupWith((path, next) => {
+      if (!path.endsWith("/preview-platform")) return next()
+      reads.count += 1
+      return Promise.resolve(Response.json([{ platform: "ios", state: reads.state, detail: null, missing: [] }]))
+    })
+    const root = made.brain.id
+    const asleep = made.atoms.previewPlatforms({ root, device: undefined })
+    yield* made.until(asleep, (result) => AsyncResult.isSuccess(result))
+    expect(reads.count).toBe(0)
+    const view = { root, device: "standard" }
+    const platforms = made.atoms.previewPlatforms(view)
+    made.registry.mount(made.atoms.previewPlatformPolling(view))
+    const stateOf = (result: Atom.Type<typeof platforms>) =>
+      AsyncResult.isSuccess(result) ? result.value.at(0)?.state : undefined
+    yield* made.until(platforms, (result) => stateOf(result) === "checking")
+    reads.state = "ready"
+    yield* made.until(platforms, (result) => stateOf(result) === "ready")
+    expect(reads.count).toBeGreaterThan(1)
   }).pipe(Effect.scoped, Effect.runPromise))
 
 test("previews are read again every two seconds while one starts, and when a turn starts, a tool call ends and the turn ends", () =>

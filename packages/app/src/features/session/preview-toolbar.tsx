@@ -48,30 +48,9 @@ import { Field, FieldError, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@ren/ui/input-group"
 import { ToggleGroup, ToggleGroupItem } from "@ren/ui/toggle-group"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
+import { PreviewIconAction } from "./preview-icon-action.js"
+import { PreviewStopDialog } from "./preview-stop-dialog.js"
 import { PreviewViewport } from "./preview-viewport.js"
-
-function IconAction(props: { icon: Icon; label: string; disabled?: boolean; onClick: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={props.label}
-            disabled={props.disabled === true}
-            className="text-muted-foreground"
-            onClick={props.onClick}
-          />
-        }
-      >
-        <props.icon />
-      </TooltipTrigger>
-      <TooltipContent>{props.label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 const modes: ReadonlyArray<{ readonly mode: Protocol.Mode; readonly label: string; readonly icon: Icon }> = [
   { mode: "cursor", label: "Use the app", icon: IconPointer },
@@ -174,34 +153,6 @@ function CustomSize(props: {
             <Button type="submit">Use size</Button>
           </DialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function StopDialog(props: { name: string; others: number; onStop: () => void; onClose: () => void }) {
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Stop {props.name}?</DialogTitle>
-          <DialogDescription>
-            {props.others === 1 ? "Another person has" : `${props.others} other people have`} it open. It stops for
-            everyone, and unsaved changes in the app are lost.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
-          <Button
-            variant="destructive"
-            onClick={() => {
-              props.onStop()
-              props.onClose()
-            }}
-          >
-            Stop {props.name}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )
@@ -348,7 +299,7 @@ function MoreMenu(props: PreviewToolbarProps) {
         <CustomSize viewport={props.viewport} onChange={props.onViewport} onClose={() => setDialog(undefined)} />
       ) : null}
       {dialog === "stop" ? (
-        <StopDialog
+        <PreviewStopDialog
           name={props.name}
           others={props.otherViewers}
           onStop={props.onStop}
@@ -409,17 +360,22 @@ function Address(props: Pick<PreviewToolbarProps, "address" | "route" | "connect
 export function PreviewToolbar(props: PreviewToolbarProps) {
   return (
     <div role="toolbar" aria-label={`${props.name} preview`} className="flex h-10 shrink-0 items-center gap-0.5 px-2">
-      <IconAction icon={IconArrowLeft} label="Back" disabled={!props.connected || !props.back} onClick={props.onBack} />
-      <IconAction
+      <PreviewIconAction
+        icon={IconArrowLeft}
+        label="Back"
+        disabled={!props.connected || !props.back}
+        onClick={props.onBack}
+      />
+      <PreviewIconAction
         icon={IconArrowRight}
         label="Forward"
         disabled={!props.connected || !props.forward}
         onClick={props.onForward}
       />
-      <IconAction icon={IconRefresh} label="Reload" onClick={props.onReload} />
+      <PreviewIconAction icon={IconRefresh} label="Reload" onClick={props.onReload} />
       <Address address={props.address} route={props.route} connected={props.connected} onGoTo={props.onGoTo} />
       <Modes mode={props.mode} annotatable={props.connected} onChange={props.onMode} />
-      <IconAction icon={IconExternalLink} label="Open in new tab" onClick={props.onOpenTab} />
+      <PreviewIconAction icon={IconExternalLink} label="Open in new tab" onClick={props.onOpenTab} />
       <MoreMenu {...props} />
     </div>
   )

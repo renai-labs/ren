@@ -41,7 +41,7 @@ export type PreviewNoteTarget = {
   source?: { component?: string; file?: string; line?: number }
 }
 
-export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed"; current?: string }
+export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed" | "unchecked"; current?: string }
 
 export type SessionMessageFileSource = { type: "inline" } | { type: "uri"; uri: string }
 
@@ -224,11 +224,17 @@ export type SessionVcsInfo = { provider?: string; branch: { current?: string; de
 
 export type SessionVcsProject = { path: string; branch?: string }
 
-export type PreviewKind = "web" | "artifact"
+export type PreviewKind = "web" | "artifact" | "android" | "ios"
 
 export type PreviewState = "starting" | "live" | "sleeping" | "reconnecting" | "offline" | "failed" | "stopped"
 
 export type PreviewRunID = string
+
+export type PreviewPlatformName = "web" | "ios" | "android"
+
+export type PreviewPlatformState = "checking" | "ready" | "setupRequired" | "unsupported" | "unableToVerify"
+
+export type PreviewPlatformMissing = { name: string; howTo: string; sizeBytes?: number }
 
 export type PreviewGrantID = string
 
@@ -832,6 +838,14 @@ export type PreviewInfo = {
   presentedAtMs: number
 }
 
+export type PreviewPlatformReadiness = {
+  platform: PreviewPlatformName
+  state: PreviewPlatformState
+  detail: string | null
+  missing: Array<PreviewPlatformMissing>
+  template?: string
+}
+
 export type PreviewOpened = {
   url: string
   origin: string
@@ -1305,7 +1319,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1347,7 +1364,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1389,7 +1409,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1431,7 +1454,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1473,7 +1499,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1515,7 +1544,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1557,7 +1589,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1599,7 +1634,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1917,6 +1955,14 @@ export type VcsDiffOutput = Array<SessionInfoFileDiff>
 export type PreviewListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
 
 export type PreviewListOutput = Array<PreviewInfo>
+
+export type PreviewPlatformsInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type PreviewPlatformsOutput = Array<PreviewPlatformReadiness>
+
+export type PreviewCheckPlatformsInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type PreviewCheckPlatformsOutput = Array<PreviewPlatformReadiness>
 
 export type PreviewOpenInput = {
   readonly sessionID: { readonly sessionID: string; readonly previewID: string }["sessionID"]

@@ -1611,6 +1611,29 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("the access to a machine names the platforms that the template declared when it built the machine", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const templateOf = Effect.fnUntraced(function* (platforms?: ReadonlyArray<"web" | "android">) {
+        const template = yield* Seed.machineTemplate(organizationId, { ...(platforms && { platforms }) })
+        const session = yield* subjectIn(organizationId)
+        yield* Seed.bind(session, template)
+        const access = Effect.map(subject.hands.access(session, Seed.noOwnHand), (found) => found.template)
+        return { template, access }
+      })
+      expect(yield* (yield* templateOf()).access).toBeUndefined()
+      const declared = yield* templateOf(["web", "android"])
+      expect(yield* declared.access).toEqual({ name: "Sandbox", platforms: ["web", "android"] })
+      yield* database.db
+        .update(Database.Schema.machine_template)
+        .set({ config: { label: "seeded", platforms: ["web"] } })
+        .where(eq(Database.Schema.machine_template.id, declared.template))
+      expect(yield* declared.access).toEqual({ name: "Sandbox", platforms: ["web", "android"] })
+    }),
+  )
+
   describe("Ren's standard machine", () => {
     const standard = { systemImage: "ren:1" }
 

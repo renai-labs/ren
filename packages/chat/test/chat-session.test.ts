@@ -1454,3 +1454,21 @@ test("a brain without the preview routes has no previews, and one that has them 
       expect((yield* chat.previews).map((preview) => preview.name)).toEqual(["Checkout"])
     }),
   ))
+
+test("a brain that cannot say what the device previews gives no platforms", () =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const web = { platform: "web", state: "ready", detail: null, missing: [] }
+      const answers = [new Response(null, { status: 404 }), Response.json([web])]
+      const chat = yield* ChatSession.make({ sessionID: brain.id, access, sender: { userId: "user_1" } }).pipe(
+        Effect.provide(
+          answering(brain, (url) => (url.pathname.endsWith("/preview-platform") ? answers.shift() : undefined)),
+        ),
+      )
+      yield* chat.open(brain.id)
+      expect(yield* chat.previewPlatforms).toEqual([])
+      expect((yield* chat.previewPlatforms).map((each) => each.state)).toEqual(["ready"])
+    }),
+  ))

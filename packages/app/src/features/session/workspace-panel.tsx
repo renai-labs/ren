@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
-import { WorkspaceTabs } from "@ren/chat"
+import { WorkspaceTabs, type PreviewRequests } from "@ren/chat"
+import type { SessionHandInfo } from "@ren/client"
 import type { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
@@ -11,7 +12,9 @@ import { FileName } from "@ren/util/file-name"
 import { revealIn, type Expansion } from "../../lib/use-workspace-files.js"
 import { ChatWorkspace } from "../../lib/chat-workspace.js"
 import { usePreviewArrival } from "../../lib/use-preview-arrival.js"
+import { useRequestArrival } from "../../lib/use-request-arrival.js"
 import type { ShellReport } from "./activity-work.js"
+import { PlatformIcon, PlatformTab } from "./platform-tab.js"
 import { PreviewIcon } from "./preview-state.js"
 import { PreviewTab } from "./preview-tab.js"
 import { QuickActions } from "./quick-actions.js"
@@ -49,6 +52,8 @@ export interface FileTarget {
   readonly line?: number | undefined
   readonly drive?: DriveTarget | undefined
 }
+
+const platformOf = (preview: Preview.Info) => (preview.kind === "artifact" ? undefined : preview.kind)
 
 const kindIcons = new Map<WorkspaceTabs.Kind, ReactNode>([
   ["new", <IconPlus key="new" />],
@@ -138,6 +143,7 @@ function TabBody(props: {
     case "terminal":
       return <TerminalTab root={shared.root} focus={request?.id} folder={terminalFolder(request)} />
     case "new":
+    case "platform":
     case "preview":
       return null
   }
@@ -170,6 +176,7 @@ function PanelControls(props: { expanded: boolean; onExpand: (isExpanded: boolea
 
 export function WorkspacePanel(props: {
   root: Session.ID
+  hand: SessionHandInfo | undefined
   saved: ChatWorkspace.Panel
   request: PanelRequest | undefined
   messages: ReadonlyArray<SessionMessage.Info>
@@ -178,7 +185,9 @@ export function WorkspacePanel(props: {
   expanded: boolean
   narrow: boolean
   running: boolean
+  requests: ReadonlyArray<PreviewRequests.Open>
   chatButton: ReactNode
+  onShowInChat: (request: PreviewRequests.Open | undefined) => void
   onExpand: (isExpanded: boolean) => void
   onClose: () => void
   onArrival: () => void
@@ -201,8 +210,15 @@ export function WorkspacePanel(props: {
     ...(chosen && { chosen }),
   })
   usePreviewArrival(read, (preview) => {
-    if (!WorkspaceTabs.canShow(state, preview.id)) return
-    setState(WorkspaceTabs.open(state, { kind: "preview", previewID: preview.id, name: preview.name }))
+    const platform = platformOf(preview)
+    if (WorkspaceTabs.waiting(state, platform) || WorkspaceTabs.canShow(state, preview.id)) {
+      setState(WorkspaceTabs.open(state, { kind: "preview", previewID: preview.id, name: preview.name, platform }))
+      props.onArrival()
+    }
+  })
+  useRequestArrival(props.requests, (request) => {
+    if (!WorkspaceTabs.isEmpty(state)) return
+    setState(WorkspaceTabs.open(state, { kind: "platform", platform: request.question.platform }))
     props.onArrival()
   })
   const open = (resource: WorkspaceTabs.Resource, options: { kept?: boolean; request?: PanelRequest } = {}) => {
@@ -248,9 +264,10 @@ export function WorkspacePanel(props: {
       return {
         label: preview?.name ?? tab.label,
         title: preview?.address,
-        icon: <PreviewIcon kind={preview?.kind} />,
+        icon: <PreviewIcon preview={preview} />,
       }
     }
+    if (tab.kind === "platform") return { label: tab.label, icon: <PlatformIcon platform={tab.platform} /> }
     if (!tab.file) return { label: tab.label, icon: kindIcons.get(tab.kind) }
     const name = drives.get(tab.file.path)?.file.name ?? FileName.base(tab.file.path)
     return { label: name, title: isDrive(tab) ? name : tab.file.path, icon: <FileIcon name={name} /> }
@@ -280,6 +297,7 @@ export function WorkspacePanel(props: {
     onTerminal: (folder) =>
       open({ kind: "terminal" }, { request: { kind: "terminal", folder, id: crypto.randomUUID() } }),
   }
+  const requestOf = new Map(props.requests.map((request) => [request.question.platform, request]))
   const others = state.tabs.filter((tab) => tab.kind !== "new")
   const bodies = state.tabs.filter((tab) => tab.kind !== "files" || tab.id === current?.id)
   return (
@@ -307,6 +325,7 @@ export function WorkspacePanel(props: {
             {tab.kind === "new" ? (
               <NewTabBody
                 root={props.root}
+                hand={props.hand}
                 messages={props.messages}
                 projects={projects}
                 previews={read.previews}
@@ -319,11 +338,20 @@ export function WorkspacePanel(props: {
                 reopenable={WorkspaceTabs.canReopen(state)}
                 onQuick={openQuick}
                 onPreview={(preview) => open({ kind: "preview", previewID: preview.id, name: preview.name })}
+                onPlatform={(platform) => open({ kind: "platform", platform })}
                 onFile={(path) => openFile(path, { pin: false })}
                 onSelect={(id) => setState(WorkspaceTabs.select(WorkspaceTabs.close(state, [tab.id]), id))}
                 onReopen={() => setState(WorkspaceTabs.reopen(state))}
                 onCloseAll={() => close(state.tabs.map((each) => each.id))}
                 onOpenChild={props.onOpenChild}
+              />
+            ) : null}
+            {tab.kind === "platform" && tab.platform ? (
+              <PlatformTab
+                platform={tab.platform}
+                request={requestOf.get(tab.platform)}
+                running={props.running}
+                onShowInChat={props.onShowInChat}
               />
             ) : null}
             {tab.kind === "preview" ? (

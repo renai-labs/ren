@@ -7,7 +7,7 @@ import type { RenApi } from "@ren/brain-api/ren-api"
 import { SessionHand } from "@ren/schema/session-hand"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
-import { DateTime, Duration, Effect, Option, Schema } from "effect"
+import { DateTime, Duration, Effect, Option, Schema, Struct } from "effect"
 import { FetchHttpClient, HttpClientError } from "effect/http"
 import type { HttpApiClient } from "effect/http-api"
 import { CurrentToken } from "../../current-token.js"
@@ -22,6 +22,7 @@ const Device = Schema.Struct({
   }),
   ownerName: SessionHand.Offer.fields.ownerName,
   isOnline: Schema.Boolean,
+  ...Struct.pick(SessionHand.Offer.fields, ["os", "arch", "platforms"]),
 })
 
 const MoveInput = Schema.Struct({
@@ -69,19 +70,19 @@ export const register = (editor: ToolEditor, input: Input) => {
   const options = { namespace: OpenCodeMcp.renServer, codemode: true } as const
   editor.add({
     name: "list_devices" satisfies BrainMcp.BrainTool,
-    description:
+    description: [
       "List the devices that this chat can move to: cloud machines and computers of people. The device that the chat uses now is not in the list.",
+      "`os`, `arch` and `platforms` say what a device could show in principle, and are left out when Ren does not know them: iOS apps need macOS, and Android apps need macOS or Linux on x64, with hardware acceleration. `platforms` is what a machine template declares.",
+      "Nobody checked the tools of these devices. The real check happens after a move, with preview_platforms, so never promise that a platform works there.",
+    ].join(" "),
     input: Schema.Struct({}),
     output: Schema.Array(Device),
     options,
     execute: () =>
       Effect.map(offers, (found) => ({
-        output: found.map((offer) => ({
-          name: offer.name,
-          group: offer.group,
-          ownerName: offer.ownerName,
-          isOnline: offer.isOnline,
-        })),
+        output: found.map((offer) =>
+          Struct.pick(offer, ["name", "group", "ownerName", "isOnline", "os", "arch", "platforms"]),
+        ),
       })),
   })
   if (!input.canMove) return

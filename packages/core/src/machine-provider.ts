@@ -4,6 +4,7 @@ import { HandClient } from "@ren/hand-api/hand-client"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Packages } from "@ren/schema/packages"
 import type { Auth } from "@ren/schema/auth"
+import type { DeviceIdentity } from "@ren/schema/device/identity"
 import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import { ID, Info, Infos } from "@ren/schema/machine-provider"
@@ -215,6 +216,11 @@ export interface Proxy {
   readonly ca: Option.Option<string>
 }
 
+export interface Computer {
+  readonly os?: DeviceIdentity.Os
+  readonly arch?: DeviceIdentity.Arch
+}
+
 export interface Definition<Config, Binding> {
   readonly id: ID
   readonly title: string
@@ -229,6 +235,8 @@ export interface Definition<Config, Binding> {
   // oxlint-disable-next-line ren/no-comments -- How it can send a machine's traffic through the egress: all of it with a proxy login (E2B BYOP, HTTPS_PROXY locally), or only the requests that need a credential.
   readonly egress: ReadonlyArray<"All" | "CredentialRequests">
   readonly canMount: boolean
+  // oxlint-disable-next-line ren/no-comments -- What its machines are, as far as it is the same for all of them.
+  readonly computer?: Computer
   // oxlint-disable-next-line ren/no-comments -- The provider's own image, which a machine without a template runs and a template's image is built on.
   readonly systemImage?: string
   // oxlint-disable-next-line ren/no-comments -- Its hands run the executor in their own image, so Ren gives them no downloads and expects no release of them.
@@ -389,6 +397,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
     life: lifeOf(definition.life),
     egress: definition.egress,
     canMount: definition.canMount,
+    ...(definition.computer && { computer: definition.computer }),
     ...(definition.brain && { brain: brainOf(definition.brain) }),
     hasOwnCode: Boolean(definition.hasOwnCode),
     ...(definition.images && { images: imagesOf(definition.images) }),

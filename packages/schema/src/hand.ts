@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect"
 import { Brain } from "./brain.js"
 import { Identifier } from "./identifier.js"
 import { Machine } from "./machine.js"
+import { PreviewPlatform } from "./preview-platform.js"
 
 // oxlint-disable-next-line ren/no-comments -- The id of a hand from before Machine.ID, with the same end part. Its row, its token, its labels and its egress login still use it.
 export const ID = Identifier.make("env", "Hand.ID")
@@ -19,6 +20,12 @@ export const Directory = Schema.String.check(Schema.isStartingWith("/")).annotat
   identifier: "Hand.Directory",
 })
 export type Directory = typeof Directory.Type
+
+export interface Template extends Schema.Schema.Type<typeof Template> {}
+export const Template = Schema.Struct({
+  name: Schema.String,
+  platforms: Schema.Array(PreviewPlatform.Name),
+}).annotate({ identifier: "Hand.Template" })
 
 export interface Access extends Schema.Schema.Type<typeof Access> {}
 export const Access = Schema.Struct({
@@ -42,6 +49,9 @@ export const Access = Schema.Struct({
     description: "False: the brain gives this hand no `delivered` key. An older Ren leaves it out: true.",
   }),
   abilities: Schema.optionalKey(Machine.Abilities),
+  template: Schema.optionalKey(Template).annotate({
+    description: "The machine template that made this hand, when it declares preview platforms.",
+  }),
 }).annotate({ identifier: "Hand.Access" })
 
 const deviceChats = "/.ren/chats"

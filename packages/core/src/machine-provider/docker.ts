@@ -1,6 +1,7 @@
 export * as Docker from "./docker.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
+import { MachineTemplate } from "@ren/schema/machine-template"
 import { Workload } from "@ren/schema/workload"
 import { Config, Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -21,6 +22,7 @@ export const Machine = Schema.Struct({
       description: "Docker’s --memory.",
     }),
   ),
+  ...MachineTemplate.PlatformsConfig.fields,
 }).annotate({ title: "Docker" })
 
 const Binding = Schema.Struct({ containerId: Schema.NonEmptyString })
@@ -215,6 +217,7 @@ export const provider = Effect.gen(function* () {
     // oxlint-disable-next-line ren/no-comments -- A Docker hand has no egress yet, so its processes get no placeholders.
     egress: [],
     canMount: false,
+    computer: { os: "linux" },
     hand: { root: config.root, hosts: [] },
     hasOwnCode: true,
     rest: (binding) => stop(runDocker, binding.containerId),

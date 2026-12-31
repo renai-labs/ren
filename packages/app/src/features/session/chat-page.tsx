@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { IconCube, IconGhostFilled, IconLayoutSidebarRight, IconRestore } from "@tabler/icons-react"
-import { Composer, Mentions, ModelChoice, PreviewNotes } from "@ren/chat"
+import { Composer, Mentions, ModelChoice, PreviewNotes, type PreviewRequests } from "@ren/chat"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertAction, AlertDescription } from "@ren/ui/alert"
 import { Badge } from "@ren/ui/badge"
@@ -20,6 +20,7 @@ import { ContextUsage } from "./context-usage.js"
 import { LimitBanner } from "./limit-banner.js"
 import { ChatActions } from "./chat-actions.js"
 import { ChatButton, PaneSwitch } from "./chat-pane.js"
+import { ComputerName } from "./computer-name.js"
 import { NotesContext, type NotesInfo } from "./notes-context.js"
 import { ChatRequests } from "./requests.js"
 import { Transcript } from "./transcript.js"
@@ -32,12 +33,15 @@ import { useCanAdminister } from "../../lib/use-organization.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ChatPreferences } from "../../lib/chat-preferences.js"
 import { ChatWorkspace } from "../../lib/chat-workspace.js"
+import { DeviceLooks } from "../../lib/device-looks.js"
 import { Preference } from "../../lib/preference.js"
 import { cn } from "cn"
 import { useChat, useChatComposer } from "./use-chat.js"
 import { useLinkedPreview } from "../../lib/use-linked-preview.js"
 import { useNarrower } from "../../lib/use-narrower.js"
 import { useFind } from "./use-find.js"
+import { usePreviews } from "./use-previews.js"
+import { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import { useAgents } from "../../lib/use-agents.js"
 import { useRunningAgent } from "./chat-view.js"
@@ -244,6 +248,7 @@ function ChatComposer(props: {
           files={composer.files}
           onSubmit={composer.send}
           failure={composer.failure}
+          sending={composer.isChecking}
           onChooseModel={chat.canChooseModel ? () => chat.setPicking(true) : undefined}
           preparing={chat.preparing}
           running={chat.running}
@@ -452,10 +457,15 @@ function useChatLayout(sessionId: string) {
 type ChatLayout = ReturnType<typeof useChatLayout>
 
 function useNotes(chat: Chat, view: ChatLayout, onPanel: (target: PanelTarget) => void): NotesInfo {
+  const looks = DeviceLooks.useLooks()
+  const { previews } = usePreviews(chat.root)
+  const devices = new Set<string>(previews.flatMap((each) => (Preview.isDevice(each.kind) ? [each.id] : [])))
   const [focus, setFocus] = useState<NotesInfo["focus"]>()
   const [reattaching, setReattaching] = useState<string>()
   const onFocus = (id: string | undefined) => setFocus(id ? { id, key: crypto.randomUUID() } : undefined)
   return {
+    ...looks,
+    isOnDevice: (note) => devices.has(note.previewID),
     store: chat.draftStore,
     submitted: PreviewNotes.submitted(chat.messages),
     focus,
@@ -496,6 +506,21 @@ function PanelHandle(props: { layout: ChatLayout["layout"]; width: number | null
   )
 }
 
+const mostFrames = 60
+
+// oxlint-disable-next-line ren/no-comments -- A hidden or inert element takes no focus. The chat shows after the next render, and with reduced motion the end of `invisible` reaches nested elements one frame at a time.
+const focusOnceShown = (element: HTMLElement, frames = mostFrames) => {
+  element.focus({ preventScroll: true })
+  if (document.activeElement === element) element.scrollIntoView({ block: "center" })
+  else if (frames > 0) requestAnimationFrame(() => focusOnceShown(element, frames - 1))
+}
+
+function showInChat(view: ChatLayout, request: PreviewRequests.Open | undefined) {
+  if (view.pane.isChatHidden) view.showChat(true)
+  const card = request && view.layout.current?.querySelector<HTMLElement>(`[data-preview-request="${request.id}"]`)
+  if (card) focusOnceShown(card)
+}
+
 function PanelPane(props: { chat: Chat; view: ChatLayout; request: PanelRequest | undefined }) {
   const { chat, view } = props
   const pane = view.pane
@@ -516,6 +541,7 @@ function PanelPane(props: { chat: Chat; view: ChatLayout; request: PanelRequest 
         <WorkspacePanel
           key={chat.root}
           root={chat.root}
+          hand={chat.hand.info}
           saved={view.saved}
           messages={chat.messages}
           request={props.request}
@@ -524,11 +550,13 @@ function PanelPane(props: { chat: Chat; view: ChatLayout; request: PanelRequest 
           expanded={pane.isExpanded}
           narrow={view.isNarrow}
           running={chat.busy}
+          requests={chat.previewRequests}
+          onShowInChat={(request) => showInChat(view, request)}
           chatButton={
             pane.isExpanded ? (
               <ChatButton
                 store={chat.draftStore}
-                waiting={chat.blocked}
+                waiting={chat.needsPerson}
                 shown={view.isChatShown}
                 onToggle={() => view.showChat(!view.isChatShown)}
               />
@@ -627,7 +655,7 @@ export function ChatPage() {
         <Breadcrumb.Header className="mx-2 max-md:pl-10 md:mx-4">
           <PaneSwitch
             store={chat.draftStore}
-            waiting={chat.blocked}
+            waiting={chat.needsPerson}
             chatShown={view.isChatShown}
             onChange={view.showChat}
           />
@@ -642,14 +670,16 @@ export function ChatPage() {
       ) : null}
       <OpenPanel value={chat.child ? undefined : requestPanel}>
         <NotesContext value={notes}>
-          <div className="relative flex min-h-0 flex-1">
-            <ChatPane chat={chat} view={view} header={view.isSwitching && !chat.child && !renaming ? null : header} />
-            <PanelPane
-              chat={chat}
-              view={view}
-              request={pending?.chat === params.sessionId ? pending.request : undefined}
-            />
-          </div>
+          <ComputerName value={chat.hand.info?.name}>
+            <div className="relative flex min-h-0 flex-1">
+              <ChatPane chat={chat} view={view} header={view.isSwitching && !chat.child && !renaming ? null : header} />
+              <PanelPane
+                chat={chat}
+                view={view}
+                request={pending?.chat === params.sessionId ? pending.request : undefined}
+              />
+            </div>
+          </ComputerName>
         </NotesContext>
       </OpenPanel>
     </div>

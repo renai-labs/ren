@@ -55,6 +55,8 @@ export type OrganizationInviteLinkState = "pending" | "expired" | "revoked" | "i
 
 export type HostNamePattern = string
 
+export type PreviewPlatformName = "web" | "ios" | "android"
+
 export type MachineTemplateBuildStatus = "queued" | "building" | "ready" | "failed"
 
 export type MachineTemplateAffectedSpaces = { spaces: Array<{ id: string; name: string }> }
@@ -218,7 +220,7 @@ export type PreviewNoteTarget = {
   source?: { component?: string; file?: string; line?: number }
 }
 
-export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed"; current?: string }
+export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed" | "unchecked"; current?: string }
 
 export type SessionMessageFileSource = { type: "inline" } | { type: "uri"; uri: string }
 
@@ -1614,6 +1616,9 @@ export type SessionHandOffer = {
   isOnline: boolean
   offlineSince: string | null
   sessionsPerMachine: number | null
+  os?: DeviceOs
+  arch?: DeviceArch
+  platforms?: Array<PreviewPlatformName>
 }
 
 export type FactoryEntry = { agentId: string; maxRuns?: number; finish?: true; to?: Array<FactoryEdge> }
@@ -1634,6 +1639,7 @@ export type MachineTemplateInfo = {
   sessionsPerMachine: number
   sessionsPerEnvironment: number
   networking: MachineTemplateNetworking
+  platforms?: Array<PreviewPlatformName>
   buildStatus: MachineTemplateBuildStatus
   image: string | null
   buildError: string | null

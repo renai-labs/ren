@@ -1,9 +1,11 @@
-import type { ReactNode } from "react"
-import type { Preview } from "@ren/schema/preview"
+import { use, type ReactNode } from "react"
+import { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import { IconAlertCircle, IconBan, IconPlayerPause, IconPlayerStopFilled } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Spinner } from "@ren/ui/spinner"
+import { ComputerName } from "./computer-name.js"
+import { DeviceLive } from "./device-live.js"
 import { PreviewDisplay } from "./preview-display.js"
 import { PreviewLive } from "./preview-live.js"
 import { PreviewNotice } from "./preview-notice.js"
@@ -13,37 +15,40 @@ import { usePreviewActions, usePreviews } from "./use-previews.js"
 type Quiet = Exclude<Preview.State, "live">
 
 const notices: Readonly<
-  Record<Quiet, { readonly icon: ReactNode; readonly title: (name: string) => string; readonly detail: string }>
+  Record<
+    Quiet,
+    { readonly icon: ReactNode; readonly title: (name: string) => string; readonly detail: (noun: string) => string }
+  >
 > = {
   starting: {
     icon: <Spinner />,
     title: (name) => `Starting ${name}`,
-    detail: "It opens here as soon as the app answers.",
+    detail: (noun) => `It opens here as soon as the ${noun} answers.`,
   },
   reconnecting: {
     icon: <Spinner />,
     title: (name) => `Reconnecting to ${name}…`,
-    detail: "Ren is checking the connection, then the device, then the app.",
+    detail: (noun) => `Ren is checking the connection, then the device, then the ${noun}.`,
   },
   sleeping: {
     icon: <IconPlayerPause />,
     title: (name) => `${name} is sleeping`,
-    detail: "Its device pauses when nobody uses it.",
+    detail: () => "Its device pauses when nobody uses it.",
   },
   offline: {
     icon: <IconBan />,
     title: (name) => `${name} is offline`,
-    detail: "Wake its device or reconnect it to the internet. Ren reconnects on its own.",
+    detail: () => "Wake its device or reconnect it to the internet. Ren reconnects on its own.",
   },
   failed: {
     icon: <IconAlertCircle className="text-destructive" />,
     title: (name) => `${name} isn’t running`,
-    detail: "Ren couldn’t reach the app. Ask Ren to find out why.",
+    detail: (noun) => `Ren couldn’t reach the ${noun}. Ask Ren to find out why.`,
   },
   stopped: {
     icon: <IconPlayerStopFilled />,
     title: (name) => `${name} stopped`,
-    detail: "Ren can start the app again.",
+    detail: (noun) => `Ren can start the ${noun} again.`,
   },
 }
 
@@ -103,6 +108,7 @@ export interface PreviewTabProps {
 
 export function PreviewTab(props: PreviewTabProps) {
   const isLoaded = usePreviews(props.root).isLoaded
+  const computer = use(ComputerName)
   const preview = props.preview
   if (!preview && !isLoaded)
     return (
@@ -124,17 +130,23 @@ export function PreviewTab(props: PreviewTabProps) {
         </Button>
       </PreviewNotice>
     )
-  if (preview.state === "live")
-    return <PreviewLive root={props.root} preview={preview} visible={props.isActive && props.panelOpen} />
+  const isVisible = props.isActive && props.panelOpen
+  if (preview.state === "live" && Preview.isDevice(preview.kind))
+    return <DeviceLive root={props.root} preview={preview} platform={preview.kind} visible={isVisible} />
+  if (preview.state === "live") return <PreviewLive root={props.root} preview={preview} visible={isVisible} />
   const notice = notices[preview.state]
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <output className="flex h-10 shrink-0 items-center gap-2 px-3 text-xs text-muted-foreground">
         <PreviewState state={preview.state} />
-        <span className="truncate">{PreviewDisplay.place(preview)}</span>
+        <span className="truncate">{PreviewDisplay.place(preview, computer)}</span>
       </output>
       <div className="min-h-0 flex-1">
-        <PreviewNotice icon={notice.icon} title={notice.title(preview.name)} detail={preview.detail ?? notice.detail}>
+        <PreviewNotice
+          icon={notice.icon}
+          title={notice.title(preview.name)}
+          detail={preview.detail ?? notice.detail(PreviewDisplay.noun(preview.kind))}
+        >
           <NoticeActions root={props.root} preview={preview} />
         </PreviewNotice>
       </div>

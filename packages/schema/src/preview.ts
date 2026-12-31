@@ -14,8 +14,10 @@ export type RunID = typeof RunID.Type
 export const GrantID = Identifier.make("pvg", "Preview.GrantID")
 export type GrantID = typeof GrantID.Type
 
-export const Kind = Schema.Literals(["web", "artifact"]).annotate({ identifier: "Preview.Kind" })
+export const Kind = Schema.Literals(["web", "artifact", "android", "ios"]).annotate({ identifier: "Preview.Kind" })
 export type Kind = typeof Kind.Type
+
+export const isDevice = (kind: Kind): kind is "android" | "ios" => kind === "android" || kind === "ios"
 
 export const State = Schema.Literals([
   "starting",
@@ -47,7 +49,7 @@ export const Info = Schema.Struct({
   name: Schema.String,
   address: Schema.String.annotate({
     description:
-      "How people recognize the app, such as `localhost:3000`. It is no link: only `preview.open` gives one.",
+      "How people recognize the app, such as `localhost:3000`, or the model of a device. It is no link: only `preview.open` gives one.",
   }),
   path: Schema.String.annotate({ description: "The page that the preview opens first." }),
   state: State,

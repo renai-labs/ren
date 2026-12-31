@@ -6,6 +6,7 @@ import type { Form } from "@ren/schema/form"
 import type { Permission } from "@ren/schema/permission"
 import type { MachineProvider } from "@ren/schema/machine-provider"
 import type { Preview } from "@ren/schema/preview"
+import type { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Session } from "@ren/schema/session"
 import { SessionEvent } from "@ren/schema/session/event"
 import type { SessionInbox } from "@ren/schema/session/inbox"
@@ -95,6 +96,8 @@ const isUnreachable = (error: unknown) =>
   )
 
 const noPreviews: ReadonlyArray<Preview.Info> = []
+
+const noPlatforms: ReadonlyArray<PreviewPlatform.Readiness> = []
 
 // oxlint-disable-next-line ren/no-comments -- The answer to a question whose turn stopped, as a message that quotes each question.
 export const quote = (form: Form.Info, answer: Form.Answer) =>
@@ -1345,6 +1348,12 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       Effect.catchTag("NotFoundError", () => Effect.succeed(noPreviews)),
       Effect.catchIf(isMissing, () => Effect.succeed(noPreviews)),
     ),
+    // oxlint-disable-next-line ren/no-comments -- Empty: this brain cannot tell it.
+    previewPlatforms: Effect.flatMap(client, (api) => api.preview.platforms({ sessionID: root })).pipe(
+      Effect.catchTag("NotFoundError", () => Effect.succeed(noPlatforms)),
+      Effect.catchIf(isMissing, () => Effect.succeed(noPlatforms)),
+    ),
+    checkPreviewPlatforms: Effect.flatMap(client, (api) => api.preview.checkPlatforms({ sessionID: root })),
     openPreview: (previewID: Preview.ID, path?: string, options: { readonly isTab?: boolean } = {}) =>
       Effect.flatMap(client, (api) =>
         api.preview.open({ sessionID: root, previewID, ...(path && { path }), ...(options.isTab && { isTab: true }) }),
