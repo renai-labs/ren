@@ -116,6 +116,7 @@ export interface Chat {
     readonly stage: (
       sessionId: Session.ID,
       messageId: SessionMessage.ID,
+      options: { readonly undoesAll: boolean },
     ) => Effect.Effect<SessionInfo.Revert, NotFound | Conflict>
     readonly clear: (sessionId: Session.ID) => Effect.Effect<void, NotFound | Conflict>
     readonly commit: (sessionId: Session.ID) => Effect.Effect<void, NotFound | Conflict>

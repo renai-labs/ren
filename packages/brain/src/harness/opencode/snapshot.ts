@@ -9,12 +9,12 @@ import type { Workspace } from "@opencode/schema/workspace"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Identifier } from "@ren/schema/identifier"
-import { Deferred, Duration, Effect, Fiber, Layer, type Scope, Semaphore } from "effect"
+import { Context, Deferred, Duration, Effect, Fiber, Layer, type Scope, Semaphore } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { posix } from "node:path"
 import { RenVcs } from "./vcs.js"
 
-// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. `changes` has each change that a step of the chat made, as git's raw diff. A restore writes a file only when it still has what the chat left there, and only back to a content since the last change that somebody else made. It answers with the other files, which it leaves as they are. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
+// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. `changes.<workspace>` has the changes of one chat, each as the content before and after: `=` for a file tool of the chat, `?` for a file that changed while a step ran, by a command of the chat or by somebody else. One that ends where the file is and starts at a content that it had since is known already: a subagent or a file tool told it first. A restore writes a file only when it still has what the chat left there, and only over changes of file tools. It answers with the other files, which it leaves as they are. With the tree of an undo that is staged, it writes these too, if they are as they were then. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
 const script = `
 set -e
 trap '[ $? = 0 ] || printf "error\\0"' EXIT
@@ -53,19 +53,28 @@ current() {
   { printf './%s\\0' "$scope"; cat "$index.skip"; } | git add --all --pathspec-from-file=- --pathspec-file-nul
   tree=$(git write-tree)
 }
-changes=$GIT_DIR/changes
+changes=$GIT_DIR/changes.$0
+ledger='
+  function add(isSure, from, to, path) {
+    if (!(path in left) || from != left[path]) { seen[path, ++run[path], from]; safe[path, ++part[path], from] }
+    if (!isSure) part[path]++
+    seen[path, run[path], to]; safe[path, part[path], to]
+    left[path] = to
+  }
+  function isKnown(from, to, path) { return path in left && left[path] == to && (path, run[path], from) in seen }
+  function isOfChat(from, to, path) { return path in left && left[path] == to && (path, part[path], from) in safe }
+  BEGIN { FS = "\\t" }
+  FILENAME == ARGV[1] { split($1, word, " "); add(word[1] == "=", word[2], word[3], $2); next }
+  { split(substr($1, 2), word, " ") }
+'
 isOfChat() {
-  RAW=$1 awk -F '\t' '
-    function side(raw, mode, sha, part) { split(substr(raw, 2), part, " "); return part[mode] " " part[sha] }
-    BEGIN { split(ENVIRON["RAW"], asked, "\t"); target = side(asked[1], 1, 3); now = side(asked[1], 2, 4) }
-    $2 == asked[2] {
-      from = side($1, 1, 3)
-      if (from != left) split("", chain)
-      left = side($1, 2, 4)
-      chain[from]; chain[left]
-    }
-    END { exit !(left == now && target in chain) }
-  ' "$changes"
+  printf '%s\\n' "$1" > "$index.raw"
+  awk "$ledger"'
+    { isSame = word[1] == word[2] || word[1] == "000000" || word[2] == "000000"; exit !(isSame && isOfChat(word[3], word[4], $2)) }
+  ' "$changes" "$index.raw"
+}
+isAsIn() {
+  [ -n "$1" ] && git --literal-pathspecs diff --quiet --no-ext-diff "$1" "$tree" -- "$2"
 }
 case $1 in
 capture)
@@ -76,9 +85,18 @@ capture)
   ;;
 files)
   from=$(tree "$2") to=$(tree "$3")
-  git diff --raw --no-abbrev --no-renames "$from" "$to" > "$index.raw"
-  cat "$index.raw" >> "$changes"
+  git -c core.quotepath=false diff --raw --no-abbrev --no-renames "$from" "$to" > "$index.raw"
   git diff --name-only --no-renames -z "$from" "$to" > "$index.out"
+  shift 3
+  while [ $# -gt 2 ]; do
+    printf '= %s %s\\t%s%s\\n' "$1" "$2" "$scope" "$3" >> "$changes"
+    shift 3
+  done
+  : >> "$changes"
+  awk "$ledger"'
+    !isKnown(word[3], word[4], $2) { print "? " word[3] " " word[4] "\\t" $2 }
+  ' "$changes" "$index.raw" > "$index.new"
+  cat "$index.new" >> "$changes"
   printf 'git\\0'
   cat "$index.out"
   ;;
@@ -91,16 +109,17 @@ diff)
   head -c "$limit" "$index.out"
   ;;
 restore)
-  shift
+  staged=$([ -z "$2" ] || tree "$2")
+  shift 2
   current
   : >> "$changes"
   : > "$index.kept"
   while [ $# -gt 1 ]; do
     entry=$(git --literal-pathspecs ls-tree "$2" -- "$1")
-    raw=$(git --literal-pathspecs diff --raw --no-abbrev --no-renames "$2" "$tree" -- "$1")
+    raw=$(git --literal-pathspecs -c core.quotepath=false diff --raw --no-abbrev --no-renames "$2" "$tree" -- "$1")
     if [ -z "$raw" ]; then
       [ -n "$entry" ] || [ ! -e "$1" ] || printf '%s\\0' "$1" >> "$index.kept"
-    elif { [ -d "$1" ] && [ ! -L "$1" ]; } || ! isOfChat "$raw"; then
+    elif { [ -d "$1" ] && [ ! -L "$1" ]; } || ! { isAsIn "$staged" "$1" || isOfChat "$raw"; }; then
       printf '%s\\0' "$1" >> "$index.kept"
     else
       if [ -n "$entry" ]; then
@@ -108,7 +127,7 @@ restore)
       else
         rm -f -- "$1"
       fi
-      printf '%s\\n' "$raw" | awk -F '\t' '{ split(substr($1, 2), part, " "); print ":" part[2] " " part[1] " " part[4] " " part[3] " M\t" $2 }' >> "$changes"
+      printf '%s\\n' "$raw" | awk -F '\\t' '{ split(substr($1, 2), word, " "); print "= " word[4] " " word[3] "\\t" $2 }' >> "$changes"
     fi
     shift 2
   done
@@ -125,7 +144,65 @@ export interface Hand {
   readonly answers: Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Runs `effect` before each next use of the hand by a tool, until the scope closes.
   readonly beforeUse: (effect: Effect.Effect<void>) => Effect.Effect<void, never, Scope.Scope>
+  readonly writes: Writes
 }
+
+interface Write {
+  readonly path: string
+  readonly from: string
+  readonly to: string
+}
+
+// oxlint-disable-next-line ren/no-comments -- What the file tools of a chat wrote since the last step ended, as git names contents. A file tool reads a file before it writes it.
+export interface Writes {
+  readonly wasRead: (path: string, bytes: Uint8Array | undefined) => Effect.Effect<void>
+  readonly wasWritten: (path: string, bytes: Uint8Array) => Effect.Effect<void>
+  readonly take: Effect.Effect<ReadonlyArray<Write>>
+}
+
+const nothing = "0".repeat(40)
+
+const keptReads = 1000
+
+const blobOf = (bytes: Uint8Array | undefined) => {
+  if (!bytes) return Effect.succeed(nothing)
+  const header = new TextEncoder().encode(`blob ${bytes.length}\0`)
+  const blob = new Uint8Array(header.length + bytes.length)
+  blob.set(header)
+  blob.set(bytes, header.length)
+  return Effect.map(
+    Effect.promise(() => crypto.subtle.digest("SHA-1", blob)),
+    (hash) => Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+  )
+}
+
+export const makeWrites = (): Writes => {
+  const read = new Map<string, string>()
+  const written: Array<Write> = []
+  return {
+    wasRead: (path, bytes) =>
+      Effect.map(blobOf(bytes), (blob) => {
+        read.delete(path)
+        read.set(path, blob)
+        const oldest = read.keys().next()
+        if (read.size > keptReads && !oldest.done) read.delete(oldest.value)
+      }),
+    wasWritten: (path, bytes) =>
+      Effect.map(blobOf(bytes), (to) => {
+        const from = read.get(path)
+        read.delete(path)
+        if (from) written.push({ path, from, to })
+      }),
+    // oxlint-disable-next-line ren/no-comments -- The reads stay: a subagent can be between its read and its write when the step of its chat ends.
+    take: Effect.sync(() => written.splice(0)),
+  }
+}
+
+// oxlint-disable-next-line ren/no-comments -- The snapshot of the undo that is staged, when the person asks to undo also the files that it left as they are.
+export const Staged = Context.Reference<string>("RenSnapshot.Staged", { defaultValue: () => "" })
+
+// oxlint-disable-next-line ren/no-comments -- Git quotes such names, so a write of one counts as a change that nobody knows.
+const isQuoted = (path: string) => /["\\\p{Cc}]/u.test(path)
 
 const silent = (operation: Snapshot.Error["operation"]) => new Snapshot.Error({ operation, message: silentMessage })
 
@@ -185,7 +262,9 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
       const nameNext = () => (last.name ??= Snapshot.ID.make(`refs/ren/${Identifier.ascending()}`))
       const run = (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) =>
         hand.spawner
-          .string(ChildProcess.make("sh", ["-c", script, "ren-snapshot", ...args], { cwd: location.directory }))
+          .string(
+            ChildProcess.make("sh", ["-c", script, String(location.workspaceID), ...args], { cwd: location.directory }),
+          )
           .pipe(
             Effect.map((output) => output.split("\u0000")),
             Effect.mapError(
@@ -214,7 +293,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
       const answer = Effect.fnUntraced(function* (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) {
         yield* captureNamed.pipe(Effect.catch(withoutSnapshot))
         const work = run(operation, [operation, ...args])
-        const fields = yield* operation === "files" ? whileItAnswers(operation, work) : work
+        const fields = yield* operation === "files" ? lock.withPermit(whileItAnswers(operation, work)) : work
         if (fields.at(0) !== "git") return yield* new Snapshot.Error({ operation, message: "git failed on the hand" })
         return fields.slice(1)
       })
@@ -230,7 +309,11 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
             .pipe(Effect.catch((error) => Effect.as(withoutSnapshot(error), isSilent(error) ? nameNext() : undefined)))
         }),
         files: Effect.fn("RenSnapshot.files")(function* (input) {
-          return (yield* answer("files", [input.from, input.to]))
+          const written = (yield* hand.writes.take).flatMap((write) => {
+            const path = posix.relative(location.directory, write.path)
+            return path.startsWith("../") || isQuoted(path) ? [] : [write.from, write.to, path]
+          })
+          return (yield* answer("files", [input.from, input.to, ...written]))
             .filter((file) => file !== "")
             .map((file) => RelativePath.make(file))
         }),
@@ -261,7 +344,9 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           restored.kept = []
           if (input.files.size === 0) return
           nameNext()
-          restored.kept = (yield* answer("restore", [...input.files].flat())).filter((file) => file !== "")
+          restored.kept = (yield* answer("restore", [yield* Staged, ...[...input.files].flat()])).filter(
+            (file) => file !== "",
+          )
           yield* use
         }),
       })

@@ -37,7 +37,7 @@ export const sessionIdOf = (workspaceId: Workspace.ID) => Session.ID.make(`ses_$
 
 const killedBySignal = (signal: Signal.Name) => new CrossSpawnSpawner.KilledBySignal(signal)
 
-const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
+const files = (session: HandSession.Interface, writes?: RenSnapshot.Writes): EnvironmentFiles.FilesImpl => {
   const environment = session.files
   const fileError = (path: string) => (cause: unknown) =>
     new EnvironmentFiles.Failed({
@@ -68,13 +68,22 @@ const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
   return {
     read: (path, range) =>
       environment.read(path, range).pipe(
+        Effect.tap((result) => (range ? undefined : writes?.wasRead(path, result.bytes)) ?? Effect.void),
+        Effect.tapErrorTag(
+          "FileNotFoundError",
+          () => (range ? undefined : writes?.wasRead(path, undefined)) ?? Effect.void,
+        ),
         Effect.map((result) => ({
           bytes: result.bytes,
           info: { type: result.info.type, size: result.info.sizeBytes, mtimeMs: result.info.modifiedAtMs },
         })),
         Effect.mapError(fileKindError(path)),
       ),
-    write: (path, bytes) => environment.write(path, bytes).pipe(Effect.mapError(writeError(path))),
+    write: (path, bytes) =>
+      environment.write(path, bytes).pipe(
+        Effect.tap(() => writes?.wasWritten(path, bytes) ?? Effect.void),
+        Effect.mapError(writeError(path)),
+      ),
     stat: (path) =>
       environment.stat(path).pipe(
         Effect.map((info) => ({ type: info.type, size: info.sizeBytes, mtimeMs: info.modifiedAtMs })),
@@ -88,7 +97,7 @@ const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
   }
 }
 
-export const session = (connections: HandConnections.Interface, sessionId: Session.ID) => {
+export const session = (connections: HandConnections.Interface, sessionId: Session.ID, writes?: RenSnapshot.Writes) => {
   const environment = HandSession.make(connections, sessionId, killedBySignal)
   return {
     spawner: environment.spawner,
@@ -102,7 +111,7 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
           )({ ...input, command: HandSpawner.commandToRun(input.command, input.args, connection.hello.shells) }),
         ),
       ),
-    overrides: files(environment),
+    overrides: files(environment, writes),
     options: { shell: "bash" },
   }
 }
@@ -124,6 +133,12 @@ const moveNode = SessionMove.node.mapLayer((layer) =>
 
 export const replacements = (connections: HandConnections.Interface): LayerNode.Replacements => {
   const beforeUse = new Map<Session.ID, Effect.Effect<void>>()
+  const writes = new Map<Session.ID, RenSnapshot.Writes>()
+  const writesOf = (sessionId: Session.ID) => {
+    const known = writes.get(sessionId) ?? RenSnapshot.makeWrites()
+    writes.set(sessionId, known)
+    return known
+  }
   const forTools: HandConnections.Interface = {
     ...connections,
     connect: (sessionId) =>
@@ -140,6 +155,7 @@ export const replacements = (connections: HandConnections.Interface): LayerNode.
         return {
           spawner: handOf(workspaceId).spawner,
           answers: connections.answers(sessionId),
+          writes: writesOf(sessionId),
           beforeUse: (effect) =>
             Effect.acquireRelease(
               Effect.sync(() => beforeUse.set(sessionId, effect)),
@@ -174,7 +190,11 @@ export const replacements = (connections: HandConnections.Interface): LayerNode.
       WorkspaceDriver.registryNode({
         [provider]: WorkspaceDriver.make({
           create: () => Effect.succeed({ binding: {} }),
-          connect: (input) => Effect.succeed(session(forTools, sessionIdOf(input.workspaceID))),
+          connect: (input) =>
+            Effect.sync(() => {
+              const sessionId = sessionIdOf(input.workspaceID)
+              return session(forTools, sessionId, writesOf(sessionId))
+            }),
           suspendForIdle: () => Effect.void,
           destroy: () => Effect.void,
         }),

@@ -1431,7 +1431,8 @@ export type SessionRenameOutput = void
 
 export type SessionRevertStageInput = {
   readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly messageID: { readonly messageID: string }["messageID"]
+  readonly messageID: { readonly messageID: string; readonly undoesAll?: boolean | undefined }["messageID"]
+  readonly undoesAll?: { readonly messageID: string; readonly undoesAll?: boolean | undefined }["undoesAll"]
 }
 
 export type SessionRevertStageOutput = SessionInfoRevert

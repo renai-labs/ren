@@ -145,11 +145,12 @@ type SessionRevertStageRequest = Parameters<RawClient["session"]["session.revert
 type SessionRevertStageInput = {
   readonly sessionID: SessionRevertStageRequest["params"]["sessionID"]
   readonly messageID: SessionRevertStageRequest["payload"]["messageID"]
+  readonly undoesAll?: SessionRevertStageRequest["payload"]["undoesAll"]
 }
 const EndpointSessionRevertStage = (raw: RawClient["session"]) => (input: SessionRevertStageInput) =>
   raw["session.revert.stage"]({
     params: { sessionID: input["sessionID"] },
-    payload: { messageID: input["messageID"] },
+    payload: { messageID: input["messageID"], undoesAll: input["undoesAll"] },
   }).pipe(Effect.mapError(mapClientError))
 
 type SessionRevertClearRequest = Parameters<RawClient["session"]["session.revert.clear"]>[0]

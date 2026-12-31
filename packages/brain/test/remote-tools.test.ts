@@ -11,6 +11,7 @@ import { TestHand, Processes, Relay, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
+import { SessionInfo } from "@ren/schema/session/info"
 import { Shell } from "@ren/schema/shell"
 import {
   Context,
@@ -31,7 +32,7 @@ import {
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdir, mkdtemp, realpath, rm, stat, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { Env } from "../src/env.js"
 import type { Harness } from "../src/harness/harness.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
@@ -931,15 +932,38 @@ const notebook = Effect.gen(function* () {
     yield* opened.host.client.session.wait({ sessionID }).pipe(Effect.orDie)
     return SessionMessage.ID.make(sent.messageId)
   })
+  const removed = (staged: {
+    readonly files?: ReadonlyArray<{ readonly file: string; readonly patch: string }> | undefined
+  }) => staged.files?.map((diff) => [diff.file, /^-(?!--)(.*)$/m.exec(diff.patch)?.[1]])
   return {
+    file,
     say: turn(),
+    run: (command: string) => turn(shell(command), 2),
+    delegate: (content: string) =>
+      Effect.gen(function* () {
+        const child = stub.script({ hold: true, tool: { name: "write", input: { path: "notes.txt", content } } })
+        const input = { agent: "general", description: "Write it", prompt: child.marker }
+        // oxlint-disable-next-line ren/no-comments -- A step of the chat begins before the one of its subagent writes and ends after it, so both see the same change.
+        const gate = join(local, crypto.randomUUID())
+        const waits = shell(`touch ${gate}.up; until [ -e ${gate}.go ]; do sleep 0.02; done`).tool
+        const ended = yield* turn({ tools: [{ name: "subagent", input }, waits] }, 2).pipe(Effect.forkScoped)
+        yield* isFile(`${gate}.up`).pipe(
+          Effect.repeat({ until: (isUp) => isUp, schedule: Schedule.spaced("20 millis") }),
+        )
+        child.release()
+        yield* Effect.promise(() => child.called(2))
+        yield* Effect.promise(() => Bun.write(`${gate}.go`, ""))
+        yield* Fiber.join(ended)
+      }),
     write: (content: string) => turn({ tool: { name: "write", input: { path: "notes.txt", content } } }, 2),
     edit: (content: string) => Effect.promise(() => Bun.write(file, content)),
     // oxlint-disable-next-line ren/no-comments -- The files of the undo: the text that it removed, or nothing for a file that it left as it is.
     undo: (messageID: SessionMessage.ID) =>
-      opened.host.sessions.revert
-        .stage({ sessionID, messageID })
-        .pipe(Effect.map((staged) => staged.files?.map((diff) => [diff.file, /^-(?!--)(.*)$/m.exec(diff.patch)?.[1]]))),
+      opened.host.sessions.revert.stage({ sessionID, messageID }).pipe(Effect.map(removed)),
+    undoAll: (messageID: SessionMessage.ID) =>
+      opened.harness.chat.revert
+        .stage(session.sessionId, SessionInfo.Revert.fields.messageID.make(messageID), { undoesAll: true })
+        .pipe(Effect.map(removed)),
     redo: opened.host.client.session.revert.clear({ sessionID }).pipe(Effect.orDie),
     content: text(file),
   }
@@ -973,6 +997,56 @@ it.live("a revert leaves a file that a person changed between two writes of the 
     yield* chat.write("chat again\n")
     expect([yield* chat.undo(first), yield* chat.content]).toEqual([[["notes.txt", undefined]], "chat again\n"])
   }),
+)
+
+it.live(
+  "a revert takes back what the chat and its subagent wrote to one file",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* notebook
+      const wrote = yield* chat.write("chat\n")
+      yield* chat.delegate("subagent\n")
+      expect(yield* chat.content).toBe("subagent\n")
+      expect([yield* chat.undo(wrote), yield* chat.content]).toEqual([[["notes.txt", "subagent"]], "first\n"])
+    }),
+  20_000,
+)
+
+it.live(
+  "a revert leaves the files that changed while a command ran, and undoes them only when a person asks for it, unless they changed again",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* notebook
+      const gate = join(local, crypto.randomUUID())
+      const running = yield* chat
+        .run(
+          `touch ${gate}.up; until [ -e ${gate}.go ]; do sleep 0.02; done; echo chat > made.txt; echo chat > later.txt`,
+        )
+        .pipe(Effect.forkScoped)
+      yield* isFile(`${gate}.up`).pipe(Effect.repeat({ until: (isUp) => isUp, schedule: Schedule.spaced("20 millis") }))
+      yield* chat.edit("person\n")
+      yield* Effect.promise(() => Bun.write(`${gate}.go`, ""))
+      const ran = yield* Fiber.join(running)
+      const made = join(dirname(chat.file), "made.txt")
+      const later = join(dirname(chat.file), "later.txt")
+      const left = [
+        ["later.txt", undefined],
+        ["made.txt", undefined],
+        ["notes.txt", undefined],
+      ]
+      expect([yield* chat.undo(ran), yield* chat.content, yield* text(made)]).toEqual([left, "person\n", "chat\n"])
+      yield* Effect.promise(() => Bun.write(later, "person\n"))
+      const all = [
+        ["later.txt", undefined],
+        ["made.txt", "chat"],
+        ["notes.txt", "person"],
+      ]
+      expect((yield* chat.undoAll(ran))?.toSorted()).toEqual(all)
+      expect([yield* chat.content, yield* isFile(made), yield* text(later)]).toEqual(["first\n", false, "person\n"])
+      yield* chat.redo
+      expect([yield* chat.content, yield* text(made), yield* text(later)]).toEqual(["person\n", "chat\n", "person\n"])
+    }),
+  20_000,
 )
 
 it.live(
