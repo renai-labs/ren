@@ -236,8 +236,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
         })
       const hand = handOf(location.workspaceID)
       const lock = yield* Semaphore.make(1)
-      const scope = yield* Effect.scope
-      // oxlint-disable-next-line ren/no-comments -- The end of a stopped turn takes a snapshot, and nothing can interrupt it there. So this waits only while the device answers, and not for the end of the work on one that does not.
+      // oxlint-disable-next-line ren/no-comments -- The end of a stopped turn takes a snapshot, and nothing can interrupt it there. So this waits only while the device answers, and not for the end of the work on one that does not. When the brain closes, a turn ends after the scope of its folder closed. Work in that scope would never start then, and the brain would never close.
       const whileItAnswers = Effect.fnUntraced(function* <A>(
         operation: Snapshot.Error["operation"],
         work: Effect.Effect<A, Snapshot.Error>,
@@ -246,7 +245,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
         const done = yield* Deferred.make<A, Snapshot.Error>()
         const fiber = yield* work.pipe(
           Effect.onExit((exit) => Deferred.done(done, exit)),
-          Effect.forkIn(scope),
+          Effect.forkDetach,
         )
         const silence = hand.answers.pipe(
           Effect.delay(checkEvery),
@@ -254,7 +253,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           Effect.andThen(Effect.fail(silent(operation))),
         )
         return yield* Effect.raceFirst(Deferred.await(done), silence).pipe(
-          Effect.ensuring(Fiber.interrupt(fiber).pipe(Effect.withErrorReporting, Effect.forkIn(scope))),
+          Effect.ensuring(Fiber.interrupt(fiber).pipe(Effect.withErrorReporting, Effect.forkDetach)),
         )
       })
       const last: { name?: Snapshot.ID; isUsed: boolean } = { isUsed: false }
