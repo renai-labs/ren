@@ -75,7 +75,8 @@ const opensWithin = Duration.seconds(5)
 // oxlint-disable-next-line ren/no-comments -- A brain that just answered Ren has a token for 2 hours and gets its next changes by a push, so opening its chats calls it at most once per this time.
 const answersFor = Duration.minutes(5)
 
-const stopAgain = { times: 3, schedule: Schedule.spaced("2 seconds") }
+// oxlint-disable-next-line ren/no-comments -- Until timing.stop. After it Ren erases the object, and a message that it could not save is gone. A save that fails answers at once, so a count would end the stop during a short outage.
+const stopAgain = { schedule: Schedule.spaced("2 seconds") }
 
 // oxlint-disable-next-line ren/no-comments -- A brain gets its row before its chat, so a new row without a chat is not an unused one.
 const unusedAfter = Duration.days(1)
