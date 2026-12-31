@@ -337,11 +337,14 @@ interface CommitOptions<Id extends string> {
   readonly endsWait?: boolean
   // oxlint-disable-next-line ren/no-comments -- Why the machine is replaced, for the error report.
   readonly reason?: string
+  // oxlint-disable-next-line ren/no-comments -- Nothing needs the machine any more, so a run of it that waits or goes on ends. Only new work starts the next run.
+  readonly endsRun?: boolean
 }
 
 interface Committed<R> {
   readonly before: R
   readonly state: MachineState.State
+  readonly runEpoch: number
   readonly problems: ReadonlyArray<string>
 }
 
@@ -453,7 +456,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   // oxlint-disable-next-line ren/no-comments -- One transaction moves the machine to its next state; then the actions run. Every event of this row gets a time after its phase began, also when the clocks of two servers differ.
   const commit = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, options: CommitOptions<Id> = {}) {
     const at = yield* Clock.currentTimeMillis
-    const decided: { next?: MachineState.Next } = {}
+    const decided: { next?: MachineState.Next; runEpoch: number } = { runEpoch: 0 }
     const before = yield* definition.change(
       owned,
       Effect.fnUntraced(function* (row) {
@@ -463,12 +466,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         // oxlint-disable-next-line ren/no-comments -- The start of a chat gives up on a failed brain and has the epoch in its key, so a new epoch lets it run again.
         const isRetried = row.phase === "failed" && next.state.phase !== "failed"
         const isStale = next.state === state
+        const isNewRun = !isStale && (isRetried || options.endsWait || options.endsRun)
+        decided.runEpoch = row.run_epoch + (isNewRun ? 1 : 0)
         return {
           values: isStale
             ? {}
             : {
                 ...valuesOf(row, next.state, definition.kind),
-                ...((isRetried || options.endsWait) && { run_epoch: row.run_epoch + 1 }),
+                ...(isNewRun && { run_epoch: decided.runEpoch }),
                 ...options.values,
               },
           chats: next.actions.filter(
@@ -482,6 +487,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return Option.some<Committed<R>>({
       before: before.value,
       state: decided.next.state,
+      runEpoch: decided.runEpoch,
       problems: yield* perform(before.value, decided.next.actions),
     })
   })
@@ -508,12 +514,19 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   // oxlint-disable-next-line ren/no-comments -- The result of a call that began while the machine was in this state. Another attempt or generation since then makes it stale.
   const resultOf = (row: Pick<R, "attempt" | "generation">) => ({ attempt: row.attempt, generation: row.generation })
 
-  // oxlint-disable-next-line ren/no-comments -- When Ren lost the machine, the next one starts at once only when work waits for it.
+  // oxlint-disable-next-line ren/no-comments -- For the caller whose event asks for the machine. An end of the machine since then, for example because its chat was archived, has another epoch.
+  const startIn = (id: Id, epoch: number) =>
+    Effect.flatMap(read(id), (row) => (row.run_epoch === epoch ? definition.start(row) : Effect.void))
+
+  // oxlint-disable-next-line ren/no-comments -- Gives the epoch of the next machine when Ren lost this one. It starts at once only when work waits for it.
   const lose = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, reason: string) {
     const changed = yield* transition(owned, decide, { reason })
-    const isLost = Option.exists(changed, (found) => found.state.generation > found.before.generation)
-    if (isLost && (yield* definition.isNeeded(owned.id))) yield* Effect.flatMap(read(owned.id), definition.start)
-    return { isLost, unansweredSince: Option.getOrNull(Option.map(changed, (found) => found.state.unansweredSince)) }
+    const lost = Option.filter(changed, (found) => found.state.generation > found.before.generation)
+    if (Option.isSome(lost) && (yield* definition.isNeeded(owned.id))) yield* startIn(owned.id, lost.value.runEpoch)
+    return {
+      epoch: Option.map(lost, (found) => found.runEpoch),
+      unansweredSince: Option.getOrNull(Option.map(changed, (found) => found.state.unansweredSince)),
+    }
   })
 
   const loseGone = (row: R) =>
@@ -530,14 +543,18 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const pausedIn = (row: R) =>
     transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at }))
 
-  // oxlint-disable-next-line ren/no-comments -- False when the row changed meanwhile, for example because its chat was archived. Then this caller must not start the machine.
+  // oxlint-disable-next-line ren/no-comments -- Nothing when the row changed meanwhile, for example because its chat was archived. Then this caller must not start the machine.
   const paused = (row: R) =>
     Effect.map(
       pausedIn(row),
-      Option.exists((found) => found.state.attempt !== found.before.attempt),
+      Option.filter((found) => found.state.attempt !== found.before.attempt),
     )
 
-  const resumePaused = (row: R) => Effect.flatMap(paused(row), (isChanged) => (isChanged ? start(row.id) : Effect.void))
+  const resumePaused = (row: R) =>
+    Effect.flatMap(
+      paused(row),
+      Option.match({ onNone: () => Effect.void, onSome: (found) => startIn(row.id, found.runEpoch) }),
+    )
 
   // oxlint-disable-next-line ren/no-comments -- A call that failed does not say whether the machine runs. True when its provider paused it: it has all its files, and only a resume wakes it. False also when the provider does not say, so never replace a machine for a false.
   const isPaused = (row: R) =>
@@ -1141,7 +1158,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       (state, at) => MachineState.next(state, { _tag: "Frozen", ...resultOf(row), unansweredSince, at }),
       reason === "unknown" ? "its machine stopped" : `its machine stopped with its ${reason} full`,
     )
-    if (!ended.isLost) return
+    if (Option.isNone(ended.epoch)) return
     const message = sample
       ? `${noun} ${row.id} does not answer, and its machine stopped at ${DateTime.formatIso(sample.at)} with ${Math.round(sample.memory * 100)}% of its memory and ${Math.round(sample.disk * 100)}% of its disk in use; Ren replaced it`
       : `${noun} ${row.id} does not answer, and its machine reports no samples; Ren replaced it`
@@ -1170,7 +1187,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   // oxlint-disable-next-line ren/no-comments -- Ends a machine that nothing uses, and leaves the row ready for a new one.
   const destroyIdle = (row: R) =>
-    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at })).pipe(Effect.asVoid)
+    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at }), {
+      endsRun: true,
+    }).pipe(Effect.asVoid)
 
   // oxlint-disable-next-line ren/no-comments -- Gives what the stop could not confirm. The stored state lets the run end a stop that this caller began and lost.
   const stop = Effect.fn(`${name}.stop`)(function* (id: Id, reason: "shutdown" | "move") {
@@ -1207,7 +1226,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.as({ _tag: "Ready", target } as const),
       Effect.catchTag("MachineProvider.Gone", () =>
         loseGone(row).pipe(
-          Effect.flatMap((lost) => (lost.isLost ? start(row.id) : Effect.void)),
+          Effect.flatMap((lost) =>
+            Option.match(lost.epoch, { onNone: () => Effect.void, onSome: (epoch) => startIn(row.id, epoch) }),
+          ),
           Effect.as({ _tag: "Starting", phase: "replacing", since: at } as const),
         ),
       ),
