@@ -28,7 +28,7 @@ const icons = {
 } as const satisfies Record<SessionHandChoice["placement"], typeof IconCube>
 
 const details = {
-  colocated: "Shared by the chats of this space",
+  colocated: "Runs next to the agent",
   none: "Talk and use apps only",
 } as const
 
@@ -159,7 +159,7 @@ const groups = [
 // oxlint-disable-next-line ren/no-comments -- The menu of a new chat: a pick moves nothing, because the chat has no work yet. “No device” is only there when it is the default of the space.
 export function DeviceMenu(props: {
   offers: ReadonlyArray<SessionHandOffer>
-  value: SessionHandChoice | undefined
+  current: SessionHandOffer | undefined
   loading: boolean
   disabled: boolean
   onOpen: () => void
@@ -174,7 +174,7 @@ export function DeviceMenu(props: {
         </InputGroupButton>
       </Loading>
     )
-  const current = Offers.selected(props.offers, props.value)
+  const current = props.current
   if (props.offers.length === 0) return null
   const online = props.offers.filter((offer) => offer.isOnline)
   const offline = props.offers.filter((offer) => !offer.isOnline)
