@@ -9,12 +9,15 @@ import { Session } from "@ren/schema/session"
 import { and, asc, eq, isNotNull } from "drizzle-orm"
 import { Deferred, Effect, Fiber, Layer, Schedule, Struct } from "effect"
 import { SqlClient } from "effect/sql"
+import { DurableRunner } from "../src/durable-runner.js"
 import { SessionSync } from "../src/session-sync.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
 import { SyncFixture } from "./lib/sync-fixture.js"
 
-const it = testEffect(SessionSync.layer.pipe(Layer.provideMerge(Testing.layer)))
+const it = testEffect(
+  SessionSync.layer.pipe(Layer.provideMerge(DurableRunner.layerMemory), Layer.provideMerge(Testing.layer)),
+)
 
 const tree = Effect.fnUntraced(function* () {
   const owner = yield* Seed.owner()

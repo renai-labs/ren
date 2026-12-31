@@ -4,12 +4,16 @@ import type { Agent } from "@ren/schema/agent"
 import type { Session } from "@ren/schema/session"
 import type { Task as TaskSchema } from "@ren/schema/task"
 import { eq } from "drizzle-orm"
-import { Effect } from "effect"
+import { Effect, Layer, Schedule } from "effect"
+import { SessionSync } from "../src/session-sync.js"
 import { Space } from "../src/space.js"
 import { Task } from "../src/task.js"
 import { TaskActivity } from "../src/task/activity.js"
 import { TaskTrail } from "../src/task/trail.js"
+import { TaskTurns } from "../src/task-turns.js"
+import { Host } from "./lib/host.js"
 import { Seed } from "./lib/seed.js"
+import { SyncFixture } from "./lib/sync-fixture.js"
 import { TaskFixture } from "./lib/task-fixture.js"
 
 setDefaultTimeout(60_000)
@@ -336,6 +340,12 @@ describe("Task factory", () => {
         const quiet = yield* ran(f.builder, "succeeded")
         expect(quiet.humanReview).toBe(false)
         yield* tasks.runEnded(quiet.sessionId)
+        expect((yield* tasks.get(f.o.ada, quiet.id)).humanReview).toBe(false)
+        yield* database.db
+          .update(Database.Schema.opencode_session)
+          .set({ time_idle: Date.now() + 120_000 })
+          .where(eq(Database.Schema.opencode_session.session_id, quiet.sessionId))
+        yield* tasks.runEnded(quiet.sessionId)
         expect(review(yield* tasks.get(f.o.ada, quiet.id))).toEqual({
           humanReview: true,
           reason: "build ended its run without a handoff.",
@@ -346,7 +356,24 @@ describe("Task factory", () => {
         })
         expect((yield* ran(f.builder, "succeeded", { handOff: f.review })).humanReview).toBe(false)
         expect((yield* ran(f.builder, "succeeded", { idleAt: Date.now() - 60_000 })).humanReview).toBe(false)
-        expect((yield* ran(f.builder, "interrupted")).humanReview).toBe(false)
+        const cut = yield* ran(f.builder, "interrupted")
+        expect(cut.humanReview).toBe(false)
+        yield* SyncFixture.pass(
+          SyncFixture.caller(f.o.organizationId, cut.sessionId),
+          SyncFixture.session(cut.sessionId, { time_idle: Date.now() + 120_000, idle_outcome: "failed" }),
+          1,
+          [],
+        ).pipe(
+          Effect.andThen(
+            tasks
+              .get(f.o.ada, cut.id)
+              .pipe(
+                Effect.repeat({ until: (task) => task.humanReview, schedule: Schedule.spaced("20 millis") }),
+                Effect.timeout("20 seconds"),
+              ),
+          ),
+          Effect.provide(Layer.merge(SessionSync.layer, TaskTurns.layer).pipe(Layer.provide(Host.runner))),
+        )
         const planner = TaskFixture.actingAs(f.o.ada, f.o.factory.id, f.plan, f.builder.agent.sessionId)
         expect((yield* ran(planner, "succeeded")).humanReview).toBe(false)
       }),

@@ -248,7 +248,7 @@ const serveSynced = (port: number) =>
         HttpRouter.toWebHandler(
           RenApiTest.layerSynced().pipe(
             Layer.provide(Layer.succeedContext(context)),
-            Layer.provide(HttpServer.layerServices),
+            Layer.provide([HttpServer.layerServices, DurableRunner.layerMemory]),
           ),
           { disableLogger: true },
         ),
