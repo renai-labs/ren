@@ -606,6 +606,7 @@ it.live("without all the settings of a part the provider starts, and says which 
         Effect.provide(analytics),
         Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ ...settings, ...changed })),
       )
+    expect((yield* Effect.flip(parts({ CLOUDFLARE_GB_SECOND_MICRO_USD: "-1" })))._tag).toBe("ConfigError")
     const noKey = "CLOUDFLARE_ANALYTICS_TOKEN is not set"
     expect(yield* parts({})).toEqual(["cloudflare", "cloudflare-claude"])
     expect(yield* parts({ CLOUDFLARE_ANALYTICS_TOKEN: "" })).toEqual([noKey, noKey])

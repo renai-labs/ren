@@ -177,6 +177,8 @@ const withoutRequests = (answer: Objects): Objects => {
   }
 }
 
+const Rate = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
+
 const mebibytesOf = (gigabytes: number) => (gigabytes * 1e9) / 1024 ** 2
 
 // oxlint-disable-next-line ren/no-comments -- Cloudflare bills 20 messages that come in on a WebSocket as one request, and counts each one in its analytics.
@@ -187,10 +189,10 @@ const token = "CLOUDFLARE_ANALYTICS_TOKEN"
 const account = { token: Config.Redacted(token), account: Config.String("CLOUDFLARE_ACCOUNT_ID") }
 
 const objectRates = {
-  gbSecond: Config.Number("CLOUDFLARE_GB_SECOND_MICRO_USD"),
-  request: Config.Number("CLOUDFLARE_REQUEST_MICRO_USD"),
-  rowRead: Config.Number("CLOUDFLARE_ROW_READ_MICRO_USD"),
-  rowWritten: Config.Number("CLOUDFLARE_ROW_WRITTEN_MICRO_USD"),
+  gbSecond: Config.schema(Rate, "CLOUDFLARE_GB_SECOND_MICRO_USD"),
+  request: Config.schema(Rate, "CLOUDFLARE_REQUEST_MICRO_USD"),
+  rowRead: Config.schema(Rate, "CLOUDFLARE_ROW_READ_MICRO_USD"),
+  rowWritten: Config.schema(Rate, "CLOUDFLARE_ROW_WRITTEN_MICRO_USD"),
 }
 
 const objectRateNames = [
@@ -201,9 +203,9 @@ const objectRateNames = [
 ]
 
 const containerRates = {
-  vcpuSecond: Config.Number("CLOUDFLARE_CONTAINER_VCPU_SECOND_MICRO_USD"),
-  gibSecond: Config.Number("CLOUDFLARE_CONTAINER_GIB_SECOND_MICRO_USD"),
-  diskGbSecond: Config.Number("CLOUDFLARE_CONTAINER_DISK_GB_SECOND_MICRO_USD"),
+  vcpuSecond: Config.schema(Rate, "CLOUDFLARE_CONTAINER_VCPU_SECOND_MICRO_USD"),
+  gibSecond: Config.schema(Rate, "CLOUDFLARE_CONTAINER_GIB_SECOND_MICRO_USD"),
+  diskGbSecond: Config.schema(Rate, "CLOUDFLARE_CONTAINER_DISK_GB_SECOND_MICRO_USD"),
 }
 
 const containerRateNames = [
