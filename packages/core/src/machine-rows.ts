@@ -10,7 +10,7 @@ import type { Space } from "@ren/schema/space"
 import { and, eq, inArray, lt, ne, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Cause, DateTime, Duration, Effect, Option, Schedule, Schema } from "effect"
+import { Cause, DateTime, Duration, Effect, Option, Schedule, Schema, Struct } from "effect"
 import { SqlError } from "effect/sql"
 import { MachineState } from "./machine-state.js"
 
@@ -39,6 +39,11 @@ export const ofBrain = Effect.fnUntraced(function* (client: Pick<Database.Transa
     .where(eq(Database.Schema.brain.id, brainId))
   return Option.fromNullishOr(rows.at(0))
 })
+
+export const madeFrom = (row: Pick<typeof table.$inferSelect, "kind" | "image" | "image_template" | "target">) => {
+  const target = row.kind === "hand" && !row.image && !row.target?.image ? row.target : null
+  return row.image_template ?? (target && Struct.omit(target, ["image"]))
+}
 
 export const lockHands = (
   transaction: Database.Transaction,

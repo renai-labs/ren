@@ -1415,6 +1415,11 @@ describe("Hands", () => {
         Effect.andThen(subject.hands.access(session, { _tag: "Remote" })),
         Effect.map((access) => access.generation),
       )
+      yield* wake
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ image_template: null })
+        .where(eq(Database.Schema.machine.kind, "hand"))
       const before = [yield* wake, yield* wake]
       yield* database.db
         .update(Database.Schema.machine_template)
