@@ -41,7 +41,7 @@ export interface Interface {
     options: { readonly machine: "new" | "running" | "none" },
   ) => Effect.Effect<Plan, MachineRows.Contended>
   readonly check: (brainId: Brain.ID) => Effect.Effect<Plan>
-  // oxlint-disable-next-line ren/no-comments -- Gives a hand to each chat of the brain that has none that works: the one that it used until now, if an older Ren started it, or the default of the space, if an admin archived its machine template.
+  // oxlint-disable-next-line ren/no-comments -- Gives a hand to each chat of the brain that has none that works: the one that it used until now, if an older Ren started it, the default of the space, if an admin archived its machine template, or the standard machine, if its brain cannot use the one that it names.
   readonly giveHands: (brainId: Brain.ID) => Effect.Effect<void, MachineRows.Contended>
   // oxlint-disable-next-line ren/no-comments -- A number that changes when a chat of the brain gets another hand than the one it started with, or when the brain applies a new setting. A brain from before each chat had its own hand then drops its connections.
   readonly revision: (brainId: Brain.ID) => Effect.Effect<number>
@@ -54,6 +54,8 @@ const brains = Database.Schema.brain
 const chats = Database.Schema.agent_session
 const hands = Database.Schema.session_hand
 const templates = Database.Schema.machine_template
+
+const standard = { placement: "standard" } as const
 
 const choiceOf = (applied: Space.AppliedHand): SessionHand.Choice =>
   applied.placement === "remote"
@@ -77,46 +79,53 @@ export const layer = Layer.effect(
       return brain
     })
 
-    const isWithoutHand = (brainId: Brain.ID) =>
-      and(
-        eq(chats.brain_id, brainId),
-        isNull(chats.parent_id),
-        or(isNull(hands.id), and(eq(hands.placement, "remote"), isNotNull(templates.archived_at))),
-      )
+    // oxlint-disable-next-line ren/no-comments -- What the chats of the brain can use as a hand. Where the brain runs decides, not a newer setting of the space: a brain on its own machine keeps it, with its files, and one that names a platform needs hands, also when its space has machines.
+    const kindOf = Effect.fnUntraced(function* (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) {
+      if (!StandardHand.isAvailable(registry)) return Option.none()
+      const machine = Database.Schema.machine
+      const found = (yield* client
+        .select({ machine: machine.provider, space: spaces.brain_provider })
+        .from(brains)
+        .innerJoin(spaces, eq(spaces.id, brains.space_id))
+        .leftJoin(machine, eq(machine.id, brains.machine_id))
+        .where(eq(brains.id, brainId))).at(0)
+      return StandardHand.brainKindOf(registry, found?.machine ?? found?.space ?? null)
+    })
 
-    const withoutHand = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) =>
-      client
-        .select({ id: chats.id, handId: hands.id, archived: templates.name })
+    // oxlint-disable-next-line ren/no-comments -- The top chats of the brain that have no hand, or one that is gone or that the brain cannot use. An older Ren next to this one can still write the last kind at any time.
+    const withoutHand = (
+      client: Pick<Database.Transaction, "select">,
+      brainId: Brain.ID,
+      kind: Effect.Success<ReturnType<typeof kindOf>>,
+    ) => {
+      const cannotUse = StandardHand.unusable.filter(
+        (placement) => StandardHand.placementFor(kind, placement) === "standard",
+      )
+      return client
+        .select({ id: chats.id, handId: hands.id, archived: templates.name, placement: hands.placement })
         .from(chats)
         .leftJoin(hands, and(eq(hands.session_id, chats.id), eq(hands.state, "current")))
         .leftJoin(templates, eq(templates.id, hands.template_id))
-        .where(isWithoutHand(brainId))
-
-    // oxlint-disable-next-line ren/no-comments -- The hand that the chats of a brain used until now. The machine that the brain runs on decides, not a newer setting of the space: a brain on its own machine keeps it, with its files.
-    const usedOf = Effect.fnUntraced(function* (
-      transaction: Database.Transaction,
-      brainId: Brain.ID,
-      used: SessionHand.Choice,
-    ) {
-      if (!StandardHand.isAvailable(registry)) return used
-      const found = (yield* transaction
-        .select({ machine: Database.Schema.machine.provider, space: spaces.brain_provider })
-        .from(brains)
-        .innerJoin(spaces, eq(spaces.id, brains.space_id))
-        .leftJoin(Database.Schema.machine, eq(Database.Schema.machine.id, brains.machine_id))
-        .where(eq(brains.id, brainId))).at(0)
-      const kind = StandardHand.brainKindOf(registry, found?.machine ?? found?.space ?? null)
-      return StandardHand.placementFor(kind, used.placement) === "standard"
-        ? ({ placement: "standard" } as const)
-        : used
-    })
+        .where(
+          and(
+            eq(chats.brain_id, brainId),
+            isNull(chats.parent_id),
+            or(
+              isNull(hands.id),
+              and(eq(hands.placement, "remote"), isNotNull(templates.archived_at)),
+              inArray(hands.placement, cannotUse),
+            ),
+          ),
+        )
+    }
 
     const giveMissing = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
       brainId: Brain.ID,
       brain: { readonly spaceId: Space.ID; readonly hand: Space.AppliedHand | null },
     ) {
-      const found = yield* withoutHand(transaction, brainId).for("key share", { of: chats })
+      const kind = yield* kindOf(transaction, brainId)
+      const found = yield* withoutHand(transaction, brainId, kind).for("key share", { of: chats })
       const archived = Map.groupBy(
         found.filter((chat) => chat.archived),
         (chat) => chat.archived ?? "",
@@ -153,11 +162,24 @@ export const layer = Layer.effect(
         }),
         { discard: true },
       )
-      const missing = found.filter((chat) => !chat.archived).map((chat) => chat.id)
+      const unusable = found.filter((chat) => chat.placement && !chat.archived).map((chat) => chat.id)
+      if (unusable.length > 0)
+        yield* transaction
+          .update(hands)
+          .set({ placement: "standard", template_id: null })
+          .where(
+            and(
+              inArray(hands.session_id, unusable),
+              eq(hands.state, "current"),
+              inArray(hands.placement, StandardHand.unusable),
+            ),
+          )
+      const missing = found.filter((chat) => !chat.placement).map((chat) => chat.id)
       if (missing.length === 0) return
-      const used = brain.hand
-      yield* HandChoices.give(transaction, missing, yield* usedOf(transaction, brainId, used ? choiceOf(used) : next), {
-        ...(used?.placement === "remote" && { version: Machine.versionOf(used.version) }),
+      const used = brain.hand ? choiceOf(brain.hand) : next
+      const hand = StandardHand.placementFor(kind, used.placement) === "standard" ? standard : used
+      yield* HandChoices.give(transaction, missing, hand, {
+        ...(brain.hand?.placement === "remote" && { version: Machine.versionOf(brain.hand.version) }),
       })
     })
 
@@ -229,7 +251,8 @@ export const layer = Layer.effect(
         return (yield* database.transaction((transaction) => decide(transaction, brainId, "running"))).plan
       }),
       giveHands: Effect.fn("SpaceCompute.giveHands")(function* (brainId) {
-        const missing = yield* withoutHand(database.db, brainId).limit(1).pipe(Effect.orDie)
+        const kind = yield* kindOf(database.db, brainId).pipe(Effect.orDie)
+        const missing = yield* withoutHand(database.db, brainId, kind).limit(1).pipe(Effect.orDie)
         if (missing.length === 0) return
         yield* MachineRows.writeHands(database, (transaction) =>
           Effect.flatMap(lockBrain(transaction, brainId), (brain) => giveMissing(transaction, brainId, brain)),

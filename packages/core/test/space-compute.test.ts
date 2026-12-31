@@ -143,6 +143,32 @@ describe("the chats that an older Ren started, with Ren's standard machine", () 
     }),
   )
 
+  it.live("a chat that an older server started since the start of this one gets the standard machine too", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const service = yield* computeWith([own], standard, ["platform"])
+      const subject = yield* seeded({ provider: "platform" })
+      const [first, second] = subject.chats
+      yield* database.transaction((transaction) =>
+        Effect.gen(function* () {
+          yield* HandChoices.give(transaction, [first], { placement: "none" })
+          yield* HandChoices.give(transaction, [second], { placement: "colocated" })
+        }),
+      )
+      const onMachine = yield* seeded({ provider: own.id, hands: "colocated" })
+      yield* service.giveHands(onMachine.brainId)
+      expect((yield* onMachine.state).hands).toEqual([
+        ["colocated", null],
+        ["colocated", null],
+      ])
+      yield* service.giveHands(subject.brainId)
+      expect((yield* subject.state).hands).toEqual([
+        ["standard", null],
+        ["standard", null],
+      ])
+    }),
+  )
+
   it.live("a chat on a platform does not take the machines of the other chats of its space", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
