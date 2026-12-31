@@ -419,8 +419,10 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
-  // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop wins over the notes, retries and restores that come later, until a person writes again. `end` is for Ren itself: it ends only the turn that runs.
-  readonly interrupt: OpenCodeClient["session"]["interrupt"]
+  // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop wins over the notes, retries and restores that come later, until a person writes again. The result is false when the turn still runs. `end` is for Ren itself: it ends only the turn that runs.
+  readonly interrupt: (
+    input: Parameters<OpenCodeClient["session"]["interrupt"]>[0],
+  ) => Effect.Effect<boolean, Effect.Error<ReturnType<OpenCodeClient["session"]["interrupt"]>>>
   readonly end: (sessionID: SessionID) => ReturnType<OpenCodeClient["session"]["interrupt"]>
   readonly stoppingAbsent: Turns["stoppingAbsent"]
   readonly continuing: Turns["continuing"]

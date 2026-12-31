@@ -111,7 +111,8 @@ export interface Chat {
     sessionId: Session.ID,
     id: SessionMessage.ID,
   ) => Effect.Effect<SessionInbox.Compaction, NotFound | Conflict>
-  readonly interrupt: (sessionId: Session.ID, options: { readonly resume: boolean }) => Effect.Effect<void, NotFound>
+  // oxlint-disable-next-line ren/no-comments -- False when the turn that a person stopped still runs.
+  readonly interrupt: (sessionId: Session.ID, options: { readonly resume: boolean }) => Effect.Effect<boolean, NotFound>
   readonly background: (sessionId: Session.ID) => Effect.Effect<void, NotFound>
   readonly rename: (sessionId: Session.ID, title: string) => Effect.Effect<void, NotFound>
   readonly revert: {

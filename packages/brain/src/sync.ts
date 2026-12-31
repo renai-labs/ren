@@ -12,6 +12,7 @@ import {
   Option,
   Random,
   Ref,
+  Schedule,
   Schema,
   type Scope,
   Semaphore,
@@ -31,6 +32,8 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Since when Ren does not get the rows of this brain. A chat whose rows wait for the next save of a running turn is not behind.
   readonly unsavedSince: Effect.Effect<Option.Option<DateTime.Utc>>
   readonly saveSoon: (sessionId: Session.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Saves this chat now, and tells whether Ren then holds its turn as this disk does: as ended, or as the turn that runs. It gives up after a short time.
+  readonly saveTurn: (sessionId: Session.ID) => Effect.Effect<boolean>
   readonly restore: <E, R>(input: OpenCodeSync.Restore<E, R>) => Effect.Effect<void, OpenCodeSync.SyncError | E, R>
   readonly beforeMigration: Effect.Effect<void>
   readonly afterMigration: Effect.Effect<void>
@@ -46,6 +49,8 @@ const alarmBudget = Duration.seconds(10)
 
 const flushBudget = Duration.seconds(20)
 
+const turnBudget = Duration.seconds(5)
+
 export const make = Effect.fn("Sync.make")(function* (sync: Option.Option<OpenCodeSync.Interface>) {
   if (Option.isNone(sync))
     return Service.of({
@@ -55,6 +60,7 @@ export const make = Effect.fn("Sync.make")(function* (sync: Option.Option<OpenCo
       flush: Effect.succeed(false),
       unsavedSince: Effect.succeedNone,
       saveSoon: () => Effect.void,
+      saveTurn: () => Effect.succeed(true),
       restore: () => Effect.void,
       beforeMigration: Effect.void,
       afterMigration: Effect.void,
@@ -156,6 +162,16 @@ export const make = Effect.fn("Sync.make")(function* (sync: Option.Option<OpenCo
         Effect.forkIn(scope),
       )
     }),
+    saveTurn: (sessionId) =>
+      opened.step({ sessionId }).pipe(
+        Effect.andThen(opened.isTurnSaved(sessionId)),
+        Effect.catch((error) =>
+          Effect.logWarning("The end of a stopped turn is not saved yet", error).pipe(Effect.as(false)),
+        ),
+        Effect.repeat({ until: (isSaved) => isSaved, schedule: Schedule.spaced(retryAfter) }),
+        Effect.timeoutOrElse({ duration: turnBudget, orElse: () => Effect.succeed(false) }),
+        Effect.withSpan("Sync.saveTurn"),
+      ),
     flush,
   })
 })
