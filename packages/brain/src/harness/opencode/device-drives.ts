@@ -8,7 +8,7 @@ import { DriveCopy } from "@ren/hand-api/drive-copy"
 import { Drive } from "@ren/schema/drive"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
-import { Duration, Effect, Fiber, Option, Predicate, Schema, Scope, Semaphore } from "effect"
+import { Deferred, Duration, Effect, Option, Predicate, Schema, Scope, Semaphore } from "effect"
 import { resolve } from "node:path"
 import type { HandConnections } from "../../hand/connections.js"
 import { DriveFiles } from "../../reference/drive-files.js"
@@ -24,7 +24,7 @@ const HasPath = Schema.Struct({ path: Schema.String })
 
 const instructions = (folder: string, others: ReadonlyArray<string>) =>
   [
-    `The drive of this space is the folder ${folder} on this device. Ren saves each file there by itself, within seconds. Put each file that a person wants to keep there. Everything outside of it stays only on this device.`,
+    `The drive of this space is the folder ${folder} on this device. Ren saves each file there by itself: within seconds while you work, and within some minutes later. Put each file that a person wants to keep there. Everything outside of it stays only on this device.`,
     `- The files are copied in the background. ${folder}/.ren-files.txt has the names of all files, and says which ones are not here yet. Read such a file with the read tool before a shell command uses it.`,
     "- A file or folder whose name starts with a dot, such as .git or .env, is never copied, in either direction. The same is true for a few other files that a program can run by itself.",
     "- To delete a file in the drive, use drive_remove. A file that you delete in the folder stays in the drive and comes back.",
@@ -47,7 +47,8 @@ export const make = Effect.fnUntraced(function* (input: {
 }) {
   const scope = yield* Effect.scope
   const hand = Option.getOrUndefined(input.hand)
-  const turn = { opened: new Set<Drive.Kind>() }
+  // oxlint-disable-next-line ren/no-comments -- The one opening of each drive in this turn, from its start. A tool that comes meanwhile waits for the same result. One that failed is not here, so the next tool tries again.
+  const openings = new Map<Drive.Kind, Deferred.Deferred<void, DriveCopy.Failed>>()
   const made: { copy: DriveCopy.Interface | undefined } = { copy: undefined }
   const making = yield* Semaphore.make(1)
   const failures = new Map<string, string>()
@@ -87,20 +88,27 @@ export const make = Effect.fnUntraced(function* (input: {
 
   const open = Effect.fnUntraced(function* (kind: Drive.Kind) {
     const drive = folders().find((each) => each.kind === kind)
-    if (!drive || turn.opened.has(kind)) return
-    turn.opened.add(kind)
+    if (!drive) return
+    const going = openings.get(kind)
+    if (going) return yield* Deferred.await(going)
+    const opening = yield* Deferred.make<void, DriveCopy.Failed>()
+    openings.set(kind, opening)
     yield* Effect.flatMap(copy, (made) => made.open(drive)).pipe(
-      Effect.onError(() => Effect.sync(() => void turn.opened.delete(kind))),
+      Effect.onError(() =>
+        Effect.sync(() => {
+          if (openings.get(kind) === opening) openings.delete(kind)
+        }),
+      ),
+      Deferred.into(opening),
+      Effect.withErrorReporting,
+      Effect.forkIn(scope),
     )
+    yield* Deferred.await(opening)
   })
 
-  const openAll = Effect.gen(function* () {
-    const opening = yield* Effect.forEach(folders(), (each) => Effect.exit(open(each.kind)), {
-      concurrency: 2,
-      discard: true,
-    }).pipe(Effect.withErrorReporting, Effect.forkIn(scope))
-    yield* Fiber.await(opening).pipe(Effect.timeoutOption(namesWithin))
-  })
+  const openAll = Effect.suspend(() =>
+    Effect.forEach(folders(), (each) => Effect.exit(open(each.kind)), { concurrency: 2, discard: true }),
+  ).pipe(Effect.timeoutOption(namesWithin))
 
   yield* input.context.reference.transform((editor) => {
     for (const each of folders())
@@ -112,7 +120,7 @@ export const make = Effect.fnUntraced(function* (input: {
   })
   yield* input.context.session.hook("prompt", () =>
     Effect.suspend(() => {
-      turn.opened.clear()
+      openings.clear()
       return made.copy ? made.copy.turnStarted : Effect.void
     }),
   )
@@ -151,7 +159,13 @@ export const make = Effect.fnUntraced(function* (input: {
       if (!place) return
       yield* Effect.flatMap(copy, (made) => made.fetch(place.kind, place.path)).pipe(
         Effect.catch((error) =>
-          Effect.sync(() => void failures.set(event.id, `${place.path} is not on this device yet: ${error.message}`)),
+          Effect.sync(
+            () =>
+              void failures.set(
+                event.id,
+                `The newest version of ${place.path} is not on this device yet: ${error.message}`,
+              ),
+          ),
         ),
       )
     }),
@@ -270,12 +284,17 @@ export const make = Effect.fnUntraced(function* (input: {
               message: `${name} is larger than the space’s drive takes (100 MiB)`,
             })
           yield* open("space").pipe(Effect.mapError(failed))
+          const copied = yield* copy.pipe(Effect.mapError(failed))
           // oxlint-disable-next-line ren/no-comments -- A file in the folder is saved by itself.
-          if (place?.kind !== "space") {
-            const copied = yield* copy.pipe(Effect.mapError(failed))
-            yield* copied.put("space", path, source).pipe(Effect.mapError(failed))
-          }
-          return { path, name, mime: Drive.typeOf(path), size: info.sizeBytes } satisfies SessionMessage.DriveFile
+          if (place?.kind !== "space") yield* copied.put("space", path, source).pipe(Effect.mapError(failed))
+          // oxlint-disable-next-line ren/no-comments -- A person opens the card at once, from another device, so the file must be in the drive and under this name.
+          const saved = yield* copied.confirm("space", path).pipe(Effect.mapError(failed))
+          return {
+            path: saved,
+            name,
+            mime: Drive.typeOf(saved),
+            size: info.sizeBytes,
+          } satisfies SessionMessage.DriveFile
         }),
       ),
   }
