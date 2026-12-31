@@ -860,7 +860,7 @@ export const layer = Layer.effect(
         .where(and(eq(table.id, machineId), isHand))
         .pipe(Effect.orDie)
 
-    // oxlint-disable-next-line ren/no-comments -- A retired brain can hold a token of this hand for some minutes more. The hand refuses it before Ren gives anyone a new token, so two generations never work there at once. An executor from before this call answers 401: it keeps the old brain until its token ends.
+    // oxlint-disable-next-line ren/no-comments -- A retired brain can hold a token of this hand for some minutes more. The hand refuses it before Ren gives anyone a new token, so two generations never work there at once. An executor from before this call answers 401 to it and takes the token of a chat: it keeps the old brain until its token ends. One that takes no token at all, such as after a change of the keys, confirmed nothing.
     const refuseRetired = Effect.fnUntraced(function* (target: Target) {
       const open = (
         (yield* database.db
@@ -889,7 +889,11 @@ export const layer = Layer.effect(
             (refusal) =>
               executor["executor.refuseBrain"]({ brain: refusal.brain, before: refusal.before }).pipe(
                 Effect.catchTag("UnauthorizedError", () =>
-                  Effect.logWarning(`Hand ${target.machineId} cannot refuse the retired brain ${refusal.brain}`),
+                  helloOf(target, refusedWithin).pipe(
+                    Effect.andThen(
+                      Effect.logWarning(`Hand ${target.machineId} cannot refuse the retired brain ${refusal.brain}`),
+                    ),
+                  ),
                 ),
                 Effect.andThen(dropRefusal(target.machineId, refusal)),
               ),
