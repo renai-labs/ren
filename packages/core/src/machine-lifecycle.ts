@@ -435,11 +435,15 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       yield* report(row, new Replaced({ message: `${noun} ${row.id} is gone at its wake` }))
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
-    yield* update(row.id, {
-      url: connected.url,
-      keep_alive_until: null,
-      network_hosts: Option.getOrNull(desired.hosts),
-    })
+    yield* update(
+      row.id,
+      {
+        url: connected.url,
+        keep_alive_until: null,
+        network_hosts: Option.getOrNull(desired.hosts),
+      },
+      row,
+    )
     yield* keepAlive({ ...row, keep_alive_until: null }, timing.idle)
     const code = yield* definition.changeAtWake(row)
     const phase = phaseAfterResume(code, {
@@ -448,7 +452,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     })
     if (phase === "replacing")
       yield* Effect.logInfo(`${noun} ${row.id} runs code or an image that cannot update in place; Ren replaces it`)
-    yield* update(row.id, { phase })
+    yield* update(row.id, { phase }, row)
     return false
   })
 
