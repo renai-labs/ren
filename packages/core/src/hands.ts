@@ -654,7 +654,10 @@ export const layer = Layer.effect(
       within: Duration.Duration,
       parts: Bundle.Versions | null,
     ) {
-      if (!parts) return yield* MachineProvider.waitForExecutor(http, new URL(target.url), within)
+      if (!parts)
+        return yield* MachineProvider.waitForExecutor(http, new URL(target.url), within).pipe(
+          Effect.mapError((error) => new MachineLifecycle.Unreachable({ message: error.message })),
+        )
       const version = (yield* helloOf(target, within)).version
       // oxlint-disable-next-line ren/no-comments -- The frozen executor reported its npm package version before the starter supplied the tree.
       if (!parts.starter && version === "0.0.0") return
@@ -663,6 +666,13 @@ export const layer = Layer.effect(
           message: "The executor answered for a different machine or release",
         })
     })
+
+    const answers = (target: Target) =>
+      MachineProvider.executorAnswers(http, new URL(target.url)).pipe(
+        Effect.timeoutOption(MachineLifecycle.timing.probeTimeout),
+        Effect.option,
+        Effect.map((answered) => Option.isSome(answered) && Option.isSome(answered.value)),
+      )
 
     const targetOf = (row: Row): Option.Option<Target> =>
       Option.map(Option.fromNullishOr(row.url), (url) => ({
@@ -686,7 +696,7 @@ export const layer = Layer.effect(
       ).pipe(Effect.orDie)
 
     // oxlint-disable-next-line ren/no-comments -- A remote hand's machine: the state machine of a brain's, with the executor's answer as its ready check.
-    const hands = MachineLifecycle.make<Machine.ID, Row, Target, never>({
+    const hands = MachineLifecycle.make<Machine.ID, Row, Target, MachineProvider.Failed>({
       kind: "hand",
       egress: machineEgress,
       workload: workloadOf,
@@ -775,14 +785,10 @@ export const layer = Layer.effect(
         read(target.machineId).pipe(
           Effect.flatMap((row) => verifyExecutor(target, within, row.bundles)),
           Effect.as(true),
-          Effect.orElseSucceed(() => false),
+          // oxlint-disable-next-line ren/no-comments -- A hand that answers with another release has its files, such as after an update that came up late. It resumes again, which reads the release that it runs.
+          Effect.catchTag("MachineLifecycle.Unreachable", () => Effect.succeed(false)),
         ),
-      answers: (target) =>
-        MachineProvider.executorAnswers(http, new URL(target.url)).pipe(
-          Effect.timeoutOption(MachineLifecycle.timing.probeTimeout),
-          Effect.option,
-          Effect.map((answered) => Option.isSome(answered) && Option.isSome(answered.value)),
-        ),
+      answers,
       changeAtWake: Effect.fnUntraced(function* (row, format, options) {
         const bundles = yield* bundlesOf(row, format)
         const versions = Option.map(bundles, versionsOf)
@@ -793,6 +799,12 @@ export const layer = Layer.effect(
           Option.isSome(target) &&
           (yield* helloOf(target.value, MachineLifecycle.timing.wake).pipe(
             Effect.map((hello) => (hello.abilities ?? []).includes(Machine.Ability.update)),
+            // oxlint-disable-next-line ren/no-comments -- An old executor that refuses the question still answers, and cannot update. One that gives no answer can be paused, so its provider must say first that it runs.
+            Effect.catchTag("MachineLifecycle.Unreachable", (error) =>
+              Effect.flatMap(answers(target.value), (isThere) =>
+                isThere ? Effect.succeed(false) : Effect.fail(error),
+              ),
+            ),
           ))
         if (canUpdate) return "update" as const
         const canBootstrap = Boolean((yield* providerOf(row)).bootstrapHand)
