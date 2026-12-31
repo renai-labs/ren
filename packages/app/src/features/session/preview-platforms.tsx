@@ -1,11 +1,11 @@
 import { useState, type KeyboardEvent } from "react"
-import type { PreviewPlatform } from "@ren/schema/preview-platform"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import { IconBan, IconChevronDown, IconDeviceMobile, IconHelpCircle, IconTool, IconWorld } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { CommandGroup, CommandItem, CommandShortcut } from "@ren/ui/command"
 import { Spinner } from "@ren/ui/spinner"
 import { cn } from "cn"
-import { labels, stateLabels, titleOf, type PreviewPlatforms } from "./use-preview-platforms.js"
+import { stateLabels, titleOf, type PreviewPlatforms } from "./use-preview-platforms.js"
 
 type Readiness = PreviewPlatform.Readiness
 
@@ -47,7 +47,7 @@ function PlatformAction(props: { readiness: Readiness; platforms: PreviewPlatfor
     <Button
       variant="secondary"
       size="sm"
-      aria-label={`${action.label}: ${labels[readiness.platform]}`}
+      aria-label={`${action.label}: ${PreviewPlatform.labels[readiness.platform]}`}
       disabled={platforms.isBusy}
       className="mr-2"
       onKeyDown={keepKey}
@@ -77,7 +77,7 @@ function PlatformRow(props: { readiness: Readiness; platforms: PreviewPlatforms;
         >
           <Icon />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate">{labels[readiness.platform]}</span>
+            <span className="truncate">{PreviewPlatform.labels[readiness.platform]}</span>
             {note ? (
               <span title={readiness.detail ?? undefined} className="truncate text-xs text-muted-foreground">
                 {note}

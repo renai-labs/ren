@@ -14,7 +14,7 @@ import { useAsk } from "./use-previews.js"
 
 type Readiness = PreviewPlatform.Readiness
 
-export const labels: Readonly<Record<PreviewPlatform.Name, string>> = { web: "Web", ios: "iOS", android: "Android" }
+const labels = PreviewPlatform.labels
 
 export const stateLabels: Readonly<Record<PreviewPlatform.State, string>> = {
   checking: "Checking…",
