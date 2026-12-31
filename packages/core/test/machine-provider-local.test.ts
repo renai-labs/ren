@@ -63,3 +63,42 @@ it.live("a brain whose owner process dies is killed with its whole process group
     )
   }),
 )
+
+it.live("a brain is not gone when the system cannot say what its process does", () =>
+  Effect.gen(function* () {
+    const root = yield* Effect.acquireRelease(
+      Effect.promise(() => mkdtemp(join(tmpdir(), "ren-local-sandbox-"))),
+      (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+    )
+    const idle = join(root, "idle.ts")
+    yield* Effect.promise(() => Bun.write(idle, "setInterval(() => {}, 1000)\n"))
+    yield* Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const created = yield* provider.life.create({
+        labels: {
+          kind: "brain",
+          id: Brain.ID.create(),
+          generation: 1,
+          organizationId: Auth.OrganizationID.create(),
+          spaceId: Space.ID.create(),
+        },
+        config: {},
+        variables: {},
+        image: Option.none(),
+        network: MachineProvider.unrestricted,
+      })
+      yield* Effect.addFinalizer(() => provider.life.destroy(created.binding).pipe(Effect.ignore))
+      const unknown = yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const path = process.env.PATH
+          process.env.PATH = root
+          return path
+        }),
+        () => Effect.exit(provider.life.status(created.binding)),
+        (path) => Effect.sync(() => (process.env.PATH = path)),
+      )
+      expect(unknown).toMatchObject({ _tag: "Failure" })
+      expect(yield* provider.life.status(created.binding)).toBe("running")
+    }).pipe(Effect.provide(Machines.layer([Local.provider({ entry: idle, executor: idle, root, owner: process.pid })])))
+  }),
+)
