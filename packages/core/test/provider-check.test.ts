@@ -36,6 +36,33 @@ describe("ProviderCheck", () => {
     }),
   )
 
+  it.live("a machine that Ren keeps for the work of chats stops the start when its provider is gone", () =>
+    Effect.gen(function* () {
+      const brainId = Brain.ofSession(yield* Seed.session(yield* Seed.owner()))
+      const earlier = {
+        provider: "gone",
+        binding: { machineId: "one" },
+        generation: 1,
+        hasOldId: false,
+        epoch: 0,
+        triedMs: 0,
+        beatAt: null,
+        moving: [],
+        held: [],
+        until: null,
+      }
+      const now = { provider: "brains", binding: { machineId: "two" }, generation: 2 }
+      const refused =
+        "Machines that still have work of chats are at the providers gone, which this Ren does not register; it has brains. Register them again, or wait up to 7 days until Ren has removed these machines first"
+      yield* Seed.updateMachine(brainId, { ...now, kept: [earlier] })
+      expect(yield* message).toBe(refused)
+      yield* Seed.updateMachine(brainId, { kept: [], previous: earlier })
+      expect(yield* message).toBe(refused)
+      yield* Seed.updateMachine(brainId, { previous: null })
+      yield* ProviderCheck.run
+    }),
+  )
+
   it.live("a space that names a removed provider stops the start, also when its brain has no machine", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
