@@ -225,11 +225,30 @@ const requested = (name: string, hour: string, requests: number, objectId = `obj
   avg: { sampleInterval: 1 },
 })
 
-const brainOf = Effect.gen(function* () {
+const brainSince = Effect.fnUntraced(function* (since: string, id?: Brain.ID) {
   const owner = yield* Seed.owner()
-  const brainId = Brain.ID.create()
-  yield* Seed.brain({ ...owner, brainId, scope: "session" })
+  const brainId = id ?? Brain.ID.create()
+  yield* Seed.brain({ ...owner, brainId, scope: "session" }, { provider: "cloudflare" })
+  const database = yield* Database.Service
+  yield* database.db
+    .update(Database.Schema.brain)
+    .set({ created_at: new Date(since) })
+    .where(eq(Database.Schema.brain.id, brainId))
   return { ...owner, brainId }
+})
+
+const brainOf = brainSince(hoursAgo(24 * 30))
+
+// oxlint-disable-next-line ren/no-comments -- What the daily cleanup does with a brain that no chat uses.
+const deleteBrain = Effect.fnUntraced(function* (brainId: Brain.ID, at: string) {
+  const database = yield* Database.Service
+  const { brain, brain_erase, machine } = Database.Schema
+  yield* database.db.delete(brain).where(eq(brain.id, brainId))
+  yield* database.db.delete(machine).where(eq(machine.id, Machine.ofBrain(brainId)))
+  yield* database.db
+    .update(brain_erase)
+    .set({ created_at: new Date(at) })
+    .where(eq(brain_erase.brain_id, brainId))
 })
 
 // oxlint-disable-next-line ren/no-comments -- A sweep at a time that is some minutes from now.
@@ -731,6 +750,84 @@ it.live("a brain that Ren stopped and erased keeps its last usage, and a new gen
       [brain.organizationId, brain.spaceId, { duration_ms: 100_000 }],
       [brain.organizationId, brain.spaceId, { duration_ms: 7000 }],
     ])
+  }),
+)
+
+it.live("the last hours of a deleted brain are recorded for the organization that had it", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    api.active.push(active(brain.brainId, hoursAgo(4), 100))
+    api.requests.push(requested(brain.brainId, hoursAgo(4), 30))
+    api.containers.push(container(brain.brainId, hoursAgo(4), { seconds: 100, cpu: 2.5 }))
+    yield* deleteBrain(brain.brainId, hoursAgo(3))
+    yield* twoSweeps
+    const rows = [...(yield* stored), ...(yield* storedOf("cloudflare-claude"))]
+    expect(rows).toMatchObject([
+      { organization: brain.organizationId, brain: brain.brainId, space: null, cost_micro_usd: 193 },
+      { organization: brain.organizationId, brain: brain.brainId, space: null, cost_micro_usd: 328 },
+    ])
+  }),
+)
+
+it.live("a brain ID that another organization uses again never moves the cost of an hour to the wrong one", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const messages: Array<string> = []
+    const first = yield* brainOf
+    yield* deleteBrain(first.brainId, hoursAgo(5.5))
+    const second = yield* brainSince(hoursAgo(5.25), first.brainId)
+    for (const hour of [7, 6, 5]) {
+      api.active.push(active(first.brainId, hoursAgo(hour), 100))
+      api.requests.push(requested(first.brainId, hoursAgo(hour), 30))
+    }
+    yield* twoSweeps.pipe(collecting(messages))
+    expect((yield* stored).map((row) => [row.time, row.organization, row.space])).toEqual([
+      [new Date(hoursAgo(6)), first.organizationId, null],
+      [new Date(hoursAgo(4)), second.organizationId, second.spaceId],
+    ])
+    expect(
+      messages.filter((message) => message.includes(`${first.brainId} in the hour from ${hoursAgo(6)}`)),
+    ).toHaveLength(1)
+  }),
+)
+
+it.live("an hour of a brain ID that was used more than two times is recorded only for a brain that had all of it", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const first = yield* brainOf
+    yield* deleteBrain(first.brainId, hoursAgo(9))
+    yield* brainSince(hoursAgo(8), first.brainId)
+    yield* Seed.updateMachine(first.brainId, { generation: 2 })
+    yield* deleteBrain(first.brainId, hoursAgo(9))
+    const last = yield* brainSince(hoursAgo(5.5), first.brainId)
+    for (const hour of [10, 7, 6, 5]) {
+      api.active.push(active(first.brainId, hoursAgo(hour), 100))
+      api.requests.push(requested(first.brainId, hoursAgo(hour), 30))
+    }
+    yield* twoSweeps
+    expect((yield* stored).map((row) => [row.time, row.organization])).toEqual([
+      [new Date(hoursAgo(4)), last.organizationId],
+    ])
+  }),
+)
+
+it.live("a brain that was stopped and started again still pays for its first hour", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainSince(hoursAgo(5.5))
+    const database = yield* Database.Service
+    yield* database.db.insert(Database.Schema.brain_erase).values({
+      brain_id: brain.brainId,
+      organization_id: brain.organizationId,
+      provider: "cloudflare",
+      next_generation: 2,
+      created_at: new Date(hoursAgo(5.25)),
+    })
+    api.active.push(active(brain.brainId, hoursAgo(6), 100))
+    api.requests.push(requested(brain.brainId, hoursAgo(6), 30))
+    yield* twoSweeps
+    expect(yield* stored).toMatchObject([{ organization: brain.organizationId, space: brain.spaceId }])
   }),
 )
 
