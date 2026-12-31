@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -37,6 +38,9 @@ var guardedHosts = []string{
 	"127.0.0.1", "0.0.0.0", "::1", "::", "::1%1", "::ffff:127.0.0.1%1",
 	"loopback4.test", "unspecified4.test", "loopback6.test", "unspecified6.test",
 }
+
+// guardedIPv6 are the hosts that only a machine with an IPv6 loopback reaches.
+var guardedIPv6 = []string{"::1", "::", "::1%1", "loopback6.test", "unspecified6.test"}
 
 func guardResolver(t *testing.T) *net.Resolver {
 	t.Helper()
@@ -108,13 +112,16 @@ func TestUpstreamDenyGuard_EveryWayIn(t *testing.T) {
 	ln4, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
 	port := strconv.Itoa(ln4.Addr().(*net.TCPAddr).Port)
-	go func() { _ = inside.Serve(ln4) }() // ends with the close below
-	ln6, err := net.Listen("tcp6", "[::1]:"+port)
-	if err != nil {
-		t.Skipf("no IPv6 loopback: %v", err)
+	t.Cleanup(func() {
+		_ = inside.Close()
+		_ = ln4.Close() // the server closes only a listener that it began to serve
+	})
+	go func() { _ = inside.Serve(ln4) }() // ends with the cleanup above
+	ln6, noIPv6 := net.Listen("tcp6", "[::1]:"+port)
+	if noIPv6 == nil {
+		t.Cleanup(func() { _ = ln6.Close() })
+		go func() { _ = inside.Serve(ln6) }() // as above
 	}
-	go func() { _ = inside.Serve(ln6) }() // as above
-	t.Cleanup(func() { _ = inside.Close() })
 
 	inURL := func(host string) string {
 		if strings.Contains(host, ":") {
@@ -223,6 +230,9 @@ func TestUpstreamDenyGuard_EveryWayIn(t *testing.T) {
 					continue
 				}
 				t.Run(deny.name+"/"+way.name+"/"+host, func(t *testing.T) {
+					if noIPv6 != nil && slices.Contains(guardedIPv6, host) {
+						t.Skipf("no IPv6 loopback: %v", noIPv6)
+					}
 					reached.Store(0)
 					way.send(t, p, host)
 					require.Equal(t, deny.want, reached.Load(), "connections to this machine")
