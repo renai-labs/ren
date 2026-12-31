@@ -1,9 +1,10 @@
 export * as ProviderCheck from "./provider-check.js"
 
 import { Database } from "@ren/db/database"
-import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
 import { Effect, Schema } from "effect"
 import { BrainPlace } from "./brain-place.js"
+import { BrainErase } from "./brain-erase.js"
 import type { MachineProvider } from "./machine-provider.js"
 import { Machines } from "./machines.js"
 
@@ -54,6 +55,36 @@ export const run = Effect.gen(function* () {
     {
       who: "Machines that still have work of chats are at the providers",
       otherwise: "wait up to 7 days until Ren has removed these machines",
+    },
+  )
+  // oxlint-disable-next-line ren/no-comments -- A platform that starts brains itself holds the messages of a brain until the brain is stopped, and gives no machine.
+  yield* check(
+    yield* database.db
+      .selectDistinct({ provider: machines.provider })
+      .from(machines)
+      .innerJoin(spaces, eq(spaces.id, machines.space_id))
+      .where(
+        and(
+          eq(machines.kind, "brain"),
+          isNull(machines.binding),
+          ne(machines.phase, "stopped"),
+          isNull(spaces.archived_at),
+        ),
+      )
+      .pipe(Effect.orDie),
+    brains,
+    { who: "Chats are at the brain providers", otherwise: "change where the brains of their spaces run" },
+  )
+  yield* check(
+    yield* database.db
+      .selectDistinct({ provider: Database.Schema.brain_erase.provider })
+      .from(Database.Schema.brain_erase)
+      .where(BrainErase.isWaiting)
+      .pipe(Effect.orDie),
+    brains,
+    {
+      who: "Messages of deleted chats are still at the brain providers",
+      otherwise: "wait until Ren erased them there",
     },
   )
   yield* check(
