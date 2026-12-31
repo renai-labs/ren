@@ -4,16 +4,16 @@ The brain: it runs a chat's agent. It serves the Brain API to Ren and the Chat A
 
 ## Folders
 
-| Folder                  | Contents                                                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/process/`          | Starts a brain as a normal program: `main.ts`, with its SQLite storage, jobs, machine health and telemetry |
-| `src/durable-object/`   | Starts a brain on Cloudflare: the worker, the class `BrainObject`, and what OpenCode needs there           |
-| `cloudflare/`           | Builds and deploys the worker                                                                              |
-| `cloudflare/`           | Builds and deploys the worker                                                                              |
-| `src/harness/opencode/` | The code for OpenCode, behind the `Harness` interface of `src/harness/harness.ts`                          |
-| `src/hand/`             | How a brain reaches its hand through the Hand API                                                          |
-| `src/`                  | Shared code. It knows neither Cloudflare nor E2B                                                           |
-| `machine/`, `e2b/`      | `start.sh` and `start.js`, which start a machine, the bundles that machines download, and the image        |
+| Folder                      | Contents                                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `src/process/`              | Starts a brain as a normal program: `main.ts`, with its SQLite storage, jobs, machine health and telemetry |
+| `src/durable-object/`       | Starts a brain on Cloudflare: the worker, the class `BrainObject`, and what OpenCode needs there           |
+| `cloudflare/`               | Builds and deploys the worker                                                                              |
+| `cloudflare/`               | Builds and deploys the worker                                                                              |
+| `src/harness/opencode/`     | The code for OpenCode, behind the `Harness` interface of `src/harness/harness.ts`                          |
+| `src/hand/`                 | How a brain reaches its hand through the Hand API                                                          |
+| `src/`                      | Shared code. It knows neither Cloudflare nor E2B                                                           |
+| `machine/`, `e2b/`, `boat/` | `start.sh` and `start.js`, which start a machine, the bundles that machines download, and the images       |
 
 Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and imports, and only the OpenCode code uses `@opencode/*`.
 

@@ -6,7 +6,7 @@ import type { Packages } from "@ren/schema/packages"
 import type { Auth } from "@ren/schema/auth"
 import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
-import { ID, Info, Infos } from "@ren/schema/machine-provider"
+import { ID, Info, Infos, type Offer } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import type { Workload } from "@ren/schema/workload"
@@ -14,7 +14,7 @@ import type { Usage } from "@ren/schema/usage"
 import { type Array, type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream, Struct } from "effect"
 import { type HttpClient, HttpClientRequest } from "effect/http"
 
-export { ID, Info, Infos }
+export { ID, Info, Infos, type Offer }
 
 export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()("MachineProvider.InvalidConfig", {
   message: Schema.String,
@@ -269,6 +269,8 @@ export interface Definition<Config, Binding> {
   readonly lost?: Stream.Stream<Lost>
   // oxlint-disable-next-line ren/no-comments -- What its machines cost, for each part that Ren pays for. A provider that costs Ren nothing says so.
   readonly usage: Array.NonEmptyReadonlyArray<Meter>
+  // oxlint-disable-next-line ren/no-comments -- What its machines cost, for a person to see before one starts. Without it, Ren knows no price.
+  readonly prices?: ReadonlyArray<Offer>
 }
 
 // oxlint-disable-next-line ren/no-comments -- A definition with its configs and bindings as stored JSON. A part that the provider cannot do stays missing.
@@ -304,6 +306,7 @@ const infoOf = <Config, Binding>(definition: Definition<Config, Binding>): Info 
   life: definition.life._tag,
   brain: definition.brain?._tag ?? null,
   isHand: Boolean(definition.hand),
+  ...(definition.prices && { prices: definition.prices }),
 })
 
 // oxlint-disable-next-line ren/no-comments -- Longer than the time that a provider gives one HTTP request.

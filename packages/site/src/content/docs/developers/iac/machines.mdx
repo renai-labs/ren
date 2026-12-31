@@ -41,7 +41,34 @@ Each provider has its own config. To see the providers you can use and the confi
 ren environment provider list
 ```
 
-The examples on this page use `e2b`.
+Most examples on this page use `e2b`.
+
+A provider that knows its prices lists them under `prices`, so you can compare them before a machine starts. `providerPrice` is what the provider charges the Ren deployment. `customerPrice` is what Ren charges you, and is `null` when that deployment has set none. `notIncluded` names what the provider bills outside that price, such as a monthly plan.
+
+## Android development
+
+A `boat` machine can run the Android emulator with hardware acceleration. Set `toolset` to `android`:
+
+```yaml title="machines.yaml"
+Android development:
+  description: Build and run Android apps in an emulator.
+  provider: boat
+  config:
+    size: large
+    toolset: android
+```
+
+| Field           | Default   | What it sets                                                                                                        |
+| --------------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `size`          | `default` | `small` (2 vCPU, 4 GB), `default` (4 vCPU, 8 GB), `large` (8 vCPU, 16 GB) or `xlarge` (16 vCPU, 32 GB)              |
+| `toolset`       | `base`    | `android` adds JDK 17, the Android SDK with its platform and build tools, and an emulator with a device named `ren` |
+| `packages`      | None      | Packages to install, as for `e2b`                                                                                   |
+| `buildCommands` | None      | Commands to run after the packages                                                                                  |
+
+- `android` needs the size `default` or larger, and accepts the Android SDK licenses for you.
+- A `boat` machine can be a hand, not a brain, and has no [network access](#network-access) limits.
+- Boat bills each second that a machine runs, also when nobody uses it. The machine sleeps after 10 minutes without work, and sleeping costs no machine time. Closing the emulator does not stop the machine.
+- Boat keeps the files of a sleeping machine for at least 14 days. After that, it can delete them, and the next chat starts on a new machine.
 
 ## Network access
 
@@ -96,7 +123,7 @@ brain:
 
 ## Builds
 
-A provider such as `e2b` has to build an image for each new machine, and again whenever its config changes. A space can't move to a machine until its first build is ready, so adding one takes two applies:
+A provider such as `e2b` or `boat` has to build an image for each new machine, and again whenever its config changes. A space can't move to a machine until its first build is ready, so adding one takes two applies:
 
 <Steps>
 
