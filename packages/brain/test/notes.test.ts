@@ -182,6 +182,24 @@ it.live("a note does not continue a turn after which the person sent a new messa
   }),
 )
 
+it.live("the agent reads a note that the pull of a message brings before that message", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const script = Shared.stub().script()
+    const note = noteFor(brain, "The device was lost twice.", { continues: false })
+    yield* brain.onPull(brain.keepNotes([note]))
+    yield* brain.chat.session["session.prompt"]({
+      params: { sessionID: brain.id },
+      payload: { id: SessionMessage.ID.create(), text: script.marker, delivery: "steer" },
+    })
+    yield* brain.driver.wait(brain.id)
+    const asked = JSON.stringify(script.calls.at(0)?.body.messages)
+    expect(asked.indexOf("The device was lost twice.")).toBeGreaterThan(-1)
+    expect(asked.indexOf("The device was lost twice.")).toBeLessThan(asked.indexOf(script.marker))
+  }),
+)
+
 it.live("a brain that is closing leaves a note for the next process, because a save would end the note", () =>
   Effect.gen(function* () {
     const brain = yield* BrainTest.make()
