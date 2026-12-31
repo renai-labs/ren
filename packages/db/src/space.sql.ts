@@ -61,12 +61,13 @@ export const space = pgTable(
     brain_change_step: text().$type<Space.BrainChange["step"]>(),
     brain_change_input: jsonb().$type<typeof SpaceChanges.ChangeBrainInput.Encoded>(),
     brain_change_started_at: timestamp(),
-    // oxlint-disable-next-line ren/no-comments -- The last change's Space.BrainChangeReport, with its time as an ISO string.
+    // oxlint-disable-next-line ren/no-comments -- The last change's Space.BrainChangeReport, with its time as an ISO string. `stoppedAt` is when a change last left the brains of the space stopped, which a later change that does not start keeps.
     brain_change_report: jsonb().$type<{
       readonly finishedAt: string
       readonly isChanged: boolean
       readonly chatsNotCopied: number
       readonly problems: ReadonlyArray<string>
+      readonly stoppedAt?: string
     }>(),
     created_at: timestamp().defaultNow().notNull(),
     updated_at: timestamp().defaultNow().notNull(),

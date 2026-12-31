@@ -111,14 +111,22 @@ export const layer = Layer.effect(
           Effect.map((rows) => rows.length > 0),
         )
 
-    const finished = (report: Omit<Space.BrainChangeReport, "finishedAt">) =>
-      Effect.map(DateTime.now, (at) => ({
-        brain_change_state: null,
-        brain_change_step: null,
-        brain_change_input: null,
-        brain_change_started_at: null,
-        brain_change_report: { ...report, finishedAt: DateTime.formatIso(at) },
-      }))
+    const finished = (
+      space: typeof spaces.$inferSelect,
+      report: Omit<Space.BrainChangeReport, "finishedAt">,
+      options: { readonly hasStopped: boolean },
+    ) =>
+      Effect.map(DateTime.now, (at) => {
+        const finishedAt = DateTime.formatIso(at)
+        const stoppedAt = options.hasStopped ? finishedAt : space.brain_change_report?.stoppedAt
+        return {
+          brain_change_state: null,
+          brain_change_step: null,
+          brain_change_input: null,
+          brain_change_started_at: null,
+          brain_change_report: { ...report, finishedAt, ...(stoppedAt && { stoppedAt }) },
+        }
+      })
 
     const ofSpace = (payload: Payload) => and(eq(brains.space_id, payload.spaceId), eq(machines.kind, "brain"))
 
@@ -177,7 +185,7 @@ export const layer = Layer.effect(
               ...SpaceQueries.brainColumns(SpaceQueries.brainMachineOf(input.brain)),
               ...(hand && SpaceQueries.handColumns(hand)),
               compute_revision: sql`${spaces.compute_revision} + 1`,
-              ...(yield* finished({ isChanged: true, chatsNotCopied: 0, problems })),
+              ...(yield* finished(space, { isChanged: true, chatsNotCopied: 0, problems }, { hasStopped: true })),
             })
             .where(eq(spaces.id, payload.spaceId))
           return true
@@ -315,14 +323,20 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
       const held = withFiles.get(payload.spaceId) ?? 0
       if (held === 0) return true
+      const space = (yield* database.db.select().from(spaces).where(isCurrent(payload)).pipe(Effect.orDie)).at(0)
+      if (!space) return false
       yield* database.db
         .update(spaces)
         .set(
-          yield* finished({
-            isChanged: false,
-            chatsNotCopied: held,
-            problems: ["Ren can’t copy files from the machine of a brain yet."],
-          }),
+          yield* finished(
+            space,
+            {
+              isChanged: false,
+              chatsNotCopied: held,
+              problems: ["Ren can’t copy files from the machine of a brain yet."],
+            },
+            { hasStopped: false },
+          ),
         )
         .where(isCurrent(payload))
         .pipe(Effect.orDie)

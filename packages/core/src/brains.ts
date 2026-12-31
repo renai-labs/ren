@@ -348,11 +348,13 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)).at(0)
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
       const lastShutdown = row.shutdownReport?.finishedAt ?? ""
+      // oxlint-disable-next-line ren/no-comments -- A report from before `stoppedAt` existed stopped the brains when the change was made.
+      const stoppedAt = row.report?.stoppedAt ?? (row.report?.isChanged ? row.report.finishedAt : "")
       return {
         epoch: row.epoch,
         isRunning: Boolean(row.state),
         // oxlint-disable-next-line ren/no-comments -- Whether the space's brains are stopped because their chats changed the brain, not because someone shut the space down.
-        isStoppedByChange: !row.shutdownState && Boolean(row.report?.isChanged && row.report.finishedAt > lastShutdown),
+        isStoppedByChange: !row.shutdownState && stoppedAt > lastShutdown,
       }
     })
 

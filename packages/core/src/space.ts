@@ -11,7 +11,7 @@ import { SpaceMember } from "@ren/schema/space-member"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Context, DateTime, Effect, Equal, Layer, Option, Schema } from "effect"
+import { Context, DateTime, Effect, Equal, Layer, Option, Schema, Struct } from "effect"
 import { Access } from "./access.js"
 import { CredentialOffboarding } from "./credential/offboarding.js"
 import { DeviceRemoval } from "./device/removal.js"
@@ -314,7 +314,7 @@ export const layer = Layer.effect(
             },
             brainChange: brainChangeOf(row.space),
             lastBrainChange: row.space.brain_change_report && {
-              ...row.space.brain_change_report,
+              ...Struct.omit(row.space.brain_change_report, ["stoppedAt"]),
               finishedAt: DateTime.makeUnsafe(row.space.brain_change_report.finishedAt),
             },
           },
