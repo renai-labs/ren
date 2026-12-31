@@ -91,7 +91,7 @@ export const handOfChat = and(
 export const isChatOf = (spaceIds: ReadonlyArray<Space.ID>) =>
   and(inArray(Database.Schema.agent_session.space_id, [...spaceIds]), isNull(Database.Schema.agent_session.parent_id))
 
-// oxlint-disable-next-line ren/no-comments -- The chats of each space, archived ones too, that have files on the machine of their brain, which goes with it: the ones that work there, and the ones that moved away and were told that their files are still there. An earlier machine that still has their work goes too.
+// oxlint-disable-next-line ren/no-comments -- The chats of each space, archived ones too, that have files on the machine of their brain, which goes with it: the ones that work there, the ones that moved away and were told that their files are still there, and the ones whose work is still on an earlier machine of the brain, which goes too.
 export const chatsWithOwnFiles = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   spaceIds: ReadonlyArray<Space.ID>,
@@ -99,6 +99,10 @@ export const chatsWithOwnFiles = Effect.fnUntraced(function* (
   const chats = Database.Schema.agent_session
   const machine = Database.Schema.machine
   const left = alias(Database.Schema.session_hand, "left_hand")
+  const hasMachine = or(isNotNull(machine.binding), isNotNull(machine.previous), sql`${machine.kept} <> '[]'`)
+  const hasWorkOnEarlier = sql`exists (
+    select 1 from jsonb_array_elements(${machine.kept} || jsonb_build_array(${machine.previous})) earlier
+    where jsonb_exists(earlier->'held', ${chats.id}) or jsonb_exists(earlier->'moving', ${chats.id}))`
   const rows =
     spaceIds.length === 0
       ? []
@@ -112,21 +116,24 @@ export const chatsWithOwnFiles = Effect.fnUntraced(function* (
           .where(
             and(
               isChatOf(spaceIds),
-              or(isNotNull(machine.binding), isNotNull(machine.previous)),
               or(
-                sql`${placementOf} = 'colocated'`,
-                exists(
-                  transaction
-                    .select({ id: left.id })
-                    .from(left)
-                    .where(
-                      and(
-                        eq(left.session_id, chats.id),
-                        eq(left.state, "leaving"),
-                        eq(left.placement, "colocated"),
-                        sql`${left.reserved_until} > now()`,
+                hasWorkOnEarlier,
+                and(hasMachine, sql`${placementOf} = 'colocated'`),
+                and(
+                  hasMachine,
+                  exists(
+                    transaction
+                      .select({ id: left.id })
+                      .from(left)
+                      .where(
+                        and(
+                          eq(left.session_id, chats.id),
+                          eq(left.state, "leaving"),
+                          eq(left.placement, "colocated"),
+                          sql`${left.reserved_until} > now()`,
+                        ),
                       ),
-                    ),
+                  ),
                 ),
               ),
             ),

@@ -983,6 +983,34 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("a machine that Ren keeps for the work of a chat goes only when a person agreed to lose that work", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      yield* send(ren, chat)
+      const kept = {
+        provider: alpha,
+        binding: { brain: subject.shared, generation: 1 },
+        generation: 1,
+        hasOldId: false,
+        epoch: 0,
+        triedMs: 0,
+        beatAt: null,
+        moving: [],
+        held: [chat],
+        until: new Date(Date.now() + 86_400_000).toISOString(),
+      }
+      // oxlint-disable-next-line ren/no-comments -- The next machine of the brain could not start, and the chat uses another device by now.
+      yield* Seed.updateMachine(subject.shared, { generation: 2, phase: "failed", binding: null, kept: [kept] })
+      expect(yield* ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)).toMatchObject({ withFiles: [chat] })
+      expect((yield* Effect.flip(change(ren, subject, to(beta))))._tag).toBe("Primitive.Conflict")
+      yield* change(ren, subject, to(beta, { leaveFilesOf: [chat] }))
+      expect((yield* settled(subject)).brain_provider).toBe(beta)
+    }),
+  )
+
   it.live("a change that ends after the brains stopped does not say that nothing happened", () =>
     Effect.gen(function* () {
       const world = yield* hosts
