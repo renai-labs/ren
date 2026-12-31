@@ -50,6 +50,10 @@ test("a person sees what the device can preview, and asks Ren for the app on a p
   await expect(group.getByText("The iOS Simulator runs only on a Mac.")).toBeVisible()
   await group.getByRole("button", { name: "Ask for another device" }).click()
   await expect(main.getByText(/^Show me the app on iOS\..*Which other device could\?/u)).toBeVisible()
+  await expect(panel.getByRole("tab", { name: "iOS" })).toHaveAttribute("aria-selected", "true")
+  await expect(panel.getByText("No app on iOS yet")).toBeVisible({ timeout: brainStart })
+
+  await panel.getByRole("button", { name: "New tab" }).click()
 
   device.android = android("setupRequired", "Android Emulator is missing.", [
     { name: "Android Emulator", howTo: "Install the package `emulator` with sdkmanager." },
@@ -60,6 +64,7 @@ test("a person sees what the device can preview, and asks Ren for the app on a p
 
   device.android = android("unableToVerify", "The check timed out.")
   await page.reload()
+  await panel.getByRole("button", { name: "New tab" }).click()
   await expect(group.getByText("The check timed out")).toBeVisible({ timeout: brainStart })
   await group.getByRole("button", { name: "Check again: Android" }).focus()
   await page.keyboard.press("Enter")

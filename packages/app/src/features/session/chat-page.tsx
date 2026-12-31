@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { IconCube, IconGhostFilled, IconLayoutSidebarRight, IconRestore } from "@tabler/icons-react"
-import { Composer, Mentions, ModelChoice, PreviewNotes } from "@ren/chat"
+import { Composer, Mentions, ModelChoice, PreviewNotes, type PreviewRequests } from "@ren/chat"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertAction, AlertDescription } from "@ren/ui/alert"
 import { Badge } from "@ren/ui/badge"
@@ -506,6 +506,24 @@ function PanelHandle(props: { layout: ChatLayout["layout"]; width: number | null
   )
 }
 
+const mostFrames = 60
+
+// oxlint-disable-next-line ren/no-comments -- A hidden element takes no focus. With reduced motion, the end of `invisible` reaches nested elements one frame at a time.
+const focusOnceShown = (element: HTMLElement, frames = mostFrames) => {
+  if (!element.checkVisibility({ visibilityProperty: true })) {
+    if (frames > 0) requestAnimationFrame(() => focusOnceShown(element, frames - 1))
+    return
+  }
+  element.scrollIntoView({ block: "center" })
+  element.focus({ preventScroll: true })
+}
+
+function showInChat(view: ChatLayout, request: PreviewRequests.Open | undefined) {
+  if (view.pane.isChatHidden) view.showChat(true)
+  const card = request && view.layout.current?.querySelector<HTMLElement>(`[data-preview-request="${request.id}"]`)
+  if (card) focusOnceShown(card)
+}
+
 function PanelPane(props: { chat: Chat; view: ChatLayout; request: PanelRequest | undefined }) {
   const { chat, view } = props
   const pane = view.pane
@@ -535,11 +553,13 @@ function PanelPane(props: { chat: Chat; view: ChatLayout; request: PanelRequest 
           expanded={pane.isExpanded}
           narrow={view.isNarrow}
           running={chat.busy}
+          requests={chat.previewRequests}
+          onShowInChat={(request) => showInChat(view, request)}
           chatButton={
             pane.isExpanded ? (
               <ChatButton
                 store={chat.draftStore}
-                waiting={chat.blocked}
+                waiting={chat.needsPerson}
                 shown={view.isChatShown}
                 onToggle={() => view.showChat(!view.isChatShown)}
               />
@@ -638,7 +658,7 @@ export function ChatPage() {
         <Breadcrumb.Header className="mx-2 max-md:pl-10 md:mx-4">
           <PaneSwitch
             store={chat.draftStore}
-            waiting={chat.blocked}
+            waiting={chat.needsPerson}
             chatShown={view.isChatShown}
             onChange={view.showChat}
           />

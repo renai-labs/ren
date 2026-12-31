@@ -20,6 +20,7 @@ import {
   TranscriptBlocks,
   TurnProblems,
   type ChatAtoms,
+  PreviewRequests,
 } from "@ren/chat"
 import { cn } from "cn"
 import { IconArrowDown } from "@tabler/icons-react"
@@ -59,6 +60,7 @@ import { useNow } from "../../lib/use-now.js"
 import { LiveActivity, Narration, type LiveLine } from "./live-activity.js"
 import { useOpenActivity } from "./open-panel.js"
 import { PreviewCards } from "./preview-card.js"
+import { PreviewRequestCard } from "./preview-request-card.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { ChannelMark } from "../../components/channel-mark.js"
 import { useMentionedApps } from "../../lib/use-app.js"
@@ -379,9 +381,15 @@ function TurnSteps(props: {
   )
 }
 
-type CardBlock = Extract<TranscriptBlocks.Block, { kind: "webhook" | "preview" | "link" | "connect" }>
+type CardBlock = Extract<TranscriptBlocks.Block, { kind: "webhook" | "preview" | "request" | "link" | "connect" }>
 
-const cardKinds: ReadonlySet<TranscriptBlocks.Block["kind"]> = new Set(["webhook", "preview", "link", "connect"])
+const cardKinds: ReadonlySet<TranscriptBlocks.Block["kind"]> = new Set([
+  "webhook",
+  "preview",
+  "request",
+  "link",
+  "connect",
+])
 
 const isCard = (block: TranscriptBlocks.Block): block is CardBlock => cardKinds.has(block.kind)
 
@@ -403,6 +411,23 @@ function CardBlock(props: { block: CardBlock; transcript: TranscriptProps }) {
         </MessageContent>
       </Message>
     )
+  if (block.kind === "request") {
+    const open = new Set(PreviewRequests.open(props.transcript.messages).map((request) => request.id))
+    return (
+      <Message>
+        <MessageContent>
+          {block.requests.map((request) => (
+            <PreviewRequestCard
+              key={request.id}
+              root={props.transcript.view.root}
+              request={request}
+              open={open.has(request.id)}
+            />
+          ))}
+        </MessageContent>
+      </Message>
+    )
+  }
   if (block.kind === "link")
     return (
       <Message>

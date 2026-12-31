@@ -36,12 +36,12 @@ const noteOf = (readiness: Readiness) => {
 // oxlint-disable-next-line ren/no-comments -- The list runs its selected row on Enter, also when a button in it has the focus.
 const keepKey = (event: KeyboardEvent) => event.stopPropagation()
 
-function PlatformAction(props: { readiness: Readiness; platforms: PreviewPlatforms }) {
+function PlatformAction(props: { readiness: Readiness; platforms: PreviewPlatforms; onShow: () => void }) {
   const { platforms, readiness } = props
   if (readiness.state !== "setupRequired" && readiness.state !== "unableToVerify") return null
   const action =
     readiness.state === "setupRequired"
-      ? { label: "Set up", run: () => platforms.show(readiness) }
+      ? { label: "Set up", run: props.onShow }
       : { label: "Check again", run: platforms.checkAgain }
   return (
     <Button
@@ -58,12 +58,17 @@ function PlatformAction(props: { readiness: Readiness; platforms: PreviewPlatfor
   )
 }
 
-function PlatformRow(props: { readiness: Readiness; platforms: PreviewPlatforms; className: string }) {
+function PlatformRow(props: {
+  readiness: Readiness
+  platforms: PreviewPlatforms
+  className: string
+  onShow: (readiness: Readiness) => void
+}) {
   const { platforms, readiness } = props
+  const show = () => props.onShow(readiness)
   const [isExplained, setIsExplained] = useState(false)
   const isUnsupported = readiness.state === "unsupported"
   const note = noteOf(readiness)
-  const show = () => platforms.show(readiness)
   const Icon = readiness.platform === "web" ? IconWorld : IconDeviceMobile
   return (
     <>
@@ -97,7 +102,7 @@ function PlatformRow(props: { readiness: Readiness; platforms: PreviewPlatforms;
             ) : null}
           </CommandShortcut>
         </CommandItem>
-        <PlatformAction readiness={readiness} platforms={platforms} />
+        <PlatformAction readiness={readiness} platforms={platforms} onShow={show} />
       </div>
       {isUnsupported && isExplained ? (
         <div className="flex flex-col items-start gap-2 pt-1 pr-2 pb-2 pl-8 text-xs text-muted-foreground">
@@ -115,8 +120,13 @@ export function PlatformSection(props: {
   platforms: PreviewPlatforms
   shown: ReadonlyArray<Readiness>
   rowClass: string
+  onPlatform: (platform: PreviewPlatform.Name) => void
 }) {
   if (props.shown.length === 0) return null
+  const show = (readiness: Readiness) => {
+    props.platforms.show(readiness)
+    props.onPlatform(readiness.platform)
+  }
   return (
     <CommandGroup heading={titleOf(props.platforms)} className="p-0 pb-4">
       {props.shown.map((readiness) => (
@@ -125,6 +135,7 @@ export function PlatformSection(props: {
           readiness={readiness}
           platforms={props.platforms}
           className={props.rowClass}
+          onShow={show}
         />
       ))}
     </CommandGroup>

@@ -3,6 +3,7 @@ import type { WorkspaceTabs } from "@ren/chat"
 import type { SessionHandInfo } from "@ren/client"
 import { ChatReact } from "@ren/chat/react"
 import type { Preview } from "@ren/schema/preview"
+import type { PreviewPlatform } from "@ren/schema/preview-platform"
 import type { Session } from "@ren/schema/session"
 import { IconArrowBackUp, IconChevronDown, IconDots, IconFileDiff, IconSubtask, IconX } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
@@ -209,6 +210,7 @@ interface NewTabProps {
   readonly reopenable: boolean
   readonly onQuick: (kind: QuickActions.Kind) => void
   readonly onPreview: (preview: Preview.Info) => void
+  readonly onPlatform: (platform: PreviewPlatform.Name) => void
   readonly onFile: (path: string) => void
   readonly onSelect: (id: string) => void
   readonly onReopen: () => void
@@ -279,7 +281,11 @@ function MoreRows(props: { entries: ReadonlyArray<Entry> }) {
   )
 }
 
-function Launcher(props: { entries: Entries; platforms: PreviewPlatforms | null }) {
+function Launcher(props: {
+  entries: Entries
+  platforms: PreviewPlatforms | null
+  onPlatform: NewTabProps["onPlatform"]
+}) {
   const [isAllShown, setIsAllShown] = useState(false)
   const entries = props.entries
   const openNow = [...entries.previews.filter((entry) => entry.state !== "stopped"), ...entries.tabs]
@@ -297,7 +303,12 @@ function Launcher(props: { entries: Entries; platforms: PreviewPlatforms | null 
         {hidden > 0 ? <Row entry={rest} /> : null}
       </Section>
       {props.platforms ? (
-        <PlatformSection platforms={props.platforms} shown={props.platforms.platforms} rowClass={rowClass} />
+        <PlatformSection
+          platforms={props.platforms}
+          shown={props.platforms.platforms}
+          rowClass={rowClass}
+          onPlatform={props.onPlatform}
+        />
       ) : null}
       <MoreRows entries={entries.more} />
     </CommandList>
@@ -309,6 +320,7 @@ function Results(props: {
   query: string
   entries: Entries
   platforms: PreviewPlatforms | null
+  onPlatform: NewTabProps["onPlatform"]
   onFile: (path: string) => void
   onClear: () => void
 }) {
@@ -335,7 +347,14 @@ function Results(props: {
       <CommandList className={cn("max-h-none overflow-visible", isNothingFound && "hidden")}>
         <Section title="Tabs and previews" entries={found.open} />
         <Section title="In progress" entries={found.progress} />
-        {platforms ? <PlatformSection platforms={platforms} shown={found.platforms} rowClass={rowClass} /> : null}
+        {platforms ? (
+          <PlatformSection
+            platforms={platforms}
+            shown={found.platforms}
+            rowClass={rowClass}
+            onPlatform={props.onPlatform}
+          />
+        ) : null}
         <Section title="Actions" entries={found.actions} />
         <Section title="Files" entries={found.files} />
       </CommandList>
@@ -384,11 +403,12 @@ export function NewTab(props: NewTabProps) {
             query={query}
             entries={entries}
             platforms={platforms}
+            onPlatform={props.onPlatform}
             onFile={props.onFile}
             onClear={() => setText("")}
           />
         ) : (
-          <Launcher entries={entries} platforms={platforms} />
+          <Launcher entries={entries} platforms={platforms} onPlatform={props.onPlatform} />
         )}
       </Command>
     </search>

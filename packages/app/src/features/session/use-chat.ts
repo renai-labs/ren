@@ -14,6 +14,7 @@ import {
   type ChatSession,
   type Family,
   type Mentions,
+  PreviewRequests,
 } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
@@ -319,6 +320,7 @@ export function useChat(
 
   const foldMessages = Preference.usePreference(ChatPreferences.foldMessages)
   const blocked = Boolean(view.permission ?? view.form)
+  const previewRequests = PreviewRequests.open(ChatState.messages(state, root))
   Notify.useChatNotifications({ root, title, running, ...notificationsOf(state, root) })
   SessionPages.useLive(api, root, SessionLive.of(state, root))
 
@@ -343,6 +345,8 @@ export function useChat(
     foldMessages,
     hand,
     blocked,
+    previewRequests,
+    needsPerson: blocked || previewRequests.length > 0,
     view: { root, sessionID: view.viewed },
     messages: view.messages,
     contextUsage: view.contextUsage,
