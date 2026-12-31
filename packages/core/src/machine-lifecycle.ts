@@ -283,16 +283,11 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     const failures = row.failures + 1
     yield* Effect.logWarning(`${noun} ${row.id} failed (${failures}/${timing.failures}): ${reason}`)
     if (failures < timing.failures) {
-      yield* update(row.id, { failures, failure: reason, phase: next })
+      yield* update(row.id, { failures, failure: reason, phase: next }, row)
       return false
     }
     const wait = timing.retries[Math.min(row.retries, timing.retries.length - 1)] ?? Duration.hours(1)
-    yield* update(row.id, {
-      failures,
-      failure: reason,
-      phase: "failed",
-      retry_at: later(yield* now, wait),
-    })
+    yield* update(row.id, { failures, failure: reason, phase: "failed", retry_at: later(yield* now, wait) }, row)
     yield* report(row, new Failed({ message: `${noun} ${row.id} failed: ${reason}` }))
     return true
   })
@@ -494,8 +489,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       yield* Effect.logInfo(`${noun} ${row.id} cannot run its owner's new settings; Ren replaces it`)
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
-    if (!target || !(yield* definition.wake(target, definition.wakeWithin)))
-      return yield* update(row.id, { phase: (yield* isPaused(row)) ? "resuming" : "replacing" }).pipe(Effect.as(false))
+    if (!target || !(yield* definition.wake(target, definition.wakeWithin))) {
+      const provider = yield* definition.providerOf(row)
+      // oxlint-disable-next-line ren/no-comments -- A silent machine is replaced with its files, so its provider must say first that it runs. Without an answer the run counts one failure and keeps the machine.
+      if (row.binding && (yield* provider.status(row.binding)) === "paused")
+        return yield* fail(row, "its provider paused it before it answered", "resuming")
+      return yield* update(row.id, { phase: "replacing" }, row).pipe(Effect.as(false))
+    }
     yield* ready(row)
     return true
   })
@@ -554,6 +554,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       const message = `${noun} ${row.id} does not answer, but its machine runs; Ren keeps it`
       return yield* logged(Effect.logError(message, Cause.fail(new Unreachable({ message }))))
     }
+    // oxlint-disable-next-line ren/no-comments -- A machine that paused meanwhile has no new samples either, so only one that surely runs is frozen.
+    const status = yield* provider.status(binding).pipe(Effect.option)
+    if (!Option.contains(status, "running") || !(yield* read(row.id)).unanswered_since) return
     const message = sample
       ? `${noun} ${row.id} does not answer, and its machine stopped at ${DateTime.formatIso(sample.at)} with ${Math.round(sample.memory * 100)}% of its memory and ${Math.round(sample.disk * 100)}% of its disk in use; Ren replaces it`
       : `${noun} ${row.id} does not answer, and its machine reports no samples; Ren replaces it`
@@ -593,7 +596,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (status.value === "gone") return yield* forceReplace(row, "its machine is gone")
     if (row.phase !== "ready") return
     // oxlint-disable-next-line ren/no-comments -- A paused machine wakes; it is never replaced here.
-    if (status.value === "paused") return yield* update(row.id, { phase: "resuming" })
+    if (status.value === "paused") return yield* update(row.id, { phase: "resuming" }, row)
     if (yield* isSilent(row)) return yield* forceReplace(row, `it gave no answer for ${Duration.format(timing.silent)}`)
     yield* replaceIfFrozen(row, row.binding, provider)
   })
@@ -689,7 +692,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
         ),
       )
       if (phase === "ready") return { _tag: "Ready", target: target.value } as const
-      yield* update(row.id, { phase })
+      yield* update(row.id, { phase }, row)
       yield* ensure(row.id)
       return { _tag: "Starting", phase } as const
     }
