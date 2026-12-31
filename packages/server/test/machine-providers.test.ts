@@ -26,9 +26,12 @@ test("with a list, a wrong old setting that nothing reads does not stop the star
   expect((await Effect.runPromise(selected({ SANDBOX_PROVIDER: "gone" }).pipe(Effect.flip)))._tag).toBe("ConfigError")
 })
 
-test.each(["e2b,unknown", "e2b,e2b", "docker", "docker,boat"])("a list that Ren cannot run stops the start: %p", async (listed) => {
-  const error = await Effect.runPromise(
-    selected({ MACHINE_PROVIDERS: listed, SANDBOX_PROVIDER: "e2b" }).pipe(Effect.flip),
-  )
-  expect(error._tag).toBe("ConfigError")
-})
+test.each(["e2b,unknown", "e2b,e2b", "docker", "docker,boat"])(
+  "a list that Ren cannot run stops the start: %p",
+  async (listed) => {
+    const error = await Effect.runPromise(
+      selected({ MACHINE_PROVIDERS: listed, SANDBOX_PROVIDER: "e2b" }).pipe(Effect.flip),
+    )
+    expect(error._tag).toBe("ConfigError")
+  },
+)
