@@ -197,6 +197,7 @@ const Snapshot = Schema.Struct({
   seq: Schema.Array(Schema.Struct({ seq: Schema.Int })),
   ids: Schema.Array(Schema.Struct({ id: Schema.String })),
   inbox: Schema.Array(Sync.OpenCodeInboxRow),
+  session: Schema.Array(Sync.OpenCodeSessionRow),
   revert: Schema.Array(Schema.Struct({ revert: Schema.NullOr(Schema.String) })),
   changed: Schema.Array(Schema.Struct({ id: Schema.String, position: Schema.Int })),
   whole: Schema.Array(Schema.Struct({ needs_full_list: Schema.Int })),
@@ -341,6 +342,9 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
           session.id,
         ),
       ],
+      session: [...query(`select ${sessionColumns.join(", ")} from session_v2 where id = ?`, session.id)].map(
+        withoutNul,
+      ),
       revert: [...query("select revert from session_v2 where id = ?", session.id)],
       changed: [
         ...query(
@@ -351,7 +355,8 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       whole: [...query("select needs_full_list from ren_whole where session_id = ?", session.id)],
     })).pipe(Effect.flatMap((rows) => decode(Snapshot, rows)))
     const latest = snapshot.seq.at(0)
-    if (!latest) return "failed" as const
+    const row = snapshot.session.at(0)
+    if (!latest || !row) return "failed" as const
     const changed = new Set(snapshot.changed.map((change) => change.id))
     yield* upload(
       params,
@@ -359,10 +364,6 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         ? snapshot.ids.filter((message) => changed.has(message.id))
         : snapshot.ids,
     )
-    const row = (yield* read((query) => [
-      ...query(`select ${sessionColumns.join(", ")} from session_v2 where id = ?`, session.id),
-    ]).pipe(Effect.flatMap((rows) => decode(Schema.Array(Sync.OpenCodeSessionRow), rows.map(withoutNul))))).at(0)
-    if (!row) return "failed" as const
     const revertMessageId = Schema.decodeUnknownOption(Revert)(snapshot.revert.at(0)?.revert).pipe(
       Option.map((found) => found.messageID),
       Option.getOrNull,

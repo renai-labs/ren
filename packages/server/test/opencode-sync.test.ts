@@ -161,6 +161,28 @@ describe("OpenCodeSync", () => {
     }),
   )
 
+  it.live("a turn that ends during a save reaches Ren together with its last message, not before it", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      const script = OpenCodeSyncTest.stub.script({ hold: true, reply: "the last message" })
+      yield* host.driver.prompt(host.root, script.marker)
+      yield* Effect.promise(() => script.called())
+      host.proxy.once({
+        match: OpenCodeSyncTest.isBatch(host.root),
+        before: () => {
+          script.release()
+          return Effect.runPromise(host.driver.wait(host.root))
+        },
+      })
+      yield* sync.step()
+      expect(yield* SyncTest.status(host.root)).toBe("busy")
+      yield* sync.step()
+      expect(yield* SyncTest.status(host.root)).toBe("idle")
+      expect(JSON.stringify((yield* host.expectEqual).messages)).toContain("the last message")
+    }),
+  )
+
   it.live("a title change during a pass is in Postgres after the next step", () =>
     Effect.gen(function* () {
       const host = yield* OpenCodeSyncTest.setup()
