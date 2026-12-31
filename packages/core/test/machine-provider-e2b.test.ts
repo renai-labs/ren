@@ -58,6 +58,10 @@ const runs = Array.from({ length: 250 }, (_, index) => ({
 // oxlint-disable-next-line ren/no-comments -- Fixed answers by path: a resume, a network update, and the template build API (tags, a build request, its steps and its status).
 const answers: Readonly<Record<string, () => Response>> = {
   "/sandboxes/sbx_asleep": () => Response.json({ sandboxID: "sbx_asleep", state: "paused" }),
+  "/sandboxes/sbx_odd": () => Response.json({ sandboxID: "sbx_odd", state: "snapshotting" }),
+  "/sandboxes/sbx_plain": () => Response.json({ sandboxID: "sbx_plain" }),
+  "/sandboxes/sbx_asleep/metrics": () => new Response("not running", { status: 400 }),
+  "/sandboxes/sbx_1/metrics": () => Response.json([]),
   "/sandboxes/sbx_1": () => Response.json({ sandboxID: "sbx_1", envdAccessToken: "envd", state: "running" }),
   "/sandboxes/sbx_1/connect": () => Response.json({ sandboxID: "sbx_1" }),
   "/sandboxes/sbx_1/network": () => new Response(null, { status: 204 }),
@@ -556,8 +560,36 @@ describe("E2BSandbox that does not run", () => {
             Effect.forEach(calls, (call) => Effect.map(Effect.flip(call), (error) => error._tag)),
           ),
         )
-      expect(yield* failures("sbx_asleep")).toEqual(["MachineProvider.Failed", "MachineProvider.Failed"])
+      expect(yield* failures("sbx_asleep")).toEqual(["MachineProvider.Paused", "MachineProvider.Paused"])
       expect(yield* failures("sbx_killed")).toEqual(["MachineProvider.Gone", "MachineProvider.Gone"])
+    }),
+  )
+
+  it.live("a connect that E2B answers 404 loses the sandbox only when E2B does not know it", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const resume = (sandboxId: string) =>
+        provider.life
+          .resume({ sandboxId, domain: "e2b.test", port: 4800 }, MachineProvider.unrestricted)
+          .pipe(Effect.flip)
+      expect((yield* resume("sbx_asleep"))._tag).toBe("MachineProvider.Paused")
+      expect((yield* resume("sbx_odd"))._tag).toBe("MachineProvider.Failed")
+      expect((yield* resume("sbx_killed"))._tag).toBe("MachineProvider.Gone")
+    }),
+  )
+
+  it.live("a status that Ren does not know is no answer, and neither are missing metrics", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const bindingOf = (sandboxId: string) => ({ sandboxId, domain: "e2b.test", port: 4800 })
+      expect(yield* provider.life.status(bindingOf("sbx_1"))).toBe("running")
+      expect(yield* provider.life.status(bindingOf("sbx_asleep"))).toBe("paused")
+      expect(yield* provider.life.status(bindingOf("sbx_killed"))).toBe("gone")
+      for (const unknown of ["sbx_odd", "sbx_plain"])
+        expect((yield* provider.life.status(bindingOf(unknown)).pipe(Effect.flip))._tag).toBe("MachineProvider.Failed")
+      const samples = yield* Effect.fromNullishOr(provider.samples)
+      for (const silent of ["sbx_1", "sbx_asleep", "sbx_killed"])
+        expect((yield* samples(bindingOf(silent)).pipe(Effect.flip))._tag).toBe("MachineProvider.Failed")
     }),
   )
 })

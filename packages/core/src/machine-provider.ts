@@ -22,6 +22,8 @@ export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()("MachineP
 
 export class Gone extends Schema.TaggedError<Gone>()("MachineProvider.Gone", { message: Schema.String }) {}
 
+export class Paused extends Schema.TaggedError<Paused>()("MachineProvider.Paused", { message: Schema.String }) {}
+
 export class Failed extends Schema.TaggedError<Failed>()("MachineProvider.Failed", { message: Schema.String }) {}
 
 export class Capacity extends Schema.TaggedError<Capacity>()("MachineProvider.Capacity", {
@@ -125,7 +127,7 @@ export interface Managed<Config, Binding> {
   readonly resume: (
     binding: Binding,
     network: Network,
-  ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
+  ) => Effect.Effect<{ readonly url: string }, Gone | Paused | Failed | Capacity>
   readonly destroy: (binding: Binding) => Effect.Effect<void, Failed>
   readonly status: (binding: Binding) => Effect.Effect<Status, Failed>
   readonly list: Effect.Effect<ReadonlyArray<Workload.Info & { readonly binding: Binding }>, Failed>
@@ -217,9 +219,9 @@ export interface Definition<Config, Binding> {
   readonly canMount: boolean
   readonly systemImage?: string
   readonly images?: Images<Config>
-  readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
+  readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Paused | Failed>
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
-  readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Failed>
+  readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Paused | Failed>
   readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
   readonly bootstrapHand?: (
     binding: Binding,

@@ -54,15 +54,23 @@ const kindWith = (options: {
       wakes: true,
       isPaused: false,
       hasStatus: true,
+      saysPaused: false,
+      hasLeases: true,
       wanted: { config: {}, image: Option.none(), hosts: Option.none() } as MachineLifecycle.DesiredSetup,
       applied: Option.none<ReadonlyArray<string>>(),
       system: "system",
       sample: Option.none<MachineProvider.Sample>(),
       onSample: Effect.void as Effect.Effect<unknown>,
       onStatus: Effect.void as Effect.Effect<unknown>,
+      onAnswer: Effect.void as Effect.Effect<unknown>,
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
+    const answeredOnce = Effect.suspend(() => {
+      const work = switches.onAnswer
+      switches.onAnswer = Effect.void
+      return work
+    })
     const running = new Set<string>()
     const images: Array<Option.Option<string>> = []
     const networks: Array<Option.Option<ReadonlyArray<string>>> = []
@@ -168,14 +176,20 @@ const kindWith = (options: {
             : Effect.sync(() => void networks.push(network.hosts)),
         ),
       keepAlive: (_, window) =>
-        Effect.suspend((): Effect.Effect<void, MachineProvider.Gone | MachineProvider.Failed> => {
-          if (!switches.alive) return Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" }))
-          if (switches.isPaused)
-            return Effect.fail(new MachineProvider.Failed({ message: "the sandbox does not run now" }))
-          if (switches.isBusyProvider && Duration.toSeconds(window) > 600)
-            return Effect.fail(new MachineProvider.Failed({ message: "the provider answered 429" }))
-          return Effect.sync(() => void leases.push(Duration.toSeconds(window)))
-        }),
+        Effect.suspend(
+          (): Effect.Effect<void, MachineProvider.Gone | MachineProvider.Paused | MachineProvider.Failed> => {
+            if (!switches.hasLeases)
+              return Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" }))
+            if (switches.isPaused && switches.saysPaused)
+              return Effect.fail(new MachineProvider.Paused({ message: "the sandbox is paused" }))
+            if (!switches.alive) return Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" }))
+            if (switches.isPaused)
+              return Effect.fail(new MachineProvider.Failed({ message: "the sandbox does not run now" }))
+            if (switches.isBusyProvider && Duration.toSeconds(window) > 600)
+              return Effect.fail(new MachineProvider.Failed({ message: "the provider answered 429" }))
+            return Effect.sync(() => void leases.push(Duration.toSeconds(window)))
+          },
+        ),
       bootError: () => Effect.succeed(switches.fatal),
       ...(options.canSample && {
         samples: () => Effect.suspend(() => switches.onSample).pipe(Effect.andThen(Effect.sync(() => switches.sample))),
@@ -255,8 +269,8 @@ const kindWith = (options: {
               beforeBoot.push(rows.get(row.id)?.bundles)
               boots.push(Duration.toSeconds(within))
               return switches.boots ? Option.none() : Option.some("The machine did not answer")
-            }),
-      wake: () => Effect.sync(() => switches.wakes && !switches.isPaused),
+            }).pipe(Effect.tap(answeredOnce)),
+      wake: () => Effect.sync(() => switches.wakes && !switches.isPaused).pipe(Effect.tap(answeredOnce)),
       running: (_, row) => Option.getOrElse(switches.release, () => Effect.succeed(row.bundles ?? {})),
       changeAtWake: (_, format) =>
         Effect.sync(() => {
@@ -1207,6 +1221,46 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
       yield* found.memory.update({ id: found.id }, { last_progress_at: at })
       yield* found.memory.machines.keepAwake(yield* found.memory.read(found.id), { isBusy: true, hasBackground: false })
       yield* isSame(found)
+    }),
+  )
+
+  it.effect("a pause that its provider named wakes it, although the provider then gives no status", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      Object.assign(found.memory.switches, { isPaused: true, saysPaused: true, hasStatus: false })
+      expect(yield* found.memory.machines.access(found.id)).toMatchObject({ _tag: "Starting", phase: "resuming" })
+      yield* isSame(found)
+      found.memory.switches.isPaused = true
+      const at = new Date(yield* Clock.currentTimeMillis)
+      yield* found.memory.update({ id: found.id }, { last_progress_at: at })
+      yield* found.memory.machines.keepAwake(yield* found.memory.read(found.id), { isBusy: true, hasBackground: false })
+      yield* isSame(found)
+    }),
+  )
+
+  for (const phase of ["booting", "waking"] as const)
+    it.effect(`one that paused right after it answered in ${phase} is not ready before it wakes`, () =>
+      Effect.gen(function* () {
+        const found = yield* awake
+        yield* found.memory.update({ id: found.id }, { phase })
+        Object.assign(found.memory.switches, { saysPaused: true, hasStatus: false })
+        found.memory.switches.onAnswer = Effect.sync(() => (found.memory.switches.isPaused = true))
+        const run = yield* found.memory.machines.ensure(found.id).pipe(Effect.forkChild)
+        yield* TestClock.adjust(Duration.seconds(30))
+        yield* Fiber.join(run)
+        yield* isSame(found)
+      }),
+    )
+
+  it.effect("a wake whose lease its provider did not renew keeps the lease that it has", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      const until = new Date((yield* Clock.currentTimeMillis) + 120_000)
+      yield* found.memory.update({ id: found.id }, { phase: "waking", keep_alive_until: until })
+      found.memory.switches.hasLeases = false
+      yield* found.memory.machines.ensure(found.id)
+      const row = yield* found.memory.read(found.id)
+      expect([row.phase, row.keep_alive_until?.getTime()]).toEqual(["ready", until.getTime()])
     }),
   )
 

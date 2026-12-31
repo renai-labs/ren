@@ -347,6 +347,7 @@ const starting = (state: State, event: Event): Next => {
   if (event._tag === "Created" && state.phase === "creating")
     return { state: enterPhase(state, "booting", at, { isBound: true }), actions: [{ _tag: "Boot" }] }
   if (event._tag === "Answered" && state.phase === "booting") return answered(state, at)
+  if (event._tag === "Paused" && state.phase === "booting") return startAgain(state, at)
   if (event._tag === "NoRoom") return noRoom(state, at, event.retryAfterMs)
   return lost(state, event) ? startFailed(state, event) : unchanged(state)
 }

@@ -242,8 +242,6 @@ export const provider = Effect.gen(function* () {
     )
   const send = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
     api.execute(request).pipe(Effect.timeout("60 seconds"), Effect.mapError(failed(operation)))
-  const gone = (binding: Binding) =>
-    new MachineProvider.Gone({ message: `E2B sandbox ${binding.sandboxId} does not exist` })
   const list = (metadata: Readonly<Record<string, string>>, state: string) =>
     send(
       "list",
@@ -315,13 +313,18 @@ export const provider = Effect.gen(function* () {
     const detail = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Detail))(text).pipe(
       Effect.mapError(failed("info")),
     )
-    return detail.state === "paused" ? ("paused" as const) : ("running" as const)
-  })
-  const missing = Effect.fnUntraced(function* (operation: string, binding: Binding) {
-    if ((yield* status(binding)) === "gone") return yield* gone(binding)
+    if (detail.state === "running" || detail.state === "paused") return detail.state
     return yield* new MachineProvider.Failed({
-      message: `E2B ${operation}: sandbox ${binding.sandboxId} does not run now`,
+      message: `E2B info: sandbox ${binding.sandboxId} has the unknown state ${detail.state ?? "(none)"}`,
     })
+  })
+  // oxlint-disable-next-line ren/no-comments -- E2B answers 404 to a call for a paused sandbox too, which has all its files. Only its details tell the two apart.
+  const missing = Effect.fnUntraced(function* (operation: string, binding: Binding) {
+    const state = yield* status(binding)
+    if (state === "gone")
+      return yield* new MachineProvider.Gone({ message: `E2B sandbox ${binding.sandboxId} does not exist` })
+    const message = `E2B ${operation} answered 404, and sandbox ${binding.sandboxId} is ${state}`
+    return yield* state === "paused" ? new MachineProvider.Paused({ message }) : new MachineProvider.Failed({ message })
   })
   // oxlint-disable-next-line ren/no-comments -- Every connect sends the current host list. E2B refuses a network update of a paused sandbox, so it comes after connect.
   const updateNetwork = Effect.fn("E2BSandbox.updateNetwork")(function* (
@@ -396,7 +399,9 @@ export const provider = Effect.gen(function* () {
               ),
             )
           yield* updateNetwork(binding, input.network).pipe(
-            Effect.catchTag("MachineProvider.Gone", (error) => Effect.fail(failed("network")(error))),
+            Effect.catchTag(["MachineProvider.Gone", "MachineProvider.Paused"], (error) =>
+              Effect.fail(failed("network")(error)),
+            ),
           )
           return { binding, url: urlOf(binding) }
         }
@@ -451,7 +456,7 @@ export const provider = Effect.gen(function* () {
             HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
           ),
         )
-        if (response.status === 404) return yield* gone(binding)
+        if (response.status === 404) return yield* missing("connect", binding)
         yield* body("connect", response)
         yield* updateNetwork(binding, network)
         return { url: urlOf(binding) }
@@ -633,24 +638,23 @@ export const provider = Effect.gen(function* () {
           HttpClientRequest.setUrlParams({ start: String(Math.floor(DateTime.toEpochMillis(since) / 1000)) }),
         ),
       )
-      if (response.status === 400 || response.status === 404) return Option.none()
       const text = yield* strict("metrics", response)
       const samples = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Samples))(text).pipe(
         Effect.mapError(failed("metrics")),
       )
-      return Option.map(
-        Option.fromNullishOr(
-          samples.reduce<(typeof samples)[number] | undefined>(
-            (newest, each) => (newest && newest.timestampUnix >= each.timestampUnix ? newest : each),
-            undefined,
-          ),
-        ),
-        (last): MachineProvider.Sample => ({
-          at: DateTime.makeUnsafe(last.timestampUnix * 1000),
-          memory: share(last.memUsed, last.memTotal),
-          disk: share(last.diskUsed, last.diskTotal),
-        }),
+      const last = samples.reduce<(typeof samples)[number] | undefined>(
+        (newest, each) => (newest && newest.timestampUnix >= each.timestampUnix ? newest : each),
+        undefined,
       )
+      if (!last)
+        return yield* new MachineProvider.Failed({
+          message: `E2B metrics: sandbox ${binding.sandboxId} has none for ${Duration.format(sampleWindow)}`,
+        })
+      return Option.some<MachineProvider.Sample>({
+        at: DateTime.makeUnsafe(last.timestampUnix * 1000),
+        memory: share(last.memUsed, last.memTotal),
+        disk: share(last.diskUsed, last.diskTotal),
+      })
     }),
     usage: Effect.fn("E2BSandbox.usage")(function* (since) {
       const older = (run: Run) => Option.exists(since, (time) => DateTime.isLessThan(run.timestamp, time))

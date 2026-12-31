@@ -300,6 +300,7 @@ type StepError<E> =
   | MachineProvider.Failed
   | MachineProvider.Capacity
   | MachineProvider.Gone
+  | MachineProvider.Paused
   | Unreachable
   | MachineEgress.ForwardUnavailable
   | CredentialCallers.Retired
@@ -477,9 +478,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   })
 
   const paused = (row: R) =>
-    transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at })).pipe(
-      Effect.asVoid,
-    )
+    transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at }))
 
   const isPaused = (row: R) =>
     statusOf(row).pipe(
@@ -520,7 +519,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* keepAlive(row, Duration.millis(windowMs)).pipe(
       Effect.catch((error) =>
         Effect.logWarning("keepAlive failed", error).pipe(
-          Effect.andThen(isPaused(row)),
+          Effect.andThen(Schema.is(MachineProvider.Paused)(error) ? Effect.succeed(true) : isPaused(row)),
           Effect.flatMap((found) => (found ? Effect.andThen(paused(row), start(row.id)) : Effect.void)),
         ),
       ),
@@ -560,14 +559,18 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       reason,
     })
 
+  const waitAfter = (row: R, changed: Option.Option<Committed<R>>) =>
+    Option.exists(changed, (found) => found.state.failures > 0 && found.state.phase !== "failed")
+      ? Effect.sleep(Duration.seconds(2 ** row.failures))
+      : Effect.void
+
   const providerFailed = Effect.fnUntraced(function* (row: R, error: MachineProvider.Failed) {
     yield* Effect.logWarning(
       `${noun} ${row.id} failed (${row.failures + 1}/${MachineState.limitsMs.tries}): ${error.message}`,
     )
-    if ((row.phase === "updating" || row.phase === "waking") && (yield* isPaused(row))) return yield* paused(row)
-    const changed = yield* failed(row, error.message)
-    if (Option.exists(changed, (found) => found.state.failures > 0 && found.state.phase !== "failed"))
-      yield* Effect.sleep(Duration.seconds(2 ** row.failures))
+    if ((row.phase === "updating" || row.phase === "waking") && (yield* isPaused(row)))
+      return yield* Effect.asVoid(paused(row))
+    yield* waitAfter(row, yield* failed(row, error.message))
   })
 
   const noRoom = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
@@ -658,12 +661,16 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   const answered = Effect.fnUntraced(function* (row: R, values: Partial<Row<Id>> = {}) {
     const provider = yield* providerOf(row)
-    if (row.binding && provider.keepAlive)
-      yield* provider
-        .keepAlive(row.binding, timing.idle)
-        .pipe(Effect.catchTag("MachineProvider.Failed", (error) => Effect.logWarning("keepAlive failed", error)))
+    const isKept = yield* row.binding && provider.keepAlive
+      ? provider.keepAlive(row.binding, timing.idle).pipe(
+          Effect.as(true),
+          Effect.catchTag("MachineProvider.Failed", (error) =>
+            Effect.logWarning("keepAlive failed", error).pipe(Effect.as(false)),
+          ),
+        )
+      : Effect.succeed(true)
     yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }), {
-      values,
+      values: { ...values, ...(!isKept && { keep_alive_until: row.keep_alive_until }) },
     })
   })
 
@@ -671,7 +678,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* Effect.logWarning(
       `${noun} ${row.id} did not answer (${row.failures + 1}/${MachineState.limitsMs.tries}): ${reason}`,
     )
-    if (row.phase !== "booting" && (yield* statusOf(row)) === "paused") return yield* paused(row)
+    if (row.phase !== "booting" && (yield* statusOf(row)) === "paused") return yield* Effect.asVoid(paused(row))
     yield* transition(
       row,
       (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
@@ -894,6 +901,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catchIf(Schema.is(MachineProvider.Failed), (error) => providerFailed(row, error)),
       Effect.catchIf(Schema.is(MachineProvider.Capacity), (error) => noRoom(row, error)),
       Effect.catchIf(Schema.is(MachineProvider.Gone), () => loseGone(row)),
+      Effect.catchIf(Schema.is(MachineProvider.Paused), (error) =>
+        Effect.logWarning(`${noun} ${row.id} paused at its provider`, error).pipe(
+          Effect.andThen(paused(row)),
+          Effect.flatMap((changed) => waitAfter(row, changed)),
+        ),
+      ),
       Effect.catchIf(Schema.is(MachineEgress.ForwardUnavailable), (error) => failed(row, error.message)),
       Effect.catchIf(Schema.is(CredentialCallers.Retired), () => Effect.void),
       Effect.asVoid,
@@ -1067,7 +1080,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catch((error) =>
         Effect.gen(function* () {
           yield* Effect.logWarning("keepAlive failed", error)
-          if (!(yield* isPaused(row))) return { _tag: "Ready", target } as const
+          if (!Schema.is(MachineProvider.Paused)(error) && !(yield* isPaused(row)))
+            return { _tag: "Ready", target } as const
           yield* paused(row)
           yield* start(row.id)
           return { _tag: "Starting", phase: "resuming", since: at } as const
