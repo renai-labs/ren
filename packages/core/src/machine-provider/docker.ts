@@ -42,6 +42,7 @@ export const cli = Effect.map(
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
             ChildProcess.make("docker", args, {
+              forceKillAfter: "5 seconds",
               // ast-grep-ignore: no-nullish-comparison -- an empty stdin is a real value: an empty file
               ...(options.stdin !== undefined && { stdin: Stream.make(new TextEncoder().encode(options.stdin)) }),
             }),
