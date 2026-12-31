@@ -7,7 +7,7 @@ import { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { and, eq, exists, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Effect, Option, Schema, Struct } from "effect"
+import { DateTime, Duration, Effect, Option, Schema, Struct } from "effect"
 import { DurableRunner } from "./durable-runner.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
@@ -212,6 +212,11 @@ export const loseHeld = Effect.fn("PendingWork.loseHeld")(function* (
   )
 })
 
+// oxlint-disable-next-line ren/no-comments -- What a chat is told each time that its work stays on an earlier machine or waits there again: 7 days from then.
+export const keptUntil = Effect.map(DateTime.now, (now) =>
+  DateTime.formatIso(DateTime.addDuration(now, Duration.days(7))),
+)
+
 // oxlint-disable-next-line ren/no-comments -- A person tries again to get the work that an earlier machine still keeps. Not while the chat works: the folder that it has now gets another name when the files arrive.
 export const retry = Effect.fn("PendingWork.retry")(function* (
   transaction: Database.Transaction,
@@ -240,6 +245,7 @@ export const retry = Effect.fn("PendingWork.retry")(function* (
     epoch: from.epoch + 1,
     triedMs: 0,
     beatAt: null,
+    until: yield* keptUntil,
     moving: [...from.moving, sessionId],
     held: from.held.filter((id) => id !== sessionId),
   })
@@ -334,11 +340,13 @@ const sendAgain = Effect.fnUntraced(function* (transaction: Database.Transaction
     (!machine.previous || source.generation === machine.previous.generation) &&
     generations.find((each) => each.lost.includes(id))?.generation === source.generation
   const again = new Set(sourcesOf(machine).flatMap((source) => lostOf(source).filter((id) => givesAgain(source, id))))
+  const until = yield* keptUntil
   const next = mapSources(machine, (source) => {
     const lost = lostOf(source)
     if (lost.length === 0) return source
     const moving = lost.filter((id) => givesAgain(source, id))
     const known = Struct.assign(source, {
+      until: source.until && until,
       arrived: (source.arrived ?? []).filter((each) => !lost.includes(each.sessionId)),
       held: [
         ...source.held.filter((id) => !lost.includes(id)),

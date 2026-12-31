@@ -41,8 +41,6 @@ const maxBytes = 500_000_000
 
 const atOnce = 4
 
-const keptFor = Duration.days(7)
-
 const timing = {
   files: Duration.minutes(5),
   link: Duration.minutes(15),
@@ -50,8 +48,6 @@ const timing = {
     Schedule.modifyDelay((metadata) => Effect.succeed(Duration.min(metadata.duration, Duration.seconds(15)))),
   ),
   beat: Duration.seconds(15),
-  // oxlint-disable-next-line ren/no-comments -- A run that said nothing for this long is lost, and the next one takes its place.
-  lost: Duration.minutes(3),
   sweep: Duration.seconds(30),
 }
 
@@ -575,7 +571,7 @@ export const layerWith = (limits: Limits) =>
             yield* PendingWork.settle(transaction, machine.id, waiting, { work: "kept", because })
             const held = [...new Set([...from.held, ...unsettled, ...chats.map((chat) => chat.sessionId)])]
             // oxlint-disable-next-line ren/no-comments -- From now, also after a retry: that is what the chat is told.
-            const until = DateTime.formatIso(DateTime.addDuration(yield* DateTime.now, keptFor))
+            const until = yield* PendingWork.keptUntil
             const kept = Struct.assign(from, { moving: [], held, until, beatAt: null })
             if (MachineRemoval.owedBy(kept, machine.generation).length === 0)
               return { next: emptied(machine, from), result: false }
@@ -674,8 +670,7 @@ export const layerWith = (limits: Limits) =>
       // oxlint-disable-next-line ren/no-comments -- A run can be lost with its server or its engine, and its key never runs again. The next epoch is another key, and it ends the older run if that one still works.
       const resume = Effect.fnUntraced(function* (machine: MachineRow, from: Machine.Previous) {
         const payload = PendingWork.payloadOf(machine, from)
-        const isLost =
-          from.beatAt && (yield* Clock.currentTimeMillis) - Date.parse(from.beatAt) > Duration.toMillis(timing.lost)
+        const isLost = from.beatAt && !MachineRemoval.hasRun(from, yield* Clock.currentTimeMillis)
         if (!isLost) return yield* DurableRunner.ensure(PendingWork.MoveRun, payload)
         yield* update(machine, payload, (each) => Struct.assign(each, { epoch: each.epoch + 1, beatAt: null }))
         yield* DurableRunner.ensure(PendingWork.MoveRun, { ...payload, epoch: payload.epoch + 1 })
@@ -694,7 +689,11 @@ export const layerWith = (limits: Limits) =>
                 if (
                   !isShutdown &&
                   Option.isSome(
-                    yield* MachineRemoval.whyNot(transaction, { kind: now.kind, id: now.id, generation, owner: now }),
+                    yield* MachineRemoval.whyNot(
+                      transaction,
+                      { kind: now.kind, id: now.id, generation, owner: now },
+                      { tellsChats: true },
+                    ),
                   )
                 )
                   return
@@ -702,16 +701,28 @@ export const layerWith = (limits: Limits) =>
                   .update(machines)
                   .set({ kept: now.kept.flatMap((each) => (each === kept ? change(each) : [each])) })
                   .where(eq(machines.id, machine.id))
-                yield* PendingWork.loseHeld(transaction, now.id, kept.held, { hasEnded: true })
+                // oxlint-disable-next-line ren/no-comments -- Also the chats that still wait for a move that never began, because Ren could not make their new machine.
+                const waiting = yield* PendingWork.waiting(transaction, now.id)
+                yield* PendingWork.settle(
+                  transaction,
+                  now.id,
+                  waiting.flatMap((chat) => (kept.moving.includes(chat.sessionId) ? [chat.handId] : [])),
+                  { work: "nothing" },
+                )
+                yield* PendingWork.loseHeld(transaction, now.id, [...new Set([...kept.held, ...kept.moving])], {
+                  hasEnded: true,
+                })
                 return kept
               }),
             )
             .pipe(Effect.orDie)
-        const ended = yield* changeKept((kept) => [Struct.assign(kept, { held: [], arrived: [] })])
+        const ended = yield* changeKept((kept) => [
+          Struct.assign(kept, { moving: [], held: [], arrived: [], beatAt: null }),
+        ])
         if (!ended || !(yield* destroyOld(machine, ended, { isShutdown }))) return
         yield* changeKept(() => [])
         yield* Effect.logWarning(
-          `The old machine ${generation} of ${machine.id} went with the work of ${ended.held.length} chats`,
+          `The old machine ${generation} of ${machine.id} went with the work of ${ended.held.length + ended.moving.length} chats`,
         )
       })
 
@@ -730,8 +741,12 @@ export const layerWith = (limits: Limits) =>
                 yield* Effect.forEach(working, (from) => (from ? resume(machine, from) : Effect.void), {
                   discard: true,
                 })
+              const now = yield* Clock.currentTimeMillis
+              // oxlint-disable-next-line ren/no-comments -- A move that waits for a new machine does not hold the old one past its date.
+              const isResting = (kept: Machine.Previous) =>
+                !isWorking(kept) || (machine.phase !== "ready" && !MachineRemoval.hasRun(kept, now))
               yield* Effect.forEach(
-                machine.kept.filter((each) => !isWorking(each) || machine.phase === "stopped"),
+                machine.kept.filter((each) => isResting(each) || machine.phase === "stopped"),
                 (kept) => expire(machine, kept.generation),
                 { discard: true },
               )

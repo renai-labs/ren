@@ -847,6 +847,46 @@ it.live("a chat is told when the files that it left on a machine are lost with i
   }),
 )
 
+it.live(
+  "work that waits for a machine that Ren cannot make keeps the old one until its date, and the chat hears before it goes",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const { hand, chat } = yield* keptFirst()
+      const waits = (date: string) => sql`update machine set phase = 'failed',
+      kept = jsonb_set(jsonb_set(jsonb_set(kept, '{0,held}', '[]'), '{0,moving}', ${JSON.stringify([chat.sessionId])}::jsonb),
+        '{0,until}', to_jsonb(${date}::text)) where kind = 'hand'`
+      yield* sql`update session_hand set is_work_pending = true`
+      yield* waits(new Date(Date.now() + 60_000).toISOString())
+      yield* sweep(hand)
+      yield* cleanup(hand)
+      expect([yield* kept(hand), hand.destroyed, yield* hand.waiting]).toEqual([[1], [], 1])
+      yield* waits("2020-01-01T00:00:00Z")
+      yield* cleanup(hand)
+      expect([yield* kept(hand), hand.destroyed]).toEqual([[1], []])
+      yield* sweep(hand)
+      expect([yield* kept(hand), yield* hand.waiting]).toEqual([[], 0])
+      expect(hand.destroyed.map((each) => each.generation)).toEqual([1])
+      expect((yield* hand.notesOf(chat)).filter((each) => each.type === "handReplaced")).toContainEqual(
+        expect.objectContaining({ work: "lost", hasEnded: true }),
+      )
+    }),
+)
+
+it.live("work that waits for a new machine keeps the old one for no archived chat", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const { hand, chat } = yield* keptFirst()
+    yield* sql`update machine set phase = 'failed',
+      kept = jsonb_set(jsonb_set(kept, '{0,held}', '[]'), '{0,moving}', ${JSON.stringify([chat.sessionId])}::jsonb)
+      where kind = 'hand'`
+    yield* sql`update session_hand set is_work_pending = true`
+    yield* sql`update agent_session set archived_at = now()`
+    yield* sweep(hand)
+    expect([yield* kept(hand), hand.destroyed.map((each) => each.generation)]).toEqual([[], [1]])
+  }),
+)
+
 it.live("a retry that failed keeps the old machine for as long as the chat is told", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
@@ -931,6 +971,7 @@ it.live("a chat whose work had arrived gets it again when the new machine is los
 
 it.live("an old machine stays when the new one is lost after a retry, while other work is still on it", () =>
   Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
     const hand = yield* ReplacedHand.make({ chats: 2, limits: short })
     yield* write(hand, 0)
     yield* write(hand, 1)
@@ -940,7 +981,11 @@ it.live("an old machine stays when the new one is lost after a retry, while othe
     expect(yield* retry(hand, 0)).toBe(true)
     yield* hand.ready(chat)
     expect(yield* works(hand, 2)).toEqual(["work of 0", null])
+    const soon = new Date(Date.now() + 60_000).toISOString()
+    yield* sql`update machine set kept = jsonb_set(kept, '{0,until}', to_jsonb(${soon}::text)) where kind = 'hand'`
     yield* loses(hand, 2, chat)
+    const again = Date.parse((yield* hand.machine)?.kept.at(0)?.until ?? "")
+    expect((again - Date.now()) / 86_400_000).toBeCloseTo(7, 1)
     yield* until(hand, (machine) => machine.generation === 3 && machine.phase === "ready")
     yield* sweep(hand)
     yield* hand.ready(chat)
