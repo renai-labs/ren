@@ -7,7 +7,7 @@ import { Session } from "@ren/schema/session"
 import { and, eq, gt, inArray, isNull, type SQL } from "drizzle-orm"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import type { PgTable } from "drizzle-orm/pg-core"
-import { Clock, Effect, Option, type Schema } from "effect"
+import { Clock, Duration, Effect, Option, type Schema } from "effect"
 import type { MachineProvider } from "./machine-provider.js"
 
 const machines = Database.Schema.machine
@@ -80,17 +80,24 @@ export const owedBy = (earlier: Machine.Previous, generation: number) => [
   ]),
 ]
 
+// oxlint-disable-next-line ren/no-comments -- A run that said nothing for this long is lost, and the next one takes its place.
+const runIsLostAfter = Duration.toMillis(Duration.minutes(3))
+
+export const hasRun = (earlier: Machine.Previous, now: number) =>
+  Boolean(earlier.beatAt && now - Date.parse(earlier.beatAt) <= runIsLostAfter)
+
 const whyKept = Effect.fnUntraced(function* (
   client: Client,
   kept: Machine.Previous,
   generation: number,
   now: number,
+  options: { readonly tellsChats?: boolean },
 ): Effect.fn.Return<Option.Option<Reason>, EffectDrizzleQueryError> {
-  if (kept.moving.length > 0 || kept.beatAt) return stays({ text: "its work moves again" })
+  if (hasRun(kept, now)) return stays({ text: "its work moves again" })
   if (!(yield* isHeld(client, owedBy(kept, generation)))) return Option.none()
   if (!kept.until) return stays({ text: "it is kept without a date", isUnknown: true })
   if (Date.parse(kept.until) > now) return stays({ text: `it keeps the work of chats until ${kept.until}` })
-  return Option.none()
+  return options.tellsChats ? Option.none() : stays({ text: "its chats must hear first that their work goes" })
 })
 
 const whyUsed = Effect.fnUntraced(function* (
@@ -122,11 +129,11 @@ const isOf = (row: typeof machines.$inferSelect, labelled: Labelled) =>
   (!labelled.owner ||
     (row.organization_id === labelled.owner.organization_id && row.space_id === labelled.owner.space_id))
 
-// oxlint-disable-next-line ren/no-comments -- The one place that decides whether a machine must stay, for everything that destroys one: a machine has files that exist nowhere else. No reason: it may go. `endsRow`: the caller gives up the machine that the row has today, and not only one that the row does not use any more.
+// oxlint-disable-next-line ren/no-comments -- The one place that decides whether a machine must stay, for everything that destroys one: a machine has files that exist nowhere else. No reason: it may go. `endsRow`: the caller gives up the machine that the row has today, and not only one that the row does not use any more. `tellsChats`: the caller tells the chats of a kept machine whose date is over, in the same transaction.
 export const whyNot = Effect.fn("MachineRemoval.whyNot")(function* (
   client: Client,
   labelled: Labelled,
-  options: { readonly endsRow?: boolean } = {},
+  options: { readonly endsRow?: boolean; readonly tellsChats?: boolean } = {},
 ): Effect.fn.Return<Option.Option<Reason>> {
   const id = Machine.ID.make(`mch_${Identifier.suffix(labelled.id)}`)
   const now = yield* Clock.currentTimeMillis
@@ -139,7 +146,7 @@ export const whyNot = Effect.fn("MachineRemoval.whyNot")(function* (
       ? yield* whyUsed(client, row, now).pipe(Effect.orDie)
       : stays({ text: "it is the machine that Ren uses now" })
   const kept = row.kept.find((each) => each.generation === labelled.generation)
-  if (kept) return yield* whyKept(client, kept, row.generation, now).pipe(Effect.orDie)
+  if (kept) return yield* whyKept(client, kept, row.generation, now, options).pipe(Effect.orDie)
   if (row.previous?.generation !== labelled.generation) return Option.none()
   if (yield* isWaitedFor(client, id).pipe(Effect.orDie)) return stays({ text: "chats wait for the files on it" })
   if (yield* isHeld(client, owedBy(row.previous, row.generation)).pipe(Effect.orDie))
