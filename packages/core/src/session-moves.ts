@@ -18,6 +18,7 @@ import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { SessionFiles } from "@ren/schema/session-files"
 import { SessionHand } from "@ren/schema/session-hand"
+import type { Space } from "@ren/schema/space"
 import { SessionNote } from "@ren/schema/session-note"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { and, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm"
@@ -58,6 +59,7 @@ import { OpenCodeStore } from "./session/opencode-store.js"
 import { SpaceCompute } from "./space-compute.js"
 
 const moves = Database.Schema.session_move
+const spaces = Database.Schema.space
 const hands = Database.Schema.session_hand
 const chats = Database.Schema.agent_session
 const brains = Database.Schema.brain
@@ -1337,6 +1339,20 @@ export const layer = Layer.effect(
         })
     })
 
+    // oxlint-disable-next-line ren/no-comments -- A change of the space's brain replaces hands. It locks the space first too, so either it sees this move or this move sees it.
+    const refuseDuringBrainChange = Effect.fnUntraced(function* (transaction: Database.Transaction, spaceId: Space.ID) {
+      const space = (yield* transaction
+        .select({ changes: spaces.brain_change_state })
+        .from(spaces)
+        .where(eq(spaces.id, spaceId))
+        .for("share")).at(0)
+      if (space?.changes)
+        return yield* new Refused({
+          message: "Ren is changing where the brain of this space runs. Move the chat when that has finished.",
+          reason: "running",
+        })
+    })
+
     return Service.of({
       cancel,
       sweep,
@@ -1351,6 +1367,7 @@ export const layer = Layer.effect(
         const started = yield* database
           .transaction((transaction) =>
             Effect.gen(function* () {
+              yield* refuseDuringBrainChange(transaction, chat.spaceId)
               yield* MachineRows.lockHands(transaction, [chat.sessionId])
               const from = (yield* transaction
                 .select({

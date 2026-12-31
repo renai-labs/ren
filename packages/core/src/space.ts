@@ -253,9 +253,12 @@ const checkChats = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   id: Space.ID,
   input: SpaceChanges.ChangeBrainInput,
+  options: { readonly isNamed: boolean },
 ) {
   const losing = yield* SpaceQueries.chatsThatLoseFiles(transaction, id, input)
   if (losing.length > 0) return yield* new Primitive.Conflict({ message: SpaceQueries.fileLoss(losing) })
+  const moving = yield* SpaceQueries.movingChats(transaction, id)
+  if (moving.length > 0) return yield* new Primitive.Conflict({ message: SpaceQueries.stillMoving(moving, options) })
 })
 
 export const layer = Layer.effect(
@@ -581,7 +584,7 @@ export const layer = Layer.effect(
               ),
             )
             if (space.brain_change_state || current.provider !== brain.provider || elsewhere > 0) {
-              yield* checkChats(transaction, id, input)
+              yield* checkChats(transaction, id, input, { isNamed: Boolean(visible.row.membershipId) })
               yield* transaction
                 .update(Database.Schema.space)
                 .set({

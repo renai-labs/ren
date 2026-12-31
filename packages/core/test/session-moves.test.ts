@@ -1,8 +1,10 @@
 import { ListObjectsV2Command, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3"
 import { describe, expect } from "bun:test"
+import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Duration, Effect, Layer, Ref, Schedule, Struct } from "effect"
+import { eq } from "drizzle-orm"
+import { Duration, Effect, Fiber, Layer, Ref, Schedule, Struct } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
@@ -126,6 +128,45 @@ describe("a chat that moves", () => {
         }),
       limit,
     )
+
+  it.live(
+    "a move that is asked for while the brain of the space changes is refused, also when both come at once",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const database = yield* Database.Service
+        const spaces = Database.Schema.space
+        const locked = Promise.withResolvers<void>()
+        const passed = Promise.withResolvers<void>()
+        const changing = yield* database
+          .transaction((transaction) =>
+            transaction
+              .update(spaces)
+              .set({ brain_change_state: "running" })
+              .where(eq(spaces.id, chat.owner.spaceId))
+              .pipe(
+                Effect.andThen(Effect.sync(() => locked.resolve())),
+                Effect.andThen(Effect.promise(() => passed.promise)),
+              ),
+          )
+          .pipe(Effect.forkScoped)
+        yield* Effect.promise(() => locked.promise)
+        const moving = yield* Effect.flip(chat.move("second")).pipe(Effect.forkScoped)
+        const sql = yield* SqlClient.SqlClient
+        yield* sql<{ waiting: number }>`
+          select count(*)::int as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`.pipe(
+          Effect.repeat({ until: (rows) => (rows.at(0)?.waiting ?? 0) > 0, schedule: Schedule.spaced("20 millis") }),
+        )
+        passed.resolve()
+        yield* Fiber.join(changing)
+        expect(yield* Fiber.join(moving)).toMatchObject({ _tag: "SessionMoves.Refused", reason: "running" })
+        expect(yield* chat.row).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+        yield* turn.goOn
+      }),
+    limit,
+  )
 
   it.live(
     "a chat that stopped while the answer to Ren was lost works on where it was",
