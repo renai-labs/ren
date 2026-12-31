@@ -98,6 +98,7 @@ export const provider = Effect.gen(function* () {
     },
     config: Schema.Struct(Struct.omit(Docker.Machine.fields, ["image"])).annotate({ title: "Self-hosted Docker" }),
     binding: Binding,
+    ended: (binding) => Docker.ended(runDocker, binding.containerId),
     life: {
       _tag: "Managed",
       create: Effect.fn("SelfHostDocker.create")(function* (input) {

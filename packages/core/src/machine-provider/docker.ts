@@ -126,6 +126,13 @@ export const statusOf = (runDocker: Cli, containerId: string) =>
     }),
   )
 
+export const ended = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
+  const format = "{{.State.Status}} {{.State.ExitCode}} {{.State.Error}}"
+  const inspected = yield* runDocker(["container", "inspect", "--format", format, containerId])
+  const code = /^exited (\d+)$/u.exec(inspected.stdout)?.at(1)
+  return code ? Option.some(`The container ended by itself with exit code ${code}`) : Option.none<string>()
+})
+
 export const wake = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
   const state = yield* stateOf(runDocker, containerId)
   if (Option.isNone(state))
@@ -198,6 +205,7 @@ export const provider = Effect.gen(function* () {
     hand: { root: config.root, hosts: [] },
     config: Machine,
     binding: Binding,
+    ended: (binding) => ended(runDocker, binding.containerId),
     life: {
       _tag: "Managed",
       create: Effect.fn("Docker.create")(function* (input) {

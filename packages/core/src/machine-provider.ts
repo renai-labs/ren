@@ -11,7 +11,7 @@ import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import type { Workload } from "@ren/schema/workload"
 import type { Usage } from "@ren/schema/usage"
-import { type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream } from "effect"
+import { type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream, Struct } from "effect"
 import { type HttpClient, HttpClientRequest } from "effect/http"
 
 export { ID, Info, Infos }
@@ -223,6 +223,7 @@ export interface Definition<Config, Binding> {
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Paused | Failed>
   readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
+  readonly ended?: (binding: Binding) => Effect.Effect<Option.Option<string>, Failed>
   readonly bootstrapHand?: (
     binding: Binding,
     variables: Readonly<Record<string, string>>,
@@ -360,8 +361,6 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
     egress: definition.egress,
     canMount: definition.canMount,
     ...(definition.brain && { brain: brainOf(definition.brain) }),
-    ...(definition.hand && { hand: definition.hand }),
-    ...(definition.systemImage && { systemImage: definition.systemImage }),
     ...(definition.images && { images: imagesOf(definition.images) }),
     ...(definition.keepAlive && { keepAlive: bound(definition.keepAlive) }),
     ...(definition.updateNetwork && { updateNetwork: bound(definition.updateNetwork) }),
@@ -370,9 +369,9 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
       bootError: (value: Schema.Json) =>
         bound(bootError)(value).pipe(Effect.orElseSucceed(() => Option.none<BootError>())),
     }),
+    ...(definition.ended && { ended: bound(definition.ended) }),
     ...(definition.samples && { samples: bound(definition.samples) }),
-    ...(definition.lost && { lost: definition.lost }),
-    ...(definition.usage && { usage: definition.usage }),
+    ...Struct.pick(definition, ["hand", "systemImage", "lost", "usage"]),
   }
 }
 

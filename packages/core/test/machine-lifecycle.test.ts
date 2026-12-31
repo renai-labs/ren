@@ -56,6 +56,7 @@ const kindWith = (options: {
       hasStatus: true,
       saysPaused: false,
       hasLeases: true,
+      ends: false,
       wanted: { config: {}, image: Option.none(), hosts: Option.none() } as MachineLifecycle.DesiredSetup,
       applied: Option.none<ReadonlyArray<string>>(),
       system: "system",
@@ -144,7 +145,7 @@ const kindWith = (options: {
         resume: (binding, network) =>
           switches.connects
             ? Effect.sync(() => {
-                switches.isPaused = false
+                switches.isPaused = switches.ends
                 networks.push(network.hosts)
                 return { url: `http://machine-${binding.number}.test` }
               })
@@ -196,6 +197,8 @@ const kindWith = (options: {
           },
         ),
       bootError: () => Effect.succeed(switches.fatal),
+      ended: () =>
+        Effect.sync(() => (switches.ends ? Option.some("The container ended with exit code 1") : Option.none())),
       ...(options.canSample && {
         samples: () => Effect.suspend(() => switches.onSample).pipe(Effect.andThen(Effect.sync(() => switches.sample))),
       }),
@@ -1267,6 +1270,32 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
       const row = yield* found.memory.read(found.id)
       expect([row.phase, row.keep_alive_until?.getTime()]).toEqual(["ready", until.getTime()])
     }),
+  )
+
+  it.effect(
+    "one that ends after each start fails with its reason, and only a person starts it again, with its files",
+    () =>
+      Effect.gen(function* () {
+        const found = yield* awake
+        Object.assign(found.memory.switches, { isPaused: true, ends: true })
+        const run = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
+        yield* TestClock.adjust(Duration.seconds(10)).pipe(Effect.repeat({ times: 3 }))
+        yield* Fiber.join(run)
+        const failed = {
+          _tag: "Failed",
+          retryAt: null,
+          reason:
+            "The container ended with exit code 1. Its files are still there, so Ren does not replace it. Shut down the space to get a new machine without these files.",
+        } as const
+        expect(yield* found.memory.machines.access(found.id)).toEqual(failed)
+        yield* TestClock.adjust(Duration.days(1))
+        yield* found.memory.machines.recover(found.id)
+        expect(yield* found.memory.machines.access(found.id)).toEqual(failed)
+        expect([found.memory.images.length, found.memory.destroyed]).toEqual([1, []])
+        found.memory.switches.ends = false
+        yield* found.memory.machines.retry(found.id)
+        yield* isSame(found)
+      }),
   )
 
   it.effect("a new host list reaches it at its wake", () =>

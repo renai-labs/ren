@@ -47,6 +47,7 @@ const events = (at: number, generation: number): ReadonlyArray<MachineState.Even
   ),
   ...(["move", "shutdown"] as const).map((reason) => ({ _tag: "StopAsked", reason, at, generation }) as const),
   { _tag: "NoAnswer", reason: "silent", at, generation, attempt: 0 },
+  { _tag: "Ended", reason: "ended", at, generation, attempt: 0 },
   { _tag: "Frozen", unansweredSince: 0, at, generation, attempt: 0 },
   { _tag: "Failed", reason: "failed", at, generation, attempt: 0 },
   { _tag: "CannotStart", reason: "checksum", at, generation, attempt: 0 },
@@ -163,7 +164,7 @@ test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first,
       checkDeadlines(state, options)
       if (state.phase === "failed" && !state.stopping) {
         expect(state.failure).toBeTruthy()
-        expect(state.retryAt).not.toBeNull()
+        expect(state.retryAt === null).toBe(state.failure === "ended")
         expect(MachineState.next(state, { _tag: "RetryAsked", at: 1, generation: 1 }).state.phase).not.toBe("failed")
       }
     }
