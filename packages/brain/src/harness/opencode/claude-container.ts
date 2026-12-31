@@ -260,17 +260,20 @@ export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
       ),
     )
 
-  const start = Effect.suspend(() => {
-    state.waiting++
-    return startAgain(1, state.asked)
-  }).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        state.waiting--
-        if (state.waiting === 0) state.failure = Option.none()
-      }),
-    ),
-  )
+  // oxlint-disable-next-line ren/no-comments -- The request of a step names the model that the chat had when the step began (`asked`), so it does not run when the chat got another model during a start that then succeeded.
+  const start = (asked: number) =>
+    Effect.suspend(() => {
+      state.waiting++
+      return startAgain(1, asked)
+    }).pipe(
+      Effect.andThen(Effect.suspend(() => (state.asked === asked ? Effect.void : repeated(ClaudeAgent.askedAgain)))),
+      Effect.ensuring(
+        Effect.sync(() => {
+          state.waiting--
+          if (state.waiting === 0) state.failure = Option.none()
+        }),
+      ),
+    )
 
   const stopWhenEmpty = Effect.suspend(() =>
     entries.size > 0
@@ -374,14 +377,15 @@ export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
     run: (request, step) => {
       const chat = request.sessionID ?? `short-${state.temporary++}`
       const isMain = !request.sessionID || request.sessionID === request.connection?.[rootVariable]
-      const asked = { ...request, connection: { ...request.connection, [chatVariable]: chat } }
+      const named = { ...request, connection: { ...request.connection, [chatVariable]: chat } }
       return Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          const asked = state.asked
           const entry = yield* admit(chat, { isMain, wait: restore })
           return yield* restore(
-            start.pipe(
+            start(asked).pipe(
               Effect.andThen(
-                step(asked).pipe(
+                step(named).pipe(
                   // oxlint-disable-next-line ren/no-comments -- The process or its container ended by itself. OpenCode takes the step up again, up to 10 times, and the new process reads the history.
                   Effect.mapError((error) =>
                     entry.process?.isOver && (!entry.process.killed || entry.process === entry.evicted)

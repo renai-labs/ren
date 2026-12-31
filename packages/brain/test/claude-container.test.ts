@@ -424,6 +424,30 @@ it.live("a turn that waits for Claude to start goes on with another model as soo
   }),
 )
 
+it.live("a start that succeeds after the chat got another model sends nothing to the model of before", () =>
+  Effect.gen(function* () {
+    const container = yield* TestContainer.make()
+    const starting = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const prepare = container.machine.setInactivityTimeout.bind(container.machine)
+    container.machine.setInactivityTimeout = (ms) =>
+      Effect.runPromise(Deferred.succeed(starting, undefined).pipe(Effect.andThen(Deferred.await(release)))).then(() =>
+        prepare(ms),
+      )
+    const claude = yield* ClaudeContainer.make({ container: container.machine, generation: 1, models: none })
+    const steps = { count: 0 }
+    const run = claude.host.run(step("chat", "chat"), () => Effect.sync(() => void steps.count++))
+    const turn = yield* Effect.forkScoped(Effect.result(run))
+    yield* Deferred.await(starting)
+    yield* claude.retry
+    yield* Deferred.succeed(release, undefined)
+    const superseded = yield* Fiber.join(turn).pipe(Effect.timeout("5 seconds"))
+    expect([superseded, steps.count]).toMatchObject([{ failure: { message: ClaudeAgent.askedAgain } }, 0])
+    yield* run
+    expect([steps.count, container.state.starts]).toEqual([1, 1])
+  }),
+)
+
 it.live("a deployment without an image for Claude fails the turn at once", () =>
   Effect.gen(function* () {
     const container = yield* TestContainer.make()
