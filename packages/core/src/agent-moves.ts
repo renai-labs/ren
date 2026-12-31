@@ -7,7 +7,7 @@ import { Auth } from "@ren/schema/auth"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import type { SessionMessage } from "@ren/schema/session/message"
-import { and, asc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm"
+import { and, asc, eq, gte, inArray, isNull, ne, sql, isNotNull } from "drizzle-orm"
 import { Context, DateTime, Effect, Equal, Layer, Option, Schema } from "effect"
 import { Checkpoints } from "./checkpoints.js"
 import { SessionHands } from "./session-hands.js"
@@ -51,6 +51,7 @@ const machines = Database.Schema.machine
 const checkpoints = Database.Schema.session_checkpoint
 const messages = Database.Schema.opencode_message
 const used = Database.Schema.session_agent_move
+const moves = Database.Schema.session_move
 
 // oxlint-disable-next-line ren/no-comments -- Read in code: Postgres cannot turn every text of a message into jsonb, such as one with a zero byte or half an emoji. A message that does not fit counts as one of a program.
 const decodeMessage = Schema.decodeUnknownOption(
@@ -239,6 +240,22 @@ export const layer = Layer.effect(
           if (fromHandId !== chat.handId)
             return yield* refuse("running", "The device of this chat has just changed. Call list_devices again.")
           yield* checkSwitches(transaction, chat, target)
+          // oxlint-disable-next-line ren/no-comments -- The end of a failed move lets the agent go on with the same message. Without this it could start the move again for ever.
+          const failed = yield* transaction
+            .select({ failure: moves.failure })
+            .from(moves)
+            .where(
+              and(
+                eq(moves.session_id, sessionId),
+                isNotNull(moves.failed_at),
+                sql`${moves.asker} ->> 'messageId' = ${move.messageId}`,
+              ),
+            )
+          if (failed.length > 0)
+            return yield* refuse(
+              "noPerson",
+              `The move for this message failed: ${failed.at(0)?.failure} A person can ask again, or use the device menu.`,
+            )
           if (!(yield* useUp(transaction, sessionId, move)))
             return yield* refuse(
               "noPerson",
