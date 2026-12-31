@@ -1,11 +1,12 @@
 export * as PreviewApi from "./preview-api.js"
 
 import { Preview } from "@ren/schema/preview"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Session } from "@ren/schema/session"
 import { ErrorReporter, Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
-export const answerWithinMs = { "preview.attach": 75_000 } as const
+export const answerWithinMs = { "preview.attach": 75_000, "preview.platforms": 45_000 } as const
 
 export const maxWaitMs = 30_000
 
@@ -43,7 +44,21 @@ export class RunGoneError extends Schema.TaggedError<RunGoneError>()("PreviewRun
 
 const Run = { runID: Preview.RunID }
 
+export interface PlatformsInput extends Schema.Schema.Type<typeof PlatformsInput> {}
+export const PlatformsInput = Schema.Struct({
+  checkAgain: Schema.Boolean.annotate({
+    description: "Drop what the machine found before, such as after an install.",
+  }),
+  waitMs: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxWaitMs })).annotate({
+    description: "How long to wait for checks that still run. 0 answers at once with `checking` for each of them.",
+  }),
+}).annotate({ identifier: "Executor.PreviewPlatformsInput" })
+
 export const Rpcs = RpcGroup.make(
+  Rpc.make("preview.platforms", {
+    payload: PlatformsInput,
+    success: Schema.Array(PreviewPlatform.Readiness),
+  }),
   Rpc.make("preview.attach", { payload: AttachInput, success: Attached, error: AttachError }),
   Rpc.make("preview.lease", {
     payload: {

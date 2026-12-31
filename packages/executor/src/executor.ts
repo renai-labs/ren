@@ -19,6 +19,7 @@ import { Brains } from "./brains.js"
 import { Drives } from "./drives.js"
 import { Files } from "./files.js"
 import { Ports } from "./ports.js"
+import { PreviewPlatforms } from "./preview-platforms.js"
 import { Previews } from "./previews.js"
 import { Processes } from "./processes.js"
 import { SessionFilesHand } from "./session-files/session-files-hand.js"
@@ -95,6 +96,7 @@ export interface Interface {
   readonly update: (input: HandApi.UpdateInput) => Effect.Effect<void, HandApi.UpdateFailedError>
   readonly sessionFiles: ReturnType<typeof SessionFilesHand.make>
   readonly previews: Previews.Interface
+  readonly platforms: PreviewPlatforms.Interface
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/executor/Executor") {}
@@ -154,6 +156,7 @@ export const layer = Layer.effect(
     )
     const processes = yield* Processes.make({ workspace, variables: visible, writeDecryptList })
     const previews = yield* Previews.make(processes.commands)
+    const platforms = yield* PreviewPlatforms.make({ home: config.home, variables: visible })
     const brains = yield* Brains.make(join(config.home, ".ren", "brains.json"))
 
     if (Option.isSome(config.forwarderFolder))
@@ -182,6 +185,7 @@ export const layer = Layer.effect(
           ability.setup,
           ability.sessionFiles,
           ...(Ports.isSupported ? [ability.preview] : []),
+          ability.previewPlatforms,
           ...(canMount ? [ability.drivesMount] : []),
           ...(Option.isSome(config.startScript) ? [ability.update] : []),
         ],
@@ -195,6 +199,7 @@ export const layer = Layer.effect(
       refuse: (input) =>
         Effect.ensuring(brains.refuse(input), Effect.andThen(previews.refuse(input.brain), processes.stop(input))),
       previews,
+      platforms,
       ...Files.make(workspace),
       unpack: Archive.unpack(workspace),
       pack: Archive.pack(workspace),

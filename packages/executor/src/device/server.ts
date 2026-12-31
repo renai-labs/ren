@@ -84,7 +84,7 @@ export const make = Effect.fn("DeviceServer.make")(function* (options: { readonl
       ...Struct.omit(operations, cloudOnly),
       "awake.hold": (input) => awake.hold(input.forMs),
       "executor.hello": () =>
-        Effect.succeed(
+        Effect.map(executor.platforms.connected, () =>
           Option.match(state.identity, {
             onNone: () => executor.hello,
             onSome: (identity) =>

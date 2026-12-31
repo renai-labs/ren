@@ -34,6 +34,7 @@ export const abilities: Machine.Abilities = [
   Machine.Ability.files,
   Machine.Ability.sessionFiles,
   ...(Ports.isSupported ? [Machine.Ability.preview] : []),
+  Machine.Ability.previewPlatforms,
   Machine.Ability.driveCopy,
   Machine.Ability.awake,
 ]
