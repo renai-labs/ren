@@ -1,7 +1,8 @@
+import { PgClient } from "@effect/sql-pg"
 import { expect, test } from "bun:test"
 import { getColumns, is } from "drizzle-orm"
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core"
-import { Effect, Fiber, Latch } from "effect"
+import { Effect, Fiber, Latch, Redacted } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import { Database } from "../src/database.js"
 import { Migration } from "./lib/migration.js"
@@ -66,6 +67,33 @@ test("the drop checks the data again and leaves both copies intact if they disag
         { session_id: "ses_a", state: "current", machine_id: "mch_unscoped" },
         { session_id: "ses_a", state: "leaving", machine_id: null },
       ])
+    }),
+  )
+}, 20_000)
+
+test("the drop waits while a server that still uses the old tables is connected", async () => {
+  await Migration.before("machine_only", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(seed, (statement) => sql.unsafe(statement))
+      const database = (yield* sql<{ readonly name: string }>`select current_database() as name`).at(0)?.name
+      const url = new URL(yield* Testing.url)
+      url.pathname = `/${database}`
+      const connected = yield* Latch.make()
+      const older = Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient
+        yield* client`select 1`
+        yield* connected.open
+        yield* sql`select 1 from pg_stat_activity
+          where datname = current_database() and pid <> pg_backend_pid() and wait_event = 'PgSleep'`.pipe(
+          Effect.repeat({ until: (rows) => rows.length > 0 }),
+          Effect.timeout("5 seconds"),
+        )
+        return yield* client`select session_id from session_environment where session_id = 'ses_a'`
+      }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url.href) })))
+      const result = yield* Effect.all([older, connected.await.pipe(Effect.andThen(run))], { concurrency: 2 })
+      expect(result[0]).toEqual([{ session_id: "ses_a" }])
+      expect(yield* sql`select to_regclass('session_environment') as old`).toEqual([{ old: null }])
     }),
   )
 }, 20_000)
