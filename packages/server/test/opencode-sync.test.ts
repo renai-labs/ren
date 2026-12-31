@@ -64,7 +64,7 @@ describe("OpenCodeSync", () => {
   )
 
   it.live(
-    "Ren applies the commit, and the reply is lost. The next step sends the same again, and the one after it nothing",
+    "Ren applies the commit, and the reply is lost. The next step commits again and sends no message again, and the one after it nothing",
     () =>
       Effect.gen(function* () {
         const host = yield* OpenCodeSyncTest.setup()
@@ -72,10 +72,10 @@ describe("OpenCodeSync", () => {
         yield* host.turn(host.root)
         host.proxy.once({ match: OpenCodeSyncTest.isCommit(host.root), fault: "lose" })
         expect(yield* sync.step()).toEqual({ drained: false, failed: true })
-        const first = OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)
         host.proxy.clear()
         expect(yield* sync.step()).toEqual({ drained: true })
-        expect(OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)).toEqual(first)
+        expect(OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)).toEqual([])
+        expect(host.proxy.requests.filter(OpenCodeSyncTest.isCommit(host.root))).toHaveLength(1)
         host.proxy.clear()
         expect(yield* sync.step()).toEqual({ drained: true })
         expect(OpenCodeSyncTest.paths(host.proxy.requests)).toEqual([OpenCodeSyncTest.checkpoints])
@@ -771,6 +771,40 @@ describe("OpenCodeSync", () => {
       yield* Effect.promise(() => answered.promise)
       expect(yield* sync.step()).toEqual({ drained: true })
       yield* host.expectEqual
+    }),
+  )
+
+  it.live("a first save of many batches on a slow line ends, although each step has a limit", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      yield* host.turn(host.root)
+      const answer = host.db.query<{ id: string }, []>("select id from session_message where type = 'assistant'").get()
+      if (!answer) return yield* Effect.die(new Error("The turn has no answer"))
+      host.db.run("update session_part set data = json_set(data, '$.text', ?)", ["a".repeat(600_000)])
+      const copies = Array.from({ length: 5 }, (_, index) => `msg_copy_${index}`)
+      OpenCodeSyncTest.copyMessage(host.db, answer.id, copies)
+      const clock = yield* Layer.build(TestClock.layer())
+      const slow = (): void =>
+        host.proxy.once({
+          match: OpenCodeSyncTest.isBatch(host.root),
+          before: () => {
+            slow()
+            return Effect.runPromise(TestClock.adjust("18 seconds").pipe(Effect.provideContext(clock)))
+          },
+        })
+      slow()
+      const steps = yield* Effect.forEach(Array.from({ length: 5 }), () =>
+        sync.step().pipe(
+          Effect.catchTag("OpenCodeSync.SyncError", () => Effect.succeed({ drained: false, failed: true })),
+          Effect.provideContext(clock),
+        ),
+      )
+      expect(steps.at(-1)).toEqual({ drained: true })
+      expect(steps.filter((step) => step.failed)).toEqual([])
+      expect((yield* host.expectEqual).messages.map((message) => message.id)).toContain("msg_copy_4")
+      const sent = OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root)
+      expect(sent).toHaveLength(new Set(sent).size)
     }),
   )
 

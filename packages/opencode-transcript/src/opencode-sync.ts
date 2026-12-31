@@ -143,6 +143,8 @@ export const oversizedRows = Metric.counter("opencode_sync_oversized_rows", {
   incremental: true,
 })
 
+const sendWithin = Duration.seconds(30)
+
 const treesAtOnce = 4
 
 const batchRows = 500
@@ -275,8 +277,26 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       }),
     )
 
-  const upload = Effect.fnUntraced(function* (params: Upload, ids: ReadonlyArray<{ readonly id: string }>) {
-    const send = (messages: ReadonlyArray<Sync.OpenCodeMessageRow>) => remote.uploadMessages(params, messages)
+  const upload = Effect.fnUntraced(function* (
+    params: Upload,
+    ids: ReadonlyArray<{ readonly id: string }>,
+    options: { readonly last: number; readonly until: number },
+  ) {
+    let hasSent = false
+    const send = Effect.fnUntraced(function* (messages: ReadonlyArray<Sync.OpenCodeMessageRow>) {
+      if (hasSent && (yield* Clock.currentTimeMillis) >= options.until) return false
+      yield* remote.uploadMessages(params, messages)
+      hasSent = true
+      yield* write((query) =>
+        query(
+          "delete from ren_change where session_id = ? and position <= ? and message_id in (select value from json_each(?))",
+          params.id,
+          options.last,
+          JSON.stringify(messages.map((message) => message.id)),
+        ),
+      )
+      return true
+    })
     let rows: Array<Sync.OpenCodeMessageRow> = []
     let bytes = envelopeBytes
     for (const message of ids) {
@@ -312,20 +332,21 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       const synced = isTooLarge ? OpenCodeRows.standIn(stored) : stored
       const size = isTooLarge ? encoder.encode(JSON.stringify(synced)).length : full
       if (rows.length >= batchRows || (rows.length > 0 && bytes + 1 + size > batchBytes)) {
-        yield* send(rows)
+        if (!(yield* send(rows))) return false
         rows = []
         bytes = envelopeBytes
       }
       bytes += size + (rows.length > 0 ? 1 : 0)
       rows.push(synced)
     }
-    if (rows.length > 0) yield* send(rows)
+    return rows.length === 0 || (yield* send(rows))
   })
 
   const pass = Effect.fnUntraced(function* (
     session: Local,
     root: Session.ID,
     checkpoints: Map<Session.ID, Sync.Checkpoint>,
+    until: number,
   ) {
     const held = (yield* read(heldIn)).find((chat) => chat.id === session.id)
     if (!held) return "failed" as const
@@ -358,12 +379,13 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     const row = snapshot.session.at(0)
     if (!latest || !row) return "failed" as const
     const changed = new Set(snapshot.changed.map((change) => change.id))
-    yield* upload(
+    const last = snapshot.changed.reduce((position, change) => Math.max(position, change.position), 0)
+    const isSent = yield* upload(
       params,
-      Predicate.isNumber(checkpoints.get(session.id)?.syncSeq)
-        ? snapshot.ids.filter((message) => changed.has(message.id))
-        : snapshot.ids,
+      snapshot.ids.filter((message) => changed.has(message.id)),
+      { last, until },
     )
+    if (!isSent) return "late" as const
     const revertMessageId = Schema.decodeUnknownOption(Revert)(snapshot.revert.at(0)?.revert).pipe(
       Option.map((found) => found.messageID),
       Option.getOrNull,
@@ -390,7 +412,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       query(
         "delete from ren_change where (session_id = ? and position <= ?) or session_id not in (select id from session_v2)",
         session.id,
-        snapshot.changed.reduce((last, change) => Math.max(last, change.position), 0),
+        last,
       )
       if (needsFullList)
         query(
@@ -516,6 +538,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
   const step = Effect.fn("OpenCodeSync.step")(function* (input: StepOptions = {}) {
     if (yield* read(OpenCodeChanges.isMigrating)) return { drained: false }
     if (!(yield* prepare)) return { drained: true }
+    const stopSending = (yield* Clock.currentTimeMillis) + Duration.toMillis(sendWithin)
     yield* check
     const checkpoints = yield* current
     const sessions = read((query) => [
@@ -588,10 +611,10 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
           return "refused" as const
         }
         const now = yield* Clock.currentTimeMillis
-        if (now >= (input.deadline ?? Number.POSITIVE_INFINITY)) return "late" as const
+        if (now >= Math.min(input.deadline ?? stopSending, stopSending)) return "late" as const
         const until = heldUntil(session, now)
         if (Option.isSome(until)) return until.value
-        const outcome = yield* pass(session, rootOf(session.id), checkpoints).pipe(
+        const outcome = yield* pass(session, rootOf(session.id), checkpoints, stopSending).pipe(
           Effect.catch((error) =>
             Effect.logWarning("The sync pass stopped. The next step starts a new upload.", error).pipe(
               Effect.as("failed" as const),
@@ -713,9 +736,9 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     step: (input) =>
       TxReentrantLock.withReadLock(migration, step(input)).pipe(
         Effect.timeoutOrElse({
-          duration: "1 minute",
+          duration: "3 minutes",
           orElse: () =>
-            Effect.fail(new SyncError({ reason: "unavailable", message: "Saving chats exceeded one minute" })),
+            Effect.fail(new SyncError({ reason: "unavailable", message: "Saving chats exceeded three minutes" })),
         }),
       ),
     restore: (input) =>
