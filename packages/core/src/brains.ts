@@ -409,10 +409,14 @@ export const layer = Layer.effect(
                   ),
                 ),
             )
-          : Option.map(colocated, (directory) => ({ directory, isNew: false }))
+          : Option.none()
+      const directory = Option.orElse(
+        Option.map(binding, (found) => found.directory),
+        () => colocated,
+      )
       const payload = {
         ...Struct.omit(input, ["hand"]),
-        ...Option.match(binding, { onNone: () => ({}), onSome: (found) => ({ directory: found.directory }) }),
+        ...Option.match(directory, { onNone: () => ({}), onSome: (found) => ({ directory: found }) }),
       } satisfies StartBody
       const api = yield* client.brain(target)
       yield* call(api.brain["brain.start"]({ payload })).pipe(
@@ -420,7 +424,7 @@ export const layer = Layer.effect(
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(placement.brainId)),
         Effect.tapErrorTag("BrainRejectedError", () =>
-          Option.exists(binding, (found) => found.isNew) ? hands.unbind(subject) : Effect.void,
+          Option.isSome(binding) && binding.value.isNew ? hands.unbind(subject, binding.value.handId) : Effect.void,
         ),
       )
     })
