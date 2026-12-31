@@ -5,7 +5,7 @@ import { App } from "@ren/schema/app"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
-import { DateTime, Effect, Layer, Option } from "effect"
+import { DateTime, Effect, Layer, Option, Struct } from "effect"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -193,6 +193,18 @@ it.live("a long result is saved in Ren's folder on a person's own device, where 
     const saved = /full output saved to ([^\]\\]+)\]/.exec(result(yield* chat.tool("execute", { code })))?.[1] ?? ""
     expect(saved).toStartWith(join(home, ".ren", "tool-output"))
     expect(result(yield* chat.tool("read", { path: saved, offset: 2999 }))).toContain("line 2999")
+  }),
+)
+
+it.live("a chat that goes to another device with the same name and folder starts its programs again there", () =>
+  Effect.gen(function* () {
+    const { github } = yield* repository
+    const chat = yield* open(github, { access: device, hand })
+    const first = pidOf(yield* where(chat, "free"))
+    yield* chat.pull([], { hand: Struct.assign(hand, { status: "asleep" as const }) })
+    expect(pidOf(yield* where(chat, "free"))).toBe(first)
+    yield* chat.pull([], { hand: Struct.assign(hand, { machineId: Machine.ID.create() }) })
+    expect(pidOf(yield* where(chat, "free"))).not.toBe(first)
   }),
 )
 
