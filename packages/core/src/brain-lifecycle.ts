@@ -616,6 +616,8 @@ export const layer = Layer.effect(
     yield* Effect.gen(function* () {
       yield* SessionNotes.adoptMarks(database)
       const at = yield* now
+      const before = (duration: Duration.Duration) =>
+        DateTime.toDateUtc(DateTime.subtractDuration(DateTime.makeUnsafe(at), duration))
       const silent = yield* database.db
         .select({ id: brains.id })
         .from(brains)
@@ -626,10 +628,8 @@ export const layer = Layer.effect(
             gt(table.keep_alive_until, at),
             or(
               isNull(brains.last_pulled_at),
-              lt(
-                brains.last_pulled_at,
-                DateTime.toDateUtc(DateTime.subtractDuration(DateTime.makeUnsafe(at), pullWithin)),
-              ),
+              lt(brains.last_pulled_at, before(pullWithin)),
+              gt(table.unanswered_since, before(Duration.millis(MachineState.limitsMs.silent))),
             ),
           ),
         )
