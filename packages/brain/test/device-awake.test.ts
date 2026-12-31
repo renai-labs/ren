@@ -16,7 +16,6 @@ import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { HandAccess } from "../src/hand/access.js"
-import { TestAccess } from "./lib/access.js"
 import { HandConnections } from "../src/hand/connections.js"
 
 const it = testEffect(TestClock.layer())
@@ -106,16 +105,50 @@ const laptop = Effect.gen(function* () {
   return { access, holds }
 })
 
+// oxlint-disable-next-line ren/no-comments -- Ren's storage. It answers an upload when the test says so.
+const storage = Effect.gen(function* () {
+  const uploads = yield* Queue.unbounded<void>()
+  const gate = Promise.withResolvers<Response>()
+  const server = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => {
+          await request.arrayBuffer()
+          Queue.offerUnsafe(uploads, undefined)
+          return gate.promise
+        },
+      }),
+    ),
+    (running) => Effect.promise(() => running.stop(true)),
+  )
+  return { uploads, url: server.url.href, answer: Effect.sync(() => gate.resolve(new Response())) }
+})
+
 const handsOf = Effect.fnUntraced(function* (abilities: Machine.Abilities) {
   const device = yield* laptop
-  const open = () => Effect.succeed({ ...device.access, abilities })
+  const copies = yield* storage
+  const copied = yield* Queue.unbounded<void>()
+  const open = () => Effect.succeed({ ...device.access, abilities, canGetKeys: false })
   const hands = Context.get(
     yield* Layer.build(
       HandConnections.layer.pipe(
         Layer.provide(
           Layer.succeed(
             HandAccess.Service,
-            HandAccess.Service.of({ open, ...TestAccess.withoutCheckpoints, renew: () => Effect.void }),
+            HandAccess.Service.of({
+              open,
+              startCheckpoint: () =>
+                Effect.succeedSome({
+                  key: "1",
+                  link: { url: copies.url, headers: {}, expiresAt: DateTime.makeUnsafe(3_600_000) },
+                  unless: null,
+                  maxBytes: 500_000_000,
+                }),
+              finishCheckpoint: () => Effect.asVoid(Queue.offer(copied, undefined)),
+              renew: () => Effect.void,
+            }),
           ),
         ),
         Layer.provide(FetchHttpClient.layer),
@@ -127,6 +160,8 @@ const handsOf = Effect.fnUntraced(function* (abilities: Machine.Abilities) {
     use: hands.connect(sessionId).pipe(Effect.scoped),
     turnEnds: hands.release(sessionId),
     moves: hands.drop(sessionId),
+    copy: hands.checkpoint(sessionId).pipe(Effect.andThen(Queue.take(copies.uploads))),
+    copyEnds: copies.answer.pipe(Effect.andThen(Queue.take(copied))),
     checkUp: (working: Partial<HandConnections.Working>) =>
       hands.keepAwake({ turns: nobody, background: nobody, ...working }),
     // oxlint-disable-next-line ren/no-comments -- What a brain does while a chat works: a check-up each 30 seconds.
@@ -174,6 +209,34 @@ it.effect(
       yield* hands.checkUps(4, { background: chat })
       expect(yield* hands.taken).toBe(2)
     }),
+)
+
+it.effect("a laptop stays awake while the last copy of a chat's work is on its way, and then sleeps", () =>
+  Effect.gen(function* () {
+    const hands = yield* handsOf(["shell", "files", "sessionFiles", "awake"])
+    yield* hands.use
+    yield* hands.copy
+    yield* hands.turnEnds
+    expect(yield* hands.checkUp({})).toBe(true)
+    yield* hands.checkUps(4, {})
+    expect(yield* hands.taken).toBe(3)
+    yield* hands.copyEnds
+    yield* hands.checkUp({}).pipe(Effect.repeat({ while: (isAwake) => isAwake }))
+    yield* hands.checkUps(4, {})
+    expect(yield* hands.taken).toBe(0)
+  }),
+)
+
+it.effect("the brain comes again for a command after its turn, and not for a turn or an idle chat", () =>
+  Effect.gen(function* () {
+    const hands = yield* handsOf(["shell", "files", "awake"])
+    yield* hands.use
+    expect(yield* hands.checkUp({ background: chat })).toBe(true)
+    expect(yield* hands.checkUp({})).toBe(false)
+    const cloud = yield* handsOf(["shell", "files"])
+    yield* cloud.use
+    expect(yield* cloud.checkUp({ background: chat })).toBe(false)
+  }),
 )
 
 it.effect("a chat that moves away lets its laptop sleep, also with a background command", () =>
