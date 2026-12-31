@@ -87,16 +87,13 @@ const losesLine = async () => {
   const { stack, laptop, chat } = await day.promise
   const running = chat.waitingCommand()
   const turn = await chat.turn([running.step, ModelProvider.text("The computer is away.")])
+  await using _command = { [Symbol.asyncDispose]: async () => void (await running.release()) }
   await stack.reaches(running.marker)
-  const at = laptop.screen().length
-  stack.publicLink.refuse(true)
-  stack.publicLink.cut()
-  await laptop.sees("Connection lost", at)
+  using line = await Laptop.goesOffline(stack, laptop)
   const told = (await turn.called(2, 180_000)).toolResults
   await chat.idle()
   await running.release()
-  stack.publicLink.refuse(false)
-  await laptop.sees("Connected", at)
+  await line.comesBack()
   await Wait.until("Ren to see the computer again", 60_000, async () =>
     (await isOnline(stack, laptop)) ? true : undefined,
   )
@@ -119,21 +116,45 @@ test("a line that drops during a command starts nothing twice, and the chat work
 test("a chat whose computer was away goes on by itself, one time", async () => {
   const { stack, laptop, chat } = await day.promise
   const lost = await losesLine()
+  const waits = async () => [
+    ...(await stack.sql<{ waiting: boolean; starts: number }[]>`select waiting_since is not null as waiting,
+      cardinality(continued_at) as starts from session_hand where session_id = ${chat.id} and state = 'current'`),
+  ]
+  await chat.settled()
+  expect(await waits()).toEqual([{ waiting: true, starts: 0 }])
+  expect(lost.turn.calls).toHaveLength(2)
   await longOnline(stack, laptop)
   expect((await lost.turn.called(3, 120_000)).prompt).toContain(`${laptop.name} is online again.`)
   await chat.idle()
   expect(await stack.ran(lost.marker)).toBe(1)
-  // oxlint-disable-next-line ren/no-comments -- The chat ended a turn before this one, so only the note itself tells that this turn is saved.
-  const notes = await Wait.until("Ren to save the turn that went on", 60_000, async () => {
-    const rows = await stack.sql`select id from opencode_message
-      where session_id = ${chat.id} and type = 'synthetic' and data like '%deviceIsBack%' and removed_at is null`
-    return rows.length > 0 ? rows : undefined
+  // oxlint-disable-next-line ren/no-comments -- The chat ended a turn before this one, so only the note and an end after it, in one finished save, tell that this turn is saved.
+  await Wait.until("Ren to save the turn that went on", 60_000, async () => {
+    const rows = await stack.sql`select note.id from agent_session s
+      join opencode_message note on note.session_id = s.id and note.type = 'synthetic'
+        and note.data like '%deviceIsBack%' and note.removed_at is null
+      join opencode_message ended on ended.session_id = s.id and ended.type = 'idle'
+        and ended.seq > note.seq and ended.removed_at is null
+      where s.id = ${chat.id} and not s.sync_upload_open
+        and not exists (select 1 from session_note open where open.session_id = s.id)`
+    return rows.length > 0 ? true : undefined
   })
+  expect(await waits()).toEqual([{ waiting: false, starts: 1 }])
+
+  // oxlint-disable-next-line ren/no-comments -- A new connection of the computer that is old enough finds nothing that waits.
+  const at = laptop.screen().length
+  await laptop.crash()
+  await laptop.sees("● Connected", at)
+  await longOnline(stack, laptop)
+  const next = await chat.turn([ModelProvider.tool("shell", { command: "echo again" }), ModelProvider.text("done")])
+  expect((await next.called(2, 120_000)).toolResults).toContain("again")
+  await chat.idle()
+  await chat.settled()
+  const notes = await stack.sql`select id from opencode_message
+    where session_id = ${chat.id} and type = 'synthetic' and data like '%deviceIsBack%' and removed_at is null`
   expect(notes).toHaveLength(1)
-  const waits = await stack.sql<{ waiting: boolean; starts: number }[]>`select waiting_since is not null as waiting,
-    cardinality(continued_at) as starts from session_hand where session_id = ${chat.id} and state = 'current'`
-  expect([...waits]).toEqual([{ waiting: false, starts: 1 }])
+  expect(await waits()).toEqual([{ waiting: false, starts: 1 }])
   expect(lost.turn.calls).toHaveLength(3)
+  expect(await stack.ran(lost.marker)).toBe(1)
 }, 600_000)
 
 // oxlint-disable-next-line ren/no-comments -- A repository as an agent leaves it: a commit, a change, a new file, and a file that git ignores.
@@ -186,7 +207,8 @@ test("a chat moves to the space's own machine with the work that is on no remote
   const there = await readsWork(chat)
   expect(there).not.toContain(folder)
   expect(there).toContain(`/${chat.id}\nOnly here\ncommitted\nchanged\nnew\n`)
-  expect(there).not.toContain(".env\n.git\n")
+  expect(there.split(/\s+/u)).toContain(".gitignore")
+  expect(there.split(/\s+/u)).not.toContain(".env")
   const [note] = await stack.sql<{ data: string }[]>`select data from opencode_message
     where session_id = ${chat.id} and type = 'synthetic' and data like '%This chat now runs on%' and removed_at is null`
   expect(note?.data).toContain("Your unpushed work moved with it.")
@@ -210,11 +232,7 @@ test("an agent whose computer sleeps moves its chat with the last copy, goes on 
     return rows.length > 0 ? true : undefined
   })
   await Bun.write(`${laptop.chats}/${chat.id}/app/later.txt`, "after the copy")
-  const at = laptop.screen().length
-  using _line = { [Symbol.dispose]: () => stack.publicLink.refuse(false) }
-  stack.publicLink.refuse(true)
-  stack.publicLink.cut()
-  await laptop.sees("Connection lost", at)
+  using line = await Laptop.goesOffline(stack, laptop)
   await Wait.until("Ren to see that the computer sleeps", 120_000, async () =>
     (await chat.state()).state.status === "offline" ? true : undefined,
   )
@@ -230,11 +248,11 @@ test("an agent whose computer sleeps moves its chat with the last copy, goes on 
   expect(note).toContain("This chat now runs on")
   expect(note).toContain(`what changed on ${laptop.name} after`)
   await chat.idle()
-  stack.publicLink.refuse(false)
-  await laptop.sees("Connected", at)
+  await line.comesBack()
   await Wait.until("Ren to see the computer again", 60_000, async () =>
     (await isOnline(stack, laptop)) ? true : undefined,
   )
+  expect(await Bun.file(`${laptop.chats}/${chat.id}/app/later.txt`).text()).toBe("after the copy")
   const there = await readsWork(chat)
   expect(there).toContain("Only here\ncommitted\nchanged\nnew\n")
   expect(there).not.toContain("later.txt")

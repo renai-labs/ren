@@ -111,7 +111,11 @@ const matches = (match: Match, observed: Observed) =>
   (match.attempt === undefined || match.attempt === observed.attempt) &&
   (match.when?.(observed) ?? true)
 
-export const make = async (initialTarget: string): Promise<Instance> => {
+export const make = async (
+  initialTarget: string,
+  // oxlint-disable-next-line ren/no-comments -- A signed link of a storage is good only for the host that it names.
+  options: { readonly keepsHost?: boolean } = {},
+): Promise<Instance> => {
   const state = { target: initialTarget, partitioned: false }
   const rules: Array<Active> = []
   const seen: Array<Observed> = []
@@ -121,7 +125,10 @@ export const make = async (initialTarget: string): Promise<Instance> => {
   const upstream = async (request: IncomingMessage, observed: Observed) => {
     const reply = await fetch(`${state.target}${request.url ?? "/"}`, {
       method: request.method ?? "GET",
-      headers: forwardHeaders(request),
+      headers: [
+        ...forwardHeaders(request),
+        ...(options.keepsHost && request.headers.host ? [["host", request.headers.host] as [string, string]] : []),
+      ],
       ...(observed.body.length > 0 && { body: observed.body }),
       redirect: "manual",
     })

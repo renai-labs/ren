@@ -7,6 +7,7 @@ import { Schema } from "effect"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Link } from "../lib/faults/link.js"
+import { FaultProxy } from "../lib/faults/proxy.js"
 import { Laptop } from "../lib/laptop.js"
 import { ProcessStack } from "../lib/process-stack.js"
 import { ModelProvider } from "../lib/provider/model.js"
@@ -142,17 +143,22 @@ describe("the drive of a space on a computer", () => {
     }
   }
 
-  const becomes = <A>(label: string, read: () => Promise<A>, expected: A) => {
+  const becomes = <A>(label: string, read: () => Promise<A>, expected: A, withinMs = 60_000) => {
     const last: { found: A | undefined } = { found: undefined }
     return Wait.until(
       label,
-      60_000,
+      withinMs,
       async () => {
         last.found = await read()
         return Bun.deepEquals(last.found, expected) ? true : undefined
       },
       () => `last: ${JSON.stringify(last.found)}`,
     )
+  }
+
+  const storageLink = () => {
+    if (!lane.storage) throw new Error("the storage has no link")
+    return lane.storage
   }
 
   // oxlint-disable-next-line ren/no-comments -- The agent reads one file with its tool, in a turn of its own. It returns what the tool said.
@@ -189,16 +195,12 @@ describe("the drive of a space on a computer", () => {
     await drive.put(name, "one")
     expect(await agentReads(chat, at(name))).toContain("one")
 
-    const before = laptop.screen().length
-    stack.publicLink.refuse(true)
-    stack.publicLink.cut()
-    const lost = await laptop.sees("○ Connection lost", before)
+    using line = await Laptop.goesOffline(stack, laptop)
     await write(name, "mine")
     await drive.put(name, "theirs")
-    stack.publicLink.refuse(false)
-    await laptop.sees("● Connected", lost)
-    await agentReads(chat, at(name))
+    await line.comesBack()
 
+    // oxlint-disable-next-line ren/no-comments -- No chat works now. A new turn would open the drive itself and hide that nothing else did.
     const other = await Wait.until("the version of the computer in the drive", 60_000, async () =>
       (await drive.names(folder)).find((each) => each !== name),
     )
@@ -210,7 +212,68 @@ describe("the drive of a space on a computer", () => {
     const both = [name, other].toSorted()
     expect(await drive.names(folder)).toEqual(both)
     expect(await names(folder)).toEqual(both)
+    expect(await agentReads(chat, at(name))).toContain("theirs")
   }, 240_000)
+
+  test("what a person saves gets to the drive without a chat, also after a failed upload and a lost answer", async () => {
+    const { stack, laptop, chat, drive, at, names, write } = await open()
+    const folder = crypto.randomUUID()
+    const [changed, added] = [`${folder}/plan.md`, `${folder}/report.md`]
+    await drive.put(changed, "one")
+    expect(await agentReads(chat, at(changed))).toContain("one")
+
+    const storage = storageLink()
+    const proxy = await FaultProxy.make(TestDrives.config.DRIVE_ENDPOINT, { keepsHost: true })
+    using _direct = {
+      [Symbol.dispose]: () => {
+        storage.target(TestDrives.config.DRIVE_ENDPOINT)
+        storage.cut()
+        void proxy.stop()
+      },
+    }
+    const putOf = (name: string) => ({ operation: new RegExp(`^PUT \\S*/${name}(?:\\?|$)`, "u") })
+    const failed = proxy.inject(putOf(changed), { type: "status", status: 503 })
+    const lost = proxy.inject(putOf(added), { type: "drop-response" })
+    storage.target(proxy.url)
+    storage.cut()
+    using line = await Laptop.goesOffline(stack, laptop)
+    await write(changed, "mine")
+    await write(added, "new")
+    await line.comesBack()
+
+    await Wait.deadline("the upload without an answer", 60_000, lost.committed)
+    await becomes("the file whose upload failed in the drive", () => drive.text(changed), "mine", 240_000)
+    expect([failed.applied(), lost.applied()]).toEqual([true, true])
+    await Wait.until("the upload without an answer to be tried again or known", 240_000, async () =>
+      (await names(folder)).length === 2 && (await drive.text(added)) === "new" ? true : undefined,
+    )
+    expect(await drive.names(folder)).toEqual([changed, added])
+    expect(await names(folder)).toEqual([changed, added])
+  }, 600_000)
+
+  test("a change that is not saved when the program crashes is saved after its start, without a chat", async () => {
+    const { laptop, chat, drive, at, write } = await open()
+    const name = `${crypto.randomUUID()}/plan.md`
+    await drive.put(name, "one")
+    expect(await agentReads(chat, at(name))).toContain("one")
+
+    // oxlint-disable-next-line ren/no-comments -- The program notes some seconds later which version it copied. After a crash before that, the change gets a file of its own.
+    await Wait.until("the program to note the version of the file", 60_000, async () =>
+      (await readFile(at(".ren/state.json"), "utf8").catch(() => "")).includes(name) ? true : undefined,
+    )
+
+    const storage = storageLink()
+    using _storage = { [Symbol.dispose]: () => storage.refuse(false) }
+    storage.refuse(true)
+    storage.cut()
+    await write(name, "mine")
+    const before = laptop.screen().length
+    await laptop.crash()
+    await laptop.sees("● Connected", before)
+    expect(await drive.text(name)).toBe("one")
+    storage.refuse(false)
+    await becomes("the change in the drive", () => drive.text(name), "mine", 240_000)
+  }, 600_000)
 
   test("a line that breaks while the drive is copied loses no file and doubles none", async () => {
     const { stack, laptop, chat, drive, at, here, names, halfDone, write } = await open()
@@ -221,24 +284,23 @@ describe("the drive of a space on a computer", () => {
     const textOf = (name: string) => (large.includes(name) ? name.padEnd(256 * 1024, ".") : name)
     const theirs = [...small, ...large]
     await Promise.all(theirs.map((name) => drive.put(name, textOf(name))))
-    const before = laptop.screen().length
-    lane.storage?.shape({ bytesPerSecond: 512 * 1024 })
+    const storage = storageLink()
+    using _speed = { [Symbol.dispose]: () => storage.shape({}) }
+    storage.shape({ bytesPerSecond: 512 * 1024 })
     const turn = await chat.turn([
       ModelProvider.tool("read", { path: at(small[0] ?? "") }),
       ModelProvider.text("copying the drive", { hold: true }),
     ])
+    using _turn = { [Symbol.dispose]: turn.release }
     const isLarge = (name: string) => large.includes(name)
     await Wait.until("a large file on its way", 120_000, async () =>
       (await names(folder)).some(isLarge) && (await halfDone()).length > 0 ? true : undefined,
     )
-    stack.publicLink.refuse(true)
-    stack.publicLink.cut()
-    const lost = await laptop.sees("○ Connection lost", before)
+    using line = await Laptop.goesOffline(stack, laptop)
     expect((await names(folder)).length).toBeLessThan(theirs.length)
     await Promise.all(mine.map((name) => write(name, name)))
-    lane.storage?.shape({})
-    stack.publicLink.refuse(false)
-    await laptop.sees("● Connected", lost)
+    storage.shape({})
+    await line.comesBack()
 
     const all = [...theirs, ...mine].toSorted()
     await becomes("every file on the computer", () => names(folder), all)
