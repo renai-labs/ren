@@ -107,6 +107,20 @@ describe("SessionNotes", () => {
     }),
   )
 
+  it.live("a note that continues names the last message of a person, so a newer message ends it", () =>
+    Effect.gen(function* () {
+      const { rootId, caller } = yield* tree()
+      const asked = [SessionMessage.ID.create(), SessionMessage.ID.create()] as const
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId, { time_suspended: SyncFixture.now }), 3, [
+        SyncFixture.message(rootId, asked[0], 1),
+        SyncFixture.message(rootId, asked[1], 2),
+        SyncFixture.message(rootId, SessionMessage.ID.create(), 3, { type: "assistant" }),
+      ])
+      yield* interrupt(caller, "interrupted")
+      expect((yield* notesOf(rootId)).map((row) => row.note)).toEqual([{ ...replaced, turn: asked[1] }])
+    }),
+  )
+
   it.live("a lost brain that held more than Ren saved leaves one note with the time of the last save", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
