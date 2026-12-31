@@ -1131,9 +1131,9 @@ export const layer = Layer.effect(
           steps
             .filter((entry) => entry.verdict === "apply" || entry.verdict === "conflict")
             .map((entry) => ({
-              // oxlint-disable-next-line ren/no-comments -- A machine that starts or stops after the plan changes no resource. Apply reads the consequences of its own plan.
+              // oxlint-disable-next-line ren/no-comments -- A machine that starts or stops after the plan changes no resource, so the numbers do not count. But the first machine whose files a change deletes needs a new approval.
               change: Struct.omit(entry.step.change, ["consequences"]),
-              verdict: entry.verdict,
+              verdict: Infra.losesFiles([entry.step.change]) ? `${entry.verdict} and lose files` : entry.verdict,
               from: renVersions.get(entry.base) ?? null,
               to: folderVersions.get(entry.step.change.path) ?? null,
             })),
