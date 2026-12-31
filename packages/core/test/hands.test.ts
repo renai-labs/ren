@@ -1689,6 +1689,30 @@ describe("Hands", () => {
       }),
     )
 
+    it.live("a chat whose place is gone gets the folder of the machine that it moves to, at the first request", () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const before = yield* handsWith({}, standard)
+        const organizationId = yield* Seed.organization()
+        const spaceId = yield* Seed.team(organizationId)
+        const [chat] = yield* chatsOn(organizationId, spaceId, 1)
+        if (!chat) return yield* Effect.die(new Error("no chat"))
+        yield* before.hands.access(chat, Seed.noOwnHand)
+        yield* database.db.update(Database.Schema.session_hand).set({ reserved_until: new Date(0) })
+        const others = yield* chatsOn(organizationId, spaceId, MachineTemplate.defaultSessionsPerMachine)
+        yield* Effect.forEach(others, (each) => before.hands.access(each, Seed.noOwnHand), { discard: true })
+        const other = yield* TestProvider.make({ id: "other", systemImage: "other:1", root: "/other" })
+        const after = yield* handsWith({}, standard, {
+          after: { probe: before.probe, first: other.provider },
+          http: Layer.succeed(HttpClient.HttpClient, other.executor),
+        })
+        const moved = yield* after.hands.access(chat, Seed.noOwnHand)
+        expect(moved.directory).toBe(`/other/${chat.sessionId}`)
+        expect(moved.sharedDirectory).toBe("/other/.ren")
+        expect((yield* after.hands.access(chat, Seed.noOwnHand)).directory).toBe(moved.directory)
+      }),
+    )
+
     it.live("the cleanup deletes one that no chat holds, and never a device, which is a hand of no space", () =>
       Effect.gen(function* () {
         const database = yield* Database.Service
