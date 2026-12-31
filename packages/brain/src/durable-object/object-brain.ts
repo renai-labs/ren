@@ -110,17 +110,22 @@ const erasePath = ObjectApi.groups.object.endpoints["object.erase"].path
 export const make = async (context: DurableObjectState, env: unknown) => {
   const own = await Generations.make(context)
   const runtime = runtimeOf(context, own.storage, own.generation, env)
-  // oxlint-disable-next-line ren/no-comments -- The container outlives a reset of the object, so a retired generation ends its own. If that fails, the next generation does it before it uses the container.
+  // oxlint-disable-next-line ren/no-comments -- The container outlives a reset of the object, so a retired generation ends its own. If that fails, the next generation does it before it uses the container, and an erase stays unconfirmed until it is gone.
   const raise = async (next: number) => {
     if (next > own.generation && context.container) await ClaudeContainer.destroy(context.container)
     return own.raise(next)
+  }
+  // oxlint-disable-next-line ren/no-comments -- A raise never returns: the front door sends the erase again, and the new object looks for the container.
+  const erase = async (next: number) => {
+    await raise(next)
+    if (context.container) await ClaudeContainer.end(context.container, next)
   }
   const object = HttpRouter.toWebHandler(
     HttpApiBuilder.layer(ObjectApi).pipe(
       Layer.provide(
         HttpApiBuilder.group(ObjectApi, "object", (group) =>
           Effect.succeed(
-            group.handle("object.erase", (request) => Effect.promise(() => raise(request.payload.nextGeneration))),
+            group.handle("object.erase", (request) => Effect.promise(() => erase(request.payload.nextGeneration))),
           ),
         ),
       ),

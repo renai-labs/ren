@@ -321,6 +321,29 @@ it.live("a container of an older generation that cannot be destroyed is never us
   }),
 )
 
+it.live("an erase is confirmed only when no container of an older generation is left, and spares a newer one", () =>
+  Effect.gen(function* () {
+    const container = yield* TestContainer.make()
+    const erased = (nextGeneration: number) =>
+      Effect.promise(() =>
+        ClaudeContainer.end(container.machine, nextGeneration, Duration.millis(50)).then(
+          () => true,
+          () => false,
+        ),
+      )
+    const life = (generation: number) =>
+      ClaudeContainer.make({ container: container.machine, generation, models: none })
+    expect(yield* erased(2)).toBe(true)
+    yield* (yield* life(1)).host.run(step("chat", "chat"), () => Effect.void)
+    container.state.refusesDestroy = true
+    expect(yield* erased(2)).toBe(false)
+    container.state.refusesDestroy = false
+    expect([yield* erased(2), container.state.running]).toEqual([true, false])
+    yield* (yield* life(2)).host.run(step("chat", "chat"), () => Effect.void)
+    expect([yield* erased(2), container.state.running]).toEqual([true, true])
+  }),
+)
+
 it.live("the end of a brain does not wait for a container that hangs", () =>
   Effect.gen(function* () {
     const container = yield* TestContainer.make()
