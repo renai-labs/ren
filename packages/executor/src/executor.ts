@@ -155,8 +155,8 @@ export const layer = Layer.effect(
         ),
     )
     const processes = yield* Processes.make({ workspace, variables: visible, writeDecryptList })
-    const previews = yield* Previews.make(processes.commands)
     const platforms = yield* PreviewPlatforms.make({ home: config.home, variables: visible })
+    const previews = yield* Previews.make(processes.commands, platforms)
     const brains = yield* Brains.make(join(config.home, ".ren", "brains.json"))
 
     if (Option.isSome(config.forwarderFolder))
@@ -184,7 +184,7 @@ export const layer = Layer.effect(
           ability.files,
           ability.setup,
           ability.sessionFiles,
-          ...(Ports.isSupported ? [ability.preview] : []),
+          ...(Ports.isSupported ? [ability.preview, ability.devicePreview] : []),
           ability.previewPlatforms,
           ...(canMount ? [ability.drivesMount] : []),
           ...(Option.isSome(config.startScript) ? [ability.update] : []),

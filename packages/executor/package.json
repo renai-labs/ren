@@ -7,6 +7,7 @@
   "license": "UNLICENSED",
   "exports": {
     "./testing": "./test/lib/testing.ts",
+    "./testing/device-hub": "./test/lib/device-hub.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {

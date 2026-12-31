@@ -184,6 +184,7 @@ export const operations = Effect.gen(function* () {
     "preview.platforms": (input) => executor.platforms.report(input),
     "preview.lease": (input) =>
       Effect.flatMap(HandApi.Caller, (caller) => executor.previews.lease(caller.brain, input)),
+    "preview.act": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.previews.act(caller.brain, input)),
     "preview.stop": (input) =>
       Effect.flatMap(HandApi.Caller, (caller) => executor.previews.stop(caller.brain, input.runID)),
   })

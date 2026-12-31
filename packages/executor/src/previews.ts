@@ -5,11 +5,31 @@ import { PreviewApi } from "@ren/hand-api/preview-api"
 import { PreviewFrames } from "@ren/hand-api/preview-frames"
 import type { Brain } from "@ren/schema/brain"
 import { Preview } from "@ren/schema/preview"
+import { PreviewDevice } from "@ren/schema/preview-device"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import type { Session } from "@ren/schema/session"
-import { Clock, Deferred, Duration, Effect, Option, Queue, Schedule, Semaphore, Sink, Stream, Struct } from "effect"
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Queue,
+  Schedule,
+  Scope,
+  Semaphore,
+  Sink,
+  Stream,
+  Struct,
+} from "effect"
 import { realpath } from "node:fs/promises"
 import { sep } from "node:path"
+import { DeviceEmulator } from "./device-emulator.js"
+import { DeviceHub } from "./device-hub.js"
+import { DeviceViews } from "./device-views.js"
 import { Ports } from "./ports.js"
+import type { PreviewPlatforms } from "./preview-platforms.js"
 
 const lookEvery = Duration.millis(250)
 
@@ -18,6 +38,8 @@ const sweepEvery = Duration.seconds(1)
 const verifyEvery = Duration.seconds(5)
 
 const probeWithin = Duration.seconds(30)
+
+const pictureWithin = Duration.seconds(25)
 
 const pingEvery = Duration.seconds(5)
 
@@ -37,16 +59,27 @@ export interface Owner {
 export interface Commands {
   readonly ownerOf: (pids: ReadonlyArray<number>) => Effect.Effect<Owner | undefined>
   readonly keep: (id: HandApi.ProcessID) => Effect.Effect<void>
+  readonly keepChat: (brain: Brain.ID, sessionID: Session.ID) => Effect.Effect<void>
 }
 
 interface Grant {
   readonly ended: Deferred.Deferred<void>
+  readonly person: DeviceViews.Person | undefined
   untilMs: number
 }
 
 interface AppSocket {
   readonly grantID: Preview.GrantID
-  readonly webSocket: WebSocket
+  readonly receive: (message: string | Uint8Array<ArrayBuffer>) => Effect.Effect<void>
+  readonly close: (code: number, reason: string) => void
+}
+
+interface RunDevice {
+  readonly reference: PreviewDevice.Reference
+  readonly hub: DeviceHub.Device
+  readonly views: DeviceViews.Interface
+  readonly scope: Scope.Closeable
+  readonly isOwn: boolean
 }
 
 interface Run {
@@ -57,12 +90,23 @@ interface Run {
   readonly directory: string
   readonly listener: Ports.Listener
   readonly owner: Owner | undefined
+  readonly device: RunDevice | undefined
   readonly grants: Map<Preview.GrantID, Grant>
   readonly sockets: Map<PreviewFrames.SocketID, AppSocket>
   readonly checking: Semaphore.Semaphore
   nextCheck: Deferred.Deferred<boolean> | undefined
   verifiedAtMs: number
 }
+
+type Chat = Pick<Run, "brain" | "sessionID">
+
+const isSameChat = (one: Chat, other: Chat) => one.brain === other.brain && one.sessionID === other.sessionID
+
+const nounOf = (reference: PreviewDevice.Reference) => (reference.platform === "android" ? "emulator" : "simulator")
+
+const hubCommand = /expo-device-hub/u
+
+const consolePort = (serial: string) => Number(serial.slice("emulator-".length))
 
 type Of<Type extends PreviewFrames.Request["type"]> = Extract<PreviewFrames.Request, { readonly type: Type }>
 
@@ -94,8 +138,12 @@ const bytesIn = (frames: Stream.Stream<PreviewFrames.Frame, PreviewFrames.Unread
     Stream.flatMap((frame) => (frame.type === "bytes" ? Stream.make(frame.bytes) : Stream.empty)),
   )
 
-export const make = Effect.fnUntraced(function* (commands: Commands) {
+export const make = Effect.fnUntraced(function* (
+  commands: Commands,
+  platforms: Pick<PreviewPlatforms.Interface, "adb" | "run" | "verify">,
+) {
   const runs = new Map<Preview.RunID, Run>()
+  const attachingDevice = yield* Semaphore.make(1)
   const ownScope = yield* Effect.scope
 
   const endGrant = (run: Run, id: Preview.GrantID) => {
@@ -107,7 +155,9 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
   const drop = (run: Run) =>
     Effect.suspend(() => {
       runs.delete(run.id)
-      return Effect.forEach([...run.grants.keys()], (id) => endGrant(run, id), { discard: true })
+      return Effect.forEach([...run.grants.keys()], (id) => endGrant(run, id), { discard: true }).pipe(
+        Effect.andThen(run.device ? Scope.close(run.device.scope, Exit.void) : Effect.void),
+      )
     })
 
   // oxlint-disable-next-line ren/no-comments -- macOS lets two programs listen on one port, on all addresses and on 127.0.0.1, and picks between them. So each one that can get the requests must be of this chat.
@@ -170,6 +220,7 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
     for (const run of runs.values()) {
       for (const [id, grant] of run.grants) if (grant.untilMs <= now) yield* endGrant(run, id)
       if (run.grants.size > 0 && run.owner) yield* commands.keep(run.owner.id)
+      if (run.grants.size > 0 && run.device) yield* commands.keepChat(run.brain, run.sessionID)
       if (now - run.verifiedAtMs < Duration.toMillis(verifyEvery)) continue
       run.verifiedAtMs = now
       if (!(yield* stillServes(run))) yield* drop(run)
@@ -209,12 +260,155 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
       ),
     )
 
+  const isOwnDevice = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
+    const found = yield* Ports.at(consolePort(reference.id))
+    const owners = yield* Effect.forEach(found.listeners, (listener) => commands.ownerOf(listener.lineage))
+    return owners.some((owner) => owner?.brain === chat.brain && owner.sessionID === chat.sessionID)
+  })
+
+  const hubFailed = (error: DeviceHub.Failed) =>
+    new PreviewApi.AttachError({ reason: "noAnswer", message: error.message })
+
+  const refuseRival = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
+    for (const run of runs.values()) {
+      if (run.device?.reference.id !== reference.id || isSameChat(run, chat)) continue
+      if (yield* Ports.isAlive(run.listener))
+        return yield* new PreviewApi.AttachError({
+          reason: "notOwned",
+          message: `Another chat shows this ${nounOf(reference)} now. Start another one for this chat.`,
+        })
+      yield* drop(run)
+    }
+  })
+
+  const openDevice = Effect.fnUntraced(function* (
+    chat: Chat,
+    listener: Ports.Listener,
+    input: PreviewApi.AttachInput & { readonly device: PreviewDevice.Reference },
+  ) {
+    const reference = input.device
+    const noun = nounOf(reference)
+    yield* refuseRival(chat, reference)
+    const origin = `http://${listener.host}:${input.port}`
+    const listed = yield* DeviceHub.find(origin, reference).pipe(Effect.mapError(hubFailed))
+    if (Option.isNone(listed) || !listed.value.booted)
+      return yield* new PreviewApi.AttachError({
+        reason: "notRunning",
+        message: `Expo Device Hub on port ${input.port} shows no ${noun} ${reference.id}. Check that the ${noun} exists and that Expo Device Hub runs for it.`,
+      })
+    const isOwn = yield* isOwnDevice(chat, reference)
+    if (!isOwn && !input.mayUseRunningDevice)
+      return yield* new PreviewApi.AttachError({
+        reason: "notOwned",
+        message: `This chat did not start ${listed.value.name}. Start another ${noun} from this chat, or ask the person whether Ren may show this one to everyone in the chat.`,
+      })
+    const hub = DeviceEmulator.open(origin, reference.id, platforms)
+    yield* hub.start.pipe(Effect.mapError(hubFailed))
+    yield* hub.video.pipe(
+      Stream.filter((frame) => frame.kind === "key"),
+      Stream.runHead,
+      Effect.timeoutOption(pictureWithin),
+      Effect.map(Option.flatten),
+      Effect.catch(() => Effect.succeedNone),
+      Effect.filterOrFail(
+        Option.isSome,
+        () =>
+          new PreviewApi.AttachError({
+            reason: "noAnswer",
+            message: `${listed.value.name} runs, but it sends no picture. Check the output of Expo Device Hub.`,
+          }),
+      ),
+    )
+    return { reference, hub, isOwn, model: `${listed.value.name}, ${listed.value.version}` }
+  })
+
+  const attachDevice = Effect.fnUntraced(
+    function* (
+      brain: Brain.ID,
+      input: PreviewApi.AttachInput & { readonly device: PreviewDevice.Reference },
+      own: { readonly listener: Ports.Listener; readonly owner: Owner | undefined },
+    ) {
+      const chat = { brain, sessionID: input.sessionID }
+      if (!own.owner)
+        return yield* new PreviewApi.AttachError({
+          reason: "notOwned",
+          message: `This chat did not start the program on port ${input.port}. Start Expo Device Hub from this chat, as a background command.`,
+        })
+      const opened = yield* openDevice(chat, own.listener, input)
+      const before = [...runs.values()].filter(
+        (run) => isSameChat(run, chat) && (run.device?.reference.id === input.device.id || run.port === input.port),
+      )
+      const same = before.find(
+        (run) =>
+          run.device?.reference.id === input.device.id &&
+          run.listener.pid === own.listener.pid &&
+          run.listener.startedAt === own.listener.startedAt,
+      )
+      if (same) {
+        same.device?.views.setApp(input.device.app)
+        return { runID: same.id, status: 200, model: opened.model }
+      }
+      yield* Effect.forEach(
+        before.filter((run) => run.device?.reference.id === input.device.id || !run.device),
+        drop,
+        { discard: true },
+      )
+      const scope = yield* Scope.fork(ownScope)
+      const views = yield* DeviceViews.make(opened.hub).pipe(Scope.provide(scope))
+      views.setApp(input.device.app)
+      const run: Run = {
+        id: Preview.RunID.create(),
+        ...chat,
+        port: input.port,
+        directory: input.directory,
+        ...Struct.pick(own, ["listener", "owner"]),
+        device: {
+          ...Struct.pick(opened, ["reference", "hub", "isOwn"]),
+          views,
+          scope,
+        },
+        grants: new Map(),
+        sockets: new Map(),
+        checking: yield* Semaphore.make(1),
+        nextCheck: undefined,
+        verifiedAtMs: yield* Clock.currentTimeMillis,
+      }
+      runs.set(run.id, run)
+      return { runID: run.id, status: 200, model: opened.model }
+    },
+    (attached) => attachingDevice.withPermit(attached),
+  )
+
+  const refuseUnready = Effect.fnUntraced(function* (platform: PreviewDevice.Reference["platform"]) {
+    const readiness = yield* platforms.verify(platform)
+    if (readiness.state !== "unsupported" && readiness.state !== "setupRequired") return
+    return yield* new PreviewApi.AttachError({
+      reason: "unsupported",
+      message: readiness.detail ?? `This computer cannot show ${PreviewPlatform.labels[platform]}.`,
+      readiness,
+    })
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- A device that runs proves that this computer can show it.
+  const isRunning = (listener: Ports.Listener, port: number, device: PreviewDevice.Reference) =>
+    DeviceHub.find(`http://${listener.host}:${port}`, device).pipe(
+      Effect.map(Option.exists((listed) => listed.booted)),
+      Effect.catch(() => Effect.succeed(false)),
+    )
+
   const attach = Effect.fn("Previews.attach")(function* (brain: Brain.ID, input: PreviewApi.AttachInput) {
     if (!Ports.isSupported)
       return yield* new PreviewApi.AttachError({
         reason: "unsupported",
         message: "This device can’t show which program owns a port, so it can’t show previews.",
       })
+    const device = input.device
+    if (device?.platform === "ios")
+      return yield* new PreviewApi.AttachError({
+        reason: "unsupported",
+        message: "Ren cannot show an iOS simulator yet.",
+      })
+    if (device && !(yield* Ports.at(input.port)).isTaken) yield* refuseUnready(device.platform)
     const found = yield* waitForPort(input.port, (yield* Clock.currentTimeMillis) + input.waitMs)
     if (!found.isTaken)
       return yield* new PreviewApi.AttachError({
@@ -226,6 +420,15 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
       return yield* new PreviewApi.AttachError({
         reason: "notOwned",
         message: `Port ${input.port} belongs to a program that this chat did not start. Start the app from this chat, on another port if this one is taken.`,
+      })
+    if (device) {
+      if (!(yield* isRunning(own.listener, input.port, device))) yield* refuseUnready(device.platform)
+      return yield* attachDevice(brain, Struct.assign(input, { device }), own)
+    }
+    if (hubCommand.test(yield* Ports.commandOf(own.listener.pid)))
+      return yield* new PreviewApi.AttachError({
+        reason: "notOwned",
+        message: `Expo Device Hub runs on port ${input.port}, and it is no web app. To show an emulator or a simulator, say which one.`,
       })
     const before = [...runs.values()].filter(
       (run) => run.brain === brain && run.sessionID === input.sessionID && run.port === input.port,
@@ -240,6 +443,7 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
       port: input.port,
       directory: input.directory,
       ...Struct.pick(own, ["listener", "owner"]),
+      device: undefined,
       grants: new Map(),
       sockets: new Map(),
       checking: yield* Semaphore.make(1),
@@ -260,7 +464,11 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
     brain: Brain.ID,
     input: {
       readonly runID: Preview.RunID
-      readonly grants: ReadonlyArray<{ readonly id: Preview.GrantID; readonly forMs: number }>
+      readonly grants: ReadonlyArray<{
+        readonly id: Preview.GrantID
+        readonly forMs: number
+        readonly person?: DeviceViews.Person
+      }>
     },
   ) {
     const run = yield* find(brain, input.runID)
@@ -268,20 +476,46 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
     const now = yield* Clock.currentTimeMillis
     const kept = new Set(input.grants.map((grant) => grant.id))
     for (const id of run.grants.keys()) if (!kept.has(id)) yield* endGrant(run, id)
-    for (const { id, forMs } of input.grants) {
+    for (const { id, forMs, person } of input.grants) {
       const untilMs = now + forMs
       const known = run.grants.get(id)
       if (known) known.untilMs = untilMs
-      else run.grants.set(id, { ended: yield* Deferred.make<void>(), untilMs })
+      else run.grants.set(id, { ended: yield* Deferred.make<void>(), person, untilMs })
     }
   })
 
   const kill = (pid: number, signal: NodeJS.Signals) => Effect.ignore(Effect.try(() => process.kill(pid, signal)))
 
+  const act = Effect.fn("Previews.act")(function* (
+    brain: Brain.ID,
+    input: { readonly runID: Preview.RunID; readonly action: PreviewDevice.Action },
+  ) {
+    const run = yield* find(brain, input.runID)
+    if (!run?.device) return yield* new PreviewApi.RunGoneError({ runID: input.runID })
+    return yield* run.device.views
+      .act(input.action)
+      .pipe(Effect.mapError((error) => new PreviewApi.ActError({ message: error.message })))
+  })
+
+  const stopDevice = Effect.fnUntraced(function* (device: RunDevice) {
+    if (!device.isOwn) return false
+    return yield* device.hub.shutDown.pipe(
+      Effect.as(true),
+      Effect.catch(() => Effect.succeed(false)),
+    )
+  })
+
   const stop = Effect.fn("Previews.stop")(function* (brain: Brain.ID, runID: Preview.RunID) {
     const run = yield* find(brain, runID)
     if (!run) return yield* new PreviewApi.RunGoneError({ runID })
     yield* drop(run)
+    if (!run.device) return yield* stopApp(run)
+    const hasStoppedDevice = yield* stopDevice(run.device)
+    const isShared = [...runs.values()].some((other) => other.listener.pid === run.listener.pid)
+    return { ...(isShared ? { hasStoppedApp: false } : yield* stopApp(run)), hasStoppedDevice }
+  })
+
+  const stopApp = Effect.fnUntraced(function* (run: Run) {
     if (!run.owner) return { hasStoppedApp: false }
     const group = run.owner.group
     const isShared = [...runs.values()].some((other) => other.owner?.group === group)
@@ -362,7 +596,14 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
             protocols: [...head.protocols],
           } as never)
           webSocket.binaryType = "arraybuffer"
-          run.sockets.set(head.socketID, { grantID: head.grantID, webSocket })
+          run.sockets.set(head.socketID, {
+            grantID: head.grantID,
+            receive: (message) => Effect.sync(() => webSocket.send(message)),
+            close: (code, reason) => {
+              if (canClose(code)) webSocket.close(code, reason)
+              else webSocket.close()
+            },
+          })
           const finish = (frame: Uint8Array) => {
             Queue.offerUnsafe(queue, frame)
             Queue.endUnsafe(queue)
@@ -413,25 +654,45 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
         if (!socket || socket.grantID !== head.grantID)
           return Stream.make(failed("socketGone", "This connection to the app ended."))
         yield* frames.pipe(
-          Stream.runForEach((frame) =>
-            Effect.sync(() => {
-              if (frame.type === "bytes") socket.webSocket.send(frame.bytes)
-              if (frame.type === "text") socket.webSocket.send(frame.text)
-              if (frame.type !== "message" || frame.message.type !== "close") return
-              if (canClose(frame.message.code)) socket.webSocket.close(frame.message.code, frame.message.reason)
-              else socket.webSocket.close()
-            }),
-          ),
+          Stream.runForEach((frame) => {
+            if (frame.type === "bytes") return socket.receive(frame.bytes)
+            if (frame.type === "text") return socket.receive(frame.text)
+            const message = frame.type === "message" ? frame.message : undefined
+            return Effect.sync(() => message?.type === "close" && socket.close(message.code, message.reason))
+          }),
         )
         return Stream.make(end)
       }),
     ).pipe(Stream.catch(() => Stream.make(failed("socketGone", "This connection to the app ended."))))
 
+  const connectDevice = (
+    run: Run,
+    device: RunDevice,
+    head: Of<"connect">,
+    person: DeviceViews.Person | undefined,
+  ): Stream.Stream<Uint8Array> => {
+    if (head.path !== PreviewDevice.path) return Stream.make(notApproved)
+    const closed = Deferred.makeUnsafe<void>()
+    const view = device.views.connect(PreviewDevice.PartyID.create(), person)
+    run.sockets.set(head.socketID, {
+      grantID: head.grantID,
+      receive: (message) => (typeof message === "string" ? view.receive(message) : Effect.void),
+      close: () => void Deferred.doneUnsafe(closed, Effect.void),
+    })
+    return view.frames.pipe(
+      Stream.interruptWhen(Deferred.await(closed)),
+      Stream.ensuring(Effect.sync(() => run.sockets.delete(head.socketID))),
+    )
+  }
+
   const framesOf = (
     run: Run,
+    grant: Grant,
     head: PreviewFrames.Request,
     frames: Stream.Stream<PreviewFrames.Frame, PreviewFrames.Unreadable>,
   ) => {
+    if (run.device && head.type === "http") return Stream.make(notApproved)
+    if (run.device && head.type === "connect") return connectDevice(run, run.device, head, grant.person)
     if (head.type === "http") return http(run, head, frames)
     return head.type === "connect" ? connect(run, head) : send(run, head, frames)
   }
@@ -450,7 +711,7 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
       yield* drop(run)
       return Stream.make(appStopped)
     }
-    const answered = framesOf(run, head, frames)
+    const answered = framesOf(run, grant, head, frames)
     return withPings(answered).pipe(
       Stream.interruptWhen(Deferred.await(grant.ended)),
       Stream.concat(
@@ -476,6 +737,7 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
   return {
     attach,
     lease,
+    act,
     stop,
     open,
     refuse: (brain: Brain.ID) =>
@@ -490,6 +752,8 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
 })
 
 const appStopped = failed("runGone", "The app stopped.")
+
+const notApproved = failed("noAnswer", "A preview of a device answers no other address.")
 
 const unreadable = failed("noAnswer", "The device could not read the request.")
 

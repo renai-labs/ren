@@ -141,3 +141,10 @@ export const startOf = (pid: number) => Effect.promise(async () => (await infoOf
 
 export const isAlive = (listener: Pick<Listener, "pid" | "startedAt">) =>
   Effect.promise(async () => (await infoOf(listener.pid))?.startedAt === listener.startedAt)
+
+export const commandOf = (pid: number) =>
+  Effect.promise(async () =>
+    isLinux
+      ? ((await orUndefined(readFile(`/proc/${pid}/cmdline`, "utf8"))) ?? "").replaceAll("\0", " ")
+      : run(["ps", "-ww", "-o", "args=", "-p", String(pid)]),
+  )

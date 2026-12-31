@@ -1,18 +1,15 @@
 import type { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Session } from "@ren/schema/session"
 import { expect, test } from "bun:test"
-import { Duration, Effect, Layer, Stream } from "effect"
-import { FetchHttpClient } from "effect/http"
+import { Duration, Effect, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { join } from "node:path"
 import { Computer } from "../src/computer.js"
-import { Executor } from "../src/executor.js"
 import { PreviewPlatforms } from "../src/preview-platforms.js"
 import { TestApp } from "./lib/app.js"
 import { RunningApp } from "./lib/running-app.js"
 import { TestServer } from "./lib/server.js"
 import { TestComputer } from "./lib/test-computer.js"
-import { TestHand } from "./lib/test-hand.js"
 
 type Setup = Parameters<typeof TestComputer.make>[0]
 
@@ -266,12 +263,7 @@ const works = Effect.fnUntraced(function* () {
 
 for (const platform of ["android", "ios"] as const) {
   const fake = TestComputer.make(having(mac, { commands: { [TestComputer.commandOf[platform]]: TestComputer.hangs } }))
-  const layer = TestHand.layer({
-    machineId: TestServer.machineId,
-    workspace: TestServer.workspace,
-    generation: 1,
-    executor: Executor.layer.pipe(Layer.provide(Layer.succeed(Computer.Service, fake.computer))),
-  }).pipe(Layer.provideMerge(FetchHttpClient.layer))
+  const layer = TestServer.on(fake.computer)
   const tries = () => fake.ran.filter((command) => command === TestComputer.commandOf[platform]).length
 
   test(`a hand works while its ${platform} check hangs, on connect, on reconnect and after the time limit`, () =>
