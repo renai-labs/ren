@@ -45,6 +45,7 @@ const kindWith = (options: {
       // oxlint-disable-next-line ren/no-comments -- What happens while the provider answers a status request, and right after each resume.
       onStatus: Effect.void as Effect.Effect<unknown, MachineProvider.Failed>,
       pausesAgain: false,
+      onConnect: Effect.void as Effect.Effect<unknown>,
       capacity: false,
       full: false,
       changeAtWake: "current" as "current" | "update" | "replace",
@@ -101,11 +102,14 @@ const kindWith = (options: {
       },
       connect: (binding, network) =>
         switches.connects
-          ? Effect.sync(() => {
-              switches.isPaused = switches.pausesAgain
-              networks.push(network.hosts)
-              return { url: `http://machine-${binding.number}.test` }
-            })
+          ? Effect.map(
+              Effect.suspend(() => switches.onConnect),
+              () => {
+                switches.isPaused = switches.pausesAgain
+                networks.push(network.hosts)
+                return { url: `http://machine-${binding.number}.test` }
+              },
+            )
           : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
       destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
@@ -750,6 +754,18 @@ describe("MachineLifecycle updates", () => {
         binding: { number: 1 },
       })
       expect(found.memory.destroyed).toEqual([])
+    }),
+  )
+
+  it.effect("a resume that ends after a stop does not start the machine again", () =>
+    Effect.gen(function* () {
+      const found = yield* asleep()
+      const stopped = { phase: "stopped", generation: 2, binding: null, url: null, keep_alive_until: null } as const
+      found.memory.switches.onConnect = found.memory.update(found.id, stopped)
+      yield* found.memory.machines.access(found.id)
+      const row = yield* found.memory.read(found.id)
+      expect([row.phase, row.generation, row.url]).toEqual(["stopped", 2, null])
+      expect(found.memory.images).toHaveLength(1)
     }),
   )
 
