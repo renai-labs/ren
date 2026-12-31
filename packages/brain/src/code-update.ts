@@ -63,19 +63,22 @@ export const layerProcess = (options: {
             )
             if (ran.code !== 0) return yield* new BrainRejectedError({ message: `${failed}: ${ran.error}` })
           })
-          yield* run(
-            process.execPath,
-            [
-              options.script,
+          const start = (script: string, command: "prepare" | "update", input: string) =>
+            run(process.execPath, [script, command, input], "The update failed")
+          const starter = bundles.find((part) => part.kind === "starter")
+          const isImage = !options.parts.starter && starter
+          if (!steps.length || isImage)
+            yield* start(options.script, "prepare", Schema.encodeSync(Bundle.Downloads)(bundles))
+          if (steps.length)
+            yield* start(
+              isImage ? path.join(options.home, ".ren", "code", "starter", starter.tree, "start.js") : options.script,
               "update",
               Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
                 parts: bundles,
                 steps,
                 ...(image && { image }),
               }),
-            ],
-            "The update failed",
-          )
+            )
           const running = Object.keys(options.parts)
           if (bundles.length && running.some((kind) => !bundles.some((part) => part.kind === kind)))
             return yield* options.restart
