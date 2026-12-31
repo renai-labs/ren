@@ -508,14 +508,11 @@ function PanelHandle(props: { layout: ChatLayout["layout"]; width: number | null
 
 const mostFrames = 60
 
-// oxlint-disable-next-line ren/no-comments -- A hidden element takes no focus. With reduced motion, the end of `invisible` reaches nested elements one frame at a time.
+// oxlint-disable-next-line ren/no-comments -- A hidden or inert element takes no focus. The chat shows after the next render, and with reduced motion the end of `invisible` reaches nested elements one frame at a time.
 const focusOnceShown = (element: HTMLElement, frames = mostFrames) => {
-  if (!element.checkVisibility({ visibilityProperty: true })) {
-    if (frames > 0) requestAnimationFrame(() => focusOnceShown(element, frames - 1))
-    return
-  }
-  element.scrollIntoView({ block: "center" })
   element.focus({ preventScroll: true })
+  if (document.activeElement === element) element.scrollIntoView({ block: "center" })
+  else if (frames > 0) requestAnimationFrame(() => focusOnceShown(element, frames - 1))
 }
 
 function showInChat(view: ChatLayout, request: PreviewRequests.Open | undefined) {
