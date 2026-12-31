@@ -237,7 +237,14 @@ const kindWith = (options: {
         }),
       )
     // oxlint-disable-next-line ren/no-comments -- What happens between the read of a row and the next write that locks it. It runs once.
-    const between: { work?: Effect.Effect<unknown> } = {}
+    const between: { work?: Effect.Effect<unknown>; read?: Effect.Effect<unknown>; run?: Effect.Effect<unknown> } = {}
+    // oxlint-disable-next-line ren/no-comments -- The same once: after a write and before the next read, and after the start of a run and before the run.
+    const once = (name: "read" | "run") =>
+      Effect.suspend(() => {
+        const work = between[name] ?? Effect.void
+        delete between[name]
+        return work
+      })
     const holder: { run?: (id: Hand.ID, epoch: number) => Effect.Effect<void, unknown> } = {}
     const machines = MachineLifecycle.make<Hand.ID, MachineLifecycle.Row<Hand.ID>, string, never>({
       kind: options.kind ?? "hand",
@@ -268,6 +275,7 @@ const kindWith = (options: {
           if (!row) return Option.none()
           const decided = yield* decide(row)
           rows.set(owned.id, { ...row, ...decided.values })
+          yield* once("read")
           return Option.some(row)
         }),
       isNeeded: () => Effect.succeed(options.isNeeded ?? true),
@@ -278,6 +286,7 @@ const kindWith = (options: {
         return !holder.run || running.has(key)
           ? Effect.void
           : Effect.sync(() => running.add(key)).pipe(
+              Effect.andThen(once("run")),
               Effect.andThen(holder.run(row.id, row.run_epoch)),
               Effect.ignore,
               Effect.ensuring(Effect.sync(() => running.delete(key))),
@@ -1553,6 +1562,29 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
         expect(yield* memory.read(id)).toMatchObject({ phase: "creating", generation: 2, binding: null })
         expect(memory.images).toHaveLength(1)
       }),
+    )
+
+  for (const moment of ["read", "run"] as const)
+    it.effect(
+      `a machine released after its pause was found gets no next one until new work: before the ${moment}`,
+      () =>
+        Effect.gen(function* () {
+          const memory = yield* kindWith({ canUpdateInPlace: true, kind: "brain" })
+          memory.switches.boots = true
+          const id = memory.add()
+          yield* memory.machines.access(id)
+          const row = yield* memory.read(id)
+          memory.switches.isPaused = true
+          memory.switches.answers = false
+          memory.between[moment] = Effect.suspend(() => memory.machines.destroyIdle({ ...row, generation: 1 }))
+          yield* memory.machines.check(id)
+          expect(memory.between[moment]).toBeUndefined()
+          expect(yield* memory.read(id)).toMatchObject({ phase: "creating", generation: 2, binding: null })
+          expect(memory.images).toHaveLength(1)
+          memory.switches.isPaused = false
+          yield* memory.machines.access(id)
+          expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2, binding: { number: 2 } })
+        }),
     )
 
   it.effect("a silent machine is kept while its provider cannot say whether it exists", () =>
