@@ -308,6 +308,11 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       Effect.map((page) => page.data),
     ),
     shells: (sessionId, use) => located(sessionId, Shell.Service).pipe(Effect.flatMap(use)),
+    isLoaded: (sessionId) =>
+      sessions.get(SessionID.make(sessionId)).pipe(
+        Effect.flatMap((session) => locationServices.has(session.location)),
+        Effect.orElseSucceed(() => false),
+      ),
     environment: (sessionId, use) =>
       located(
         sessionId,
@@ -391,6 +396,7 @@ export interface Instance {
     sessionId: string,
     use: (shell: Shell.Interface) => Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | Harness.NotFound>
+  readonly isLoaded: (sessionId: string) => Effect.Effect<boolean>
   readonly environment: <A, E>(
     sessionId: string,
     use: (services: Hand) => Effect.Effect<A, E>,

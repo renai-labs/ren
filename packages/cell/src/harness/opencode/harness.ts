@@ -938,12 +938,14 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             Stream.runHead,
           )
           // oxlint-disable-next-line ren/no-comments -- A shell that still runs, such as one the agent put in the background, keeps the machine awake.
-          const background = yield* server
-            .shells(info.id, (shells) => shells.list())
-            .pipe(
-              Effect.map((shells) => shells.some((shell) => shell.status === "running")),
-              Effect.orElseSucceed(() => false),
-            )
+          const background =
+            (yield* server.isLoaded(info.id)) &&
+            (yield* server
+              .shells(info.id, (shells) => shells.list())
+              .pipe(
+                Effect.map((shells) => shells.some((shell) => shell.status === "running")),
+                Effect.orElseSucceed(() => false),
+              ))
           return {
             id: info.id,
             root: true,
