@@ -114,6 +114,11 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
         ),
       ),
     overrides: files(environment, writes),
+    isDevice: connections.connect(sessionId).pipe(
+      Effect.map((connection) => !connection.canGetKeys),
+      Effect.scoped,
+      Effect.orElseSucceed(() => false),
+    ),
     options: { shell: "bash" },
   }
 }
