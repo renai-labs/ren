@@ -8,6 +8,7 @@ import { SessionModel } from "@ren/schema/session/model"
 import { and, asc, desc, eq, getColumns, ilike, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm"
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core"
 import { Effect, Option, Record, Schema, Struct } from "effect"
+import { StoredJson } from "./stored-json.js"
 
 export interface Cursor {
   readonly seq: number
@@ -35,9 +36,9 @@ const data = sql`${Database.Schema.opencode_message.data}::jsonb`
 
 const filesResetSource = "ren.files-reset"
 
-// oxlint-disable-next-line ren/no-comments -- Postgres cannot turn a text with a zero byte or half an emoji into jsonb, and a save reads this. `case` reads only the messages that can be Ren's own.
+// oxlint-disable-next-line ren/no-comments -- A save reads this for every synthetic message of a chat, so `case` parses only a message that names the source somewhere.
 const isFilesReset = (column: AnyPgColumn) =>
-  sql<boolean>`case when ${column} like ${`%"source":"${filesResetSource}"%`} then coalesce(${column}::jsonb -> 'metadata' ->> 'source' = ${filesResetSource}, false) else false end`
+  sql<boolean>`case when ${column} like ${`%"${filesResetSource}"%`} then coalesce(${StoredJson.jsonb(column)} -> 'metadata' ->> 'source' = ${filesResetSource}, false) else false end`
 
 export const message = {
   text: sql<string | null>`(case ${Database.Schema.opencode_message.type}
@@ -46,7 +47,9 @@ export const message = {
   end)`,
   isFromChannel: sql<boolean>`(${data} -> 'metadata' -> 'channel') is not null`,
   isFilesReset: isFilesReset(Database.Schema.opencode_message.data),
-  createdAt: sql<string | null>`(${data} -> 'time' ->> 'created')::bigint`,
+  createdAt: sql<
+    string | null
+  >`(${StoredJson.jsonb(Database.Schema.opencode_message.data)} -> 'time' ->> 'created')::bigint`,
 }
 
 export const inboxIsFilesReset = isFilesReset(Database.Schema.opencode_inbox.payload)

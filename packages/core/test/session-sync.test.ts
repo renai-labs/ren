@@ -531,6 +531,45 @@ describe("SessionSync", () => {
     }),
   )
 
+  it.live("a notice of Ren that the files are gone is found in any spacing, and not in a result that quotes it", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const sync = yield* SessionSync.Service
+      const resetAt = Effect.fnUntraced(function* (place: "delivered" | "queued", data: string) {
+        const { host, rootId } = yield* tree()
+        const message = SyncFixture.message(rootId, "msg_1", 1, { type: "synthetic", data })
+        const queued = {
+          id: "msg_1",
+          session_id: rootId,
+          type: "synthetic",
+          payload: data,
+          delivery: "steer",
+          enqueued_seq: 1,
+          time_created: 1_700_000_000_000,
+        }
+        const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+        if (place === "delivered") yield* sync.uploadMessages(host, rootId, upload, [message])
+        yield* sync.commit(host, rootId, upload, {
+          session: SyncFixture.session(rootId),
+          seq: 1,
+          ids: place === "delivered" ? [message.id] : [],
+          inbox: place === "queued" ? [queued] : [],
+        })
+        const rows = yield* database.db
+          .select({ at: Database.Schema.agent_session.files_reset_at })
+          .from(Database.Schema.agent_session)
+          .where(eq(Database.Schema.agent_session.id, rootId))
+        return rows.at(0)?.at?.getTime() ?? null
+      })
+      const notice = String.raw`{ "text": "zero \u0000 and half \uD83D", "metadata": { "source": "ren.files-reset" }, "time": { "created": 1700000000000 } }`
+      const quoted = String.raw`{"text":"zero \u0000","result":{"metadata":{"source":"ren.files-reset"}},"time":{"created":1700000000000}}`
+      expect([yield* resetAt("delivered", notice), yield* resetAt("queued", notice)]).toEqual([
+        1_700_000_000_000, 1_700_000_000_000,
+      ])
+      expect([yield* resetAt("delivered", quoted), yield* resetAt("queued", quoted)]).toEqual([null, null])
+    }),
+  )
+
   it.live(
     "restore returns the tree with each parent before its children, also when a child was adopted in an older transaction",
     () =>
