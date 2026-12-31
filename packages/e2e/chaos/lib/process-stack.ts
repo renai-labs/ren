@@ -404,8 +404,10 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
       return last?.type === "idle" && ids.has(last.id)
     }
     // oxlint-disable-next-line ren/no-comments -- As the app does: a message keeps its id, and is sent again until the brain takes it.
-    const say = async (text: string, ms: number) => {
+    const replies = new Map<string, string>()
+    const say = async (text: string, ms: number, reply?: string) => {
       const messageId = SessionMessage.ID.create()
+      if (reply) replies.set(messageId, reply)
       prior = latest()
       sent.push(messageId)
       await attempt(`the brain to take ${messageId}`, ms, (left) =>
@@ -419,6 +421,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     const created = {
       id,
       sent,
+      replies,
       commands,
       committed,
       settled: () =>
@@ -453,7 +456,8 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         ),
       turn: async (steps: ReadonlyArray<ModelProvider.Step>, takenWithinMs = 120_000) => {
         const script = provider.script(steps, { waitForTools: true })
-        await say(`work ${script.marker}`, takenWithinMs)
+        const last = steps.at(-1)
+        await say(`work ${script.marker}`, takenWithinMs, last?.type === "text" ? last.text : undefined)
         return script
       },
       waitingCommand: () => {
@@ -654,6 +658,8 @@ export interface Chat {
   readonly shellOutput: (shellId: string) => Promise<string>
   readonly id: Session.ID
   readonly sent: ReadonlyArray<string>
+  // oxlint-disable-next-line ren/no-comments -- The last answer that the model gives to a message, by the id of the message.
+  readonly replies: ReadonlyMap<string, string>
   readonly commands: ReadonlyArray<string>
   readonly access: () => Promise<typeof Access.Type>
   readonly live: () => Promise<(typeof Page.Type)["items"]>
