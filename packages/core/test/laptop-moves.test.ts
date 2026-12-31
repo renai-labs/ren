@@ -3,7 +3,7 @@ import { Testing } from "@ren/db/testing"
 import { testEffect } from "@ren/executor/testing"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Effect, Ref } from "effect"
-import { appendFile, mkdir, readdir, readFile, rename } from "node:fs/promises"
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { MovingChat } from "./lib/moving-chat.js"
 
@@ -523,6 +523,30 @@ describe("a chat that moves from or to a person's own computer", () => {
         yield* stopped.pass
         expect(yield* chat.settled).toBeUndefined()
         expect(yield* read(join(chat.folderOn("second"), "later.txt"))).toBe("in the second copy\n")
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that goes on from the last copy hears which work the copy does not have",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({ isOnLaptop: true })
+        yield* Effect.promise(async () => {
+          await writeFile(join(chat.folder, ".gitattributes"), "*.nb filter=strip\n")
+          await writeFile(join(chat.folder, "a.nb"), "one\n")
+          await chat.git(chat.folder, "init", "--quiet")
+          await chat.git(chat.folder, "config", "filter.strip.clean", "cat")
+          await chat.git(chat.folder, "add", "--all")
+          await chat.git(chat.folder, "commit", "--quiet", "--message", "first")
+          await writeFile(join(chat.folder, "a.nb"), "edited\n")
+        })
+        yield* Effect.flatten(chat.copyArrives)
+        yield* chat.laptop.sleeps
+        yield* chat.move("second", "best")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* turn.next).toContain("a.nb")
       }),
     limit,
   )

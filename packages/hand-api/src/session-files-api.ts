@@ -89,6 +89,10 @@ export const PackInput = Schema.Struct({
   unless: Schema.optionalKey(Schema.String).annotate({
     description: "Sends nothing when the fingerprint is still this one.",
   }),
+  last: Schema.optionalKey(Link).annotate({
+    description:
+      "A download of the last copy, which this pack replaces. A file that never stands still is taken from it. With `unless` and without this link, a pack with such a file fails, so the last copy stays.",
+  }),
 }).annotate({ identifier: "Executor.SessionPackInput" })
 
 export interface Packed extends Schema.Schema.Type<typeof Packed> {}
@@ -129,6 +133,9 @@ export const Unpacked = Schema.Struct({
   olderFolders: Schema.optionalKey(Schema.Array(Hand.Directory)).annotate({
     description:
       "Every folder that a move renamed here and that still exists, the oldest first, with `renamedFolder` as the last. A move that Ren did not end can have told nobody.",
+  }),
+  leftBehind: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: "What the pack says that it does not have.",
   }),
 }).annotate({ identifier: "Executor.Unpacked" })
 

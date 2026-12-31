@@ -92,6 +92,9 @@ describe("Checkpoints", () => {
       const first = yield* save(chat, "first")
       const second = yield* checkpoints.start(chat.caller, chat.sessionId)
       expect([first.unless, second.unless]).toEqual([null, "first"])
+      expect(first.last).toBeUndefined()
+      const last = second.last?.url ?? ""
+      expect(yield* Effect.promise(async () => (await fetch(last)).text())).toBe("first")
       yield* put(second, "second")
       expect(yield* copyOf(chat.sessionId)).toMatchObject({ key: first.key })
       yield* checkpoints.finish(chat.caller, chat.sessionId, saved(second, "second"))

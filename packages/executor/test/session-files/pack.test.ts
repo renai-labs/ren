@@ -10,6 +10,33 @@ import { Chat } from "./chat.js"
 
 const it = testEffect(Layer.empty)
 
+// oxlint-disable-next-line ren/no-comments -- A program that writes one letter over the whole file, then another one, without an end. It writes already when this returns.
+const writing = Effect.fnUntraced(function* (file: string, size: number) {
+  const first = yield* Effect.promise(() => Bun.file(file).slice(0, 1).text())
+  const writer = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.spawn([
+        process.execPath,
+        "-e",
+        `const { openSync, writeSync } = require("node:fs")
+        const file = openSync(process.argv[1], "r+")
+        for (let at = 0; ; at++) writeSync(file, Buffer.alloc(${size}, at % 2 ? "c" : "b"), 0, ${size}, 0)`,
+        file,
+      ]),
+    ),
+    (child) =>
+      Effect.promise(() => {
+        child.kill()
+        return child.exited
+      }),
+  )
+  yield* Effect.promise(async () => {
+    // ast-grep-ignore: no-test-sleep -- the writer is another process that never stops, and only its file shows that it began
+    while ((await Bun.file(file).slice(0, 1).text()) === first) await Bun.sleep(1)
+  })
+  return writer
+})
+
 setDefaultTimeout(30_000)
 
 it.live("more than the limit is refused before anything is sent", () =>
@@ -205,33 +232,105 @@ it.live("a file that a program writes all the time is packed with its size, and 
       await chat.clone("app", { "a.txt": "one\n" })
       await Chat.put(table, "a".repeat(size))
     })
-    const writer = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        Bun.spawn([
-          process.execPath,
-          "-e",
-          `const { openSync, writeSync } = require("node:fs")
-          const file = openSync(process.argv[1], "r+")
-          for (let at = 0; ; at++) writeSync(file, Buffer.alloc(${size}, at % 2 ? "a" : "b"), 0, ${size}, 0)`,
-          table,
-        ]),
-      ),
-      (child) =>
-        Effect.promise(() => {
-          child.kill()
-          return child.exited
-        }),
-    )
-    yield* Effect.promise(async () => {
-      // ast-grep-ignore: no-test-sleep -- the writer is another process that never stops, and only its file shows that it began
-      while ((await Bun.file(table).slice(0, 1).text()) === "a") await Bun.sleep(1)
-    })
+    const writer = yield* writing(table, size)
     const packed = yield* chat.hand.pack(chat.pack)
     expect(writer.exitCode).toBe(null)
     expect(packed.isSent).toBe(true)
     const named = ["table.db, which changed while it was copied"]
     expect([packed.onlyHere, packed.leftBehind]).toEqual([named, named])
   }),
+)
+
+it.live(
+  "a file that never stands still does not replace the whole version of it in the last copy, and the new copy says so",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* Chat.make
+      const size = 4_000_000
+      const [table, journal] = [join(chat.chat, "app.db"), join(chat.chat, "app.db-wal")]
+      const inRepository = join(chat.chat, "app/data.db")
+      const whole = { "app.db": "w".repeat(size), "app.db-wal": "wal of w", "app/data.db": "v".repeat(size) }
+      yield* Effect.promise(async () => {
+        await chat.clone("app", { "a.txt": "one\n" })
+        await Promise.all(Object.entries(whole).map(([path, text]) => Chat.put(join(chat.chat, path), text)))
+        await Chat.put(join(chat.chat, "notes.md"), "one")
+      })
+      const last = yield* chat.hand.pack(chat.pack)
+      expect(last.leftBehind).toEqual([])
+      yield* writing(table, size)
+      yield* writing(inRepository, size)
+      yield* Effect.promise(async () => {
+        await Chat.put(journal, "wal of now")
+        await Chat.put(join(chat.chat, "notes.md"), "two")
+      })
+      const { url } = chat.storage.link
+      const next = { ...chat.pack, unless: last.fingerprint, link: { url: url.replace("/pack", "/next") } }
+      expect(yield* Effect.flip(chat.hand.pack(next))).toMatchObject({
+        reason: "failed",
+        message: expect.stringContaining("so the last copy stays"),
+      })
+      expect(chat.storage.objects.has("/next.tar.gz")).toBe(false)
+      const packed = yield* chat.hand.pack({ ...next, last: chat.storage.link })
+      const names = ["app.db", "app.db-wal", "app/data.db"]
+      const sorted = (entries: ReadonlyArray<string>) => entries.toSorted()
+      const expected = names.map((name) =>
+        expect.stringMatching(
+          new RegExp(
+            `^the newest version of ${name}, which changed while it was copied. The copy has the one of 2`,
+            "u",
+          ),
+        ),
+      )
+      expect(sorted(packed.onlyHere ?? [])).toEqual(expected)
+      const third = { ...next, unless: packed.fingerprint, link: { url: url.replace("/pack", "/third") } }
+      const again = yield* chat.hand.pack({ ...third, last: next.link })
+      expect(sorted(again.leftBehind)).toEqual(sorted(packed.leftBehind))
+      const moveId = SessionFiles.MoveID.create()
+      yield* chat.hand.prepare({
+        folder: chat.arrived,
+        moveId,
+        repositories: again.repositories,
+        variables: chat.variables,
+      })
+      const arriving = { folder: chat.arrived, moveId, link: third.link, withinMs: 300_000 }
+      yield* chat.hand.unpack({ ...arriving, staysAside: true })
+      const unpacked = yield* chat.hand.unpack(arriving)
+      expect(sorted(unpacked.leftBehind)).toEqual(sorted(packed.leftBehind))
+      const contents = yield* Effect.promise(() => Chat.contents(chat.arrived))
+      expect(contents["notes.md"]).toBe("two")
+      for (const [path, text] of Object.entries(whole)) expect(contents[path] === text).toBe(true)
+    }),
+)
+
+it.live(
+  "a file that never stands still is found in the last copy, also when its folder became a repository since",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* Chat.make
+      const size = 4_000_000
+      const files = ["app.db", "tool/data.db"]
+      yield* Effect.promise(() => Promise.all(files.map((path) => Chat.put(join(chat.chat, path), "w".repeat(size)))))
+      const last = yield* chat.hand.pack(chat.pack)
+      yield* Effect.promise(async () => {
+        await chat.git(join(chat.chat, "tool"), "init", "--quiet")
+        await chat.git(chat.chat, "init", "--quiet")
+      })
+      yield* Effect.forEach(files, (path) => writing(join(chat.chat, path), size))
+      const link = { url: chat.storage.link.url.replace("/pack", "/next") }
+      const packed = yield* chat.hand.pack({ ...chat.pack, unless: last.fingerprint, link, last: chat.storage.link })
+      expect(packed.repositories.map((repository) => repository.path).toSorted()).toEqual([".", "tool"])
+      expect(packed.leftBehind.toSorted()).toEqual(
+        files.map((path) =>
+          expect.stringMatching(new RegExp(`^the newest version of ${path}, .* has the one of 2`, "u")),
+        ),
+      )
+      const moveId = SessionFiles.MoveID.create()
+      const arriving = { folder: chat.arrived, moveId }
+      yield* chat.hand.prepare({ ...arriving, repositories: packed.repositories, variables: chat.variables })
+      yield* chat.hand.unpack({ ...arriving, link, withinMs: 300_000 })
+      const contents = yield* Effect.promise(() => Chat.contents(chat.arrived))
+      for (const path of files) expect(contents[path] === "w".repeat(size)).toBe(true)
+    }),
 )
 
 it.live("a program that ended its work in a file while the folder was packed leaves one version of it", () =>
