@@ -2,7 +2,7 @@ import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import { index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core"
 
-// oxlint-disable-next-line ren/no-comments -- The brains whose platform still holds their messages, although Ren deleted or stopped them. A trigger adds the ones that are deleted. It names no other table, because the organization, the space and the brain can be gone. A row goes when the platform confirmed the erase.
+// oxlint-disable-next-line ren/no-comments -- The brains whose platform still holds their messages, although Ren deleted or stopped them. A trigger adds the ones that are deleted. It names no other table, because the organization, the space and the brain can be gone. When the platform confirmed the erase, `next_try_at` is `infinity`: the row stays, because a later brain with this ID must not start with an older generation than the platform knows.
 export const brain_erase = pgTable(
   "brain_erase",
   {
