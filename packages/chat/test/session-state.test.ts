@@ -105,7 +105,7 @@ describe("SessionState.line", () => {
     expect(says({ hand: hand({ status: "failed", reason: "it failed 3 times in a row", retryAt: iso(20) }) })).toEqual([
       "handFailed",
       "error",
-      "The device didn’t start: it failed 3 times in a row. Trying again at 14:20.",
+      "The device didn’t start: it failed 3 times in a row. The next command after 14:20 tries again.",
     ])
     expect(says({ hand: hand({ status: "capacity", retryAt: iso(20) }) })).toEqual([
       "noCapacity",

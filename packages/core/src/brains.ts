@@ -664,7 +664,8 @@ export const layer = Layer.effect(
       handInfo,
       retryHand: Effect.fn("Brains.retryHand")(function* (sessionId: Session.ID) {
         const info = yield* handInfo(sessionId)
-        if (info.state.status !== "failed" && info.state.status !== "capacity") return
+        // oxlint-disable-next-line ren/no-comments -- A device that waits for capacity starts by itself at the time that its provider named. Its run sleeps until then, so a retry could change only what the chat shows.
+        if (info.state.status !== "failed") return
         if (info.hand.placement === "remote") return yield* hands.retry(sessionId)
         yield* brainHost.retry((yield* brainOf(sessionId)).brainId)
       }),

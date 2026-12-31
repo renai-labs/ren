@@ -92,27 +92,31 @@ describe("chat.state", () => {
     }),
   )
 
-  it.live("Retry starts only a failed device, and a person outside the space sees neither", () =>
-    Effect.gen(function* () {
-      const chat = yield* remoteChat()
-      const database = yield* Database.Service
-      const table = Database.Schema.machine
-      const machineId = yield* Seed.hand(chat.owner.spaceId, chat.template)
-      yield* take(chat, machineId, new Date(Date.now() + 10 * minute))
-      const retried = Effect.fnUntraced(function* (values: Partial<typeof table.$inferInsert>) {
-        yield* database.db
-          .update(table)
-          .set({ ...values, run_epoch: 0 })
-          .where(eq(table.id, machineId))
-        const answer = yield* chat.owner.request("POST", `/sessions/${chat.id}/hand/retry`)
-        const row = (yield* database.db.select().from(table).where(eq(table.id, machineId))).at(0)
-        return [answer.status, row?.run_epoch]
-      })
-      expect(yield* retried({ phase: "ready", keep_alive_until: new Date(0) })).toEqual([204, 0])
-      expect(yield* retried({ phase: "failed", failures: 3 })).toEqual([204, 1])
-      const stranger = yield* ApiFixture.owner()
-      expect((yield* stranger.request("GET", `/sessions/${chat.id}/state`)).status).toBe(404)
-      expect((yield* stranger.request("POST", `/sessions/${chat.id}/hand/retry`)).status).toBe(404)
-    }),
+  it.live(
+    "Retry starts only a failed device: one that waits for capacity starts by itself at its time, and a person outside the space sees neither",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* remoteChat()
+        const database = yield* Database.Service
+        const table = Database.Schema.machine
+        const machineId = yield* Seed.hand(chat.owner.spaceId, chat.template)
+        yield* take(chat, machineId, new Date(Date.now() + 10 * minute))
+        const retried = Effect.fnUntraced(function* (values: Partial<typeof table.$inferInsert>) {
+          yield* database.db
+            .update(table)
+            .set({ ...values, run_epoch: 0 })
+            .where(eq(table.id, machineId))
+          const answer = yield* chat.owner.request("POST", `/sessions/${chat.id}/hand/retry`)
+          const row = (yield* database.db.select().from(table).where(eq(table.id, machineId))).at(0)
+          return [answer.status, row?.run_epoch, row?.phase]
+        })
+        expect(yield* retried({ phase: "ready", keep_alive_until: new Date(0) })).toEqual([204, 0, "ready"])
+        const later = new Date(Date.now() + 10 * minute)
+        expect(yield* retried({ phase: "capacity", retry_at: later })).toEqual([204, 0, "capacity"])
+        expect((yield* retried({ phase: "failed", failures: 3 })).slice(0, 2)).toEqual([204, 1])
+        const stranger = yield* ApiFixture.owner()
+        expect((yield* stranger.request("GET", `/sessions/${chat.id}/state`)).status).toBe(404)
+        expect((yield* stranger.request("POST", `/sessions/${chat.id}/hand/retry`)).status).toBe(404)
+      }),
   )
 })
