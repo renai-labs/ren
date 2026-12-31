@@ -157,6 +157,10 @@ export const visibleMessages = (
 
 export const revertMessageID = (state: State, sessionID: string) => state.info[sessionID]?.revert?.messageID
 
+// oxlint-disable-next-line ren/no-comments -- The files that the undo left as they are, because somebody else changed them after the chat. The brain gives them with an empty patch.
+export const keptFiles = (state: State, sessionID: string) =>
+  (state.info[sessionID]?.revert?.files ?? []).filter((diff) => diff.patch === "").map((diff) => diff.file)
+
 export const visible = (state: State, sessionID: string) =>
   visibleMessages(messages(state, sessionID), pending(state, sessionID), revertMessageID(state, sessionID))
 
