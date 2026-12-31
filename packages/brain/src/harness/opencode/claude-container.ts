@@ -88,6 +88,20 @@ export class Service extends Context.Service<Service, Interface>()("@ren/brain/C
 export const destroy = (container: Pick<Machine, "destroy">, limit = defaults.destroyWithin) =>
   ContainerProcess.within(limit, container.destroy()).catch(() => undefined)
 
+// oxlint-disable-next-line ren/no-comments -- For an erase: the container has a copy of the history. Fails while one of a generation before `next` can still be there, so Ren asks again. A late erase finds the container of a newer generation, and leaves it.
+export const end = async (
+  container: Pick<Machine, "running" | "inspect" | "destroy">,
+  next: number,
+  limit = defaults.destroyWithin,
+) => {
+  const isRunning = () => container.running
+  if (!isRunning()) return
+  const found = await ContainerProcess.within(limit, container.inspect())
+  if (Number(found?.labels.generation) >= next) return
+  await destroy(container, limit)
+  if (isRunning()) throw new Error("The container for Claude does not stop, so the brain is not erased yet")
+}
+
 interface Entry {
   readonly isMain: boolean
   // oxlint-disable-next-line ren/no-comments -- The steps of the chat that run or wait for the one before. At 0 its process only waits for a tool, or for the next turn.
