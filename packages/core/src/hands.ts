@@ -99,6 +99,7 @@ export interface Capability {
 
 interface Bound {
   readonly directory: Hand.Directory
+  readonly handId: SessionHand.ID
   readonly isNew: boolean
 }
 
@@ -114,7 +115,8 @@ export interface Interface {
     sessionIds: ReadonlyArray<Session.ID>,
     applied: Applied,
   ) => Effect.Effect<ReadonlyMap<Session.ID, Capability>>
-  readonly unbind: (subject: Subject) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Undoes one bind. The chat keeps a hand that it got since then.
+  readonly unbind: (subject: Subject, handId: SessionHand.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- In the transaction that applies a brain's hand: binds each of its top chats to the hand's template version, or unbinds them for the brain's own machine or none. A chat whose version changes gets a machine of the new version at its next access.
   readonly apply: (
     transaction: Database.Transaction,
@@ -987,18 +989,20 @@ export const layer = Layer.effect(
               target,
             })
             .onConflictDoNothing(currentHand)
-            .returning({ session_id: sessions.session_id })
+            .returning({ id: sessions.id })
             .pipe(Effect.orDie)
-          if (inserted.length > 0) return { directory: directoryOf(provider, placement.sessionId), isNew: true }
+          const directory = directoryOf(provider, placement.sessionId)
+          const added = inserted.at(0)
+          if (added) return { directory, handId: added.id, isNew: true }
           const existing = yield* transaction
-            .select({ machineTemplateId: sessions.template_id, spaceId: chats.space_id })
+            .select({ id: sessions.id, machineTemplateId: sessions.template_id, spaceId: chats.space_id })
             .from(sessions)
             .innerJoin(chats, eq(chats.id, sessions.session_id))
             .where(and(eq(sessions.session_id, placement.sessionId), current))
             .pipe(Effect.orDie)
           const found = existing.at(0)
           if (found?.machineTemplateId === machineTemplateId && found.spaceId === placement.spaceId)
-            return { directory: directoryOf(provider, placement.sessionId), isNew: false }
+            return { directory, handId: found.id, isNew: false }
           return yield* new Changed({
             message: `Session ${placement.sessionId} cannot change its environment template or space: not supported yet`,
           })
@@ -1103,11 +1107,11 @@ export const layer = Layer.effect(
           onSome: (provider) => provider.hand.hosts,
         })
       }),
-      unbind: Effect.fn("Hands.unbind")(function* (subject: Subject) {
+      unbind: Effect.fn("Hands.unbind")(function* (subject: Subject, handId: SessionHand.ID) {
         yield* database
           .transaction((transaction) =>
             MachineRows.lockHands(transaction, [subject.sessionId], { noWait: false }).pipe(
-              Effect.andThen(transaction.delete(sessions).where(isSessionOf(subject))),
+              Effect.andThen(transaction.delete(sessions).where(and(eq(sessions.id, handId), isSessionOf(subject)))),
             ),
           )
           .pipe(Effect.orDie)
