@@ -3,11 +3,12 @@ export * as TaskTurns from "./task-turns.js"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Cause, Effect, Layer, Result } from "effect"
 import { SqlError } from "effect/sql/SqlError"
+import type { BrainHost } from "./brain-host.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Task } from "./task.js"
 import { TurnEnd } from "./turn-end.js"
 
-const transient = (cause: Cause.Cause<unknown>) => {
+const transient = (cause: Cause.Cause<BrainHost.BrainUnavailable>) => {
   const defect = Cause.findDefect(cause)
   return (
     Cause.hasFails(cause) ||
