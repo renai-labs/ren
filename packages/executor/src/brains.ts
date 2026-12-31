@@ -3,7 +3,7 @@ export * as Brains from "./brains.js"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { Brain } from "@ren/schema/brain"
-import { Clock, Effect, Fiber, Option, Schema, Semaphore } from "effect"
+import { Clock, Effect, Fiber, Option, Result, Schema, Semaphore } from "effect"
 import { mkdir, rename } from "node:fs/promises"
 import { dirname } from "node:path"
 
@@ -21,22 +21,18 @@ const File = Schema.fromJsonString(Schema.Record(Schema.String, Entry))
 
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
+// oxlint-disable-next-line ren/no-comments -- The entry that counts for every brain.
+const everyBrain = "*"
+
 // oxlint-disable-next-line ren/no-comments -- The brains that this hand must refuse, and the highest generation that each brain called with. The file keeps them over a restart.
 export const make = Effect.fnUntraced(function* (path: string) {
-  const entries = new Map<string, Entry>(
-    yield* Effect.tryPromise(async () => ((await Bun.file(path).exists()) ? Bun.file(path).text() : "{}")).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(File)),
-      Effect.map((stored) => Object.entries(stored)),
-      Effect.catch((error) =>
-        Effect.logError(`${path} is not readable; the brains refused before this start are not known`, error).pipe(
-          Effect.as([]),
-        ),
-      ),
-    ),
-  )
+  const nowSeconds = Effect.map(Clock.currentTimeMillis, (now) => Math.floor(now / 1000))
+  const stored = yield* Effect.tryPromise(async () =>
+    (await Bun.file(path).exists()) ? Bun.file(path).text() : "{}",
+  ).pipe(Effect.flatMap(Schema.decodeUnknownEffect(File)), Effect.result)
+  const entries = new Map<string, Entry>(Result.isSuccess(stored) ? Object.entries(stored.success) : [])
   const calls = new Map<Brain.ID, Map<Fiber.Fiber<unknown, unknown>, number>>()
   const lock = yield* Semaphore.make(1)
-  const nowSeconds = Effect.map(Clock.currentTimeMillis, (now) => Math.floor(now / 1000))
 
   const write = Effect.gen(function* () {
     const now = yield* nowSeconds
@@ -52,14 +48,25 @@ export const make = Effect.fnUntraced(function* (path: string) {
     })
   }).pipe(lock.withPermits(1), Effect.uninterruptible)
 
+  // oxlint-disable-next-line ren/no-comments -- Then nobody knows which brains were refused. Ren gives a new token only to a brain that can still work here, so each token from before this start is refused.
+  if (Result.isFailure(stored)) {
+    const now = yield* nowSeconds
+    entries.set(everyBrain, { before: now - 1, until: now + keptForSeconds })
+    yield* Effect.logError(`${path} is not readable; each brain needs a new token`, stored.failure)
+    yield* write.pipe(
+      Effect.catch((error) => Effect.logWarning("The refusal of the older tokens was not stored", error)),
+    )
+  }
+
   return {
     // oxlint-disable-next-line ren/no-comments -- Whether the brain of a token can still work here. A newer generation of a brain refuses the older ones from its first call.
     accepts: Effect.fnUntraced(function* (claims: HandToken.Accepted) {
       const now = yield* nowSeconds
-      const entry = Option.getOrUndefined(
-        Option.filter(Option.fromNullishOr(entries.get(claims.brain)), (found) => found.until > now),
-      )
-      if (entry?.before && (claims.iat ?? 0) <= entry.before) return false
+      const open = (key: string) =>
+        Option.getOrUndefined(Option.filter(Option.fromNullishOr(entries.get(key)), (found) => found.until > now))
+      const entry = open(claims.brain)
+      const before = Math.max(...[claims.brain, everyBrain].map((key) => open(key)?.before ?? 0))
+      if (before && (claims.iat ?? 0) <= before) return false
       if (!claims.brainGeneration) return true
       const newest = entry?.generation ?? 0
       if (claims.brainGeneration < newest) return false
