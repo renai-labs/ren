@@ -414,7 +414,7 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
       computer.relayUrl = other.url
       const heartbeat = client["process.heartbeat"]({ id: spawned.id })
       // oxlint-disable-next-line ren/no-comments -- While a command runs the device looks for a silent line more often, and an answer cannot come within a step.
-      yield* hour(heartbeat)
+      yield* hour(heartbeat, 5000)
       yield* passes(3, 5000, heartbeat)
       expect((yield* call(host, computer)).status).toBe(200)
       expect(laptop.reasons).toEqual([])
@@ -463,6 +463,28 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
       yield* Effect.promise(() => Bun.write(join(laptop.root, "go"), ""))
       expect((yield* output.ended)._tag).toBe("Success")
       expect(output.seen.text).toBe("first\nsecond\n")
+    }),
+  )
+
+  it(
+    "a line that goes silent while a command runs is replaced before the command counts as left alone",
+    Effect.gen(function* () {
+      const { host, computer } = yield* newComputer
+      const proxy = yield* behindProxy(host, computer)
+      const laptop = yield* laptopOnline(computer)
+      const { client } = yield* brainOn(host, computer)
+      const spawned = yield* client["process.spawn"](waitsForFile)
+      yield* Stream.runHead(client["process.output"]({ id: spawned.id }))
+      yield* proxy.freeze
+      yield* Effect.forEach(Array.from({ length: 3 }), () => laptop.advance(5000), { discard: true })
+      expect(yield* Queue.take(laptop.statuses)).toEqual({ type: "offline", reason: "The relay did not answer" })
+      yield* laptop.advance(1000)
+      yield* laptop.online
+      yield* client["process.heartbeat"]({ id: spawned.id })
+      yield* laptop.advance(10_000)
+      yield* Effect.promise(() => Bun.write(join(laptop.root, "go"), ""))
+      const events = yield* client["process.output"]({ id: spawned.id }).pipe(Stream.runCollect)
+      expect(outputOf(events)).toBe("first\nsecond\n")
     }),
   )
 
