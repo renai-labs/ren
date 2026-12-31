@@ -237,8 +237,8 @@ export interface Definition<Config, Binding> {
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Paused | Failed>
   // oxlint-disable-next-line ren/no-comments -- Why a machine that does not answer could not start, when it says so.
   readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
-  // oxlint-disable-next-line ren/no-comments -- How a paused machine ended, when it did so by itself after its last start. None for one that its provider paused.
-  readonly ended?: (binding: Binding) => Effect.Effect<Option.Option<string>, Failed>
+  // oxlint-disable-next-line ren/no-comments -- How a paused machine ended, when it did so by itself after a start since this time. None for one that its provider paused, or that ended before, such as with its computer.
+  readonly ended?: (binding: Binding, since: Date) => Effect.Effect<Option.Option<string>, Failed>
   // oxlint-disable-next-line ren/no-comments -- Installs a new release on a hand that cannot update itself, and keeps its files. Without it, the hand is replaced.
   readonly bootstrapHand?: (
     binding: Binding,
