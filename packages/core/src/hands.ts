@@ -836,10 +836,12 @@ export const layer = Layer.effect(
           return yield* new Unavailable({ reason: "failed", message: "The device is offline.", retryAt: null })
         case "Failed": {
           const failures = (yield* read(machineId)).failures
+          const summary =
+            failures > 1 ? `The device failed to start after ${failures} attempts.` : "The device failed to start."
           return yield* new Unavailable({
             reason: "failed",
-            message:
-              failures > 1 ? `The device failed to start after ${failures} attempts.` : "The device failed to start.",
+            // oxlint-disable-next-line ren/no-comments -- Without a time to try again, Ren waits for a person, who needs the reason.
+            message: found.retryAt ? summary : `${summary} ${found.reason}`,
             retryAt: found.retryAt && DateTime.makeUnsafe(found.retryAt),
           })
         }
