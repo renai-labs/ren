@@ -2,7 +2,7 @@ import { afterAll, beforeEach, expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { asc } from "drizzle-orm"
-import { ConfigProvider, DateTime, Duration, Effect, Layer, Logger } from "effect"
+import { Clock, ConfigProvider, DateTime, Duration, Effect, Layer, Logger } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { DurableRunner } from "../src/durable-runner.js"
 import { Boat } from "../src/machine-provider/boat.js"
@@ -181,6 +181,64 @@ it.live("a minimum that Boat adds to a run is recorded as Boat billed it", () =>
     boat.add({ ...machine("bx_aaaaaaaa"), runs: [run(0, 5_000)], minimumSeconds: 60 })
     expect(yield* sweeps((sweep) => sweep)).toEqual([])
     expect(yield* costs).toEqual([600])
+  }),
+)
+
+it.live("a run one second short of the minimum is recorded as the minimum", () =>
+  Effect.gen(function* () {
+    boat.add({ ...machine("bx_aaaaaaaa"), runs: [run(0, 59_000)], minimumSeconds: 60 })
+    expect(yield* sweeps((sweep) => sweep)).toEqual([])
+    expect(yield* stored).toMatchObject([{ cost_micro_usd: 600, data: { duration_ms: minute } }])
+  }),
+)
+
+it.live("a run over the end of an hour is recorded with one minimum, not one for each hour", () =>
+  Effect.gen(function* () {
+    boat.add({
+      ...machine("bx_aaaaaaaa"),
+      runs: [run(hour - 3_000, hour + 2_000), run(3 * hour, 3 * hour + 10 * minute)],
+      minimumSeconds: 60,
+    })
+    boat.add({ ...machine("bx_bbbbbbbb"), type: "large", runs: [run(0, hour + 5_000)], minimumSeconds: 60 })
+    expect(yield* sweeps((sweep) => Effect.andThen(sweep, sweep))).toEqual([])
+    const rows = yield* stored
+    const costOf = (id: string) => rows.filter((row) => row.id.startsWith(id)).map((row) => row.cost_micro_usd)
+    expect(costOf("bx_aaaaaaaa")).toEqual([360, 240, 6_000])
+    expect(costOf("bx_bbbbbbbb")).toEqual([72_000, 100])
+  }),
+)
+
+it.live("a short run over the end of the last hour waits until its whole bill is known", () =>
+  Effect.gen(function* () {
+    const lastHour = DateTime.toEpochMillis(
+      DateTime.startOf(DateTime.subtractDuration(DateTime.nowUnsafe(), Duration.minutes(15)), "hour"),
+    )
+    boat.add({
+      ...machine("bx_aaaaaaaa"),
+      runs: [run(0, hour), { start: lastHour - 3_000, end: lastHour + 2_000 }],
+      minimumSeconds: 60,
+    })
+    const messages = yield* sweeps((sweep) =>
+      Effect.gen(function* () {
+        yield* sweep
+        expect(yield* costs).toEqual([36_000])
+        const clock = yield* Clock.Clock
+        const later = Duration.toMillis(Duration.hours(1))
+        yield* sweep.pipe(
+          Effect.provideService(Clock.Clock, {
+            currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe() + later,
+            currentTimeMillis: Effect.map(clock.currentTimeMillis, (now) => now + later),
+            currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+            currentTimeNanos: clock.currentTimeNanos,
+            monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+            monotonicTimeNanos: clock.monotonicTimeNanos,
+            sleep: (duration) => clock.sleep(duration),
+          }),
+        )
+      }),
+    )
+    expect(messages).toEqual([])
+    expect(yield* costs).toEqual([36_000, 360, 240])
   }),
 )
 

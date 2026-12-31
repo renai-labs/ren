@@ -83,6 +83,9 @@ export const hoursOf = (period: BoatClient.Period, from: DateTime.Utc, until: Da
 
 const secondsOf = (interval: Interval) => Duration.toSeconds(DateTime.distance(interval.start, interval.end))
 
+const secondsIn = (billed: ReadonlyArray<{ readonly seconds: number }>) =>
+  Number.sumAll(billed.map((part) => part.seconds))
+
 const rangeOf = (from: DateTime.Utc, until: DateTime.Utc) =>
   `from ${DateTime.formatIso(from)} to ${DateTime.formatIso(until)}`
 
@@ -118,34 +121,62 @@ export const metered = Effect.fnUntraced(function* (client: BoatClient.Client, o
       }),
     )
 
-  // oxlint-disable-next-line ren/no-comments -- Boat's total for a sandbox must be what its runs add up to. When it is not, such as after a stop that Boat refused and does not bill, Boat says what each part cost.
-  const billedOf = Effect.fnUntraced(function* (sandboxId: string, from: DateTime.Utc, until: DateTime.Utc) {
-    const total = yield* client.usage(sandboxId, from, until)
-    const periods = yield* client.periods(sandboxId, from, until)
-    const intervals = periods.flatMap((period) => hoursOf(period, from, until))
-    const weight = total.billingMultiplier
-    const rounding = Math.max(1, weight)
-    const atListPrice = intervals.map((interval): Billed => {
-      const seconds = secondsOf(interval) * weight
-      return { interval, seconds, dollars: seconds / total.secondsPerDollar }
-    })
-    const missingFrom = (billed: ReadonlyArray<Billed>) =>
-      total.seconds - Number.sumAll(billed.map((part) => part.seconds))
-    if (Math.abs(missingFrom(atListPrice)) <= rounding * (periods.length + 1))
-      return { total, billed: atListPrice, missing: 0 }
-    const asked = yield* Effect.forEach(intervals, (interval) =>
-      Effect.map(client.usage(sandboxId, interval.start, interval.end), ({ seconds, dollars }): Billed => ({
-        interval,
-        seconds,
-        dollars,
-      })),
+  // oxlint-disable-next-line ren/no-comments -- What Boat billed for a run is shared out over its parts. A minimum makes the bill longer than the run, and each part gets its share of it. After a stop that Boat refused, the bill is shorter, and Boat says which parts it did not bill in full.
+  const billedRun = Effect.fnUntraced(function* (sandboxId: string, parts: ReadonlyArray<Billed>) {
+    const [first, last] = [parts.at(0), parts.at(-1)]
+    if (!first || !last) return { parts, seconds: 0 }
+    const run = yield* client.usage(sandboxId, first.interval.start, last.interval.end)
+    const length = secondsIn(parts)
+    if (run.seconds >= length || parts.length === 1)
+      return {
+        seconds: run.seconds,
+        parts: parts.map(({ interval, seconds }): Billed => {
+          const share = seconds / length
+          return { interval, seconds: run.seconds * share, dollars: run.dollars * share }
+        }),
+      }
+    const asked = yield* Effect.forEach(parts, (part) =>
+      Effect.map(client.usage(sandboxId, part.interval.start, part.interval.end), ({ seconds, dollars }): Billed =>
+        seconds < part.seconds ? { interval: part.interval, seconds, dollars } : part,
+      ),
     )
-    const missing = missingFrom(asked)
-    return { total, billed: asked, missing: missing > rounding * (intervals.length + 1) ? missing : 0 }
+    return { seconds: run.seconds, parts: asked }
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- Boat's total for a sandbox is what its runs add up to at the list price, but for the rounding to a whole second. When it is not, Boat says what each run cost.
+  const billedOf = Effect.fnUntraced(function* (sandboxId: string, from: DateTime.Utc, until: DateTime.Utc) {
+    const periods = yield* client.periods(sandboxId, from, until)
+    // oxlint-disable-next-line ren/no-comments -- The bill of a short run is known once all of it is in the past, so the next sweep reads a short run that goes past `until`.
+    const cut = periods.find(
+      ({ start, end }) =>
+        end &&
+        DateTime.isLessThan(start, until) &&
+        DateTime.isGreaterThan(end, until) &&
+        Duration.isLessThan(DateTime.distance(start, end), Duration.hours(1)),
+    )
+    const readUntil = cut ? cut.start : until
+    const total = yield* client.usage(sandboxId, from, readUntil)
+    const runs = periods.map((period) =>
+      hoursOf(period, from, readUntil).map((interval): Billed => {
+        const seconds = secondsOf(interval) * total.billingMultiplier
+        return { interval, seconds, dollars: seconds / total.secondsPerDollar }
+      }),
+    )
+    const unread = Option.fromUndefinedOr(cut?.start)
+    if (Math.abs(total.seconds - secondsIn(runs.flat())) < 1) return { total, billed: runs.flat(), missing: 0, unread }
+    const billed = yield* Effect.forEach(runs, (parts) => billedRun(sandboxId, parts))
+    const missing = total.seconds - secondsIn(billed)
+    const isMissing = missing > Math.max(1, total.billingMultiplier) * (runs.length + 1)
+    return {
+      total,
+      billed: billed.flatMap((run) => run.parts),
+      missing: isMissing ? missing : 0,
+      unread: isMissing ? Option.some(from) : unread,
+    }
   }, Effect.mapError(failed))
 
   const readSandbox = Effect.fnUntraced(function* (sandboxId: string, from: DateTime.Utc, until: DateTime.Utc) {
-    const { total, billed, missing } = yield* billedOf(sandboxId, from, until)
+    const { total, billed, missing, unread: left } = yield* billedOf(sandboxId, from, until)
     const workload = workloadOf(total.labels)
     const account = Schema.decodeUnknownOption(Account)(total.labels)
     if (Option.isNone(workload) || Option.isNone(account))
@@ -174,7 +205,7 @@ export const metered = Effect.fnUntraced(function* (client: BoatClient.Client, o
       yield* Effect.logWarning(
         `Boat billed ${Math.round(missing)} seconds of sandbox ${sandboxId} ${rangeOf(from, until)} that none of its runs shows. They are not recorded; the next sweep reads them again.`,
       )
-    return { spans, isWhole: missing === 0 }
+    return { spans, unread: left }
   })
 
   const logWithoutMachine = Effect.fnUntraced(function* (
@@ -183,7 +214,6 @@ export const metered = Effect.fnUntraced(function* (client: BoatClient.Client, o
     from: DateTime.Utc,
     until: DateTime.Utc,
   ) {
-    const secondsIn = (groups: Groups) => Number.sumAll(groups.map((group) => group.seconds))
     const dollarsIn = (groups: Groups) => Number.sumAll(groups.map((group) => group.dollars))
     const seconds = Math.round(secondsIn(owned) - secondsIn(machines))
     const before = yield* Ref.getAndSet(logged, seconds)
@@ -222,13 +252,21 @@ export const metered = Effect.fnUntraced(function* (client: BoatClient.Client, o
             Effect.catch((error) =>
               Effect.logWarning(
                 `The usage of Boat sandbox ${sandboxId} ${rangeOf(from, until)} could not be read; the next sweep reads it again: ${error.message}`,
-              ).pipe(Effect.as({ spans: [], isWhole: false })),
+              ).pipe(Effect.as({ spans: [], unread: Option.some(from) })),
             ),
           ),
         { concurrency: 4 },
       )
       yield* logWithoutMachine(owned, machines, from, until)
-      yield* Ref.set(unread, answers.every((answer) => answer.isWhole) ? Option.none() : Option.some(from))
+      yield* Ref.set(
+        unread,
+        Option.reduceCompact(
+          answers.map((answer) => answer.unread),
+          Option.none<DateTime.Utc>(),
+          (first, time) =>
+            Option.some(Option.match(first, { onNone: () => time, onSome: (known) => DateTime.min(known, time) })),
+        ),
+      )
       return answers
         .flatMap((answer) => answer.spans)
         .toSorted((first, second) => DateTime.Order(first.endedAt, second.endedAt))

@@ -70,10 +70,13 @@ const overlap = (run: Run, since: number, until: number) =>
   Math.max(0, Math.min(run.end ?? until, until) - Math.max(run.start, since))
 
 const billedSeconds = (sandbox: Sandbox, since: number, until: number) => {
-  const ran = sandbox.runs.reduce((total, run) => total + overlap(run, since, until), 0)
+  const least = (sandbox.minimumSeconds ?? 0) * 1000
+  const ran = sandbox.runs.reduce((total, run) => {
+    const length = overlap(run, since, until)
+    return total + (length > 0 ? Math.max(least, length) : 0)
+  }, 0)
   const unbilled = sandbox.unbilled ? overlap(sandbox.unbilled, since, until) : 0
-  const least = ran > 0 ? (sandbox.minimumSeconds ?? 0) : 0
-  return Math.round(Math.max(least, (ran - unbilled) / 1000) * weights[sandbox.type])
+  return Math.round(((ran - unbilled) / 1000) * weights[sandbox.type])
 }
 
 const shown = (sandbox: Sandbox) => ({
