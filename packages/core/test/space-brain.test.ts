@@ -1243,6 +1243,47 @@ describe("a change of a space's brain", () => {
       }),
     )
 
+  it.live(
+    "a start that read the old brain just before the switch goes to the new one, and does not wake the old one",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const locked = held()
+        const sessionId = Session.ID.create()
+        // oxlint-disable-next-line ren/no-comments -- A start reads the brain of its chat first, and then whether the creator is still a member.
+        const lock = yield* database
+          .transaction((transaction) =>
+            transaction
+              .select({ id: tables.member.id })
+              .from(tables.member)
+              .where(eq(tables.member.userId, subject.owner.createdBy))
+              .for("update")
+              .pipe(Effect.andThen(Effect.promise(() => locked.wait()))),
+          )
+          .pipe(Effect.forkScoped)
+        yield* locked.entered
+        yield* ren.sessions.create(subject.owner, { sessionId, harness: "opencode", interactive: true })
+        yield* until(lockWaits, (waiting) => waiting > 0)
+        yield* change(ren, subject, to(beta))
+        yield* settled(subject)
+        yield* locked.release
+        yield* Fiber.join(lock)
+        const starts = yield* until(
+          Effect.sync(() => world.calls.filter((each) => each.call === "start")),
+          (found) => found.length > 0,
+        )
+        expect(starts).toMatchObject([{ host: beta, brain: Brain.ofSession(sessionId), session: sessionId }])
+        const old = (yield* database.db
+          .select({ phase: tables.machine.phase })
+          .from(tables.machine)
+          .where(eq(tables.machine.id, Machine.ofBrain(subject.shared)))).at(0)
+        expect(old?.phase).toBe("stopped")
+      }),
+  )
+
   it.live("a chat that is created while the switch commits gets the new brain, not the one of before", () =>
     Effect.gen(function* () {
       const world = yield* hosts
