@@ -142,6 +142,11 @@ export const open = Effect.fnUntraced(function* (
     tool: (name: string, input: unknown) => turn(stub.script({ tool: { name, input } })),
     replace: (generation: number) => Effect.flatMap(accessOf(generation), (access) => memory.set(sessionId, access)),
     forget: memory.remove(sessionId),
+    restore: harness.transcript.restore,
+    subagents: host.client.session.list({ parentID: SessionID.make(sessionId) }).pipe(
+      Effect.orDie,
+      Effect.map((page) => page.data.map((session) => session.id)),
+    ),
     read: host.client.session.get({ sessionID: SessionID.make(sessionId) }).pipe(Effect.orDie),
     directory,
     pull: (next: ReadonlyArray<Reference.Info>, chat: Pick<PullChat, "hasHand" | "directory"> = {}) =>
