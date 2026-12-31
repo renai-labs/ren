@@ -68,7 +68,7 @@ function PlatformRow(props: { readiness: Readiness; platforms: PreviewPlatforms;
   return (
     <>
       <div className="flex items-center">
-        <CommandItem
+        <CommandItem // ast-grep-ignore: require-item-group -- PlatformSection renders the rows inside a CommandGroup
           value={`platform:${readiness.platform}`}
           disabled={readiness.state === "checking" || platforms.isBusy}
           onSelect={isUnsupported ? () => setIsExplained(!isExplained) : show}

@@ -28,7 +28,8 @@ const all = (state: PreviewPlatform.State, detail: string | null): ReadonlyArray
   PreviewPlatform.Name.literals.map((platform) => ({ platform, state, detail, missing: [] }))
 
 // oxlint-disable-next-line ren/no-comments -- A look at the page wakes no device. Only a person who asks to check does.
-const withoutAnswer = (status: SessionHandInfo["state"]["status"], hasFailed: boolean) => {
+const withoutAnswer = (input: { readonly status: SessionHandInfo["state"]["status"]; readonly hasFailed: boolean }) => {
+  const { status, hasFailed } = input
   if (status === "asleep") return all("unableToVerify", "The device is asleep.")
   if (status === "offline") return all("unableToVerify", "The device is offline.")
   if (status === "starting") return all("checking", null)
@@ -68,7 +69,7 @@ export function usePreviewPlatforms(root: Session.ID, hand: SessionHandInfo | un
   if (answer?.length === 0) return null
   return {
     device: hand.name,
-    platforms: answer ?? withoutAnswer(status, AsyncResult.isFailure(read.result)),
+    platforms: answer ?? withoutAnswer({ status, hasFailed: AsyncResult.isFailure(read.result) }),
     isBusy: isAsking || isChecking,
     show: (readiness: Readiness) => ask(requestOf(readiness, hand.name)),
     checkAgain: () =>
@@ -77,6 +78,7 @@ export function usePreviewPlatforms(root: Session.ID, hand: SessionHandInfo | un
           toast.error(`Couldn’t check ${hand.name}`, { description: errorMessage(error) }),
         )
         read.refresh()
+        // ast-grep-ignore: no-manual-invalidation -- the check goes to the brain, not through a generated mutation, and can wake the device
         await queryClient.refetchQueries(api.chat.state.queryOptions({ id: root }))
       }),
   }

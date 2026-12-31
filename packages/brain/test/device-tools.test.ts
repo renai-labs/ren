@@ -16,7 +16,10 @@ const machineId = Machine.ID.create()
 const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
 const it = testEffect(TestHand.layer({ machineId, workspace }))
 
-const cloud = (name: string): SessionHand.Offer => ({
+const cloud = (
+  name: string,
+  computer: Pick<SessionHand.Offer, "os" | "arch" | "platforms"> = {},
+): SessionHand.Offer => ({
   hand: { placement: "colocated" },
   group: "cloud",
   name,
@@ -25,6 +28,7 @@ const cloud = (name: string): SessionHand.Offer => ({
   isOnline: true,
   offlineSince: null,
   sessionsPerMachine: null,
+  ...computer,
 })
 
 it.live("an agent lists the devices and asks Ren for a move by name, and reads why Ren refuses", () =>
@@ -49,7 +53,7 @@ it.live("an agent lists the devices and asks Ren for a move by name, and reads w
       ),
     )
     ren.offers([
-      { ...cloud("Space device"), os: "linux", arch: "x64", platforms: ["web", "android"] },
+      cloud("Space device", { os: "linux", arch: "x64", platforms: ["web", "android"] }),
       cloud("Twin"),
       cloud("Twin"),
     ])

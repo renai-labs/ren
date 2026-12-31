@@ -35,7 +35,10 @@ const oldHand = ManagedRuntime.make(
           hello: Struct.assign(executor.hello, {
             abilities: (executor.hello.abilities ?? []).filter((name) => name !== Machine.Ability.previewPlatforms),
           }),
-          platforms: { ...executor.platforms, report: () => Effect.die("An old executor does not have this call") },
+          platforms: {
+            ...executor.platforms,
+            report: () => Effect.die(new Error("An old executor does not have this call")),
+          },
         }),
       ),
     ).pipe(Layer.provide(Layer.fresh(Executor.layer))),

@@ -316,6 +316,7 @@ export const make = Effect.fnUntraced(function* (options: {
     }
     yield* Effect.forEach(
       mobile.filter((platform) => !isFresh(platform)),
+      // ast-grep-ignore: require-fork-error-handling -- check reports every failure and settles it as an answer
       (platform) => FiberMap.run(checks, platform, check(platform), { onlyIfMissing: !input.isAgain }),
       { discard: true },
     )

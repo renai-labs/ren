@@ -399,7 +399,7 @@ export const make = <R, ER>(options: Options<R, ER>) => {
 
   const previewPlatforms = Atom.family((view: DeviceView) =>
     Atom.make((get) => {
-      if (view.device === undefined) return Effect.succeed(noPlatforms)
+      if (!view.device) return Effect.succeed(noPlatforms)
       get(running(view.root))
       return Effect.flatMap(get.result(session(view.root)), (opened) => opened.previewPlatforms)
     }),
