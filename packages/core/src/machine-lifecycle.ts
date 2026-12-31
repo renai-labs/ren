@@ -605,7 +605,11 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const endedByItself = Effect.fnUntraced(function* (row: R) {
     const provider = yield* providerOf(row)
     if (!provider.ended || !row.binding || !["resuming", "updating", "waking"].includes(row.phase)) return false
-    const ended = yield* provider.ended(row.binding).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+    // oxlint-disable-next-line ren/no-comments -- Only an end after the start of this try counts. The resume, which starts the machine, is just before the other phases.
+    const sinceMs = row.phase_since.getTime() - (row.phase === "resuming" ? 0 : MachineState.limitsMs.resume)
+    const ended = yield* provider
+      .ended(row.binding, new Date(sinceMs))
+      .pipe(Effect.orElseSucceed(() => Option.none<string>()))
     if (Option.isNone(ended)) return false
     const reason = `${ended.value}. Its files are still there, so Ren does not replace it. Shut down the space to get a new machine without these files.`
     yield* Effect.logWarning(`${noun} ${row.id} ended by itself: ${ended.value}`)

@@ -84,9 +84,12 @@ describe.skipIf(!hasDocker)("the Docker machine provider", () => {
           { kind: "hand", id: machineId, generation: 2, binding: replaced.binding },
         ])
         yield* Effect.sync(() => Bun.spawnSync(["docker", "kill", containerId]))
-        expect(yield* Effect.fromNullishOr(provider.ended?.(binding)).pipe(Effect.flatten)).toEqual(
+        const endedSince = (since: Date) => Effect.fromNullishOr(provider.ended?.(binding, since)).pipe(Effect.flatten)
+        expect(yield* endedSince(new Date(Date.now() - 120_000))).toEqual(
           Option.some("The container ended by itself with exit code 137"),
         )
+        // oxlint-disable-next-line ren/no-comments -- As after a restart of the computer: Ren's try began, and Docker has not started the container again.
+        expect(yield* endedSince(new Date(Date.now() + 1000))).toEqual(Option.none())
         yield* provider.life.destroy(binding)
         yield* provider.life.destroy(binding)
         expect(yield* provider.life.status(binding)).toBe("gone")

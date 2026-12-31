@@ -129,11 +129,13 @@ export const statusOf = (runDocker: Cli, containerId: string) =>
   )
 
 // oxlint-disable-next-line ren/no-comments -- Docker names an error when the container could not start at all, such as for a port in use. That can pass, so it does not count as an end.
-export const ended = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
-  const format = "{{.State.Status}} {{.State.ExitCode}} {{.State.Error}}"
+export const ended = Effect.fnUntraced(function* (runDocker: Cli, containerId: string, since: Date) {
+  const format = "{{.State.Status}} {{.State.ExitCode}} {{.State.StartedAt}} {{.State.Error}}"
   const inspected = yield* runDocker(["container", "inspect", "--format", format, containerId])
-  const code = /^exited (\d+)$/u.exec(inspected.stdout)?.at(1)
-  return code ? Option.some(`The container ended by itself with exit code ${code}`) : Option.none<string>()
+  const found = /^exited (\d+) (\S+)$/u.exec(inspected.stdout)
+  return found && Date.parse(found.at(2) ?? "") >= since.getTime()
+    ? Option.some(`The container ended by itself with exit code ${found.at(1)}`)
+    : Option.none<string>()
 })
 
 export const wake = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
@@ -208,7 +210,7 @@ export const provider = Effect.gen(function* () {
     hand: { root: config.root, hosts: [] },
     config: Machine,
     binding: Binding,
-    ended: (binding) => ended(runDocker, binding.containerId),
+    ended: (binding, since) => ended(runDocker, binding.containerId, since),
     life: {
       _tag: "Managed",
       create: Effect.fn("Docker.create")(function* (input) {
