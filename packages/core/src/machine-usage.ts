@@ -3,12 +3,14 @@ export * as MachineUsage from "./machine-usage.js"
 import { Database } from "@ren/db/database"
 import { Workload } from "@ren/schema/workload"
 import { desc, eq } from "drizzle-orm"
-import { Array, Clock, Context, DateTime, Duration, Effect, Layer, Option, Schema, Semaphore } from "effect"
+import { Array, Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Schema, Semaphore } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { DeviceRelayUsage } from "./device-relay-usage.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Machines } from "./machines.js"
 import type { MachineProvider } from "./machine-provider.js"
+import { CloudflareUsage } from "./machine-provider/cloudflare-usage.js"
+import { E2BSandbox } from "./machine-provider/e2b.js"
 import { Usage } from "./usage.js"
 
 export interface Interface {
@@ -29,6 +31,31 @@ const SweepRun = DurableRunner.make("SandboxUsage", {
 
 const events = Database.Schema.usage_event
 
+// oxlint-disable-next-line ren/no-comments -- A provider that this Ren no longer has gives the usage of its last hours only after that. So Ren reads it for as long as the key of its usage is set. The other settings of E2B can be gone, which must not stop the server.
+const formerMeters = Effect.fnUntraced(function* (registry: Machines.Providers) {
+  const isGone = (id: string) => !registry.providers.some((provider) => provider.id === id)
+  const e2bKey = yield* Config.String("E2B_API_KEY").pipe(Config.withDefault(""))
+  const cloudflare = isGone("cloudflare") ? yield* CloudflareUsage.brains({ isInUse: false }) : []
+  const e2b =
+    isGone("e2b") && e2bKey.trim() !== ""
+      ? yield* E2BSandbox.provider.pipe(
+          Effect.map((provider) => provider.usage),
+          Effect.tap(() =>
+            Effect.logInfo("Ren still reads the usage of E2B, which it does not use now, because its key is set"),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("The last usage of E2B is not read: its settings are not complete", error).pipe(
+              Effect.as([]),
+            ),
+          ),
+        )
+      : []
+  return [
+    ...cloudflare.map((meter) => ({ meter, provider: "cloudflare" })),
+    ...e2b.map((meter) => ({ meter, provider: "e2b" })),
+  ].filter(({ meter }) => meter._tag === "Metered")
+})
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -43,6 +70,7 @@ export const layer = Layer.effect(
         provider.usage.map((meter) => ({ meter, provider: String(provider.info.id) })),
       ),
       ...(yield* DeviceRelayUsage.meters),
+      ...(yield* formerMeters(registry)),
     ]
     yield* Effect.forEach(
       meters,

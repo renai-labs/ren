@@ -14,7 +14,7 @@ const Binding = Schema.Struct({ brainId: Brain.ID, organizationId: Auth.Organiza
 export const provider = Effect.gen(function* () {
   const url = (yield* Setting.renamed({ name: "BRAIN_OBJECT_URL", old: "CELL_URL" }, Config.URL)).origin
   const client = yield* BrainClient.Service
-  const usage = yield* CloudflareUsage.brains
+  const usage = yield* CloudflareUsage.brains({ isInUse: true })
   return MachineProvider.make({
     id: MachineProvider.ID.make("cloudflare"),
     title: "Cloudflare",

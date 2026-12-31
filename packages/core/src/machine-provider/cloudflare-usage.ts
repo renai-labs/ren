@@ -214,9 +214,10 @@ const containerRateNames = [
   "CLOUDFLARE_CONTAINER_DISK_GB_SECOND_MICRO_USD",
 ]
 
-// oxlint-disable-next-line ren/no-comments -- The settings of a part belong together: with the key and without one of the others Ren starts, says what is missing and records nothing for that part.
+// oxlint-disable-next-line ren/no-comments -- The settings of a part belong together: with the key and without one of the others Ren starts, says what is missing and records nothing for that part. A part that this Ren does not use now is read too when its settings are there, because Cloudflare gives the last hours only later; a wrong setting of such a part does not stop Ren.
 const meterOf = Effect.fnUntraced(function* <E, R>(input: {
   readonly part: string
+  readonly isInUse: boolean
   readonly names: ReadonlyArray<string>
   readonly metered: Effect.Effect<MachineProvider.Metered, E, R>
 }) {
@@ -226,9 +227,22 @@ const meterOf = Effect.fnUntraced(function* <E, R>(input: {
       Effect.map((value) => value.trim() === ""),
     ),
   )
-  if (missing.length === 0) return yield* input.metered
+  if (missing.length === 0 && input.isInUse) return yield* input.metered
+  if (missing.length === 0)
+    return yield* input.metered.pipe(
+      Effect.tap(() =>
+        Effect.logInfo(
+          `Ren still reads the usage of ${input.part}, which it does not use now. Remove its settings two days after the last use`,
+        ),
+      ),
+      Effect.catch((error) =>
+        Effect.logWarning(`The last usage of ${input.part} is not read: a setting is wrong`, error).pipe(
+          Effect.as({ _tag: "Unmetered" as const, part: input.part, reason: "a setting is wrong" }),
+        ),
+      ),
+    )
   const reason = `${missing.join(", ")} is not set`
-  if (!missing.includes(token)) yield* Effect.logWarning(`Usage of ${input.part} is lost: ${reason}`)
+  if (input.isInUse && !missing.includes(token)) yield* Effect.logWarning(`Usage of ${input.part} is lost: ${reason}`)
   return { _tag: "Unmetered" as const, part: input.part, reason }
 })
 
@@ -781,10 +795,11 @@ const deviceOwners = Effect.map(Database.Service, (database): OwnersOf => {
 })
 
 // oxlint-disable-next-line ren/no-comments -- What Ren's brains on Cloudflare used, from Cloudflare's analytics: their objects, and the containers for `claude`.
-export const brains = Effect.gen(function* () {
+export const brains = Effect.fnUntraced(function* (options: { readonly isInUse: boolean }) {
   const ownersOf = yield* brainOwners
   const object = yield* meterOf({
     part: "the brains on Cloudflare",
+    isInUse: options.isInUse,
     names: ["BRAIN_OBJECT_NAMESPACE_ID", ...objectRateNames],
     metered: Effect.flatMap(Config.String("BRAIN_OBJECT_NAMESPACE_ID"), (namespace) =>
       objects({ source: "cloudflare", part: "machine", namespace, ownersOf }),
@@ -792,6 +807,7 @@ export const brains = Effect.gen(function* () {
   })
   const claude = yield* meterOf({
     part: "the containers for Claude on Cloudflare",
+    isInUse: options.isInUse,
     names: containerRateNames,
     metered: containers(ownersOf),
   })
@@ -799,16 +815,18 @@ export const brains = Effect.gen(function* () {
 })
 
 // oxlint-disable-next-line ren/no-comments -- What the relay of people's computers used: one object for each computer.
-export const relay = meterOf({
-  part: "the relay of computers on Cloudflare",
-  names: ["RELAY_OBJECT_NAMESPACE_ID", ...objectRateNames],
-  metered: Effect.gen(function* () {
-    const namespace = yield* Config.String("RELAY_OBJECT_NAMESPACE_ID")
-    return yield* objects({
-      source: "cloudflare-relay",
-      part: "relay",
-      namespace,
-      ownersOf: yield* deviceOwners,
-    })
-  }),
-})
+export const relay = (options: { readonly isInUse: boolean }) =>
+  meterOf({
+    part: "the relay of computers on Cloudflare",
+    isInUse: options.isInUse,
+    names: ["RELAY_OBJECT_NAMESPACE_ID", ...objectRateNames],
+    metered: Effect.gen(function* () {
+      const namespace = yield* Config.String("RELAY_OBJECT_NAMESPACE_ID")
+      return yield* objects({
+        source: "cloudflare-relay",
+        part: "relay",
+        namespace,
+        ownersOf: yield* deviceOwners,
+      })
+    }),
+  })
