@@ -66,9 +66,11 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
   const moved = (connectUrl: string) =>
     Effect.gen(function* () {
       if (!(yield* isElsewhere(connectUrl))) return false
-      yield* DeviceQuiet.wait
+      const isQuiet = yield* DeviceQuiet.wait
       // oxlint-disable-next-line ren/no-comments -- The wait can take a day, and Ren can be back at this relay.
-      return yield* isElsewhere(connectUrl)
+      if (!(yield* isElsewhere(connectUrl))) return false
+      // oxlint-disable-next-line ren/no-comments -- A command can have started on this line while Ren answered. Then the device stays and asks again later.
+      return !isQuiet || (yield* executor.activity).isIdle
     }).pipe(
       Effect.delay(askEvery),
       Effect.repeat({ until: (isMoved) => isMoved }),
