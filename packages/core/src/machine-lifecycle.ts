@@ -462,9 +462,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   const lose = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, reason: string) {
     const changed = yield* transition(owned, decide, { reason })
-    if (!Option.exists(changed, (found) => found.state.generation > found.before.generation)) return false
-    if (yield* definition.isNeeded(owned.id)) yield* Effect.flatMap(read(owned.id), definition.start)
-    return true
+    const isLost = Option.exists(changed, (found) => found.state.generation > found.before.generation)
+    if (isLost && (yield* definition.isNeeded(owned.id))) yield* Effect.flatMap(read(owned.id), definition.start)
+    return { isLost, unansweredSince: Option.getOrNull(Option.map(changed, (found) => found.state.unansweredSince)) }
   })
 
   const loseGone = (row: R) =>
@@ -948,12 +948,24 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* start(id)
   })
 
-  // oxlint-disable-next-line ren/no-comments -- A machine that runs but does not answer is logged at the first check that finds it silent only; the checks until isSilent replaces it log nothing.
-  const replaceIfFrozen = Effect.fnUntraced(function* (
-    row: R,
-    binding: Schema.Json,
-    provider: MachineProvider.Provider,
-  ) {
+  const isSilent = Effect.fnUntraced(function* (row: R) {
+    const target = definition.target(row)
+    if (Option.isSome(target) && (yield* definition.answers(target.value))) {
+      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
+      return false
+    }
+    const status = yield* statusOf(row).pipe(
+      Effect.tapError((error) => Effect.logWarning("The machine status is unknown", error)),
+      Effect.option,
+    )
+    if (Option.isNone(status)) return false
+    if (status.value === "gone") yield* loseGone(row)
+    if (status.value === "paused") yield* Effect.andThen(paused(row), start(row.id))
+    return status.value === "running"
+  })
+
+  const replaceIfFrozen = Effect.fnUntraced(function* (row: R, binding: Schema.Json, unansweredSince: number) {
+    const provider = yield* providerOf(row)
     const isFirst = !row.unanswered_since
     if (!provider.samples) {
       if (!isFirst) return
@@ -984,62 +996,36 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       const message = `${noun} ${row.id} does not answer, but its machine runs; Ren keeps it`
       return yield* logged(Effect.logError(message, Cause.fail(new Unreachable({ message }))))
     }
-    const message = sample
-      ? `${noun} ${row.id} does not answer, and its machine stopped at ${DateTime.formatIso(sample.at)} with ${Math.round(sample.memory * 100)}% of its memory and ${Math.round(sample.disk * 100)}% of its disk in use; Ren replaces it`
-      : `${noun} ${row.id} does not answer, and its machine reports no samples; Ren replaces it`
-    if (yield* isPaused(row)) return yield* Effect.andThen(paused(row), start(row.id))
+    if (!(yield* isSilent(row))) return
     const reason = reasonOf(sample)
-    yield* logged(Effect.logError(message, Cause.fail(new Frozen({ message, reason }))))
-    yield* lose(
+    const ended = yield* lose(
       row,
-      (state, at) =>
-        MachineState.next(
-          { ...state, unansweredSince: at - MachineState.limitsMs.silent },
-          { _tag: "NoAnswer", ...resultOf(row), reason, at },
-        ),
+      (state, at) => MachineState.next(state, { _tag: "Frozen", ...resultOf(row), unansweredSince, at }),
       reason === "unknown" ? "its machine stopped" : `its machine stopped with its ${reason} full`,
     )
-  })
-
-  const countSilence = Effect.fnUntraced(function* (row: R, binding: Schema.Json, provider: MachineProvider.Provider) {
-    const silentFor = row.unanswered_since ? (yield* now).getTime() - row.unanswered_since.getTime() : 0
-    if (silentFor >= Duration.toMillis(timing.silentCount))
-      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
-    const reason = `it gave no answer for ${Duration.format(Duration.millis(MachineState.limitsMs.silent))}`
-    const isLost = yield* lose(
-      row,
-      (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
-      reason,
-    )
-    if (!isLost) yield* replaceIfFrozen(row, binding, provider)
+    if (!ended.isLost) return
+    const message = sample
+      ? `${noun} ${row.id} does not answer, and its machine stopped at ${DateTime.formatIso(sample.at)} with ${Math.round(sample.memory * 100)}% of its memory and ${Math.round(sample.disk * 100)}% of its disk in use; Ren replaced it`
+      : `${noun} ${row.id} does not answer, and its machine reports no samples; Ren replaced it`
+    yield* logged(Effect.logError(message, Cause.fail(new Frozen({ message, reason }))))
   })
 
   const check = Effect.fn(`${name}.check`)(function* (id: Id) {
     const row = yield* read(id)
     if (!isResting(row)) yield* definition.start(row)
     if (!row.binding || row.phase !== "ready" || row.stopping) return
-    const target = definition.target(row)
-    if (Option.isSome(target) && (yield* definition.answers(target.value))) {
-      if (row.unanswered_since)
-        yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
-      return
-    }
-    const provider = yield* providerOf(row)
-    const status = yield* provider.life.status(row.binding).pipe(
-      Effect.tapError((error) => Effect.logWarning("The machine status is unknown", error)),
-      Effect.option,
+    if (!(yield* isSilent(row))) return
+    const silentFor = row.unanswered_since ? (yield* now).getTime() - row.unanswered_since.getTime() : 0
+    if (silentFor >= Duration.toMillis(timing.silentCount))
+      yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }))
+    else if (silentFor >= MachineState.limitsMs.silent && !(yield* isSilent(row))) return
+    const reason = `it gave no answer for ${Duration.format(Duration.millis(MachineState.limitsMs.silent))}`
+    const counted = yield* lose(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
+      reason,
     )
-    if (Option.isNone(status)) return
-    if (status.value === "gone") {
-      yield* loseGone(row)
-      return
-    }
-    if (status.value === "paused") {
-      yield* paused(row)
-      yield* start(id)
-      return
-    }
-    yield* countSilence(row, row.binding, provider)
+    if (typeof counted.unansweredSince === "number") yield* replaceIfFrozen(row, row.binding, counted.unansweredSince)
   })
 
   const destroyIdle = (row: R) =>

@@ -43,6 +43,7 @@ export type Event =
   | ResultOf<"Created">
   | ResultOf<"Answered">
   | (ResultOf<"NoAnswer"> & { readonly reason: string })
+  | (ResultOf<"Frozen"> & { readonly unansweredSince: number })
   | (ResultOf<"CannotStart"> & { readonly reason: string })
   | (ResultOf<"UpdateFailed"> & { readonly reason: string })
   | (ResultOf<"Resumed"> & { readonly change: "none" | "update" | "replace" })
@@ -312,6 +313,18 @@ const silent = (state: State, at: number): Next => {
   return at - state.unansweredSince >= limitsMs.silent ? replacing(state, at) : unchanged(state)
 }
 
+const heard = (state: State): State =>
+  typeof state.unansweredSince === "number" ? { ...state, unansweredSince: null } : state
+
+const frozen = (state: State, at: number, unansweredSince: number): Next =>
+  isAwake(state, at) && state.unansweredSince === unansweredSince ? replacing(state, at) : unchanged(state)
+
+const changed = (state: State, event: Event): Next => {
+  if (event._tag === "UpdateAsked")
+    return { state: enterPhase(state, "updating", event.at), actions: [{ _tag: "Update" }] }
+  return event._tag === "SettingsChanged" ? { state, actions: [{ _tag: "RefreshNetwork" }] } : unchanged(state)
+}
+
 const noRoom = (state: State, at: number, retryAfterMs: number): Next => ({
   state: enterPhase(state, "capacity", at, { retryAt: at + retryAfterMs }),
   actions: [{ _tag: "TellChats" }],
@@ -373,13 +386,11 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
           }
         : startAgain(state, at)
     if (event._tag === "Paused") return startAgain(state, at)
-    if (event._tag === "Answered") return unchanged({ ...state, unansweredSince: null })
+    if (event._tag === "Answered") return unchanged(heard(state))
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
+    if (event._tag === "Frozen") return frozen(state, at, event.unansweredSince)
     if (event._tag === "NoAnswer" || due(state, event)) return silent(state, at)
-    if (!isAwake(state, at)) return unchanged(state)
-    if (event._tag === "UpdateAsked") return { state: enterPhase(state, "updating", at), actions: [{ _tag: "Update" }] }
-    if (event._tag === "SettingsChanged") return { state, actions: [{ _tag: "RefreshNetwork" }] }
-    return unchanged(state)
+    return isAwake(state, at) ? changed(state, event) : unchanged(state)
   },
   resuming: (state, event) => {
     const at = event.at
