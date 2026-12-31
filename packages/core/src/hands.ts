@@ -1488,11 +1488,27 @@ export const layer = Layer.effect(
             )
             .orderBy(desc(sessions.created_at))
             .limit(1)).at(0)?.machineId
+          // oxlint-disable-next-line ren/no-comments -- Or the one that still keeps work of the chat on an earlier machine. Only there can a person ask for that work again.
+          const keeps = earlier
+            ? undefined
+            : (yield* transaction
+                .select({ id: table.id })
+                .from(table)
+                .where(
+                  and(
+                    isHand,
+                    eq(table.template_id, templateId),
+                    eq(table.space_id, chat.spaceId),
+                    sql`exists (select 1 from jsonb_array_elements(${table.kept}) earlier where earlier.value -> 'held' ? ${chat.sessionId})`,
+                  ),
+                )
+                .limit(1)).at(0)?.id
+          const before = earlier ?? keeps
           const placed = move.machineId
             ? { machineId: move.machineId, provider: move.provider }
             : yield* placeOn(
                 transaction,
-                { ...chat, machineId: earlier ?? null, isHeld: Boolean(earlier) },
+                { ...chat, machineId: before ?? null, isHeld: Boolean(before) },
                 templateId,
                 at,
               )

@@ -3,9 +3,10 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { Machine } from "@ren/schema/machine"
+import { SessionFiles } from "@ren/schema/session-files"
 import { SessionHand } from "@ren/schema/session-hand"
 import { eq } from "drizzle-orm"
-import { Duration, Effect, Redacted, Schedule } from "effect"
+import { Duration, Effect, Option, Redacted, Schedule } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { mkdir, readdir, truncate, writeFile } from "node:fs/promises"
@@ -884,6 +885,22 @@ it.live("work that waits for a new machine keeps the old one for no archived cha
     yield* sql`update agent_session set archived_at = now()`
     yield* sweep(hand)
     expect([yield* kept(hand), hand.destroyed.map((each) => each.generation)]).toEqual([[], [1]])
+  }),
+)
+
+it.live("a chat that comes back gets the machine that still keeps its work, and not another one with room", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const { hand, chat } = yield* keptFirst()
+    const [first] = yield* sql<{ id: string }>`select id from machine where kind = 'hand'`
+    yield* sql`insert into machine (id, kind, provider, organization_id, space_id, template_id, target, created_at)
+      select 'mch_other', kind, provider, organization_id, space_id, template_id, target, created_at - interval '1 day'
+      from machine where kind = 'hand'`
+    yield* sql`update session_hand set placement = 'none', template_id = null, machine_id = null, reserved_until = null`
+    yield* sql`insert into session_move (id, session_id, from_hand_id, to_hand, files, asker)
+      select 'smv_back', session_id, id, '{}', 'leave', '{}' from session_hand where session_id = ${chat.sessionId}`
+    const reserve = Hands.Service.use((hands) => hands.reserve(SessionFiles.MoveID.make("smv_back"), hand.template))
+    expect(Option.getOrNull(yield* hand.ren(reserve))).toBe(Machine.ID.make(first?.id ?? ""))
   }),
 )
 
