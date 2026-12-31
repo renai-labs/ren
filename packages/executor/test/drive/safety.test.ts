@@ -225,6 +225,34 @@ describe("a drive folder and the version of each file", () => {
     }),
   )
 
+  it.live("of two lists that Ren reads at the same time, the one that began first never wins when it ends last", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("plan.md", "first")
+      yield* open(drive)
+      yield* work(drive)
+      yield* write(drive.root, "plan.md", "second")
+      const listener = yield* TestDrive.listen(drive.folder)
+      const wanted = (yield* listener.seen).find((event) => event.type === "wantsUpload")
+      if (wanted?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
+      const page = { ...TestDrive.ref, folder: "/unused", access: "write", isCopied: true } as const
+      const older = drive.storage.list()
+      yield* drive.folder.open({ ...page, listId: "older", page: 0, files: [], isLast: false })
+      yield* drive.folder.transfer(TestDrive.uploadOf(drive, wanted))
+      yield* drive.folder.open({ ...page, listId: "newer", page: 0, files: [], isLast: false })
+      yield* drive.folder.open({ ...page, listId: "newer", page: 1, files: drive.storage.list(), isLast: true })
+      yield* drive.folder.open({ ...page, listId: "older", page: 1, files: older, isLast: true })
+      yield* write(drive.root, "plan.md", "first")
+      yield* drive.folder.check
+      yield* listener.stop
+      yield* work(drive)
+      expect(drive.storage.text("plan.md")).toBe("first")
+      yield* open(drive)
+      yield* work(drive)
+      expect(yield* read(drive.root, "plan.md")).toBe("first")
+    }),
+  )
+
   it.live("a change that is taken back after an upload without an answer is kept beside what arrived", () =>
     Effect.gen(function* () {
       const drive = yield* setup()

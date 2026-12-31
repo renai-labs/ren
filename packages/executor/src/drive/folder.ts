@@ -124,6 +124,11 @@ interface List {
   readonly files: Map<string, DriveApi.File>
 }
 
+interface LeftOut {
+  readonly reason: string
+  readonly tag: string
+}
+
 export interface Progress {
   // oxlint-disable-next-line ren/no-comments -- `later`: the changes that are left wait for their next try, or the folder cannot be read.
   readonly state: "idle" | "busy" | "later"
@@ -209,7 +214,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   >()
   const shown = new Map<string, string>()
   // oxlint-disable-next-line ren/no-comments -- Files of the drive that this device cannot have next to another one, with the reason.
-  const leftOut = new Map<string, { readonly reason: string; readonly tag: string }>()
+  const leftOut = new Map<string, LeftOut>()
   // oxlint-disable-next-line ren/no-comments -- Changed files that are not saved, such as one that Ren refused. They wait for their next change or the next list.
   const passedOver = new Map<string, DriveDisk.Signature>()
   // oxlint-disable-next-line ren/no-comments -- Names that two files of this folder share. None of the two is saved or replaced.
@@ -728,9 +733,13 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     for (const [key, order] of uncertain) if (order <= list.startedAfter) uncertain.delete(key)
   }
 
-  const opened = Effect.fnUntraced(function* (list: List) {
+  const opened = Effect.fnUntraced(function* (list: List, left: ReadonlyMap<string, LeftOut>) {
+    // oxlint-disable-next-line ren/no-comments -- Two brains can read the list at the same time. The receipts that the older list needs went with the newer one.
+    if (current.list && list.startedAfter < current.list.startedAfter) return
     yield* makeFolders
     addReceipts(list)
+    leftOut.clear()
+    for (const [path, each] of left) leftOut.set(path, each)
     current.list = list
     current.access = list.access
     problems.clear()
@@ -750,6 +759,9 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     yield* Effect.ignore(writeNames)
     yield* save
     yield* pump
+    yield* Effect.forEach(leftOut, ([path, { reason }]) => publish({ type: "failed", path, message: reason }), {
+      discard: true,
+    })
   }, lock.withPermits(1))
 
   const finish = Effect.fnUntraced(function* (key: string, want: Want) {
@@ -979,23 +991,23 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       if (!Predicate.isNumber(list.last) || list.files.size <= list.last) return
       pages.delete(input.listId)
       const files = new Map<string, DriveApi.File>()
-      leftOut.clear()
+      const left = new Map<string, LeftOut>()
       for (const file of [...list.files.values()].flat().toSorted((left, right) => (left.path < right.path ? -1 : 1))) {
         const key = keyOf(file.path)
-        if (DriveDisk.isKeptOut(file.path)) leftOut.set(file.path, { reason: DriveDisk.keptOut, tag: file.tag })
-        else if (files.has(key)) leftOut.set(file.path, { reason: sameHere, tag: file.tag })
+        if (DriveDisk.isKeptOut(file.path)) left.set(file.path, { reason: DriveDisk.keptOut, tag: file.tag })
+        else if (files.has(key)) left.set(file.path, { reason: sameHere, tag: file.tag })
         else files.set(key, file)
       }
-      yield* opened({
-        access: input.access,
-        isCopied: input.isCopied,
-        startedAt: list.at,
-        startedAfter: list.after,
-        files,
-      })
-      yield* Effect.forEach(leftOut, ([path, { reason }]) => publish({ type: "failed", path, message: reason }), {
-        discard: true,
-      })
+      yield* opened(
+        {
+          access: input.access,
+          isCopied: input.isCopied,
+          startedAt: list.at,
+          startedAfter: list.after,
+          files,
+        },
+        left,
+      )
     }),
     work: (brain: Brain.ID): Stream.Stream<DriveApi.Event> =>
       Stream.unwrap(
