@@ -14,6 +14,7 @@ import { Access } from "../../src/access.js"
 import { EgressControl } from "../../src/egress-control.js"
 import { GitHubApp } from "../../src/github-app.js"
 import type { Actor } from "../../src/actor.js"
+import { BrainProvider } from "../../src/brain-provider.js"
 import { BrainRegistry } from "../../src/brain-registry.js"
 import { ChannelNotice } from "../../src/channel-notice.js"
 import { Label } from "../../src/label.js"
@@ -52,27 +53,37 @@ export const harness = (
       brainAccess: () => Effect.succeed(configured),
     }),
   )
+  const layerOn = <E, R>(
+    host: Layer.Layer<Layer.Success<ReturnType<typeof Host.cloudflareLayer>> | BrainProvider.Registry, E, R>,
+  ) =>
+    Layer.mergeAll(Task.layer, TaskComment.layer, TaskActivity.layer, Label.layer, View.layer).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Space.layer.pipe(Layer.provide(Onboarding.layer)),
+          SpaceMember.layer,
+          SessionRunner.layer,
+          TaskFiles.layerNone,
+          notices,
+          cards,
+          pulls,
+        ),
+      ),
+      Layer.provideMerge(BrainRegistry.layer),
+      Layer.provideMerge(host),
+      Layer.provideMerge(Layer.mergeAll(Access.layer, EgressControl.layerNone)),
+    )
   return {
     stub,
-    it: testEffect(
-      Layer.mergeAll(Task.layer, TaskComment.layer, TaskActivity.layer, Label.layer, View.layer).pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Space.layer.pipe(Layer.provide(Onboarding.layer)),
-            SpaceMember.layer,
-            SessionRunner.layer,
-            TaskFiles.layerNone,
-            notices,
-            cards,
-            pulls,
+    // oxlint-disable-next-line ren/no-comments -- The same services, with a brain that the test itself serves at url.
+    layerAt: (url: string) =>
+      Layer.fresh(
+        layerOn(
+          Host.cloudflareLayer({ CELL_URL: url }, models, Host.noTemplates).pipe(
+            Layer.provideMerge(BrainProvider.layer([])),
           ),
         ),
-        Layer.provideMerge(BrainRegistry.layer),
-        Layer.provideMerge(Host.layer({}, models)),
-        Layer.provideMerge(Layer.mergeAll(Access.layer, EgressControl.layerNone)),
-        Layer.provideMerge(Testing.layer),
       ),
-    ),
+    it: testEffect(layerOn(Host.layer({}, models)).pipe(Layer.provideMerge(Testing.layer))),
   }
 }
 

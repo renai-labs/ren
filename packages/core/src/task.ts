@@ -20,6 +20,8 @@ import { AgentQueries } from "./agent/queries.js"
 import { ChannelNotice } from "./channel-notice.js"
 import { Primitive } from "./primitive.js"
 import { PullRequest } from "./pull-request.js"
+import type { BrainHost } from "./brain-host.js"
+import type { Brains } from "./brains.js"
 import { SessionRunner } from "./session/runner.js"
 import { TaskCard } from "./task-card.js"
 import { TaskFiles } from "./task/files.js"
@@ -52,7 +54,9 @@ export type Interface = Omit<Primitive.Interface<typeof Task.definition>, "assig
     url: string,
     text: string,
   ) => Effect.Effect<ReadonlyArray<Task.ID>>
-  readonly runEnded: (sessionId: Session.ID) => Effect.Effect<void>
+  readonly runEnded: (
+    sessionId: Session.ID,
+  ) => Effect.Effect<void, BrainHost.BrainUnavailable | Brains.BrainRejectedError>
   readonly startOnce: (
     actor: Actor.Info,
     id: Task.ID,
@@ -889,15 +893,14 @@ export const layer = Layer.effect(
                           synthetic: { description: reminder.description, source: reminder.source },
                         })
                         .pipe(
-                          Effect.catchCause((cause) =>
-                            Effect.logWarning(`The handoff reminder of ${sessionId} was not sent`, cause),
+                          Effect.catchTag("SessionRunner.NotFound", (error) =>
+                            Effect.logWarning(`The handoff reminder of ${sessionId} was not sent`, error),
                           ),
                         )
                     : Effect.andThen(notices.review(outcome), cards.refresh(outcome.taskId)),
                 { discard: true },
               ),
             ),
-            Effect.catchCause((cause) => Effect.logError(`The task run of ${sessionId} could not be checked`, cause)),
           )
       }),
       get: Effect.fn("Task.get")(function* (actor: Actor.Info, idOrSlug: string) {
@@ -1226,7 +1229,20 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- A brain that lost its machine twice within half an hour fails its busy chats; for a task run that ends the run, so a person is asked as after an error.
     yield* runner.onInterrupted((interrupted) =>
-      interrupted.repeated ? Effect.forEach(interrupted.sessionIds, service.runEnded, { discard: true }) : Effect.void,
+      interrupted.repeated
+        ? Effect.forEach(
+            interrupted.sessionIds,
+            (sessionId) =>
+              service
+                .runEnded(sessionId)
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logError(`The task run of ${sessionId} could not be checked`, cause),
+                  ),
+                ),
+            { discard: true },
+          )
+        : Effect.void,
     )
     return service
   }),

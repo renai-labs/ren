@@ -4,13 +4,14 @@ import type { Agent } from "@ren/schema/agent"
 import type { Session } from "@ren/schema/session"
 import type { Task as TaskSchema } from "@ren/schema/task"
 import { eq } from "drizzle-orm"
-import { Effect, Layer, Schedule } from "effect"
+import { Effect, Layer, Option, Predicate, Schedule } from "effect"
 import { SessionSync } from "../src/session-sync.js"
 import { Space } from "../src/space.js"
 import { Task } from "../src/task.js"
 import { TaskActivity } from "../src/task/activity.js"
 import { TaskTrail } from "../src/task/trail.js"
 import { TaskTurns } from "../src/task-turns.js"
+import { TurnEnd } from "../src/turn-end.js"
 import { Host } from "./lib/host.js"
 import { Seed } from "./lib/seed.js"
 import { SyncFixture } from "./lib/sync-fixture.js"
@@ -30,6 +31,34 @@ const sessionOf = (task: { readonly session: { readonly id: Session.ID } | null 
   if (!task.session) return Effect.die(new Error("The task has no session"))
   return Effect.succeed(task.session.id)
 }
+
+const startedRun = Effect.fnUntraced(function* (
+  f: Effect.Success<typeof TaskFixture.governed>,
+  actor: Effect.Success<typeof TaskFixture.governed>["builder"],
+) {
+  const database = yield* Database.Service
+  const tasks = yield* Task.Service
+  const task = yield* tasks.create(f.o.ada, {
+    spaceId: f.o.factory.id,
+    title: "Ship",
+    agentId: actor.agent.agentId,
+  })
+  const sessionId = yield* Seed.session({
+    organizationId: f.o.organizationId,
+    spaceId: f.o.factory.id,
+    createdBy: f.o.ada.userId,
+  })
+  yield* database.db
+    .insert(Database.Schema.task_session)
+    .values({ task_id: task.id, session_id: sessionId, agent_id: actor.agent.agentId })
+  yield* database.transaction((transaction) =>
+    TaskTrail.record(transaction, { id: task.id, organizationId: f.o.organizationId }, f.o.ada, [
+      { _tag: "started", agentId: actor.agent.agentId, sessionId, mode: "new" },
+      { _tag: "status", from: "todo", to: "in_progress" },
+    ]),
+  )
+  return { task, sessionId }
+})
 
 describe("Task start", () => {
   it.live(
@@ -296,25 +325,7 @@ describe("Task factory", () => {
           outcome: "succeeded" | "failed" | "interrupted",
           more: { readonly handOff?: Agent.ID; readonly idleAt?: number } = {},
         ) {
-          const task = yield* tasks.create(f.o.ada, {
-            spaceId: f.o.factory.id,
-            title: "Ship",
-            agentId: actor.agent.agentId,
-          })
-          const sessionId = yield* Seed.session({
-            organizationId: f.o.organizationId,
-            spaceId: f.o.factory.id,
-            createdBy: f.o.ada.userId,
-          })
-          yield* database.db
-            .insert(Database.Schema.task_session)
-            .values({ task_id: task.id, session_id: sessionId, agent_id: actor.agent.agentId })
-          yield* database.transaction((transaction) =>
-            TaskTrail.record(transaction, { id: task.id, organizationId: f.o.organizationId }, f.o.ada, [
-              { _tag: "started", agentId: actor.agent.agentId, sessionId, mode: "new" },
-              { _tag: "status", from: "todo", to: "in_progress" },
-            ]),
-          )
+          const { task, sessionId } = yield* startedRun(f, actor)
           if (more.handOff) yield* tasks.assign(actor, task.id, { agentId: more.handOff, start: "none" })
           yield* database.db.insert(Database.Schema.opencode_session).values({
             session_id: sessionId,
@@ -378,6 +389,58 @@ describe("Task factory", () => {
         expect((yield* ran(planner, "succeeded")).humanReview).toBe(false)
       }),
     15_000,
+  )
+
+  it.live("the reminder after a turn without a handoff is sent once the brain answers, one time", () =>
+    Effect.gen(function* () {
+      const f = yield* TaskFixture.governed
+      const run = yield* startedRun(f, f.builder)
+      const sends: Array<{ readonly messageId: unknown; readonly status: number }> = []
+      const brain = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => {
+          const body: unknown = await request.json().catch(() => null)
+          if (!Predicate.hasProperty(body, "messageId")) return new Response(null, { status: 404 })
+          // oxlint-disable-next-line ren/no-comments -- One send asks 5 times before it says that the brain is unavailable.
+          const status = sends.length < 5 ? 503 : 200
+          sends.push({ messageId: body.messageId, status })
+          return status === 200 ? Response.json({ messageId: body.messageId }) : new Response(null, { status })
+        },
+      })
+      yield* Effect.addFinalizer(() => Effect.promise(() => brain.stop(true)))
+      const idle = Date.now() + 60_000
+      yield* SyncFixture.pass(
+        SyncFixture.caller(f.o.organizationId, run.sessionId),
+        SyncFixture.session(run.sessionId, { time_idle: idle, idle_outcome: "succeeded" }),
+        1,
+        [],
+      ).pipe(
+        Effect.andThen(TurnEnd.TaskRun.executionId({ sessionId: run.sessionId, idle })),
+        Effect.flatMap((executionId) =>
+          TurnEnd.TaskRun.poll(executionId).pipe(
+            Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("50 millis") }),
+            Effect.timeout("40 seconds"),
+          ),
+        ),
+        Effect.provide(
+          Layer.merge(
+            SessionSync.layer,
+            TaskTurns.layer.pipe(
+              Layer.provide(
+                Layer.effect(Task.Service, Task.Service).pipe(Layer.provide(harness.layerAt(brain.url.origin))),
+              ),
+            ),
+          ).pipe(Layer.provideMerge(Host.runner)),
+        ),
+      )
+      expect(sends).toEqual(
+        [503, 503, 503, 503, 503, 200].map((status) => ({
+          messageId: TurnEnd.reminderId("task", { sessionId: run.sessionId, idle }),
+          status,
+        })),
+      )
+    }),
   )
 })
 
