@@ -329,7 +329,11 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     )
 
   const restarting = Effect.flatMap(Clock.currentTimeMillis, (since) =>
-    SubscriptionRef.set(boot, { _tag: "Starting", phase: "starting", since }),
+    SubscriptionRef.update(boot, (current): Boot =>
+      current._tag === "Failed" || current._tag === "Stopped"
+        ? { _tag: "Starting", phase: "starting", since }
+        : current,
+    ),
   )
 
   const failedBoot = Effect.fnUntraced(function* (
@@ -349,6 +353,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       if ((yield* SubscriptionRef.get(boot)) !== failed) return
       yield* restarting
       yield* connection.wake
+      yield* resendWhenReady
     }).pipe(Effect.forkIn(scope))
   })
 
@@ -757,7 +762,10 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     )
     const stopped = (yield* SubscriptionRef.get(boot))._tag
     if ((stopped === "Stopped" || stopped === "Failed") && options.restart) {
-      yield* options.restart.pipe(Effect.mapError((cause) => new AccessFailed({ cause })))
+      yield* options.restart.pipe(
+        Effect.mapError((cause) => new AccessFailed({ cause })),
+        Effect.tapError(() => update((current) => Outbox.stall(current, id, "unsent"))),
+      )
       yield* restarting
     }
     yield* connection.wake
@@ -826,14 +834,33 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     return id
   })
 
+  const sendAgain = (items: ReadonlyArray<Outbox.Kept>) =>
+    Effect.forEach(
+      items,
+      Effect.fnUntraced(function* (item) {
+        const isUnsent = yield* SubscriptionRef.modify(state, (current) =>
+          current.stalled.get(item.id) === "unsent" ? [true, Outbox.resume(current, item.id)] : [false, current],
+        )
+        if (isUnsent) yield* prompt(item)
+      }),
+      { discard: true },
+    ).pipe(Effect.catchTag("ChatSession.AccessFailed", () => Effect.void))
+
+  const resend: Effect.Effect<void> = Ref.get(kept).pipe(
+    Effect.flatMap(sendAgain),
+    Effect.catch((error) => Effect.andThen(report(error), resend)),
+  )
+
+  const resendWhenReady: Effect.Effect<void> = SubscriptionRef.changes(boot).pipe(
+    Stream.filter((current) => current._tag !== "Starting"),
+    Stream.runHead,
+    Effect.flatMap((current) => (Option.exists(current, (each) => each._tag === "Ready") ? resend : Effect.void)),
+  )
+
   const retryMessage = Effect.fnUntraced(function* (id: SessionMessage.ID) {
     const stalled = (yield* SubscriptionRef.get(state)).stalled
     const unsent = (yield* Ref.get(kept)).filter((item) => stalled.get(item.id) === "unsent")
-    yield* Effect.forEach(
-      unsent.slice(0, unsent.findIndex((item) => item.id === id) + 1),
-      (item) => update((current) => Outbox.resume(current, item.id)).pipe(Effect.andThen(prompt(item))),
-      { discard: true },
-    ).pipe(Effect.catchTag("ChatSession.AccessFailed", () => Effect.void))
+    yield* sendAgain(unsent.slice(0, unsent.findIndex((item) => item.id === id) + 1))
   })
 
   const retryUnsent = Effect.gen(function* () {
@@ -858,12 +885,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     yield* restarting
     yield* connection.wake
     if (current === "Starting") return
-    yield* Effect.forEach(
-      yield* Ref.get(kept),
-      (item) =>
-        update((current) => Outbox.resume(current, item.id)).pipe(Effect.andThen(prompt(item)), Effect.catch(report)),
-      { discard: true },
-    ).pipe(Effect.forkIn(scope))
+    yield* resend.pipe(Effect.andThen(resendWhenReady), Effect.forkIn(scope))
   })
 
   const command = Effect.fnUntraced(function* (input: CommandInput) {
