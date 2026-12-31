@@ -50,6 +50,22 @@ export const open = (
     isLast: true,
   })
 
+type Wants<Type> = Extract<DriveApi.Event, { readonly type: Type }>
+
+export const downloadOf = (it: Pick<Setup, "storage">, event: Wants<"wantsDownload">) => ({
+  path: event.path,
+  offer: event.offer,
+  direction: "download" as const,
+  link: it.storage.link(event.path),
+})
+
+export const uploadOf = (it: Pick<Setup, "storage">, event: Wants<"wantsUpload">) => ({
+  path: event.path,
+  offer: event.offer,
+  direction: "upload" as const,
+  ...it.storage.uploadLink(event.path, event.basedOn),
+})
+
 export const listen = Effect.fnUntraced(function* (folder: DriveFolder.Interface, reader: Brain.ID = brain) {
   const events = yield* Queue.unbounded<DriveApi.Event>()
   const fiber = yield* folder.work(reader).pipe(
@@ -80,18 +96,9 @@ export const work = Effect.fnUntraced(function* (it: Pick<Setup, "folder" | "sto
       events,
       (event) => {
         if (event.type === "wantsList") return open(it)
-        if (event.type === "wantsDownload")
-          return Effect.exit(
-            it.folder.transfer({ path: event.path, direction: "download", link: it.storage.link(event.path) }),
-          )
+        if (event.type === "wantsDownload") return Effect.exit(it.folder.transfer(downloadOf(it, event)))
         if (event.type !== "wantsUpload") return Effect.void
-        return Effect.exit(
-          it.folder.transfer({
-            path: event.path,
-            direction: "upload",
-            ...it.storage.uploadLink(event.path, event.basedOn),
-          }),
-        )
+        return Effect.exit(it.folder.transfer(uploadOf(it, event)))
       },
       { concurrency: "unbounded", discard: true },
     )

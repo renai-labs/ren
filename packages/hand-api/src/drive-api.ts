@@ -45,8 +45,12 @@ export const OpenInput = Schema.Struct({
   }),
 }).annotate({
   identifier: "Executor.DriveOpenInput",
-  description: "The list of the drive, in pages. The last page starts the copy.",
+  description:
+    "The list of the drive, in pages. The first page is sent before the list is read, so that the executor knows what is newer than the list. The last page starts the copy.",
 })
+
+// oxlint-disable-next-line ren/no-comments -- One version of one file in one direction, as the executor offered it. The same version has the same id when it is offered again. The executor takes no link and no answer for an offer that a newer version replaced.
+const Offer = Schema.String
 
 export interface Ref extends Schema.Schema.Type<typeof Ref> {}
 export const Ref = Schema.Struct({ spaceId: Space.ID, kind: Drive.Kind }).annotate({ identifier: "Executor.DriveRef" })
@@ -57,12 +61,14 @@ export const Event = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("wantsDownload"),
+    offer: Offer,
     path: Drive.Path,
     tag: Schema.String,
     isWaitedFor: Schema.Boolean,
   }),
   Schema.Struct({
     type: Schema.Literal("wantsUpload"),
+    offer: Offer,
     path: Drive.Path,
     sizeBytes: Schema.Int,
     sha256: Schema.String,
@@ -70,13 +76,17 @@ export const Event = Schema.Union([
       description: "The tag of the copy that was changed. Null for a new file.",
     }),
   }),
-  Schema.Struct({ type: Schema.Literal("saved"), path: Drive.Path }),
+  Schema.Struct({ type: Schema.Literal("saved"), offer: Offer, path: Drive.Path }),
   Schema.Struct({ type: Schema.Literal("failed"), path: Drive.Path, message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("idle") }).annotate({
-    description: "Every change of the folder is in the drive. Sent again and again, so that a dead line is noticed.",
+    description:
+      "Every change of the folder is in the drive, or Ren refused it for good. Sent again and again, so that a dead line is noticed.",
   }),
   Schema.Struct({ type: Schema.Literal("busy") }).annotate({
     description: "In place of `idle` while a change waits, also one that a program still writes.",
+  }),
+  Schema.Struct({ type: Schema.Literal("later") }).annotate({
+    description: "In place of `idle` when each change that is left failed and waits for its next try.",
   }),
 ]).annotate({ identifier: "Executor.DriveEvent" })
 export type Event = typeof Event.Type
@@ -120,6 +130,7 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("drive.transfer", {
     payload: {
       ...Name,
+      offer: Offer,
       direction: Schema.Literals(["download", "upload"]),
       link: Link,
       saveAs: Schema.optionalKey(Drive.Path).annotate({
@@ -129,7 +140,7 @@ export const Rpcs = RpcGroup.make(
     success: Schema.Struct({ tag: Schema.String }),
     error: TransferFailedError,
   }),
-  Rpc.make("drive.answer", { payload: { ...Name, answer: Answer } }),
+  Rpc.make("drive.answer", { payload: { ...Name, offer: Offer, answer: Answer } }),
   Rpc.make("drive.fetch", {
     payload: Name,
     error: Schema.Union([HandApi.FileNotFoundError, TransferFailedError]),
@@ -143,6 +154,13 @@ export const Rpcs = RpcGroup.make(
       HandApi.FileSystemError,
     ]),
   }),
+  Rpc.make("drive.saved", {
+    payload: Name,
+    success: Schema.Struct({
+      path: Drive.Path.annotate({ description: "The name in the drive, when somebody else changed the same file." }),
+    }),
+    error: Schema.Union([HandApi.FileNotFoundError, TransferFailedError]),
+  }),
   Rpc.make("drive.remove", {
     payload: Name,
     success: Schema.Struct({
@@ -152,7 +170,16 @@ export const Rpcs = RpcGroup.make(
     error: Schema.Union([HandApi.FileSystemError, TransferFailedError]),
   }),
   Rpc.make("drive.waiting", {
-    success: Schema.Array(Schema.Struct({ ...Ref.fields, files: Schema.Array(Drive.Path) })),
+    success: Schema.Array(
+      Schema.Struct({
+        ...Ref.fields,
+        files: Schema.Array(Drive.Path),
+        refused: Schema.Array(Drive.Path).annotate({
+          description: "Files that Ren or this device refused, and that nobody changed since.",
+        }),
+        isReadable: Schema.Boolean.annotate({ description: "False when the folder could not be read." }),
+      }),
+    ),
   }),
   Rpc.make("drive.close", { payload: Ref, error: HandApi.FileSystemError }),
 ).middleware(HandApi.Authentication)

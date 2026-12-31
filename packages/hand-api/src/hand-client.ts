@@ -34,6 +34,9 @@ const answerWithinFor: Readonly<Record<string, Duration.Duration>> = {
   "files.download": Duration.minutes(15),
   "drive.transfer": Duration.minutes(15),
   "drive.fetch": Duration.minutes(3),
+  "drive.saved": Duration.minutes(3),
+  // oxlint-disable-next-line ren/no-comments -- It reads the names of all files in all drives of the device.
+  "drive.waiting": Duration.minutes(2),
   ...Record.map(SessionFilesApi.answerWithinMs, (ms) => Duration.millis(ms)),
 } satisfies Partial<Record<RpcGroup.Rpcs<typeof Rpcs>["_tag"], Duration.Duration>>
 
