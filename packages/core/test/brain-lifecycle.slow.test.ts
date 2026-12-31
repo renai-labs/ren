@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
 import { DateTime, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Tracer } from "effect"
@@ -295,6 +296,41 @@ describe("brain runs", () => {
     expect((await runs.row(archivedChats.brainId)).binding).toBeNull()
     expect(await runs.continuing(archivedChats.sessionId)).toEqual([])
     expect((await runs.row(archivedSpace.brainId)).binding).toBeNull()
+    await current.dispose()
+  })
+
+  test("a chat that comes while the cleanup ends the machine of its brain gets the next one", async () => {
+    const current = await runs.ren()
+    const found = await runs.seeded()
+    await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
+    await runs.reaches(found.brainId, "ready")
+    await runs.archive("session", found)
+    const cleaning = Promise.withResolvers<void>()
+    await runs.database.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`select id from machine where id = ${Machine.ofBrain(found.brainId)} for update`
+            void current
+              .runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.cleanup))
+              .then(cleaning.resolve, cleaning.reject)
+            yield* sql<{ readonly waiting: number }>`
+              select count(*)::int as waiting from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'
+            `.pipe(
+              Effect.repeat({
+                until: (rows) => (rows.at(0)?.waiting ?? 0) >= 1,
+                schedule: Schedule.spaced("5 millis"),
+              }),
+            )
+            yield* sql`update agent_session set archived_at = null where id = ${found.sessionId}`
+          }),
+        )
+      }),
+    )
+    await cleaning.promise
+    expect((await runs.reaches(found.brainId, "ready")).generation).toBe(2)
     await current.dispose()
   })
 

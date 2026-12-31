@@ -8,7 +8,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
-import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists, or } from "drizzle-orm"
+import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, not, or } from "drizzle-orm"
 import {
   Cause,
   Clock,
@@ -705,27 +705,34 @@ export const layer = Layer.effect(
 
     const cleanup = Effect.gen(function* () {
       const chats = Database.Schema.agent_session
+      const hasChats = exists(
+        database.db
+          .select({ id: chats.id })
+          .from(chats)
+          .where(and(eq(chats.brain_id, brains.id), isNull(chats.archived_at))),
+      )
       const resting = yield* database.db
         .select({ brain: brains, machine: table })
         .from(brains)
         .innerJoin(table, ownMachine)
         .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, brains.space_id))
-        .where(
-          and(
-            isNotNull(table.binding),
-            or(
-              isNotNull(Database.Schema.space.archived_at),
-              notExists(
-                database.db
-                  .select({ id: chats.id })
-                  .from(chats)
-                  .where(and(eq(chats.brain_id, brains.id), isNull(chats.archived_at))),
-              ),
-            ),
-          ),
-        )
+        .where(and(isNotNull(table.binding), or(isNotNull(Database.Schema.space.archived_at), not(hasChats))))
         .pipe(Effect.orDie)
-      yield* Effect.forEach(resting.map(rowOf), machines.destroyIdle, { discard: true })
+      yield* Effect.forEach(
+        resting.map(rowOf),
+        Effect.fnUntraced(function* (row) {
+          yield* machines.destroyIdle(row)
+          // oxlint-disable-next-line ren/no-comments -- A chat can come after the question above. The run that its message started ended with the machine, so this starts the next one.
+          const needed = yield* database.db
+            .select({ id: brains.id })
+            .from(brains)
+            .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, brains.space_id))
+            .where(and(eq(brains.id, row.id), isNull(Database.Schema.space.archived_at), hasChats))
+            .pipe(Effect.orDie)
+          if (needed.length > 0) yield* machines.ensure(row.id)
+        }),
+        { discard: true },
+      )
       yield* MachineProvider.destroyStray(registry.providers, "brain", (ids) =>
         database.db
           .select({ id: brains.id, generation: table.generation })
