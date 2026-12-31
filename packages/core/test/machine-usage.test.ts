@@ -2,8 +2,8 @@ import { expect } from "bun:test"
 import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
-import { asc } from "drizzle-orm"
-import { ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Logger, Option, Schema } from "effect"
+import { asc, sql } from "drizzle-orm"
+import { Array, ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Logger, Option, Schema } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { DurableRunner } from "../src/durable-runner.js"
 import { MachineProvider } from "../src/machine-provider.js"
@@ -85,10 +85,10 @@ const e2b = Layer.succeed(
   ),
 )
 
-const it = testEffect(
+const usageOf = (providers: ReadonlyArray<typeof E2BSandbox.provider>) =>
   MachineUsage.layer.pipe(
     Layer.provideMerge(Usage.layer),
-    Layer.provide(Machines.layer([E2BSandbox.provider])),
+    Layer.provide(Machines.layer(providers)),
     Layer.provide(e2b),
     Layer.provide(
       ConfigProvider.layer(
@@ -101,9 +101,9 @@ const it = testEffect(
       ),
     ),
     Layer.provideMerge(DurableRunner.layerMemory),
-    Layer.provideMerge(Testing.layer),
-  ),
-)
+  )
+
+const it = testEffect(usageOf([E2BSandbox.provider]).pipe(Layer.provideMerge(Testing.layer)))
 
 const stored = Effect.flatMap(Database.Service, (database) =>
   database.db
@@ -191,6 +191,31 @@ it.live("a run that ended before the kept usage days is not recorded, also when 
     )
     yield* usage.sweep
     expect(yield* stored).toEqual([])
+  }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(0, listed.length, ...events)))),
+)
+
+it.live("a sweep that stops between two writes leaves no older run behind, also after a restart", () =>
+  Effect.gen(function* () {
+    const usage = yield* MachineUsage.Service
+    const database = yield* Database.Service
+    const last = DateTime.makeUnsafe(`${day}T12:00:00Z`)
+    const runs = Array.makeBy(501, (minute) =>
+      run(`e-${minute}`, "paused", DateTime.formatIso(DateTime.subtractDuration(last, Duration.minutes(minute))), {
+        sandbox_metadata: tags,
+        execution: tenMinutes,
+      }),
+    )
+    listed.splice(0, listed.length, ...runs)
+    const refused = (id: string) =>
+      sql.raw(`alter table usage_event add constraint refuses check (id <> '${id}') not valid`)
+    const allow = sql`alter table usage_event drop constraint refuses`
+    for (const id of ["e-0", "e-500"]) {
+      yield* database.db.execute(refused(id))
+      yield* usage.sweep
+      yield* database.db.execute(allow)
+    }
+    yield* usage.sweep.pipe(Effect.provide(Layer.fresh(usageOf([E2BSandbox.provider]))), Effect.scoped)
+    expect(yield* stored).toHaveLength(501)
   }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(0, listed.length, ...events)))),
 )
 
