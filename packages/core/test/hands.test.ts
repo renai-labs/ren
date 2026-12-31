@@ -1480,6 +1480,34 @@ describe("Hands", () => {
     )
 
     it.live(
+      "a hand whose executor cannot run steps yet keeps its machine and its config until it has a newer one",
+      () =>
+        Effect.gen(function* () {
+          const database = yield* Database.Service
+          const bucket = yield* TestBundles.bucket
+          yield* bucket.publish(parts("1"))
+          const subject = yield* handsWith(bucket.config, {
+            systemImage: "base:new",
+            canBootstrap: true,
+            stepsBetween: () => Option.some(added),
+          })
+          const organizationId = yield* Seed.organization()
+          const template = yield* Seed.machineTemplate(organizationId)
+          yield* builds(template, { image: "image-1", label: "one", system: "base:new" })
+          const session = yield* subjectIn(organizationId)
+          yield* subject.hands.bind(session, Seed.version(template))
+          yield* subject.hands.access(session, { _tag: "Remote" })
+          yield* builds(template, { image: "image-2", label: "two", system: "base:new" })
+          yield* sleeps
+          expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
+          expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+          const machine = Database.Schema.machine
+          const row = (yield* database.db.select().from(machine).where(eq(machine.kind, "hand"))).at(0)
+          expect(row).toMatchObject({ image: "image-1", image_template: { config: { label: "one" } } })
+        }),
+    )
+
+    it.live(
       "a hand that cannot update keeps its old code and its files, and tries again at a wake after the wait",
       () =>
         Effect.gen(function* () {

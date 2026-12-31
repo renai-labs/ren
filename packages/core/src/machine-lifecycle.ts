@@ -184,7 +184,7 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
     row: R,
     format: Format,
     options: { readonly hasSteps: boolean },
-  ) => Effect.Effect<"current" | "update" | "replace" | "bootstrap", MachineProvider.Failed>
+  ) => Effect.Effect<"current" | "update" | "replace" | "bootstrap" | "keep", MachineProvider.Failed | Unreachable>
   // oxlint-disable-next-line ren/no-comments -- The in-place update of a woken machine: Ren's code when it is out of date, then the steps to its template's new config. None when it worked, or the reason it did not. A kind without it is replaced for any change.
   readonly updateInPlace?: (
     row: R,
@@ -861,7 +861,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     })
     if (code === "replace") return "replace" as const
     if (steps.value.length > 0 && !definition.updateInPlace) return "replace" as const
-    if (code === "bootstrap") return "bootstrap" as const
+    if (code === "bootstrap" || code === "keep") return code
     return code === "current" && steps.value.length === 0 ? ("none" as const) : ("update" as const)
   })
 
@@ -905,7 +905,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     }
     if (change === "replace")
       yield* Effect.logInfo(`${noun} ${row.id} runs code or an image that cannot update in place; Ren replaces it`)
-    yield* resumed(row, change, { ...values, ...(change === "none" && movedImage(row, desired, provider)) })
+    yield* resumed(row, change === "keep" ? "none" : change, {
+      ...values,
+      ...(change === "none" && movedImage(row, desired, provider)),
+    })
   })
 
   const wake = Effect.fnUntraced(function* (row: R) {
