@@ -1,8 +1,9 @@
 import { testEffect } from "@ren/executor/testing"
+import { DeviceToken } from "@ren/hand-api/device-token"
 import { RelayFrames } from "@ren/hand-api/relay-frames"
 import { Brain } from "@ren/schema/brain"
 import { expect } from "bun:test"
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "effect"
+import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Alarms } from "../src/alarms.js"
@@ -112,6 +113,49 @@ it.effect("the time limit of an older line does not close the line that replaced
     yield* Fiber.join(opening)
     expect(yield* Deferred.isDone(older.closed)).toBe(true)
     expect(yield* Deferred.isDone(newer.closed)).toBe(false)
+  }),
+)
+
+it.effect("Ren hears that a line closed, also when it was open for longer than its token lives", () =>
+  Effect.gen(function* () {
+    const computer = yield* TestRen.computer("", "")
+    const reports: Array<boolean> = []
+    const ren = { answers: true }
+    const built = yield* Layer.build(
+      Relay.layer.pipe(
+        Layer.provide([
+          Layer.succeed(Relay.Keys)([TestRen.keys.publicKey]),
+          Layer.succeed(Alarms.Service)({ set: () => Effect.void }),
+          Layer.succeed(Presence.Service)({
+            report: (report) =>
+              Effect.gen(function* () {
+                if (!ren.answers) return yield* new Presence.Unanswered({ message: "Ren is down" })
+                reports.push(report.isOnline)
+                return "accepted" as const
+              }),
+          }),
+        ]),
+      ),
+    )
+    const service = Context.get(built, Relay.Service)
+    const { line } = yield* lineOf(computer, "1")
+    yield* online(service, computer, line)
+    yield* Effect.forEach([1, 2, 3], () =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust(DeviceToken.lifetimeSeconds.report * 500)
+        const now = yield* Clock.currentTimeMillis
+        yield* service.heard(computer.device, line.connection, now)
+        yield* service.tick(computer.device)
+      }),
+    )
+    ren.answers = false
+    yield* service.closed(computer.device, line.connection)
+    yield* service.tick(computer.device)
+    expect(reports).toEqual([true])
+    ren.answers = true
+    yield* TestClock.adjust(Relay.reportEvery)
+    yield* service.tick(computer.device)
+    expect(reports).toEqual([true, false])
   }),
 )
 
