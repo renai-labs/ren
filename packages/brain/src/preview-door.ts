@@ -2,6 +2,7 @@ export * as PreviewDoor from "./preview-door.js"
 
 import { PreviewFrames } from "@ren/hand-api/preview-frames"
 import { Preview } from "@ren/schema/preview"
+import { PreviewDevice } from "@ren/schema/preview-device"
 import { Cause, Deferred, Effect, Exit, Option, Queue, Schema, Scope, Sink, Stream } from "effect"
 import type { PreviewAddress } from "./preview-address.js"
 import { PreviewPage } from "./preview-page.js"
@@ -28,6 +29,9 @@ const closed = (request: Request) =>
 
 const unavailable = (request: Request) =>
   PreviewPage.message(request, 503, "Ren can’t reach this app now", "Ren tries again. Reload the page in a moment.")
+
+const foreign = (request: Request) =>
+  PreviewPage.message(request, 403, "Not allowed", "Another page asked for this app.")
 
 const goingAway = 1001
 
@@ -165,7 +169,18 @@ const page = Effect.fnUntraced(function* (request: Request, view: Previews.View,
 
 type Sent = Uint8Array<ArrayBuffer>
 
-const live = Effect.fnUntraced(function* (request: Request, view: Previews.View, url: URL, accept: Accept) {
+interface Destination {
+  readonly path: string
+  readonly headers: PreviewFrames.HeaderList
+  readonly protocols: ReadonlyArray<string>
+}
+
+const live = Effect.fnUntraced(function* (
+  request: Request,
+  view: Previews.View,
+  destination: Destination,
+  accept: Accept,
+) {
   const previews = yield* Previews.Service
   const scope = yield* Scope.make()
   const socketID = PreviewFrames.SocketID.create()
@@ -174,12 +189,7 @@ const live = Effect.fnUntraced(function* (request: Request, view: Previews.View,
     type: "connect",
     ...approved,
     socketID,
-    path: `${url.pathname}${url.search}`,
-    headers: PreviewPage.requestHeaders(request, { origin: url.origin, port: view.port, isChanged: false }),
-    protocols: (request.headers.get("sec-websocket-protocol") ?? "")
-      .split(",")
-      .map((each) => each.trim())
-      .filter(Boolean),
+    ...destination,
   })).pipe(
     Scope.provide(scope),
     Effect.onError(() => end),
@@ -245,6 +255,19 @@ const live = Effect.fnUntraced(function* (request: Request, view: Previews.View,
   return response
 })
 
+const isUpgrade = (request: Request) => request.headers.get("upgrade")?.toLowerCase() === "websocket"
+
+const watch = Effect.fnUntraced(function* (request: Request, id: Preview.ID, url: URL, accept: Accept) {
+  if (!isUpgrade(request) || url.pathname !== PreviewDevice.path) return new Response(null, { status: 404 })
+  const previews = yield* Previews.Service
+  const redeemed = yield* previews.redeem(id, url.searchParams.get("code") ?? "")
+  if (Option.isNone(redeemed)) return closed(request)
+  const view = yield* previews.viewOf(id, [redeemed.value.token])
+  if (Option.isNone(view)) return closed(request)
+  if (request.headers.get("origin") !== view.value.hostOrigin) return foreign(request)
+  return yield* live(request, view.value, { path: PreviewDevice.path, headers: [], protocols: [] }, accept)
+})
+
 const enter = Effect.fnUntraced(function* (request: Request, id: Preview.ID, url: URL) {
   const previews = yield* Previews.Service
   const redeemed = yield* previews.redeem(id, url.searchParams.get("code") ?? "")
@@ -268,19 +291,34 @@ export const fetch = Effect.fn("PreviewDoor.fetch")(function* (
   options: { readonly accept: Accept; readonly script: string },
 ) {
   const url = new URL(request.url.slice(new URL(request.url).origin.length), target.origin)
-  if (url.pathname === PreviewPage.openPath) return yield* enter(request, target.preview, url)
   const previews = yield* Previews.Service
+  if (previews.isDevice(target.preview))
+    return yield* watch(request, target.preview, url, options.accept).pipe(
+      Effect.catchTags({
+        "HandConnections.Unavailable": () => Effect.succeed(unavailable(request)),
+        "PreviewClient.Unreached": () => Effect.succeed(unavailable(request)),
+      }),
+    )
+  if (url.pathname === PreviewPage.openPath) return yield* enter(request, target.preview, url)
   const view = yield* previews.viewOf(target.preview, PreviewPage.tokensOf(request.headers))
   if (Option.isNone(view)) return closed(request)
-  if (isForeign(request, url.origin))
-    return PreviewPage.message(request, 403, "Not allowed", "Another page asked for this app.")
+  if (isForeign(request, url.origin)) return foreign(request)
   if (url.pathname === PreviewPage.scriptPath)
     return new Response(options.script, {
       headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" },
     })
   if (url.pathname.startsWith(PreviewPage.reserved) || !isPath(url.pathname)) return new Response(null, { status: 404 })
-  const isUpgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket"
-  return yield* (isUpgrade ? live(request, view.value, url, options.accept) : page(request, view.value, url)).pipe(
+  const destination = {
+    path: `${url.pathname}${url.search}`,
+    headers: PreviewPage.requestHeaders(request, { origin: url.origin, port: view.value.port, isChanged: false }),
+    protocols: (request.headers.get("sec-websocket-protocol") ?? "")
+      .split(",")
+      .map((each) => each.trim())
+      .filter(Boolean),
+  }
+  return yield* (
+    isUpgrade(request) ? live(request, view.value, destination, options.accept) : page(request, view.value, url)
+  ).pipe(
     Effect.catchTags({
       "HandConnections.Unavailable": () => Effect.succeed(unavailable(request)),
       "PreviewClient.Unreached": () => Effect.succeed(unavailable(request)),
