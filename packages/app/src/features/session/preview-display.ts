@@ -28,6 +28,20 @@ export const kind = (preview: Named) => {
   }
 }
 
+// oxlint-disable-next-line ren/no-comments -- What people call a device when they search for one. They mix up simulator and emulator, so each finds both.
+export const words = (kind: Preview.Kind) => {
+  const device = "phone mobile device simulator emulator"
+  switch (kind) {
+    case "web":
+    case "artifact":
+      return ""
+    case "android":
+      return device
+    case "ios":
+      return `${device} iphone ipad`
+  }
+}
+
 export const place = (preview: Pick<Preview.Info, "kind" | "address">, computer: string | undefined) => {
   if (preview.kind === "artifact") return "Development copy"
   return (preview.kind !== "web" && computer) || preview.address

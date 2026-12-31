@@ -132,4 +132,10 @@ test("a person uses the emulator that Ren runs, comments on its screen and takes
   await message.press("Enter")
   await expect(page.getByText("The app now says “Basket”.")).toBeVisible()
   await expect(page.getByRole("alert").getByText("Not sent")).toBeVisible()
+
+  await first.panel.getByRole("button", { name: "New tab", exact: true }).click()
+  await first.panel.getByRole("combobox", { name: "Search workspace" }).fill("phone")
+  await expect(first.panel.getByRole("option", { name: /^Pixel 9.*Live/u })).toBeVisible()
+  await page.keyboard.press("Enter")
+  await expect(first.screen).toBeVisible()
 })

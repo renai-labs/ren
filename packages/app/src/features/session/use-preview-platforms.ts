@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { errorMessage } from "../../lib/errors.js"
 import { Offers } from "../../lib/offers.js"
 import { RouterContext } from "../../lib/router-context.js"
+import { PreviewDisplay } from "./preview-display.js"
 import { useAsk } from "./use-previews.js"
 
 type Readiness = PreviewPlatform.Readiness
@@ -37,8 +38,21 @@ const withoutAnswer = (input: { readonly status: SessionHandInfo["state"]["statu
   return hasFailed ? all("unableToVerify", "The device did not answer.") : all("checking", null)
 }
 
-const requestOf = (readiness: Readiness, device: string) => {
-  const place = readiness.platform === "web" ? "on the web" : `on ${labels[readiness.platform]}`
+export interface Wish {
+  readonly labels: Readonly<Record<PreviewPlatform.Name, string>>
+  readonly places: Readonly<Record<PreviewPlatform.Name, string>>
+}
+
+export const anyDevice: Wish = { labels, places: { web: "on the web", ios: "on iOS", android: "on Android" } }
+
+// oxlint-disable-next-line ren/no-comments -- The person asks for another device, also when one runs already.
+export const newDevice: Wish = {
+  labels: { web: "Web", ios: "New iOS simulator", android: "New Android emulator" },
+  places: { web: "on the web", ios: "in a new iOS simulator", android: "in a new Android emulator" },
+}
+
+const requestOf = (readiness: Readiness, device: string, wish: Wish) => {
+  const place = wish.places[readiness.platform]
   const why = readiness.detail ? ` ${readiness.detail}` : ""
   switch (readiness.state) {
     case "setupRequired":
@@ -71,7 +85,7 @@ export function usePreviewPlatforms(root: Session.ID, hand: SessionHandInfo | un
     device: hand.name,
     platforms: answer ?? withoutAnswer({ status, hasFailed: AsyncResult.isFailure(read.result) }),
     isBusy: isAsking || isChecking,
-    show: (readiness: Readiness) => ask(requestOf(readiness, hand.name)),
+    show: (readiness: Readiness, wish: Wish) => ask(requestOf(readiness, hand.name, wish)),
     checkAgain: () =>
       start(async () => {
         await checkAgain().catch((error: unknown) =>
@@ -88,4 +102,5 @@ export type PreviewPlatforms = NonNullable<ReturnType<typeof usePreviewPlatforms
 
 export const titleOf = (platforms: PreviewPlatforms) => `Previews on ${platforms.device}`
 
-export const textOf = (readiness: Readiness) => `${labels[readiness.platform]} ${stateLabels[readiness.state]}`
+export const textOf = (readiness: Readiness) =>
+  `${newDevice.labels[readiness.platform]} ${stateLabels[readiness.state]} ${PreviewDisplay.words(readiness.platform)}`

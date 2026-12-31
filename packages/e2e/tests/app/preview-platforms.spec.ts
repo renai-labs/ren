@@ -70,4 +70,23 @@ test("a person sees what the device can preview, and asks Ren for the app on a p
   await page.keyboard.press("Enter")
   await group.getByRole("option", { name: "Android Ready" }).click()
   await expect(main.getByText("Show me the app on Android.", { exact: true })).toBeVisible()
+
+  await panel.getByRole("button", { name: "New tab" }).click()
+  const search = panel.getByRole("combobox", { name: "Search workspace" })
+  const sent = main.getByText(/^Show me the app /u)
+  const before = await sent.count()
+  for (const word of ["phone", "simulator", "emulator", "iOS", "Android"]) {
+    await search.fill(word)
+    const isBoth = word !== "iOS" && word !== "Android"
+    await expect(group.getByRole("option", { name: /^New iOS simulator.*Unsupported/u })).toBeVisible({
+      visible: isBoth || word === "iOS",
+    })
+    await expect(group.getByRole("option", { name: "New Android emulator Ready" })).toBeVisible({
+      visible: isBoth || word === "Android",
+    })
+    await expect(group.getByRole("option", { name: /^Web/u })).toBeHidden()
+  }
+  await expect(sent).toHaveCount(before)
+  await group.getByRole("option", { name: "New Android emulator Ready" }).click()
+  await expect(main.getByText("Show me the app in a new Android emulator.", { exact: true })).toBeVisible()
 })

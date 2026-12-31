@@ -22,7 +22,14 @@ import { PreviewDisplay } from "./preview-display.js"
 import { PlatformSection } from "./preview-platforms.js"
 import { PreviewIcon, PreviewState } from "./preview-state.js"
 import { QuickActions } from "./quick-actions.js"
-import { textOf, titleOf, usePreviewPlatforms, type PreviewPlatforms } from "./use-preview-platforms.js"
+import {
+  anyDevice,
+  newDevice,
+  textOf,
+  titleOf,
+  usePreviewPlatforms,
+  type PreviewPlatforms,
+} from "./use-preview-platforms.js"
 
 interface OpenTab {
   readonly tab: WorkspaceTabs.Tab
@@ -37,6 +44,8 @@ interface Entry {
   readonly icon: ReactNode
   readonly note?: string | undefined
   readonly state?: Preview.State | undefined
+  // oxlint-disable-next-line ren/no-comments -- Other names that a search finds it by.
+  readonly words?: string | undefined
   readonly run: () => void
 }
 
@@ -53,7 +62,7 @@ const hasWords = (text: string, query: string) =>
     .every((word) => text.toLowerCase().includes(word))
 
 const matches = (entry: Entry, query: string) =>
-  hasWords(`${entry.label} ${entry.note ?? ""} ${entry.state ?? ""}`, query)
+  hasWords(`${entry.label} ${entry.note ?? ""} ${entry.state ?? ""} ${entry.words ?? ""}`, query)
 
 const rowClass =
   "h-8 cursor-pointer hover:bg-muted data-selected:bg-transparent group-focus-within/new-tab:data-selected:bg-muted"
@@ -231,6 +240,7 @@ function useEntries(props: NewTabProps) {
     icon: <PreviewIcon preview={preview} />,
     note: preview.kind === "web" ? preview.address : PreviewDisplay.kind(preview),
     state: preview.state,
+    words: PreviewDisplay.words(preview.kind),
     run: () => props.onPreview(preview),
   }))
   const tabs = props.openTabs.map((each): Entry => ({
@@ -306,6 +316,7 @@ function Launcher(props: {
         <PlatformSection
           platforms={props.platforms}
           shown={props.platforms.platforms}
+          wish={anyDevice}
           rowClass={rowClass}
           onPlatform={props.onPlatform}
         />
@@ -351,6 +362,7 @@ function Results(props: {
           <PlatformSection
             platforms={platforms}
             shown={found.platforms}
+            wish={newDevice}
             rowClass={rowClass}
             onPlatform={props.onPlatform}
           />
