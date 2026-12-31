@@ -32,7 +32,7 @@ describe("ProviderCheck", () => {
       expect(yield* message).toBe(
         "Brains run on the providers gone, which this Ren does not register; it has brains. Register them again, or stop these brains first",
       )
-      yield* Seed.updateMachine(brainId, { binding: null })
+      yield* Seed.updateMachine(brainId, { provider: null, binding: null })
       yield* ProviderCheck.run
     }),
   )
@@ -61,6 +61,25 @@ describe("ProviderCheck", () => {
       expect(yield* message).toBe(refused)
       yield* Seed.updateMachine(brainId, { previous: null })
       yield* ProviderCheck.run
+    }),
+  )
+
+  it.live("a platform that still holds a brain, or messages to erase, cannot leave the settings", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const chat = yield* Seed.session(yield* Seed.owner())
+      const brainId = Brain.ofSession(chat)
+      yield* Seed.updateMachine(brainId, { provider: "platform", binding: null, phase: "ready" })
+      expect(yield* message).toContain("Chats are at the brain providers platform, which this Ren does not register")
+      yield* Seed.updateMachine(brainId, { phase: "stopped" })
+      yield* ProviderCheck.run
+      yield* database.db.insert(Database.Schema.brain_erase).values({
+        brain_id: brainId,
+        organization_id: yield* Seed.organization(),
+        provider: "platform",
+        next_generation: 2,
+      })
+      expect(yield* message).toContain("Messages of deleted chats are still at the brain providers platform")
     }),
   )
 
