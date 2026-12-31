@@ -477,7 +477,11 @@ const handlers = Layer.mergeAll(
         )
         .handle("session.revert.stage", (request) =>
           run((harness) =>
-            harness.chat.revert.stage(request.params.sessionID, request.payload.messageID).pipe(notFound, conflict),
+            harness.chat.revert
+              .stage(request.params.sessionID, request.payload.messageID, {
+                undoesAll: request.payload.undoesAll === true,
+              })
+              .pipe(notFound, conflict),
           ),
         )
         .handle("session.revert.clear", (request) =>

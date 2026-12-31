@@ -77,6 +77,7 @@ export const make = (
     | "fetch"
     | "client"
     | "interrupt"
+    | "undoAll"
     | "models"
     | "shells"
     | "agents"
@@ -326,16 +327,26 @@ export const make = (
     rename: (sessionId, title) =>
       api.session.update({ sessionID: SessionID.make(sessionId), title }).pipe(Effect.catchTags(located, Effect.die)),
     revert: {
-      stage: (sessionId, messageId) =>
+      stage: (sessionId, messageId, options) =>
         Effect.gen(function* () {
           const sessionID = SessionID.make(sessionId)
           yield* host.interrupt({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
           yield* api.experimental.session.wait({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
-          const staged = yield* api.session.revert
-            .stage({ sessionID, messageID: SessionMessage.ID.make(messageId) })
-            .pipe(
-              Effect.catchTags({ ...located, MessageNotFoundError: missing, SessionBusyError: conflict }, Effect.die),
-            )
+          const messageID = SessionMessage.ID.make(messageId)
+          const before = options.undoesAll
+            ? (yield* api.session.get({ sessionID }).pipe(Effect.catchTags(located, Effect.die))).revert
+            : undefined
+          const snapshot = before?.messageID === messageID ? before.snapshot : undefined
+          const staged = yield* snapshot
+            ? host.undoAll({ sessionID, messageID, snapshot })
+            : api.session.revert
+                .stage({ sessionID, messageID })
+                .pipe(
+                  Effect.catchTags(
+                    { ...located, MessageNotFoundError: missing, SessionBusyError: conflict },
+                    Effect.die,
+                  ),
+                )
           return yield* readOne(staged, Translate.revert)
         }),
       clear: (sessionId) =>

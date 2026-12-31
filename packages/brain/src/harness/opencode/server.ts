@@ -59,6 +59,7 @@ import { CutOffTurns } from "./cut-off-turns.js"
 import { OpenCodeArtifacts } from "./artifacts.js"
 import { GitSources } from "../../git-sources.js"
 import { VideoJobs } from "./video-jobs.js"
+import { RenSnapshot } from "./snapshot.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { OpenCodeExecution } from "./execution.js"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
@@ -298,6 +299,10 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     stoppingAbsent: turns.stoppingAbsent,
     continuing: turns.continuing,
     restoring: turns.restoring,
+    undoAll: (input) =>
+      sessions.revert
+        .stage(Struct.pick(input, ["sessionID", "messageID"]))
+        .pipe(Effect.provideService(RenSnapshot.Staged, input.snapshot), Effect.orDie),
     // oxlint-disable-next-line ren/no-comments -- OpenCode keeps `time_suspended` from the start of a turn to its end, and rings the doorbell for work that no turn took yet. A staged revert mutes the doorbell.
     unfinished: sql<{ readonly id: string; readonly claimed: number }>`
       select id, time_suspended is not null as claimed from session_v2
@@ -433,6 +438,10 @@ export interface Instance {
   readonly stoppingAbsent: Turns["stoppingAbsent"]
   readonly continuing: Turns["continuing"]
   readonly restoring: Turns["restoring"]
+  // oxlint-disable-next-line ren/no-comments -- Stages the same undo again, now also for the files that it left as they are. The client cannot do this: its call reaches the snapshot without what this gives it.
+  readonly undoAll: (
+    input: Parameters<Session.Interface["revert"]["stage"]>[0] & { readonly snapshot: string },
+  ) => Effect.Effect<Effect.Success<ReturnType<Session.Interface["revert"]["stage"]>>>
   readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
   readonly lastEvents: Effect.Effect<ReadonlyMap<string, number>>
   readonly changes: Stream.Stream<unknown>

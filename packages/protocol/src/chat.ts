@@ -90,7 +90,13 @@ export const RenameInput = Schema.Struct({ title: Schema.Trimmed.check(Schema.is
 })
 
 export interface RevertInput extends Schema.Schema.Type<typeof RevertInput> {}
-export const RevertInput = Schema.Struct({ messageID: SessionMessage.ID }).annotate({ identifier: "Chat.RevertInput" })
+export const RevertInput = Schema.Struct({
+  messageID: SessionMessage.ID,
+  undoesAll: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "For an undo to this message that is staged: also undo the files that it left as they are (`files` with an empty `patch`), because nobody can tell who changed them. One that changed again since stays.",
+  }),
+}).annotate({ identifier: "Chat.RevertInput" })
 
 export const MessagesQuery = Schema.Struct({
   limit: Schema.optional(Schema.NumberFromString.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 200 }))),
@@ -381,7 +387,7 @@ export const SessionGroup = HttpApiGroup.make("session")
         identifier: "session.revert.stage",
         summary: "Undo up to a message",
         description:
-          "Stop the running turn, wait for it to end, then hide the message and everything after it, and undo their file changes. `session.revert.clear` brings them back; `session.revert.commit` drops them.",
+          "Stop the running turn, wait for it to end, then hide the message and everything after it, and undo their file changes. A file that somebody else can have changed stays as it is, and is in `files` with an empty `patch`. `session.revert.clear` brings them back; `session.revert.commit` drops them.",
       }),
     ),
   )

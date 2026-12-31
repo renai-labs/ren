@@ -20,7 +20,7 @@ import { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
 import type { SessionInfo } from "@ren/client"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Option } from "effect"
+import { Effect, Option, SubscriptionRef } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { toast } from "@ren/ui/sonner"
 import { Preference } from "../../lib/preference.js"
@@ -31,6 +31,7 @@ import { useModels } from "../../lib/use-models.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { errorMessage, errorStatus } from "../../lib/errors.js"
 import { useComposerSuggestions } from "./use-composer-suggestions.js"
+import { KeptFiles } from "./kept-files.js"
 import { notificationsOf } from "./chat-view.js"
 import { useStartingChat } from "../../lib/chat.js"
 import { Notify } from "../../lib/notify.js"
@@ -293,7 +294,13 @@ export function useChat(
   const steerQueued = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.steerInput(id))
   const loadMore = ChatReact.useAction(root, (opened) => opened.loadMore(view.viewed))
   const loadAll = ChatReact.useAction(root, (opened) => opened.loadMore(view.viewed, true))
-  const revert = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.revert(id))
+  const revertForEdit = ChatReact.useAction(root, (opened, id: SessionMessage.ID) =>
+    opened.revert(id).pipe(
+      Effect.andThen(SubscriptionRef.get(opened.state)),
+      Effect.map((now) => ChatState.keptFiles(now, root)),
+    ),
+  )
+  const undoKeptFiles = ChatReact.useAction(root, (opened) => opened.undoKeptFiles)
   const redo = ChatReact.useAction(root, (opened) => opened.redo)
   const undo = ChatReact.useAction(root, (opened) => opened.undo)
   const renameAction = ChatReact.useAction(root, (opened, next: string) => opened.rename(next))
@@ -460,15 +467,19 @@ export function useChat(
       setReverting(true)
       const request = Composer.request({ ...Composer.fromMessage(message), text })
       const model = switchTo()
-      void revert(message.id)
-        .then(() =>
-          prompt({
+      void revertForEdit(message.id)
+        .then((kept) => {
+          if (kept.length > 0)
+            toast.warning("Some files stay as they are", {
+              description: `Ren cannot tell who changed them: ${KeptFiles.nameOf(kept)}.`,
+            })
+          return prompt({
             id: SessionMessage.ID.create(),
             ...request,
             delivery: "steer",
             ...(model && { model }),
-          }),
-        )
+          })
+        })
         .catch((error: unknown) => toast.error("Could not edit your message", { description: errorMessage(error) }))
         .finally(() => setReverting(false))
     },
@@ -486,6 +497,10 @@ export function useChat(
     compact: () =>
       void compact(switchTo()).catch((error: unknown) =>
         toast.error("Could not compact the chat", { description: errorMessage(error) }),
+      ),
+    undoKeptFiles: () =>
+      void undoKeptFiles().catch((error: unknown) =>
+        toast.error("Could not undo these files", { description: errorMessage(error) }),
       ),
     restore: () =>
       void redo().catch((error: unknown) =>
