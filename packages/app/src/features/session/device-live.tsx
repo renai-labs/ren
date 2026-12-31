@@ -147,6 +147,7 @@ function DeviceStage(props: {
           height={layout.height}
           radius={layout.radius}
           usable={props.usable}
+          inspecting={Boolean(props.inspector)}
           onCanvas={device.setCanvas}
         >
           {props.inspector}

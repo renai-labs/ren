@@ -210,6 +210,7 @@ function AppearanceMenu(props: { device: Device; usable: boolean }) {
             <DropdownMenuRadioItem
               key={each}
               value={each}
+              closeOnClick
               onClick={() => send({ type: "appearance", appearance: each })}
             >
               {appearances[each]}

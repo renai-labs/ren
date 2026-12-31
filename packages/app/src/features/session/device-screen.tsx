@@ -35,10 +35,12 @@ export function DeviceScreen(props: {
   height: number
   radius: number
   usable: boolean
+  inspecting: boolean
   onCanvas: (canvas: HTMLCanvasElement | null) => void
   children?: ReactNode
 }) {
   const { device, usable, width, height, onCanvas } = props
+  const isRefused = !usable && !props.inspecting
   const fingers = useRef<Fingers>({ points: new Map(), down: false })
   const keys = useRef(new Map<string, string>())
   const wheel = useRef<{ dx: number; dy: number; at: PreviewDevice.Point; timer?: ReturnType<typeof setTimeout> }>(null)
@@ -77,12 +79,12 @@ export function DeviceScreen(props: {
       role="application"
       aria-roledescription={props.platform === "android" ? "emulator" : "simulator"}
       aria-label={`${props.name} screen`}
-      aria-disabled={!usable}
+      aria-disabled={isRefused}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- people type into the app from here, and leave with Tab
       tabIndex={0}
       className={cn(
         "relative shrink-0 touch-none overflow-hidden bg-black outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50",
-        !usable && "cursor-not-allowed",
+        isRefused && "cursor-not-allowed",
       )}
       // oxlint-disable-next-line react/forbid-dom-props -- the size follows the panel and the model of the device
       style={{ width, height, borderRadius: props.radius }}
