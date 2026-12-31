@@ -10,7 +10,7 @@ import { MachineTemplate } from "@ren/schema/machine-template"
 import { Session } from "@ren/schema/session"
 import { SessionFiles } from "@ren/schema/session-files"
 import { SpaceChanges } from "@ren/schema/space-changes"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import {
   Context,
   Effect,
@@ -651,24 +651,29 @@ describe("a change of a space's brain", () => {
     }),
   )
 
-  it.live("a chat that gets its own brain in a change starts after the generation that is still to erase", () =>
-    Effect.gen(function* () {
-      const world = yield* hosts
-      const ren = yield* startRen(world)
-      const subject = yield* seeded
-      const [chat] = subject.chats
-      const database = yield* Database.Service
-      yield* database.db.insert(tables.brain_erase).values({
-        brain_id: Brain.ofSession(chat),
-        organization_id: subject.owner.organizationId,
-        provider: cloudflare,
-        next_generation: 4,
-        next_try_at: new Date(Date.now() + 3_600_000),
-      })
-      yield* change(ren, subject, to(beta))
-      yield* settled(subject)
-      expect((yield* brainOf(chat)).machine).toMatchObject({ generation: 4 })
-    }),
+  it.live(
+    "a chat that gets its own brain in a change starts after the generation that an erase waits for or ended",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const [waiting, ended] = subject.chats
+        const database = yield* Database.Service
+        const erase = {
+          organization_id: subject.owner.organizationId,
+          provider: cloudflare,
+          next_generation: 4,
+        }
+        yield* database.db.insert(tables.brain_erase).values([
+          { ...erase, brain_id: Brain.ofSession(waiting), next_try_at: new Date(Date.now() + 3_600_000) },
+          { ...erase, brain_id: Brain.ofSession(ended), next_try_at: sql`'infinity'` },
+        ])
+        yield* change(ren, subject, to(beta))
+        yield* settled(subject)
+        expect((yield* brainOf(waiting)).machine).toMatchObject({ generation: 4 })
+        expect((yield* brainOf(ended)).machine).toMatchObject({ generation: 4 })
+      }),
   )
 
   it.live("the daily run erases a brain that Cloudflare still holds, also after its empty space named a machine", () =>

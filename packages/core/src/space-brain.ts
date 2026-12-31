@@ -11,6 +11,7 @@ import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm"
 import { Array, Context, DateTime, Duration, Effect, Layer, Option, Predicate, Ref, Schedule, Schema } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainHost } from "./brain-host.js"
+import { BrainRegistry } from "./brain-registry.js"
 import { Brains } from "./brains.js"
 import { DurableRunner } from "./durable-runner.js"
 import { HandChoices } from "./hand-choices.js"
@@ -43,7 +44,6 @@ const brains = Database.Schema.brain
 const chats = Database.Schema.agent_session
 const machines = Database.Schema.machine
 const hands = Database.Schema.session_hand
-const erases = Database.Schema.brain_erase
 
 const nothingChanged = "Nothing has changed, and all chats work as before."
 
@@ -237,8 +237,7 @@ export const layer = Layer.effect(
               kind: "brain" as const,
               ...owner,
               phase: "stopped" as const,
-              // oxlint-disable-next-line ren/no-comments -- The same rule as for the brain of a new chat, in BrainRegistry.
-              generation: sql`coalesce((select ${erases.next_generation} from ${erases} where ${eq(erases.brain_id, brain.id)}), 1)`,
+              generation: BrainRegistry.firstGeneration(brain.id),
             })),
           )
           yield* transaction
