@@ -231,6 +231,8 @@ export interface Definition<Config, Binding> {
   readonly canMount: boolean
   // oxlint-disable-next-line ren/no-comments -- The provider's own image, which a machine without a template runs and a template's image is built on.
   readonly systemImage?: string
+  // oxlint-disable-next-line ren/no-comments -- Its hands run the executor in their own image, so Ren gives them no downloads and expects no release of them.
+  readonly hasOwnCode?: boolean
   readonly images?: Images<Config>
   readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Paused | Failed>
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
@@ -381,6 +383,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
     egress: definition.egress,
     canMount: definition.canMount,
     ...(definition.brain && { brain: brainOf(definition.brain) }),
+    hasOwnCode: Boolean(definition.hasOwnCode),
     ...(definition.images && { images: imagesOf(definition.images) }),
     ...(definition.keepAlive && { keepAlive: bound(definition.keepAlive) }),
     ...(definition.updateNetwork && { updateNetwork: bound(definition.updateNetwork) }),

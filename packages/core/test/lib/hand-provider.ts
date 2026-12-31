@@ -63,6 +63,7 @@ export const make = (
     readonly machineHosts?: ReadonlyArray<string>
     readonly root?: string
     readonly systemImage?: string
+    readonly hasOwnCode?: boolean
     readonly canBootstrap?: boolean
     readonly endpoint?: (machineId: Machine.ID) => Effect.Effect<{ readonly url: string }, MachineProvider.Gone>
     // oxlint-disable-next-line ren/no-comments -- Where a create puts the machine; the endpoint then reaches it there. The endpoint by default.
@@ -117,6 +118,7 @@ export const make = (
       hand: handOf(options),
       ...(options.canLimitHosts && { updateNetwork: () => Effect.void }),
       ...(options.systemImage && { systemImage: options.systemImage }),
+      ...(options.hasOwnCode && { hasOwnCode: true }),
       config: Config,
       binding: Schema.Struct({ machineId: Machine.ID }),
       ...(place &&

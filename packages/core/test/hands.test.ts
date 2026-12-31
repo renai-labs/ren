@@ -94,7 +94,7 @@ const handsWith = Effect.fnUntraced(function* (
             Effect.promise(() => mkdtemp(join(tmpdir(), "ren-hand-test-"))),
             (folder) => Effect.promise(() => rm(folder, { recursive: true, force: true })),
           )
-          const parts = Schema.decodeUnknownSync(Bundle.Downloads)(variables.REN_BUNDLES)
+          const parts = Schema.decodeUnknownSync(Bundle.Downloads)(variables.REN_BUNDLES ?? "[]")
           const version =
             ren.runningVersion ??
             Bundle.executorVersion(Bundle.treeOf(parts, "executor"), Bundle.versionsOf(parts).starter)
@@ -1128,6 +1128,25 @@ describe("Hands", () => {
       expect(recorded).toEqual(["2".repeat(16)])
       expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
     }),
+  )
+
+  it.live("a hand that runs the code of its own image starts and wakes beside a bucket of downloads", () =>
+    Effect.gen(function* () {
+      const bucket = yield* TestBundles.bucket
+      const release = (letter: string) =>
+        Bundle.kinds.map((kind) => ({ kind, version: letter.repeat(16), sha256: "b".repeat(64) }))
+      yield* bucket.publish(release("a"))
+      const subject = yield* handsWith(bucket.config, { hasOwnCode: true }, { runningVersion: "0.0.0" })
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const access = subject.hands.access(session, { _tag: "Remote" })
+      const first = yield* access
+      yield* bucket.publish(release("c"))
+      yield* sleeps
+      expect((yield* access).url.href).toBe(first.url.href)
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+    }).pipe(Effect.timeout("10 seconds")),
   )
 
   it.live("a worker that missed the launch record recovers the running hand before choosing a replacement", () =>

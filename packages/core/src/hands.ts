@@ -483,6 +483,8 @@ export const layer = Layer.effect(
         code[format],
         Option.map((bundles) => bundles.filter((bundle) => Bundle.needs.hand.includes(bundle.kind))),
       )
+    const bundlesOf = (row: Row, format: "current" | "legacy") =>
+      Effect.flatMap(providerOf(row), (provider) => (provider.hasOwnCode ? Effect.succeedNone : currentBundles(format)))
     const versionsOf = (bundles: ReadonlyArray<Bundle.Info>) => {
       const versions = Bundle.versionsOf(bundles)
       return {
@@ -727,7 +729,7 @@ export const layer = Layer.effect(
         ),
       startup: Effect.fnUntraced(function* (row, format) {
         const keys = yield* signingKeys
-        const bundles = yield* currentBundles(format)
+        const bundles = yield* bundlesOf(row, format)
         const variables = {
           ...ExecutorVariables.make(row.id, keys.publicKeys, { generation: row.generation }),
           ...machineVariables({ "ren.organization.id": row.organization_id, "ren.space.id": row.space_id }),
@@ -777,7 +779,7 @@ export const layer = Layer.effect(
           Effect.map((answered) => Option.isSome(answered) && Option.isSome(answered.value)),
         ),
       changeAtWake: Effect.fnUntraced(function* (row, format, options) {
-        const bundles = yield* currentBundles(format)
+        const bundles = yield* bundlesOf(row, format)
         const versions = Option.map(bundles, versionsOf)
         const isCurrent = Option.isNone(versions) || Bundles.matches("hand", row.bundles, versions.value)
         if (isCurrent && !options.hasSteps) return "current" as const
@@ -800,7 +802,7 @@ export const layer = Layer.effect(
         return "replace" as const
       }),
       updateInPlace: Effect.fnUntraced(function* (row, target, steps, format) {
-        const bundles = Option.getOrElse(yield* currentBundles(format), () => [])
+        const bundles = Option.getOrElse(yield* bundlesOf(row, format), () => [])
         const versions = versionsOf(bundles)
         const isLong = steps.length > 0 || row.bundles?.dependencies !== versions.dependencies
         const updated = yield* Effect.gen(function* () {
