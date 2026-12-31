@@ -667,20 +667,25 @@ export const layer = Layer.effect(
         const start = yield* Schema.decodeUnknownEffect(Session.StartInput)(
           row.session.start_input ?? { sessionId: id, harness: row.session.harness },
         ).pipe(Effect.orDie)
+        const initialMessage = message && {
+          messageId: Session.MessageID.make(message.id),
+          prompt: { text: message.text, ...(message.files && { files: message.files }) },
+          sender: { userId: actor.userId, memberId: yield* memberOf(actor) },
+        }
+        if (initialMessage && row.session.start_input)
+          yield* database.db
+            .update(Database.Schema.agent_session)
+            .set({
+              start_input: sql`${Database.Schema.agent_session.start_input} || ${JSON.stringify({ initialMessage })}::jsonb`,
+            })
+            .where(eq(Database.Schema.agent_session.id, id))
+            .pipe(Effect.orDie)
         yield* brain
-          .start(
-            message
-              ? {
-                  ...start,
-                  initialMessage: {
-                    messageId: Session.MessageID.make(message.id),
-                    prompt: { text: message.text, ...(message.files && { files: message.files }) },
-                    sender: { userId: actor.userId, memberId: yield* memberOf(actor) },
-                  },
-                }
-              : start,
-            { organizationId: actor.organizationId, spaceId: row.session.space_id, brainId: row.session.brain_id },
-          )
+          .start(initialMessage ? { ...start, initialMessage } : start, {
+            organizationId: actor.organizationId,
+            spaceId: row.session.space_id,
+            brainId: row.session.brain_id,
+          })
           .pipe(Effect.catchTag("BrainRejectedError", Effect.die))
       }),
       handInfo: Effect.fn("Session.handInfo")(function* (actor: Actor.Info, id: Session.ID) {
