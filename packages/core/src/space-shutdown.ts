@@ -3,7 +3,7 @@ export * as SpaceShutdown from "./space-shutdown.js"
 import { Database } from "@ren/db/database"
 import { Space } from "@ren/schema/space"
 import { and, eq, isNotNull } from "drizzle-orm"
-import { Context, DateTime, Effect, Layer, Schema } from "effect"
+import { Context, DateTime, Duration, Effect, Layer, Ref, Schedule, Schema } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainHost } from "./brain-host.js"
 import { DurableRunner } from "./durable-runner.js"
@@ -24,6 +24,9 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Sp
 
 const spaces = Database.Schema.space
 
+// oxlint-disable-next-line ren/no-comments -- How long a run tries again what it cannot do, such as while the database is away. After it, the report names the part, and a person can shut the space down again.
+const triesFor = Duration.minutes(5)
+
 // oxlint-disable-next-line ren/no-comments -- A shutdown run stops all brains of the space at once (each within 60 seconds, then its generation is retired and its machine destroyed), then destroys every hand machine of the space. The report names what it could not confirm.
 export const layer = Layer.effect(
   Service,
@@ -33,7 +36,19 @@ export const layer = Layer.effect(
     const hands = yield* Hands.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
 
-    const shutdown = Effect.fnUntraced(function* (payload: typeof Run.payloadSchema.Type) {
+    const attempt = (part: string, work: Effect.Effect<ReadonlyArray<string>>) =>
+      work.pipe(
+        Effect.catchDefect((defect) => Effect.fail(defect)),
+        Effect.tapError((defect) => Effect.logWarning(`${part} was not shut down yet`, defect)),
+        Effect.retry(DurableRunner.retry.pipe(Schedule.upTo({ duration: triesFor }))),
+        Effect.orElseSucceed(() => [`${part} was not shut down. Shut the space down again.`]),
+      )
+
+    // oxlint-disable-next-line ren/no-comments -- `problems` gets what the brains and the hands could not confirm. It outlives a try of the run that could not write the report, because the next try finds them stopped.
+    const shutdown = Effect.fnUntraced(function* (
+      payload: typeof Run.payloadSchema.Type,
+      problems: Ref.Ref<ReadonlyArray<string>>,
+    ) {
       const found = (yield* database.db
         .select({ state: spaces.shutdown_state, epoch: spaces.shutdown_epoch })
         .from(spaces)
@@ -45,13 +60,16 @@ export const layer = Layer.effect(
         .from(Database.Schema.brain)
         .where(eq(Database.Schema.brain.space_id, payload.spaceId))
         .pipe(Effect.orDie)
-      const stopped = yield* Effect.forEach(brains, (brain) => brainHost.stop(brain.id, "shutdown"), {
-        concurrency: "unbounded",
-      })
-      const destroyed = yield* hands.shutdown(payload.spaceId)
+      const stopped = yield* Effect.forEach(
+        brains,
+        (brain) => attempt(`Brain ${brain.id}`, brainHost.stop(brain.id, "shutdown")),
+        { concurrency: "unbounded" },
+      )
+      const destroyed = yield* attempt("A device of the space", hands.shutdown(payload.spaceId))
+      yield* Ref.update(problems, (all) => [...all, ...stopped.flat(), ...destroyed])
       const report = {
         finishedAt: DateTime.formatIso(yield* DateTime.now),
-        problems: [...stopped.flat(), ...destroyed],
+        problems: yield* Ref.get(problems),
       }
       yield* database.db
         .update(spaces)
@@ -60,8 +78,14 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
     })
 
+    // oxlint-disable-next-line ren/no-comments -- The space takes no message until the run writes its report, so a defect, such as a lost database, is tried again too.
     yield* DurableRunner.register(Run, (payload) =>
-      DurableRunner.supervise(`shutdown:${payload.spaceId}:${payload.epoch}`, shutdown(payload)),
+      Effect.flatMap(Ref.make<ReadonlyArray<string>>([]), (problems) =>
+        DurableRunner.supervise(
+          `shutdown:${payload.spaceId}:${payload.epoch}`,
+          shutdown(payload, problems).pipe(Effect.catchDefect((defect) => Effect.fail(defect))),
+        ),
+      ),
     )
 
     const start = (where: ReturnType<typeof and>) =>
