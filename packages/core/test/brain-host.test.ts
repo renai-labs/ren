@@ -184,6 +184,36 @@ describe("BrainHost calls to a brain", () => {
       }),
   )
 
+  it.live("a Retry while the space shuts down starts no stopped brain; after the shutdown it does", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const machines = Database.Schema.machine
+      const isBrain = eq(machines.id, Machine.ofBrain(Brain.ofSession(subject.sessionId)))
+      const shutdown = (state: "running" | null) =>
+        database.db
+          .update(Database.Schema.space)
+          .set({ shutdown_state: state })
+          .where(eq(Database.Schema.space.id, subject.owner.spaceId))
+      const phase = Effect.map(
+        database.db.select({ phase: machines.phase }).from(machines).where(isBrain),
+        (rows) => rows.at(0)?.phase,
+      )
+      yield* database.db.update(machines).set({ phase: "stopped" }).where(isBrain)
+      yield* Effect.gen(function* () {
+        yield* shutdown("running")
+        yield* Brains.Service.use((brains) => brains.retry(subject.sessionId))
+        expect(yield* phase).toBe("stopped")
+        // oxlint-disable-next-line ren/no-comments -- What happens when the shutdown starts after Ren checked for it.
+        yield* BrainHost.Service.use((host) => host.retry(Brain.ofSession(subject.sessionId)))
+        expect(yield* phase).toBe("stopped")
+        yield* shutdown(null)
+        yield* Brains.Service.use((brains) => brains.retry(subject.sessionId))
+        expect(yield* phase).toBe("ready")
+      }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:1")))
+    }),
+  )
+
   it.live("file limits are checked before the call, and the brain's body-size refusal is not retried", () =>
     Effect.gen(function* () {
       const requests: Array<string> = []

@@ -784,8 +784,7 @@ export const layer = Layer.effect(
       retry: Effect.fn("Brains.retry")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)
         if (Option.isSome(yield* changingTo(session.brainId))) return
-        yield* admit(session.brainId).pipe(Effect.ignore)
-        yield* brainHost.retry(session.brainId)
+        yield* admit(session.brainId).pipe(Effect.andThen(brainHost.retry(session.brainId)), Effect.ignore)
       }),
       handInfo,
       retryHand: Effect.fn("Brains.retryHand")(function* (sessionId: Session.ID) {
