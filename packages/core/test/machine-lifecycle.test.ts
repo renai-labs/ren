@@ -57,6 +57,7 @@ const kindWith = (options: {
       saysPaused: false,
       hasLeases: true,
       ends: false,
+      startedAt: 0,
       wanted: { config: {}, image: Option.none(), hosts: Option.none() } as MachineLifecycle.DesiredSetup,
       applied: Option.none<ReadonlyArray<string>>(),
       system: "system",
@@ -144,7 +145,8 @@ const kindWith = (options: {
         },
         resume: (binding, network) =>
           switches.connects
-            ? Effect.sync(() => {
+            ? Effect.gen(function* () {
+                switches.startedAt = yield* Clock.currentTimeMillis
                 switches.isPaused = switches.ends
                 networks.push(network.hosts)
                 return { url: `http://machine-${binding.number}.test` }
@@ -197,8 +199,12 @@ const kindWith = (options: {
           },
         ),
       bootError: () => Effect.succeed(switches.fatal),
-      ended: () =>
-        Effect.sync(() => (switches.ends ? Option.some("The container ended with exit code 1") : Option.none())),
+      ended: (_, since) =>
+        Effect.sync(() =>
+          switches.ends && switches.startedAt >= since.getTime()
+            ? Option.some("The container ended with exit code 1")
+            : Option.none(),
+        ),
       ...(options.canSample && {
         samples: () => Effect.suspend(() => switches.onSample).pipe(Effect.andThen(Effect.sync(() => switches.sample))),
       }),
@@ -1314,6 +1320,22 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
         yield* found.memory.machines.retry(found.id)
         yield* isSame(found)
       }),
+  )
+
+  it.effect("one that ended with its computer is tried again by itself while its provider does not start it", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      Object.assign(found.memory.switches, { isPaused: true, ends: true, connects: false })
+      const run = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(10)).pipe(Effect.repeat({ times: 3 }))
+      yield* Fiber.join(run)
+      const row = yield* found.memory.read(found.id)
+      expect([row.phase, row.failure, Boolean(row.retry_at)]).toEqual(["failed", "the provider answered 500", true])
+      Object.assign(found.memory.switches, { ends: false, connects: true })
+      yield* TestClock.adjust(Duration.minutes(11))
+      yield* found.memory.machines.access(found.id)
+      yield* isSame(found)
+    }),
   )
 
   it.effect("a new host list reaches it at its wake", () =>

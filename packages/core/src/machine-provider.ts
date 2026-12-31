@@ -223,7 +223,7 @@ export interface Definition<Config, Binding> {
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Paused | Failed>
   readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
-  readonly ended?: (binding: Binding) => Effect.Effect<Option.Option<string>, Failed>
+  readonly ended?: (binding: Binding, since: Date) => Effect.Effect<Option.Option<string>, Failed>
   readonly bootstrapHand?: (
     binding: Binding,
     variables: Readonly<Record<string, string>>,
