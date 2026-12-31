@@ -5,12 +5,16 @@ export const command = ["-c", `exec '${process.execPath}' -e "$HUB_SOURCE" expo-
 export const picture = [0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1f] as const
 
 export const source = `
+const simulatorID = process.env.HUB_SIMULATOR ?? ""
 const consolePort = Number(process.env.HUB_CONSOLE_PORT ?? 0)
 const serial = process.env.HUB_SERIAL || \`emulator-\${consolePort}\`
-const state = { pose: "portrait", night: "no", title: "Cart" }
+const state = { isBroken: false, isHeld: false, isBooted: process.env.HUB_IS_BOOTED === "1", pose: "portrait", night: "no", title: "Cart" }
 const videos = new Set()
+const encoder = new TextEncoder()
 
 const log = (entry) => console.log(JSON.stringify(entry))
+
+const joined = (...parts) => new Uint8Array(parts.flatMap((part) => [...part]))
 
 const emulatorFrame = (isKey, bytes) => {
   const header = new DataView(new ArrayBuffer(16))
@@ -24,10 +28,17 @@ const emulatorFrame = (isKey, bytes) => {
   return frame
 }
 
+const envelope = (tag, bytes) => {
+  const header = new DataView(new ArrayBuffer(5))
+  header.setUint32(0, bytes.length + 1)
+  header.setUint8(4, tag)
+  return joined(new Uint8Array(header.buffer), bytes)
+}
+
 if (consolePort && !process.env.HUB_SERIAL)
   Bun.listen({ hostname: "127.0.0.1", port: consolePort, socket: { data: () => undefined } })
 
-const listed = (id, name, version) => ({ id, name, version, booted: true, physical: false })
+const listed = (id, name, version) => ({ id, name, version, booted: state.isBooted, physical: false })
 
 const emulatorTree = () => ({
   ok: true,
@@ -47,6 +58,22 @@ const emulatorTree = () => ({
   })),
 })
 
+const simulatorTree = {
+  screen: { width: 400, height: 800 },
+  elements: [
+    {
+      id: "0.1",
+      path: "0.1",
+      label: "Password",
+      value: "hunter2",
+      role: "text field",
+      type: "TextField",
+      enabled: true,
+      frame: { x: 40, y: 80, width: 200, height: 40 },
+    },
+  ],
+}
+
 const server = Bun.serve({
   port: Number(process.env.HUB_PORT ?? 0),
   hostname: "127.0.0.1",
@@ -59,8 +86,8 @@ const server = Bun.serve({
     switch (at) {
       case "GET /api/devices":
         return Response.json({
-          simulators: [],
-          emulators: consolePort ? [listed(serial, "Pixel 9", "Android 16.0")] : [],
+          simulators: simulatorID ? [listed(simulatorID, "iPhone 17", "iOS 27.0")] : [],
+          emulators: consolePort ? [{ ...listed(serial, "Pixel 9", "Android 16.0"), booted: true }] : [],
         })
       case "POST /test/frames":
         for (let index = 0; index < body.count; index += 1)
@@ -96,21 +123,59 @@ const server = Bun.serve({
         return Response.json({ ok: true })
       case "GET /vendor/serve-emu/api/accessibility":
         return Response.json(emulatorTree())
+      case "POST /test/simulator":
+        Object.assign(state, body)
+        return Response.json({})
+      case "POST /vendor/serve-sim/grid/api/start":
+        while (state.isHeld) await Bun.sleep(10)
+        if (state.isBroken) return new Response(null, { status: 500 })
+        if (!state.isBooted) log({ booted: body.udid })
+        state.isBooted = true
+        return Response.json({ ok: true })
       case "POST /api/devices/shutdown":
         log({ shutdown: body.id })
+        state.isBooted = false
         return Response.json({ ok: true })
+      case \`GET /vendor/serve-sim/helper/\${simulatorID}/config\`:
+        return Response.json({ width: 400, height: 800, orientation: state.pose })
+      case \`GET /vendor/serve-sim/helper/\${simulatorID}/stream.avcc\`:
+        if (!state.isBooted) return new Response(null, { status: 404 })
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              const sent = joined(envelope(4, [9]), envelope(1, [1, 100, 0, 31]), envelope(2, [7, 7]))
+              controller.enqueue(sent.subarray(0, 8))
+              controller.enqueue(sent.subarray(8))
+            },
+          }),
+        )
+      case "GET /vendor/serve-sim/helper/ws":
+        server.upgrade(request, { data: { kind: "simulator" } })
+        return undefined
+      case "GET /vendor/serve-sim/ax":
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(\`:\\n\\ndata: \${JSON.stringify(simulatorTree)}\\n\\n\`))
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        )
     }
     log({ unapproved: at })
     return new Response("Expo Device Hub", { headers: { "content-type": "text/html" } })
   },
   websocket: {
     open(socket) {
+      if (socket.data.kind === "simulator") return socket.send(new Uint8Array([0x83]))
       if (socket.data.kind === "input") return
       videos.add(socket)
       socket.send(emulatorFrame(true, new Uint8Array(${JSON.stringify(picture)})))
     },
     message(socket, message) {
       if (socket.data.kind === "input") return log({ input: JSON.parse(String(message)) })
+      if (socket.data.kind === "simulator")
+        log({ input: { tag: message[0], ...JSON.parse(new TextDecoder().decode(message.subarray(1))) } })
     },
     close(socket) {
       videos.delete(socket)

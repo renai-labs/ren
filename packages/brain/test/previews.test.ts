@@ -519,18 +519,6 @@ test("a template that declares a platform without its tools is the problem, not 
   await incomplete.dispose()
 })
 
-test("the agent reads that Ren cannot show a simulator yet, and the check still answers for iOS", async () => {
-  const mac = ManagedRuntime.make(handOn(TestComputer.make(TestComputer.mac).computer))
-  const chat = await begin({ hand: mac })
-  const answer = await chat.show(await freePort(), "iPhone 17", {
-    device: { platform: "ios", id: "0A1B2C3D-0000-4000-8000-0123456789AB" },
-  })
-  expect(answer).toContain("Ren cannot show an iOS simulator yet")
-  await chat.callTool("preview_platforms", {})
-  expect(await chat.platforms("read")).toContainEqual({ platform: "ios", state: "ready", detail: null, missing: [] })
-  await mac.dispose()
-})
-
 for (const platform of ["android", "ios"] as const) {
   const label = PreviewPlatform.labels[platform]
   const command = TestComputer.commandOf[platform]

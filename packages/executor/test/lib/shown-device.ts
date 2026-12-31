@@ -73,7 +73,11 @@ export const startEmulatorHub = Effect.fnUntraced(function* (
 
 export const attach = (
   hub: Pick<Effect.Success<ReturnType<typeof startHub>>, "client" | "sessionID" | "port">,
-  input: { readonly device?: PreviewDevice.Reference; readonly mayUseRunningDevice?: boolean },
+  input: {
+    readonly device?: PreviewDevice.Reference
+    readonly mayUseRunningDevice?: boolean
+    readonly onlyRunning?: boolean
+  },
 ) =>
   hub.client["preview.attach"]({
     sessionID: hub.sessionID,

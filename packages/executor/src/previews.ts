@@ -27,6 +27,7 @@ import { realpath } from "node:fs/promises"
 import { sep } from "node:path"
 import { DeviceEmulator } from "./device-emulator.js"
 import { DeviceHub } from "./device-hub.js"
+import { DeviceSimulator } from "./device-simulator.js"
 import { DeviceViews } from "./device-views.js"
 import { Ports } from "./ports.js"
 import type { PreviewPlatforms } from "./preview-platforms.js"
@@ -148,6 +149,8 @@ export const make = Effect.fnUntraced(function* (
   platforms: Pick<PreviewPlatforms.Interface, "adb" | "run" | "verify">,
 ) {
   const runs = new Map<Preview.RunID, Run>()
+  const simulatorBoots = new Map<string, Chat & { readonly boot: string }>()
+  const restartingSimulators = new Set<string>()
   const attachingDevice = yield* Semaphore.make(1)
   const ownScope = yield* Effect.scope
 
@@ -183,7 +186,17 @@ export const make = Effect.fnUntraced(function* (
     return found.filter(({ listener }) => !found.some((other) => other.listener.host === listener.host && !other.isOwn))
   })
 
-  const isOwnDevice = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
+  const isOwnDevice = Effect.fnUntraced(function* (
+    chat: Chat,
+    reference: PreviewDevice.Reference,
+    options: { readonly isRunning: boolean },
+  ) {
+    if (reference.platform === "ios") {
+      if (!options.isRunning) return true
+      const own = simulatorBoots.get(reference.id)
+      if (!own || !isSameChat(own, chat)) return false
+      return Option.contains(yield* DeviceSimulator.bootOf(platforms, reference.id), own.boot)
+    }
     const found = yield* Ports.at(consolePort(reference.id))
     const owners = yield* Effect.forEach(found.listeners, (listener) => commands.ownerOf(listener.lineage))
     return owners.some((owner) => owner?.brain === chat.brain && owner.sessionID === chat.sessionID)
@@ -191,7 +204,9 @@ export const make = Effect.fnUntraced(function* (
 
   // oxlint-disable-next-line ren/no-comments -- A person can turn off the device that this chat started, and start one of their own that has the same name.
   const isStillOwn = (run: Run, device: RunDevice) =>
-    device.isOwn ? isOwnDevice(run, device.reference) : Effect.succeed(true)
+    device.isOwn && !restartingSimulators.has(device.reference.id)
+      ? isOwnDevice(run, device.reference, { isRunning: true })
+      : Effect.succeed(true)
 
   const stillServes = Effect.fnUntraced(function* (run: Run) {
     const beganAtMs = yield* Clock.currentTimeMillis
@@ -282,6 +297,24 @@ export const make = Effect.fnUntraced(function* (
       ),
     )
 
+  // oxlint-disable-next-line ren/no-comments -- Called only after a start that worked. A simulator that a person turns on later has another boot, and needs their consent. False: this boot has no name, so Ren could not tell it from a later one and never turns it off.
+  const rememberBoot = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
+    if (reference.platform !== "ios") return true
+    const boot = yield* DeviceSimulator.bootOf(platforms, reference.id)
+    if (Option.isSome(boot))
+      simulatorBoots.set(reference.id, { ...Struct.pick(chat, ["brain", "sessionID"]), boot: boot.value })
+    else simulatorBoots.delete(reference.id)
+    return Option.isSome(boot)
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- Ren turns the simulator off and on itself, so nobody takes the new boot for one of a person.
+  const restartOwn = (chat: Chat, reference: PreviewDevice.Reference, restart: DeviceHub.Device["restart"]) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => restartingSimulators.add(reference.id)),
+      () => restart.pipe(Effect.andThen(rememberBoot(chat, reference)), Effect.asVoid),
+      () => Effect.sync(() => restartingSimulators.delete(reference.id)),
+    )
+
   const hubFailed = (error: DeviceHub.Failed) =>
     new PreviewApi.AttachError({ reason: "noAnswer", message: error.message })
 
@@ -307,20 +340,28 @@ export const make = Effect.fnUntraced(function* (
     yield* refuseRival(chat, reference)
     const origin = `http://${listener.host}:${input.port}`
     const listed = yield* DeviceHub.find(origin, reference).pipe(Effect.mapError(hubFailed))
-    if (Option.isNone(listed) || !listed.value.booted)
+    if (Option.isNone(listed) || (reference.platform === "android" && !listed.value.booted))
       return yield* new PreviewApi.AttachError({
         reason: "notRunning",
         message: `Expo Device Hub on port ${input.port} shows no ${noun} ${reference.id}. Check that the ${noun} exists and that Expo Device Hub runs for it.`,
       })
-    const isOwn = yield* isOwnDevice(chat, reference)
-    if (!isOwn && !input.mayUseRunningDevice)
+    if (!listed.value.booted && input.onlyRunning)
+      return yield* new PreviewApi.AttachError({ reason: "notRunning", message: `${listed.value.name} is turned off.` })
+    const mayStart = yield* isOwnDevice(chat, reference, { isRunning: listed.value.booted })
+    if (!mayStart && !input.mayUseRunningDevice)
       return yield* new PreviewApi.AttachError({
         reason: "notOwned",
         message: `This chat did not start ${listed.value.name}. Start another ${noun} from this chat, or ask the person whether Ren may show this one to everyone in the chat.`,
         needsConsent: true,
       })
-    const hub = DeviceEmulator.open(origin, reference.id, platforms)
+    const opened = (reference.platform === "android" ? DeviceEmulator : DeviceSimulator).open(
+      origin,
+      reference.id,
+      platforms,
+    )
+    const hub = mayStart ? { ...opened, restart: restartOwn(chat, reference, opened.restart) } : opened
     yield* hub.start.pipe(Effect.mapError(hubFailed))
+    const isOwn = mayStart && (listed.value.booted || (yield* rememberBoot(chat, reference)))
     yield* hub.video.pipe(
       Stream.filter((frame) => frame.kind === "key"),
       Stream.runHead,
@@ -421,11 +462,6 @@ export const make = Effect.fnUntraced(function* (
         message: "This device can’t show which program owns a port, so it can’t show previews.",
       })
     const device = input.device
-    if (device?.platform === "ios")
-      return yield* new PreviewApi.AttachError({
-        reason: "unsupported",
-        message: "Ren cannot show an iOS simulator yet.",
-      })
     if (device && !(yield* Ports.at(input.port)).isTaken) yield* refuseUnready(device.platform)
     const found = yield* waitForPort(input.port, (yield* Clock.currentTimeMillis) + input.waitMs)
     if (!found.isTaken)
@@ -519,6 +555,7 @@ export const make = Effect.fnUntraced(function* (
 
   const stopDevice = Effect.fnUntraced(function* (run: Run, device: RunDevice) {
     if (!device.isOwn || !(yield* isStillOwn(run, device))) return false
+    simulatorBoots.delete(device.reference.id)
     return yield* device.hub.shutDown.pipe(
       Effect.as(true),
       Effect.catch(() => Effect.succeed(false)),
