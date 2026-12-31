@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@ren/annotations",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    "./page-script": "./src/generated/page-script.ts",
+    "./host": "./src/host.ts",
+    "./protocol": "./src/protocol.ts",
+    "./target": "./src/target.ts"
+  },
+  "scripts": {
+    "generate": "bun script/build.ts",
+    "test": "bun ../../script/signoff/record.ts bun ../../script/changed.ts bun ../../script/test.ts",
+    "test:all": "bun ../../script/signoff/record.ts bun ../../script/test.ts",
+    "lint": "oxlint -c ../../oxlint.config.ts --disable-nested-config --type-aware --deny-warnings",
+    "typecheck": "tsrs -b"
+  },
+  "dependencies": {
+    "dom-accessibility-api": "catalog:",
+    "effect": "catalog:",
+    "react-grab": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tsrs": "catalog:"
+  }
+}

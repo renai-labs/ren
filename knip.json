@@ -16,6 +16,9 @@
     "packages/*": {
       "entry": ["test/**/*.test.{ts,tsx}", "script/**/*.ts"]
     },
+    "packages/annotations": {
+      "entry": ["test/**/*.test.ts", "script/**/*.ts", "test/lib/*-page.ts", "test/fixtures/*.{ts,tsx}"]
+    },
     "packages/brain": {
       "entry": [
         "src/durable-object/worker.ts",

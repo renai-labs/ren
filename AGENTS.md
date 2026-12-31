@@ -52,6 +52,7 @@ This repository is public. Code, comments, docs, tests, fixtures, commit message
 - `client` may depend only on `schema` and `protocol`. `chat` builds on `client`, `schema` and `protocol` and is the live chat runtime for every client platform. `sdk` builds on `client`; `cli` builds on `sdk`; `app` builds on `client`, `chat`, `schema`, `ui` and `util`, and uses `better-auth/client` for auth flows.
 - `mobile` is the iOS and Android app (Expo). It builds on `client`, `chat`, `schema` and `util`, never on `app` or `ui`: logic both apps need moves into the package that owns it.
 - `util` is browser-safe and imports nothing from Ren: generic helpers with a second user go there, Ren concepts go in `schema`.
+- `annotations` selects and marks elements in a web page: a script inside the page, a controller for the app that embeds it, and the data that finds an element again. It imports nothing from Ren.
 - `telemetry` is how a process sends telemetry: OTLP export from the standard `OTEL_*` variables, and PostHog's error reporter in `posthog.ts`, the only module that knows a telemetry vendor. It imports nothing from Ren. `core`, `server`, `brain` and `executor` use it; only a process's main file provides `PostHog.layer`.
 - `client`, `chat`, `sdk`, `cli`, `app`, `mobile` and `ui` never import `core`, `db`, `server`, `brain-api` or `hand-api`.
 - `httpapi-codegen` stays independent of every Ren package.
