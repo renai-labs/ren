@@ -109,7 +109,7 @@ it.live("a chat in the middle of a turn continues on a brain of another provider
     const before = yield* chat
     yield* spaces.changeBrain(actor, owner.spaceId, {
       brain: { provider: second, machineTemplateId: null },
-      files: "leave",
+      leaveFilesOf: [sessionId],
     })
     yield* changes.start(owner.spaceId)
     const continued = yield* Effect.promise(() => continuing).pipe(Effect.timeout("90 seconds"))
@@ -191,7 +191,7 @@ testEffect(
       const before = stub.calls.length
       yield* spaces.changeBrain(actor, owner.spaceId, {
         brain: { provider, machineTemplateId: null },
-        files: "leave",
+        leaveFilesOf: [sessionId],
       })
       yield* changes.start(owner.spaceId)
       const after = yield* until(

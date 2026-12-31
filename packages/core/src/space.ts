@@ -249,6 +249,15 @@ const checkChange = Effect.fnUntraced(function* (
     yield* HandChoices.checkTemplate(transaction, actor.organizationId, wanted.machineTemplateId, "ownHandTo")
 })
 
+const checkChats = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  id: Space.ID,
+  input: SpaceChanges.ChangeBrainInput,
+) {
+  const losing = yield* SpaceQueries.chatsThatLoseFiles(transaction, id, input)
+  if (losing.length > 0) return yield* new Primitive.Conflict({ message: SpaceQueries.fileLoss(losing) })
+})
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -571,19 +580,21 @@ export const layer = Layer.effect(
                 inArray(Database.Schema.machine.provider, platforms),
               ),
             )
-            if (space.brain_change_state || current.provider !== brain.provider || elsewhere > 0)
+            if (space.brain_change_state || current.provider !== brain.provider || elsewhere > 0) {
+              yield* checkChats(transaction, id, input)
               yield* transaction
                 .update(Database.Schema.space)
                 .set({
                   brain_change_state: "running",
                   brain_change_epoch: sql`${Database.Schema.space.brain_change_epoch} + 1`,
-                  brain_change_step: "files",
+                  // oxlint-disable-next-line ren/no-comments -- The change that this one replaces can have stopped some brains already.
+                  brain_change_step: ["stop", "switch"].includes(space.brain_change_step ?? "") ? "stop" : "files",
                   brain_change_input: encoded,
                   brain_change_started_at: sql`now()`,
                   updated_at: sql`now()`,
                 })
                 .where(eq(Database.Schema.space.id, id))
-            else if (current.machineTemplateId !== brain.machineTemplateId)
+            } else if (current.machineTemplateId !== brain.machineTemplateId)
               yield* transaction
                 .update(Database.Schema.space)
                 .set({

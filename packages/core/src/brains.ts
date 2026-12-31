@@ -357,7 +357,13 @@ export const layer = Layer.effect(
         return yield* new BrainHost.BrainUnavailable({
           cause: new Error(`The space of brain ${brainId} changes to ${to.value}`),
         })
-      return yield* brainHost.target(brainId)
+      const target = yield* brainHost.target(brainId)
+      // oxlint-disable-next-line ren/no-comments -- The wait for the brain can take minutes. A change that began meanwhile has counted the chats with files already, so no chat may begin on the old brain now.
+      if (Option.isSome(yield* changingTo(brainId)))
+        return yield* new BrainHost.BrainUnavailable({
+          cause: new Error(`The space of brain ${brainId} changed while the brain started`),
+        })
+      return target
     })
 
     // oxlint-disable-next-line ren/no-comments -- A change of the space's brain can stop the brain while work waits minutes for its start, or close it just before the work arrives. That work goes on with the chat's new brain, so it is tried again and does not end as for a brain that failed or refused it.

@@ -832,35 +832,84 @@ describe("a change of a space's brain", () => {
     }),
   )
 
-  it.live("a chat whose files are on the machine of its brain stops the change before anything stops", () =>
+  it.live(
+    "a change deletes only the files that a person agreed to lose, archived chats count, and nothing stops before",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        yield* database.db
+          .update(tables.space)
+          .set({ hand_placement: "colocated" })
+          .where(eq(tables.space.id, subject.owner.spaceId))
+        yield* send(ren, subject.chats[0])
+        const without = yield* Effect.flip(change(ren, subject, to(beta)))
+        expect(without).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
+        const none = yield* Effect.flip(change(ren, subject, to(beta, { ownHandTo: { placement: "none" } })))
+        expect(none).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
+        const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+        const ownHandTo = { placement: "remote", machineTemplateId } as const
+        const [open, archived] = subject.chats
+        yield* database.db
+          .update(tables.agent_session)
+          .set({ archived_at: new Date() })
+          .where(eq(tables.agent_session.id, archived))
+        const preview = ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)
+        expect(yield* preview).toMatchObject({ onOwnHand: 1, archivedWithFiles: 1 })
+        expect(new Set((yield* preview).withFiles)).toEqual(new Set(subject.chats))
+        for (const leaveFilesOf of [undefined, [], [open]]) {
+          const refused = yield* Effect.flip(
+            change(ren, subject, to(beta, { ownHandTo, ...(leaveFilesOf && { leaveFilesOf }) })),
+          )
+          expect(refused).toMatchObject({ _tag: "Primitive.Conflict", message: expect.stringContaining("1 archived") })
+        }
+        const agreed = (yield* preview).withFiles
+        const later = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+        expect((yield* Effect.flip(change(ren, subject, to(beta, { ownHandTo, leaveFilesOf: agreed }))))._tag).toBe(
+          "Primitive.Conflict",
+        )
+        expect((yield* spaceOf(subject)).brain_change_state).toBeNull()
+        expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
+        yield* change(ren, subject, to(beta, { ownHandTo, leaveFilesOf: (yield* preview).withFiles }))
+        const changed = yield* settled(subject)
+        expect([changed.brain_provider, changed.hand_placement]).toEqual([beta, "remote"])
+        expect(yield* handsOf([...subject.chats, later])).toEqual(["remote", "remote", "remote"])
+      }),
+  )
+
+  it.live("a chat that gets files after the request ends the change before anything stops, and says so", () =>
     Effect.gen(function* () {
       const world = yield* hosts
-      const ren = yield* startRen(world)
+      const ren = yield* startRen(world, { hasStandardMachine: true })
       const subject = yield* seeded
       const database = yield* Database.Service
-      yield* database.db
-        .update(tables.space)
-        .set({ hand_placement: "colocated" })
-        .where(eq(tables.space.id, subject.owner.spaceId))
       yield* send(ren, subject.chats[0])
-      const without = yield* Effect.flip(change(ren, subject, to(beta)))
-      expect(without).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
-      const none = yield* Effect.flip(change(ren, subject, to(beta, { ownHandTo: { placement: "none" } })))
-      expect(none).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
-      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
-      const ownHandTo = { placement: "remote", machineTemplateId } as const
-      yield* change(ren, subject, to(beta, { ownHandTo }))
-      const refused = yield* settled(subject)
-      expect([refused.brain_provider, refused.brain_change_report]).toMatchObject([
+      const left = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta))
+      yield* database.transaction((transaction) =>
+        Effect.gen(function* () {
+          yield* transaction
+            .update(tables.session_hand)
+            .set({ placement: "colocated" })
+            .where(eq(tables.session_hand.session_id, subject.chats[1]))
+          yield* HandChoices.give(transaction, [left], { placement: "colocated" })
+          // oxlint-disable-next-line ren/no-comments -- This chat works elsewhere now, and was told that its files are still here.
+          yield* transaction
+            .update(tables.session_hand)
+            .set({ state: "leaving", reserved_until: new Date(Date.now() + 60_000) })
+            .where(eq(tables.session_hand.session_id, left))
+          yield* HandChoices.give(transaction, [left], { placement: "standard" })
+        }),
+      )
+      yield* ren.changes.start(subject.owner.spaceId)
+      const space = yield* settled(subject)
+      expect([space.brain_provider, space.brain_change_report]).toMatchObject([
         alpha,
-        { isChanged: false, chatsNotCopied: 2 },
+        { isChanged: false, chatsNotCopied: 2, problems: [expect.stringContaining("2 chats have")] },
       ])
       expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
-      yield* send(ren, subject.chats[0])
-      yield* change(ren, subject, to(beta, { ownHandTo, files: "leave" }))
-      const changed = yield* settled(subject)
-      expect([changed.brain_provider, changed.hand_placement]).toEqual([beta, "remote"])
-      expect(yield* handsOf(subject.chats)).toEqual(["remote", "remote"])
     }),
   )
 
@@ -1199,9 +1248,10 @@ describe("a change of a space's brain", () => {
       yield* database.transaction((transaction) => HandChoices.give(transaction, [later], { placement: "colocated" }))
       yield* send(ren, later)
       const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
-      yield* change(ren, subject, to(beta, { hand: { placement: "remote", machineTemplateId } }))
-      const refused = yield* settled(subject)
-      expect([refused.brain_provider, refused.hand_placement]).toEqual([alpha, "colocated"])
+      const hand = { placement: "remote", machineTemplateId } as const
+      const refused = yield* Effect.flip(change(ren, subject, to(beta, { hand, ownHandTo: hand })))
+      expect(refused._tag).toBe("Primitive.Conflict")
+      expect(yield* spaceOf(subject)).toMatchObject({ brain_provider: alpha, hand_placement: "colocated" })
     }),
   )
 

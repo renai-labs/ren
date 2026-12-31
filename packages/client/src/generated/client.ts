@@ -654,7 +654,12 @@ export function make(options: ClientOptions) {
           {
             method: "POST",
             path: `/spaces/${encodeURIComponent(input.id)}/brain`,
-            body: { brain: input["brain"], ownHandTo: input["ownHandTo"], hand: input["hand"], files: input["files"] },
+            body: {
+              brain: input["brain"],
+              ownHandTo: input["ownHandTo"],
+              hand: input["hand"],
+              leaveFilesOf: input["leaveFilesOf"],
+            },
             successStatus: 200,
             declaredStatuses: [400, 401, 403, 404, 409],
             empty: false,
