@@ -1,4 +1,4 @@
-import { ListObjectsV2Command, PutObjectCommand } from "@aws-sdk/client-s3"
+import { ListObjectsV2Command, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3"
 import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { SessionMessage } from "@ren/schema/session/message"
@@ -259,6 +259,51 @@ describe("a chat that moves", () => {
           Effect.repeat({ until: (count) => count === 0, schedule: Schedule.spaced("50 millis") }),
           Effect.timeout("10 seconds"),
         )
+      }),
+    limit,
+  )
+
+  const withS3 = (chat: MovingChat.MovingChat, use: (s3: S3Client) => void) =>
+    chat.ren(ObjectStorage.Service.use((storage) => Effect.sync(() => use(storage.s3))))
+
+  it.live(
+    "a storage that deletes nothing holds up no move, and the clean-up deletes what stayed, on each page of the list",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* withS3(chat, (s3) =>
+          s3.middlewareStack.add(
+            (next, context) => (call) =>
+              context.commandName === "DeleteObjectCommand"
+                ? Promise.reject(new Error("The storage refuses to delete"))
+                : next(call),
+            { step: "initialize", name: "refuses" },
+          ),
+        )
+        const first = yield* chat.move("second")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        yield* turn.next
+        yield* chat.ended
+        const second = yield* chat.move("third")
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.third })
+        const left = Effect.all([packsOf(chat, first), packsOf(chat, second)])
+        expect(yield* left).toEqual([1, 1])
+        yield* withS3(chat, (s3) => {
+          s3.middlewareStack.remove("refuses")
+          s3.middlewareStack.add(
+            (next, context) => (call) =>
+              next(
+                context.commandName === "ListObjectsV2Command"
+                  ? { ...call, input: { ...call.input, MaxKeys: 1 } }
+                  : call,
+              ),
+            { step: "initialize", name: "smallPages" },
+          )
+        })
+        yield* chat.ren(SessionMoves.Service.use((moves) => moves.removePacks(Duration.zero)))
+        expect(yield* left).toEqual([0, 0])
       }),
     limit,
   )

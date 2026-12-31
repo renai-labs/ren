@@ -29,6 +29,7 @@ import {
   Option,
   Schedule,
   Schema,
+  Stream,
   Struct,
 } from "effect"
 import { HttpClientError } from "effect/http"
@@ -308,10 +309,18 @@ export const layer = Layer.effect(
           expiresIn: Duration.toSeconds(timing.link),
         }),
       )
+    // oxlint-disable-next-line ren/no-comments -- Once, and the end of a move does not depend on it: the clean-up deletes what stays.
     const deletePack = (moveId: SessionFiles.MoveID) =>
-      Effect.tryPromise(() =>
-        storage.s3.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: packKeyOf(moveId) })),
-      ).pipe(Effect.asVoid)
+      Effect.tryPromise((signal) =>
+        storage.s3.send(new DeleteObjectCommand({ Bucket: storage.bucket, Key: packKeyOf(moveId) }), {
+          abortSignal: signal,
+        }),
+      ).pipe(
+        Effect.timeout("10 seconds"),
+        Effect.catch((error) =>
+          Effect.logWarning(`The pack of the move ${moveId} stays until the next clean-up of packs`, error),
+        ),
+      )
 
     const prepareOn = Effect.fnUntraced(function* (
       row: Row,
@@ -676,18 +685,18 @@ export const layer = Layer.effect(
       const pending = note && SessionNotes.pendingOf(note)
       if (!(yield* isLate(row.step_since)))
         yield* release(chat, row.id, { wakes: row.was_running, ...(pending && { note: pending }) })
-      yield* deletePack(row.id)
       yield* database.db.delete(moves).where(eq(moves.id, row.id)).pipe(Effect.orDie)
+      yield* deletePack(row.id)
     })
 
     const giveBack = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       if (row.failed_at && !(yield* isLate(row.failed_at))) yield* release(chat, row.id, { wakes: row.was_running })
-      yield* deletePack(row.id)
       yield* database.db
         .update(moves)
         .set({ held_since: null, was_running: false, to_machine_id: null, pack_key: null })
         .where(eq(moves.id, row.id))
         .pipe(Effect.orDie)
+      yield* deletePack(row.id)
     })
 
     const gone = (row: Row) =>
@@ -798,15 +807,29 @@ export const layer = Layer.effect(
 
     const removePacks = Effect.fn("SessionMoves.removePacks")(function* (olderThan: Duration.Duration) {
       const before = DateTime.subtractDuration(yield* DateTime.now, olderThan)
-      const listed = yield* Effect.tryPromise(() =>
-        storage.s3.send(new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: packFolder })),
-      )
-      const old = (listed.Contents ?? []).flatMap((object) =>
-        object.Key &&
-        object.LastModified &&
-        DateTime.isLessThanOrEqualTo(DateTime.fromDateUnsafe(object.LastModified), before)
-          ? [object.Key]
-          : [],
+      const old = yield* Stream.paginate("", (cursor) =>
+        Effect.tryPromise(() =>
+          storage.s3.send(
+            new ListObjectsV2Command({
+              Bucket: storage.bucket,
+              Prefix: packFolder,
+              ...(cursor && { ContinuationToken: cursor }),
+            }),
+          ),
+        ).pipe(
+          Effect.map((listed) => [listed.Contents ?? [], Option.fromNullishOr(listed.NextContinuationToken)] as const),
+        ),
+      ).pipe(
+        Stream.runCollect,
+        Effect.map((objects) =>
+          objects.flatMap((object) =>
+            object.Key &&
+            object.LastModified &&
+            DateTime.isLessThanOrEqualTo(DateTime.fromDateUnsafe(object.LastModified), before)
+              ? [object.Key]
+              : [],
+          ),
+        ),
       )
       if (old.length === 0) return
       const kept = new Set(
