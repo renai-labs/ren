@@ -281,6 +281,13 @@ export const usePreviews = (root: Session.ID, options: { readonly isSeen: boolea
   return useRefreshable(atoms.previews(root))
 }
 
+export const usePreviewPlatforms = (root: Session.ID, options: { readonly device: string | undefined }) => {
+  const atoms = useAtoms()
+  const view = { root, device: options.device }
+  useAtomMount(atoms.previewPlatformPolling(view))
+  return useRefreshable(atoms.previewPlatforms(view))
+}
+
 export function useAttention(sessionId: string, options: { readonly busy: boolean }): Family.Attention {
   const atoms = useAtoms()
   const attention = useSyncExternalStore(

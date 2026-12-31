@@ -2,6 +2,7 @@ export * as ChatAtoms from "./atoms.js"
 
 import type { FileSystem } from "@ren/schema/file-system"
 import type { Preview } from "@ren/schema/preview"
+import type { PreviewPlatform } from "@ren/schema/preview-platform"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionVcs } from "@ren/schema/session/vcs"
@@ -79,6 +80,14 @@ export interface Options<R, ER> {
 }
 
 export const handoffLimit = 40
+
+export interface DeviceView {
+  readonly root: Session.ID
+  // oxlint-disable-next-line ren/no-comments -- Another device of the chat gives another answer. Undefined: the device sleeps or is away, and nothing asks it.
+  readonly device: string | undefined
+}
+
+const noPlatforms: ReadonlyArray<PreviewPlatform.Readiness> = []
 
 const changingPreviewsMs = 2_000
 
@@ -388,6 +397,23 @@ export const make = <R, ER>(options: Options<R, ER>) => {
     }),
   )
 
+  const previewPlatforms = Atom.family((view: DeviceView) =>
+    Atom.make((get) => {
+      if (view.device === undefined) return Effect.succeed(noPlatforms)
+      get(running(view.root))
+      return Effect.flatMap(get.result(session(view.root)), (opened) => opened.previewPlatforms)
+    }),
+  )
+
+  const previewPlatformPolling = Atom.family((view: DeviceView) =>
+    Atom.make((get) => {
+      const list = AsyncResult.getOrElse(get(previewPlatforms(view)), () => noPlatforms)
+      if (!list.some((readiness) => readiness.state === "checking")) return
+      const timer = setTimeout(() => get.refresh(previewPlatforms(view)), changingPreviewsMs)
+      get.addFinalizer(() => clearTimeout(timer))
+    }),
+  )
+
   const previewPolling = Atom.family((view: PreviewWatch) =>
     Atom.make((get) => {
       const list = AsyncResult.getOrElse(get(previews(view.root)), (): ReadonlyArray<Preview.Info> => [])
@@ -451,6 +477,8 @@ export const make = <R, ER>(options: Options<R, ER>) => {
     shellOutput,
     previews,
     previewPolling,
+    previewPlatforms,
+    previewPlatformPolling,
     run,
   }
 }
