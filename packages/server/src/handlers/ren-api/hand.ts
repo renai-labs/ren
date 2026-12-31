@@ -4,7 +4,7 @@ import { AgentMoves } from "@ren/core/agent-moves"
 import { Brains } from "@ren/core/brains"
 import { SessionMoves } from "@ren/core/session-moves"
 import type { Session } from "@ren/schema/session"
-import { Effect, Struct } from "effect"
+import { Effect, Option, Struct } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
@@ -45,19 +45,24 @@ export const BrainHandsHandler = HttpApiBuilder.group(RenApi, "hands", (handlers
             id,
             request.payload,
             brain.flush(id).pipe(
-              Effect.as(true),
+              Effect.map((synced) => synced.drained),
               Effect.orElseSucceed(() => false),
             ),
           )
-          yield* sessionMoves.start({ sessionId: id, ...Struct.pick(allowed, ["to", "files", "asker"]) }).pipe(
+          const input = { sessionId: id, ...Struct.pick(allowed, ["to", "files", "asker", "claim"]) }
+          const moveId = yield* sessionMoves.start(input).pipe(
             Effect.catchTags({
               "SessionMoves.Refused": (error) => refused("running", error.message),
               "SessionMoves.NotFound": (error) => refused("notInMenu", error.message),
             }),
           )
+          if (Option.isNone(moveId)) return yield* refused("notInMenu", "This chat is on that device already.")
           const info = yield* brain.handInfo(id)
-          if (!info.move) return yield* refused("running", info.failedMove?.reason ?? "The move has ended already.")
-          return { ...info.move, checkpoint: allowed.checkpoint }
+          if (info.move?.id === moveId.value) return { ...info.move, checkpoint: allowed.checkpoint }
+          return yield* refused(
+            "running",
+            info.failedMove?.id === moveId.value ? info.failedMove.reason : "The move has ended already.",
+          )
         }),
       )
       .handle("environments.access", (request) =>

@@ -11,6 +11,7 @@ import { and, asc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm"
 import { Context, DateTime, Effect, Equal, Layer, Option, Schema } from "effect"
 import { Checkpoints } from "./checkpoints.js"
 import { SessionHands } from "./session-hands.js"
+import type { SessionMoves } from "./session-moves.js"
 
 export interface Allowed {
   readonly to: SessionHand.Choice
@@ -23,6 +24,8 @@ export interface Allowed {
     readonly messageId: SessionMessage.ID
     readonly reason: AgentMove["reason"]
   }
+  // oxlint-disable-next-line ren/no-comments -- Uses up the message, in the transaction that starts the move. It fails when a person changed the device or a switch since the check, and then the message still allows a move.
+  readonly claim: SessionMoves.Claim
 }
 
 export interface Interface {
@@ -30,7 +33,7 @@ export interface Interface {
     caller: CallingBrain["Service"],
     sessionId: Session.ID,
   ) => Effect.Effect<ReadonlyArray<SessionHand.Offer>>
-  // oxlint-disable-next-line ren/no-comments -- Whether an agent may move its chat there now. A yes uses up the message: it allows no second move. `sync` asks the brain to save the chat first, because Ren's copy can miss what started this turn. False: it did not answer.
+  // oxlint-disable-next-line ren/no-comments -- Whether an agent may move its chat there now. Its `claim` uses up the message: it allows no second move. `sync` asks the brain to save the chat first, because Ren's copy can miss what started this turn. False: it did not answer.
   readonly check: (
     caller: CallingBrain["Service"],
     sessionId: Session.ID,
@@ -49,7 +52,14 @@ const checkpoints = Database.Schema.session_checkpoint
 const messages = Database.Schema.opencode_message
 const used = Database.Schema.session_agent_move
 
-const metadata = sql`${messages.data}::jsonb -> 'metadata'`
+// oxlint-disable-next-line ren/no-comments -- Read in code: Postgres cannot turn every text of a message into jsonb, such as one with a zero byte or half an emoji. A message that does not fit counts as one of a program.
+const decodeMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ metadata: Schema.optional(Schema.Record(Schema.String, Schema.Json)) })),
+)
+
+const programs = ["schedule", "webhook", "task", "byAgent"]
+
+const isOfTrigger = Schema.is(Schema.Struct({ trigger: Schema.Json }))
 
 const encodeChoice = Schema.encodeSync(SessionHand.Choice)
 
@@ -69,6 +79,7 @@ export const layer = Layer.effect(
         (yield* database.db
           .select({
             createdBy: chats.created_by,
+            handId: hands.id,
             placement: hands.placement,
             templateId: hands.template_id,
             deviceId: hands.device_id,
@@ -110,23 +121,28 @@ export const layer = Layer.effect(
         .from(messages)
         .where(and(isOfChat, eq(messages.id, messageId), eq(messages.type, "user")))
       const found = yield* database.db
-        .select({
-          userId: sql<string | null>`${metadata} ->> 'userID'`,
-          isAutomatic: sql<boolean>`${messages.type} = 'synthetic'
-            or coalesce(${metadata} ?| array['schedule', 'webhook', 'task', 'byAgent'], false)
-            or ${metadata} #> '{channel,trigger}' is not null`,
-        })
+        .select({ type: messages.type, data: messages.data })
         .from(messages)
         .where(and(isOfChat, inArray(messages.type, ["user", "synthetic"]), gte(messages.seq, since)))
         .orderBy(asc(messages.seq))
         .pipe(Effect.orDie)
-      return found.some((message) => message.isAutomatic) ? Option.none<Auth.UserID>() : decodeUser(found.at(0)?.userId)
+      const read = found.map((message) => {
+        const decoded = decodeMessage(message.data)
+        const metadata = Option.getOrUndefined(decoded)?.metadata ?? {}
+        const isAutomatic =
+          message.type === "synthetic" ||
+          Option.isNone(decoded) ||
+          programs.some((name) => name in metadata) ||
+          isOfTrigger(metadata.channel)
+        return { userId: metadata.userID, isAutomatic }
+      })
+      return read.some((message) => message.isAutomatic) ? Option.none<Auth.UserID>() : decodeUser(read.at(0)?.userId)
     })
 
     // oxlint-disable-next-line ren/no-comments -- One write decides between two calls with the same message.
-    const useUp = (sessionId: Session.ID, move: AgentMove) => {
+    const useUp = (transaction: Database.Transaction, sessionId: Session.ID, move: AgentMove) => {
       const use = { message_id: move.messageId, to_hand: encodeChoice(move.to) }
-      return database.db
+      return transaction
         .insert(used)
         .values({ session_id: sessionId, ...use })
         .onConflictDoUpdate({
@@ -135,10 +151,7 @@ export const layer = Layer.effect(
           setWhere: sql`${ne(used.message_id, use.message_id)} or ${eq(used.to_hand, use.to_hand)}`,
         })
         .returning({ id: used.session_id })
-        .pipe(
-          Effect.orDie,
-          Effect.map((rows) => rows.length > 0),
-        )
+        .pipe(Effect.map((rows) => rows.length > 0))
     }
 
     const isOffline = (chat: Chat) => chat.placement === "device" && chat.phase === "offline"
@@ -185,12 +198,16 @@ export const layer = Layer.effect(
       return rules.find((rule) => rule.isBroken)
     }
 
-    const checkSwitches = Effect.fnUntraced(function* (chat: Chat, target: SessionHand.Offer | undefined) {
+    const checkSwitches = Effect.fnUntraced(function* (
+      client: Pick<Database.Transaction, "select">,
+      chat: Chat,
+      target: SessionHand.Offer | undefined,
+    ) {
       const ids = [chat.deviceId, target?.hand.placement === "device" ? target.hand.deviceId : null].flatMap((id) =>
         id ? [id] : [],
       )
       if (ids.length === 0) return
-      const off = (yield* database.db
+      const off = (yield* client
         .select({ name: devices.name })
         .from(devices)
         .where(and(inArray(devices.id, ids), eq(devices.lets_agents_move, false)))
@@ -213,17 +230,23 @@ export const layer = Layer.effect(
         if (Option.isNone(found)) return yield* refuse("notInMenu", "This chat has no device that can change.")
         const chat = found.value
         const target = (yield* offersOf(caller, chat)).find((offer) => Equal.equals(offer.hand, move.to))
-        yield* checkSwitches(chat, target)
+        yield* checkSwitches(database.db, chat, target)
         const isAsked = move.reason === "asked"
         const sender = !isAsked || (yield* sync) ? yield* senderOf(sessionId, move.messageId) : Option.none()
         const broken = brokenRule(chat, target, move, { isAsked, hasSender: Option.isSome(sender) })
         if (broken) return yield* refuse(broken.reason, broken.message)
-        if (!(yield* useUp(sessionId, move)))
-          return yield* refuse(
-            "noPerson",
-            "This message moved the chat already. A person can ask again, or use the device menu.",
-          )
+        const claim: SessionMoves.Claim = Effect.fnUntraced(function* (transaction, fromHandId) {
+          if (fromHandId !== chat.handId)
+            return yield* refuse("running", "The device of this chat has just changed. Call list_devices again.")
+          yield* checkSwitches(transaction, chat, target)
+          if (!(yield* useUp(transaction, sessionId, move)))
+            return yield* refuse(
+              "noPerson",
+              "This message moved the chat already. A person can ask again, or use the device menu.",
+            )
+        })
         return {
+          claim,
           to: move.to,
           files: isOffline(chat) ? "checkpoint" : "move",
           checkpoint: isOffline(chat)

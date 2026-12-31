@@ -6,7 +6,9 @@ import { Brain } from "@ren/schema/brain"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
-import { DateTime, Effect, Layer } from "effect"
+import { MoveRefusedError } from "@ren/brain-api/errors"
+import { and, eq } from "drizzle-orm"
+import { DateTime, Effect, Layer, Struct } from "effect"
 import { SqlClient } from "effect/sql"
 import { AgentMoves } from "../src/agent-moves.js"
 import { DurableRunner } from "../src/durable-runner.js"
@@ -59,7 +61,25 @@ const setup = Effect.gen(function* () {
     to: SessionHand.Choice,
     reason: AgentMove["reason"],
     options: { readonly messageId?: SessionMessage.ID; readonly sync?: Effect.Effect<boolean> } = {},
-  ) => moves.check(caller, sessionId, { to, reason, messageId: options.messageId ?? asked }, options.sync ?? saved)
+  ) =>
+    Effect.gen(function* () {
+      const input = { to, reason, messageId: options.messageId ?? asked }
+      const { claim, ...allowed } = yield* moves.check(caller, sessionId, input, options.sync ?? saved)
+      yield* claims(claim)
+      return allowed
+    })
+  // oxlint-disable-next-line ren/no-comments -- As the start of the move does it: with the hand that the chat has by then.
+  const claims = (claim: AgentMoves.Allowed["claim"]) =>
+    database
+      .transaction((transaction) =>
+        Effect.gen(function* () {
+          const hands = Database.Schema.session_hand
+          const current = and(eq(hands.session_id, sessionId), eq(hands.state, "current"))
+          const hand = (yield* transaction.select({ id: hands.id }).from(hands).where(current)).at(0)
+          if (hand) yield* claim(transaction, hand.id)
+        }),
+      )
+      .pipe(Effect.catchIf((error) => !(error instanceof MoveRefusedError), Effect.die))
   const refused = (...input: Parameters<typeof move>) =>
     Effect.map(Effect.flip(move(...input)), (error) => error.reason)
   const goOffline = sql`update machine set phase = 'offline', offline_since = now()
@@ -79,6 +99,7 @@ const setup = Effect.gen(function* () {
     sync,
     fromAda,
     move,
+    claims,
     refused,
     goOffline,
     copy,
@@ -182,6 +203,37 @@ it.live(
       const again = SessionMessage.ID.make("msg_again")
       yield* chat.sync([chat.fromAda, chat.sent(again, 2, { userID: chat.owner.createdBy })])
       expect(yield* chat.move(cloud, "asked", { messageId: again })).toMatchObject({ files: "move" })
+    }),
+)
+
+it.live("a message with a zero byte or half an emoji asks for a move as every other one", () =>
+  Effect.gen(function* () {
+    const chat = yield* setup
+    yield* Effect.forEach(["\\u0000", "\\ud83d"], (broken) =>
+      Effect.gen(function* () {
+        const { data } = chat.fromAda
+        yield* chat.sync([Struct.assign(chat.fromAda, { data: data.replace('"text":"', `"text":"${broken}`) })])
+        expect(yield* chat.move(cloud, "asked")).toMatchObject({ asker: { userId: chat.owner.createdBy } })
+      }),
+    )
+  }),
+)
+
+it.live(
+  "a switch or a device that a person changes after the check stops the move, and the message still allows one",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* setup
+      yield* chat.sync([chat.fromAda])
+      const input = { to: chat.onDevice(chat.mini), reason: "asked", messageId: asked } as const
+      const checked = chat.moves.check(chat.caller, chat.sessionId, input, saved)
+      const claim = (yield* checked).claim
+      yield* chat.sql`update device set lets_agents_move = false where id = ${chat.mini}`
+      expect(yield* Effect.flip(chat.claims(claim))).toMatchObject({ reason: "agentMovesOff" })
+      yield* chat.sql`update device set lets_agents_move = true`
+      yield* chat.sql`update session_hand set id = 'shd_other' where session_id = ${chat.sessionId}`
+      expect(yield* Effect.flip(chat.claims(claim))).toMatchObject({ reason: "running" })
+      expect(yield* chat.move(cloud, "asked")).toMatchObject({ to: cloud })
     }),
 )
 
