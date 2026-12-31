@@ -342,7 +342,13 @@ const submit = Effect.fnUntraced(function* <A, E>(
   yield* hotReload.pull
   const scope = yield* scopeOf
   const sync = yield* Sync.Service
-  return yield* send(Option.getOrElse(scope.sid, () => sessionId)).pipe(
+  const activity = yield* Brain.Activity
+  const root = Option.getOrElse(scope.sid, () => sessionId)
+  if ((yield* Ref.get(activity.notes)).some((note) => note.sessionId === root)) {
+    const restore = yield* Restore.Service
+    yield* restore.ensure(Session.ID.make(root)).pipe(notRestored)
+  }
+  return yield* send(root).pipe(
     Effect.tap(sync.saveSoon(sessionId)),
     Effect.catchIf(Schema.is(SyncUnavailableError), (error) =>
       Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 5000 })),
