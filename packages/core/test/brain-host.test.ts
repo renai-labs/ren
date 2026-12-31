@@ -136,6 +136,9 @@ const seeded = Effect.gen(function* () {
   return { owner, sessionId }
 })
 
+// ast-grep-ignore: no-test-sleep -- the database is a real one, and a test clock that runs without a pause reaches the limit of a connection that just opens
+const realTime = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)))
+
 describe("BrainHost calls to a brain", () => {
   it.live("a send of a session that the brain has not started fails with SessionNotStartedError", () =>
     Effect.gen(function* () {
@@ -507,7 +510,9 @@ describe("BrainHost pull", () => {
       Effect.gen(function* () {
         const requests: Array<string> = []
         const answering = yield* serve((request) => {
-          requests.push(new URL(request.url).pathname)
+          const path = new URL(request.url).pathname
+          // oxlint-disable-next-line ren/no-comments -- Ren wakes the brain for its note. The brain itself takes the note.
+          if (path !== "/ren/pull") requests.push(path)
           return Response.json({ messageId: Session.MessageID.create() })
         })
         const subject = yield* noted
@@ -548,6 +553,7 @@ describe("BrainHost pull", () => {
     Effect.gen(function* () {
       const sent = yield* Deferred.make<unknown>()
       const answering = yield* serve(async (request) => {
+        if (new URL(request.url).pathname === "/ren/pull") return new Response(null, { status: 202 })
         const body = await request.json()
         Effect.runSync(Deferred.succeed(sent, { path: new URL(request.url).pathname, body }))
         return Response.json({ messageId: Session.MessageID.create() })
@@ -1120,6 +1126,72 @@ describe("BrainHost on Cloudflare", () => {
     }),
   )
 
+  it.effect("a brain with a turn to continue is woken until it saved the note, also when nobody opens the chat", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* seeded
+      const caller = SyncFixture.caller(subject.owner.organizationId, subject.sessionId)
+      yield* SyncFixture.pass(
+        caller,
+        SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
+        1,
+        [],
+      ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
+      yield* database.transaction((transaction) => SessionNotes.noteBusyChats(transaction, caller.brainId))
+      const answers = [503, 202, 202]
+      const brain = yield* answering({ "/ren/pull": () => new Response(null, { status: answers.shift() ?? 202 }) })
+      const pass = TestClock.adjust("5 seconds").pipe(Effect.andThen(realTime))
+      yield* Effect.gen(function* () {
+        yield* BrainHost.Service
+        yield* pass.pipe(Effect.repeat({ until: () => brain.paths.length === 3, times: 200 }))
+        expect(brain.paths).toEqual(["/ren/pull", "/ren/pull", "/ren/pull"])
+        yield* database.db
+          .delete(Database.Schema.session_note)
+          .where(eq(Database.Schema.session_note.session_id, subject.sessionId))
+        yield* pass.pipe(Effect.repeat({ times: 100 }))
+        expect(brain.paths).toHaveLength(3)
+      }).pipe(Effect.provide(cloudflareBrain(brain.url)))
+    }),
+  )
+
+  it.effect("a brain that got a machine while its wake waited in line is not woken at Cloudflare", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const atOnce = 8
+      const brainIds = yield* Effect.forEach(Array.from({ length: atOnce + 1 }), () =>
+        Effect.gen(function* () {
+          const sessionId = yield* Seed.session(owner)
+          yield* database.db.insert(Database.Schema.session_note).values({
+            id: SessionMessage.ID.create(),
+            session_id: sessionId,
+            note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: false },
+            continues: true,
+          })
+          return SyncFixture.caller(owner.organizationId, sessionId).brainId
+        }),
+      )
+      const held = Promise.withResolvers<void>()
+      const paths: Array<string> = []
+      const server = yield* serve(async (request) => {
+        paths.push(new URL(request.url).pathname)
+        await held.promise
+        return new Response(null, { status: 202 })
+      })
+      yield* Effect.gen(function* () {
+        yield* BrainHost.Service
+        yield* realTime.pipe(Effect.repeat({ until: () => paths.length === atOnce, times: 200 }))
+        expect(paths).toHaveLength(atOnce)
+        yield* Effect.forEach(brainIds, (id) =>
+          Seed.updateMachine(id, { generation: 3, provider: "e2b", binding: { sandboxId: "sandbox" } }),
+        )
+        held.resolve()
+        yield* realTime.pipe(Effect.repeat({ times: 20 }))
+        expect(paths).toHaveLength(atOnce)
+      }).pipe(Effect.provide(cloudflareBrain(server.url.origin)))
+    }),
+  )
+
   it.effect("a stop of a brain that does not answer ends its turns, and tells its chat what was lost", () =>
     Effect.gen(function* () {
       const subject = yield* seeded
@@ -1142,7 +1214,7 @@ describe("BrainHost on Cloudflare", () => {
         Effect.forkChild,
       )
       yield* TestClock.adjust("1 second").pipe(
-        Effect.andThen(Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
+        Effect.andThen(realTime),
         Effect.repeat({ until: () => stopping.pollUnsafe() !== undefined }),
       )
       expect(yield* Fiber.join(stopping)).toHaveLength(2)

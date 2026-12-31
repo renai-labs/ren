@@ -5,8 +5,22 @@ import { type CallingBrain, type EgressLogin, Feature, type PullRequest } from "
 import type { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
-import { and, eq, isNull, lt, ne, notExists, sql } from "drizzle-orm"
-import { Cache, Cause, Context, DateTime, Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema } from "effect"
+import { and, eq, gt, isNull, lt, ne, not, notExists, type SQL, sql } from "drizzle-orm"
+import {
+  Cache,
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Ref,
+  Schedule,
+  Schema,
+} from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
 import { BrainErase } from "./brain-erase.js"
@@ -91,6 +105,9 @@ const stopAgain = { schedule: Schedule.spaced("2 seconds") }
 const unusedAfter = Duration.days(1)
 
 const eraseEvery = Duration.minutes(1)
+
+// oxlint-disable-next-line ren/no-comments -- A brain that does not take its note is woken less and less often, because each wake costs. After a day it is not woken for it any more: the note waits for the next person who opens the chat.
+const wakes = { every: Duration.seconds(30), atMost: Duration.minutes(5), giveUpAfter: sql`interval '1 day'` }
 
 const CleanupRun = DurableRunner.make("BrainObjectCleanup", {
   payload: { day: Schema.String },
@@ -290,6 +307,66 @@ export const layerCloudflare = Layer.effect(
       Effect.catchCause((cause) => Effect.logError("The brains to erase could not be read", cause)),
       Effect.repeat(Schedule.spaced(eraseEvery)),
       Effect.withErrorReporting,
+      Effect.forkScoped,
+    )
+
+    // oxlint-disable-next-line ren/no-comments -- A platform starts a brain only for a request, and a brain that lost its pull or its memory asks for nothing. So Ren wakes each brain that has a turn to continue until a save of it confirms the note.
+    const woken = new Map<Brain.ID, { readonly at: number; readonly wait: Duration.Duration }>()
+    const continuing = (which?: SQL) => {
+      const notes = Database.Schema.session_note
+      const chats = Database.Schema.agent_session
+      return database.db
+        .selectDistinct({ id: chats.brain_id })
+        .from(notes)
+        .innerJoin(chats, eq(chats.id, notes.session_id))
+        .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
+        .innerJoin(machines, eq(machines.id, Database.Schema.brain.machine_id))
+        .where(
+          and(
+            which,
+            notes.continues,
+            not(SessionNotes.isWorkPending),
+            gt(notes.created_at, sql`(now() at time zone 'utc') - ${wakes.giveUpAfter}`),
+            ne(machines.phase, "stopped"),
+            isNull(machines.stopping),
+            BrainPlace.isOnDemand(registry),
+          ),
+        )
+        .pipe(Effect.orDie)
+    }
+    const wakeContinuing = Effect.gen(function* () {
+      const waiting = yield* continuing()
+      const now = yield* Clock.currentTimeMillis
+      const ids = new Set(waiting.map((brain) => brain.id))
+      for (const id of woken.keys()) if (!ids.has(id)) woken.delete(id)
+      yield* Effect.forEach(
+        [...ids].filter((id) => (woken.get(id)?.at ?? 0) <= now),
+        (id) =>
+          Effect.suspend(() => {
+            const wait = woken.get(id)?.wait ?? wakes.every
+            woken.set(id, {
+              at: now + Duration.toMillis(wait),
+              wait: Duration.min(Duration.times(wait, 2), wakes.atMost),
+            })
+            return Effect.gen(function* () {
+              const found = yield* target(id)
+              // oxlint-disable-next-line ren/no-comments -- The call waited in line. The brain can have a machine by now, or be stopped, and a call would start a second one here. The generation is the one of the call: the object refuses it when the brain changes after this look.
+              const isStillHere = and(eq(Database.Schema.brain.id, id), eq(machines.generation, found.generation))
+              if ((yield* continuing(isStillHere)).length === 0) return
+              yield* Effect.flatMap(client.brain(found), (api) => api.brain["brain.pull"]())
+            }).pipe(
+              Effect.timeout(opensWithin),
+              Effect.catchCause((cause) => Effect.logWarning(`Brain ${id} did not wake to continue a turn`, cause)),
+            )
+          }),
+        { concurrency: 8, discard: true },
+      )
+    })
+    yield* wakeContinuing.pipe(
+      Effect.withSpan("BrainHost.wakeContinuing"),
+      Effect.withErrorReporting,
+      Effect.ignoreCause,
+      Effect.repeat(Schedule.spaced(wakes.every)),
       Effect.forkScoped,
     )
 
