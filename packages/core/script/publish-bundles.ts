@@ -9,7 +9,7 @@ import {
 } from "@aws-sdk/client-s3"
 import { BunRuntime } from "@effect/platform-bun"
 import { Bundle } from "@ren/schema/bundle"
-import { Config, Effect, Equal, Option, Schema } from "effect"
+import { Config, Effect, Equal, Option, Schema, type Scope } from "effect"
 import { join } from "node:path"
 import { Bundles } from "../src/bundles.js"
 
@@ -92,21 +92,21 @@ export const release = Effect.fnUntraced(function* (text: string | undefined, mo
   return { document, stored }
 })
 
-export const transition = Effect.fnUntraced(function* (
-  stored: typeof Stored.Type,
-  mode: Mode,
-  run: number,
-  revision?: number,
-) {
-  if (mode === "legacy") {
-    if (!revision || revision !== stored.legacyServer?.revision)
-      return yield* new Unpublished({ message: "The verified server does not match the frozen revision" })
-    return { legacyRun: run }
-  }
+export const freeze = Effect.fnUntraced(function* (stored: typeof Stored.Type, mode: Mode, revision?: number) {
   if (mode !== "forward" || stored.parts || stored.legacyServer || !stored.bundles) return {}
   if (!revision) return yield* new Unpublished({ message: "Cannot freeze the previous server revision" })
   return { legacyServer: { revision, sha256: fingerprint(stored.bundles) } }
 })
+
+export const unrecordedRollback = (stored: typeof Stored.Type, mode: Mode, run: number, revision?: number) =>
+  mode === "forward" &&
+  revision &&
+  revision === stored.legacyServer?.revision &&
+  stored.partsRun &&
+  stored.partsRun > (stored.legacyRun ?? 0) &&
+  stored.partsRun < run - 1
+    ? { legacyRun: run - 1 }
+    : {}
 
 const inspect = Effect.fnUntraced(function* (mode: Mode) {
   const run = yield* Config.schema(Run, "GITHUB_RUN_NUMBER")
@@ -185,7 +185,10 @@ const inspect = Effect.fnUntraced(function* (mode: Mode) {
   return { run, bucket, stored, known, checksum, put, save }
 })
 
-export const check = Effect.fn("PublishBundles.check")(function* (mode: Mode, revision?: number) {
+export const prepare = Effect.fn("PublishBundles.prepare")(function* (
+  mode: Exclude<Mode, "legacy">,
+  revision?: number,
+) {
   const current = yield* inspect(mode)
   if (!current.stored.parts && !current.stored.bundles) {
     const from = yield* Config.schema(Source, "BUNDLE_INSTALL_FROM").pipe(
@@ -205,8 +208,26 @@ export const check = Effect.fn("PublishBundles.check")(function* (mode: Mode, re
     yield* current.save({ pendingInstall: { run: current.run, from, to } })
     return
   }
-  yield* current.save(yield* transition(current.stored, mode, current.run, revision))
-  return mode === "legacy" ? current.stored.legacyServer?.revision : undefined
+  yield* current.save({
+    ...(yield* freeze(current.stored, mode, revision)),
+    ...unrecordedRollback(current.stored, mode, current.run, revision),
+  })
+})
+
+const frozen = Effect.fnUntraced(function* (revision: number) {
+  const current = yield* inspect("legacy")
+  if (revision !== current.stored.legacyServer?.revision)
+    return yield* new Unpublished({ message: "The verified server does not match the frozen revision" })
+  return current
+})
+
+export const checkRollback = Effect.fn("PublishBundles.checkRollback")(function* (revision: number) {
+  yield* frozen(revision)
+})
+
+export const recordRollback = Effect.fn("PublishBundles.recordRollback")(function* (revision: number) {
+  const current = yield* frozen(revision)
+  yield* current.save({ legacyRun: current.run })
 })
 
 export const publish = Effect.fn("PublishBundles.publish")(function* (out: string) {
@@ -252,32 +273,32 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
   return parts
 })
 
+const usage =
+  "usage: bun script/publish-bundles.ts --prepare <server|initial|forward> [revision] | --check-rollback <revision> | --record-rollback <revision> | <folder>\n"
+
 if (import.meta.main) {
-  const out = process.argv[2]
-  if (!out) {
-    process.stderr.write(
-      "usage: bun script/publish-bundles.ts --check [initial|forward|legacy] [revision] | <folder>\n",
-    )
+  const command = process.argv[2]
+  if (!command) {
+    process.stderr.write(usage)
     process.exit(1)
   }
-  BunRuntime.runMain(
-    out === "--check"
-      ? check(
-          Schema.decodeUnknownSync(Mode)(process.argv[3] ?? "server"),
-          process.argv[4] ? Schema.decodeUnknownSync(Run)(Number(process.argv[4])) : undefined,
-        ).pipe(
-          Effect.scoped,
-          Effect.map((revision) => {
-            if (revision) process.stdout.write(`${revision}\n`)
-          }),
-        )
-      : publish(out).pipe(
-          Effect.scoped,
-          Effect.flatMap((parts) =>
-            Effect.sync(() => {
-              for (const part of parts) process.stdout.write(`${part.kind} ${part.version}\n`)
-            }),
-          ),
-        ),
-  )
+  const revisionAt = (index: number) => Schema.decodeUnknownSync(Run)(Number(process.argv[index]))
+  const commands: Readonly<Record<string, () => Effect.Effect<void, unknown, Scope.Scope>>> = {
+    "--prepare": () =>
+      prepare(
+        Schema.decodeUnknownSync(Schema.Literals(["server", "forward", "initial"]))(process.argv[3]),
+        process.argv[4] ? revisionAt(4) : undefined,
+      ),
+    "--check-rollback": () => checkRollback(revisionAt(3)),
+    "--record-rollback": () => recordRollback(revisionAt(3)),
+  }
+  const publishTo = () =>
+    Effect.map(publish(command), (parts) => {
+      for (const part of parts) process.stdout.write(`${part.kind} ${part.version}\n`)
+    })
+  if (command.startsWith("--") && !commands[command]) {
+    process.stderr.write(usage)
+    process.exit(1)
+  }
+  BunRuntime.runMain((commands[command] ?? publishTo)().pipe(Effect.scoped))
 }

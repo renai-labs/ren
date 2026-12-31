@@ -296,10 +296,11 @@ jobs:
             test "$previous" = "$saved"
             revision=$(jq -er .taskDefinitionArn legacy.json)
           fi
-          target=$(bun packages/core/script/publish-bundles.ts --check "$mode" "$previous")
           if [ "$mode" = legacy ]; then
-            test "$target" = "$saved"
+            bun packages/core/script/publish-bundles.ts --check-rollback "$saved"
             echo "legacy=$revision" >>"$GITHUB_OUTPUT"
+          else
+            bun packages/core/script/publish-bundles.ts --prepare "$mode" "$previous"
           fi
 
       - name: Restore the frozen server and template
@@ -351,6 +352,18 @@ jobs:
                 (.deployments[0] | .status == "PRIMARY" and .taskDefinition == $expected and .rolloutState == "COMPLETED")
               ' || { echo "Server is not running $EXPECTED. Check the rollout and desired count before retrying." >&2; exit 1; }
           echo "revision=${EXPECTED##*/}" >>"$GITHUB_OUTPUT"
+
+      - name: Record the rollback
+        if: inputs.release == 'legacy'
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          BUNDLE_REGION: ${{ vars.AWS_REGION }}
+          REVISION: ${{ steps.verify.outputs.revision }}
+        run: |
+          set -euo pipefail
+          BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+          export BUNDLE_BUCKET
+          bun packages/core/script/publish-bundles.ts --record-rollback "${REVISION##*:}"
 
   bundles:
     name: bundles
