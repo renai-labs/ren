@@ -146,15 +146,6 @@ test("a paired computer runs a command through this server, and stops when its o
   const home = await mkdtemp(join(tmpdir(), "ren-device-"))
   const statuses = await Effect.runPromise(Queue.unbounded<DeviceExecutor.Status>())
   await Effect.gen(function* () {
-    const device = yield* laptop(paired.deviceToken, home, statuses)
-    expect(yield* Queue.take(statuses)).toEqual({ type: "online" })
-    expect(yield* Effect.promise(() => deviceOf(paired.cookie))).toMatchObject({ isOnline: true })
-
-    const hello = (client: HandClient.Client) => client["executor.hello"]()
-    expect((yield* hello(yield* clientOf(paired.deviceId, Machine.ID.create())).pipe(Effect.flip))._tag).toBe(
-      "UnauthorizedError",
-    )
-
     const connection = yield* Effect.promise(async () =>
       (
         await post(
@@ -172,6 +163,16 @@ test("a paired computer runs a command through this server, and stops when its o
       ).json(),
     )
     expect((yield* Effect.promise(() => deviceOf(paired.cookie))).browsers).toEqual(["Chrome", "Edge"])
+
+    const device = yield* laptop(paired.deviceToken, home, statuses)
+    expect(yield* Queue.take(statuses)).toEqual({ type: "online" })
+    expect(yield* Effect.promise(() => deviceOf(paired.cookie))).toMatchObject({ isOnline: true })
+
+    const hello = (client: HandClient.Client) => client["executor.hello"]()
+    expect((yield* hello(yield* clientOf(paired.deviceId, Machine.ID.create())).pipe(Effect.flip))._tag).toBe(
+      "UnauthorizedError",
+    )
+
     const client = yield* clientOf(paired.deviceId, Machine.ID.make(connection.machineId))
     expect(yield* hello(client)).toMatchObject({ machineId: connection.machineId })
     const large = new Uint8Array(3 * 1024 * 1024).fill(97)

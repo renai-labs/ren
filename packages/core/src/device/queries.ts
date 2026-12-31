@@ -67,7 +67,9 @@ export const toInfo = (row: Row): Device.Info => {
     executorVersion: row.device.executor_version,
     browsers: row.device.browsers,
     isOnline,
-    offlineSince: isOnline ? null : row.offlineSince && DateTime.fromDateUnsafe(row.offlineSince),
+    // oxlint-disable-next-line ren/no-comments -- A device without a connection was never online.
+    offlineSince:
+      isOnline || !row.device.connection_id ? null : row.offlineSince && DateTime.fromDateUnsafe(row.offlineSince),
     chats: row.chats,
     spaceIds: row.spaceIds,
     keepsCheckpoints: row.device.keeps_checkpoints,
