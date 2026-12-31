@@ -37,7 +37,7 @@ export type FactoryStartMode = "new" | "continue"
 
 export type SpaceJoinRequestID = string
 
-export type SpaceBrainChangePreview = { working: number; keepHand: number; onOwnHand: number; withoutHand: number }
+export type SessionID = string
 
 export type SpaceAssignmentID = string
 
@@ -171,8 +171,6 @@ export type McpInspectionServer = {
 export type McpInspectionClient = "metadata-document" | "registration" | "oauth-app"
 
 export type AgentMembershipID = string
-
-export type SessionID = string
 
 export type SessionOrigin = "chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github"
 
@@ -649,7 +647,15 @@ export type InfraKind =
 export type InfraValue = { field: string; ren?: string; folder?: string }
 
 export type InfraConsequence =
-  | { type: "brainSwitches"; from: string; to: string; chats: number; working: number; withFiles?: number }
+  | {
+      type: "brainSwitches"
+      from: string
+      to: string
+      chats: number
+      working: number
+      withFiles?: number
+      archivedWithFiles?: number
+    }
   | { type: "filesMove"; chats: number; to: string }
   | { type: "machinesReplaced"; machines: number; files: "deleted" | "moved" }
   | { type: "machinesUpdated"; machines: number }
@@ -750,6 +756,17 @@ export type SpaceMemberActive = {
 }
 
 export type FactoryEdge = { agentId: string; max?: number; else?: string; start?: FactoryStartMode }
+
+export type SpaceBrainChangePreview = {
+  working: number
+  keepHand: number
+  onOwnHand: number
+  withoutHand: number
+  withFiles: Array<SessionID>
+  archivedWithFiles: number
+}
+
+export type ScheduleTarget = "new-chat" | { sessionId: SessionID }
 
 export type SpaceMemberPending = {
   id: SpaceAssignmentID
@@ -885,6 +902,8 @@ export type FileSystemEntry = {
   mime?: string
 }
 
+export type TaskActor = { userId: AuthUserID | null; agentId: AgentID | null; sessionId: SessionID | null }
+
 export type TaskEventAssigned = {
   _tag: "assigned"
   fromAgentId: AgentID | null
@@ -944,10 +963,6 @@ export type AgentMembershipInfo = {
   isOwner: boolean
   createdAt: string
 }
-
-export type TaskActor = { userId: AuthUserID | null; agentId: AgentID | null; sessionId: SessionID | null }
-
-export type ScheduleTarget = "new-chat" | { sessionId: SessionID }
 
 export type SessionInfo = {
   id: SessionID
@@ -1653,6 +1668,18 @@ export type FileSystemPage = {
   actions: Array<FileSystemAction>
 }
 
+export type TaskCommentInfo = {
+  id: TaskCommentID
+  taskId: TaskID
+  body: string
+  author: TaskActor
+  editedAt: string | null
+  canUpdate: boolean
+  createdAt: string
+  updatedAt: string
+  archivedAt: string | null
+}
+
 export type CredentialSkillRequirement = CredentialEnv | CredentialOAuthApp
 
 export type AppProfileItem = {
@@ -1744,18 +1771,6 @@ export type McpInspectionResult = {
 }
 
 export type AgentMembershipPage = { items: Array<AgentMembershipInfo>; page: number; pageSize: number; total: number }
-
-export type TaskCommentInfo = {
-  id: TaskCommentID
-  taskId: TaskID
-  body: string
-  author: TaskActor
-  editedAt: string | null
-  canUpdate: boolean
-  createdAt: string
-  updatedAt: string
-  archivedAt: string | null
-}
 
 export type SessionPage = { items: Array<SessionInfo>; page: number; pageSize: number; total: number }
 
@@ -2907,7 +2922,7 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
-    readonly files?: "move" | "leave" | undefined
+    readonly leaveFilesOf?: ReadonlyArray<string> | undefined
   }["brain"]
   readonly ownHandTo?: {
     readonly brain: {
@@ -2936,7 +2951,7 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
-    readonly files?: "move" | "leave" | undefined
+    readonly leaveFilesOf?: ReadonlyArray<string> | undefined
   }["ownHandTo"]
   readonly hand?: {
     readonly brain: {
@@ -2965,9 +2980,9 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
-    readonly files?: "move" | "leave" | undefined
+    readonly leaveFilesOf?: ReadonlyArray<string> | undefined
   }["hand"]
-  readonly files?: {
+  readonly leaveFilesOf?: {
     readonly brain: {
       readonly provider: string | null
       readonly machineTemplateId?: string | null | undefined
@@ -2994,8 +3009,8 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
-    readonly files?: "move" | "leave" | undefined
-  }["files"]
+    readonly leaveFilesOf?: ReadonlyArray<string> | undefined
+  }["leaveFilesOf"]
 }
 
 export type SpaceBrainChangeOutput = SpaceInfo

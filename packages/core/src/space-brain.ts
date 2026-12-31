@@ -73,7 +73,7 @@ const defaultAfter = (
 
 const decodeInput = Schema.decodeUnknownEffect(SpaceChanges.ChangeBrainInput)
 
-// oxlint-disable-next-line ren/no-comments -- A run changes the brain of a space in three steps, and each one can run again after Ren stops: `files` is where a chat’s files move first, `stop` ends every brain of the space, and `switch` gives each chat its new brain in one transaction. From `stop` until the commit of `switch`, Ren sends no message to a brain of the space and wakes none.
+// oxlint-disable-next-line ren/no-comments -- A run changes the brain of a space in three steps, and each one can run again after Ren stops: `files` counts the chats that would lose files, `stop` ends every brain of the space, and `switch` gives each chat its new brain in one transaction. From `stop` until the commit of `switch`, Ren sends no message to a brain of the space and wakes none.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -147,6 +147,25 @@ export const layer = Layer.effect(
         return running.length === 0
       }).pipe(Effect.repeat({ until: (isDone) => isDone, schedule: Schedule.spaced(checkEvery) }))
 
+    // oxlint-disable-next-line ren/no-comments -- A save and a wake lock the brain, then its machine, then the space. A new chat locks the space first, so `phases` reads the brains again once the space is locked.
+    const lock = Effect.fnUntraced(function* (transaction: Database.Transaction, payload: Payload) {
+      const held = yield* transaction
+        .select({ id: brains.id })
+        .from(brains)
+        .where(eq(brains.space_id, payload.spaceId))
+        .orderBy(brains.id)
+        .for("no key update")
+      const phases = transaction
+        .select({ phase: machines.phase })
+        .from(machines)
+        .where(and(eq(machines.space_id, payload.spaceId), eq(machines.kind, "brain")))
+        .orderBy(machines.id)
+        .for("no key update")
+      yield* phases
+      const space = (yield* transaction.select().from(spaces).where(isCurrent(payload)).for("update")).at(0)
+      return { space, brains: held.length, phases }
+    })
+
     // oxlint-disable-next-line ren/no-comments -- False when a brain of the space runs again: an older Ren next to this one, or a chat made a moment ago, started it after the last look.
     const switchAll = Effect.fnUntraced(function* (
       payload: Payload,
@@ -157,24 +176,11 @@ export const layer = Layer.effect(
       if (!provider) return yield* Effect.die(new Error(`The brain change of ${payload.spaceId} names no provider`))
       return yield* database.transaction((transaction) =>
         Effect.gen(function* () {
-          // oxlint-disable-next-line ren/no-comments -- A save and a wake lock the brain, then its machine, then the space. A new chat locks the space first, so the brains are read again once the space is locked.
-          const held = yield* transaction
-            .select({ id: brains.id })
-            .from(brains)
-            .where(eq(brains.space_id, payload.spaceId))
-            .orderBy(brains.id)
-            .for("no key update")
-          const phases = transaction
-            .select({ phase: machines.phase })
-            .from(machines)
-            .where(and(eq(machines.space_id, payload.spaceId), eq(machines.kind, "brain")))
-            .orderBy(machines.id)
-            .for("no key update")
-          yield* phases
-          const space = (yield* transaction.select().from(spaces).where(isCurrent(payload)).for("update")).at(0)
-          if (!space) return true
-          const found = yield* phases
-          if (found.length !== held.length || found.some((row) => row.phase !== "stopped")) return false
+          const locked = yield* lock(transaction, payload)
+          if (!locked.space) return true
+          const space = locked.space
+          const found = yield* locked.phases
+          if (found.length !== locked.brains || found.some((row) => row.phase !== "stopped")) return false
           const scope = Machines.scopeOf(registry, { provider, scope: space.brain_scope })
           yield* assignAll(transaction, { space, scope, provider })
           yield* giveNewHands(transaction, space.id, input)
@@ -315,33 +321,29 @@ export const layer = Layer.effect(
       yield* Effect.forEach(waiting, (brain) => service.continueChats(brain.id), { discard: true })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- Counted once Ren holds the messages of the space, so no chat gets a machine after the count. Nothing has stopped by then.
-    const keepsFiles = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
-      if (input.files === "leave") return true
-      const withFiles = yield* database
-        .transaction((transaction) => SpaceQueries.chatsWithOwnFiles(transaction, [payload.spaceId]))
-        .pipe(Effect.orDie)
-      const held = withFiles.get(payload.spaceId) ?? 0
-      if (held === 0) return true
-      const space = (yield* database.db.select().from(spaces).where(isCurrent(payload)).pipe(Effect.orDie)).at(0)
-      if (!space) return false
-      yield* database.db
-        .update(spaces)
-        .set(
-          yield* finished(
-            space,
-            {
-              isChanged: false,
-              chatsNotCopied: held,
-              problems: ["Ren can’t copy files from the machine of a brain yet."],
-            },
-            { hasStopped: false },
-          ),
-        )
-        .where(isCurrent(payload))
-        .pipe(Effect.orDie)
-      return false
-    })
+    // oxlint-disable-next-line ren/no-comments -- Counts the chats that would lose files under the same locks as the step from which Ren holds the messages of the space. False when the change ended here: nothing is deleted that nobody agreed to.
+    const begin = (payload: Payload, input: SpaceChanges.ChangeBrainInput) =>
+      database.transaction((transaction) =>
+        Effect.gen(function* () {
+          const { space } = yield* lock(transaction, payload)
+          if (!space) return false
+          const losing = yield* SpaceQueries.chatsThatLoseFiles(transaction, space.id, input)
+          const problems = losing.length > 0 ? [SpaceQueries.fileLoss(losing)] : []
+          yield* transaction
+            .update(spaces)
+            .set(
+              problems.length === 0
+                ? { brain_change_step: "stop" }
+                : yield* finished(
+                    space,
+                    { isChanged: false, chatsNotCopied: losing.length, problems },
+                    { hasStopped: space.brain_change_step !== "files" },
+                  ),
+            )
+            .where(eq(spaces.id, space.id))
+          return problems.length === 0
+        }),
+      )
 
     const providersOf = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
       const from = yield* database.db
@@ -364,8 +366,7 @@ export const layer = Layer.effect(
         return yield* Effect.die(new Error(`This Ren has no provider ${missing.join(", ")} for brains`))
       const problems = yield* Ref.make<ReadonlyArray<string>>([])
       yield* Effect.gen(function* () {
-        if (!(yield* enter(payload, "stop"))) return true
-        if (!(yield* keepsFiles(payload, input))) return true
+        if (!(yield* begin(payload, input).pipe(Effect.orDie))) return true
         yield* giveMissingHands(payload)
         yield* stopAll(payload, problems)
         if (!(yield* enter(payload, "switch"))) return true

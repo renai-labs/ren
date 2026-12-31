@@ -4,10 +4,11 @@ import { Database } from "@ren/db/database"
 import { Auth } from "@ren/schema/auth"
 import { MachineProvider } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
+import type { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import type { SpaceChanges } from "@ren/schema/space-changes"
-import { and, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
+import { and, eq, exists, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { Effect, Option, Struct } from "effect"
 import type { Access } from "../access.js"
@@ -90,10 +91,81 @@ export const handOfChat = and(
 export const isChatOf = (spaceIds: ReadonlyArray<Space.ID>) =>
   and(inArray(Database.Schema.agent_session.space_id, [...spaceIds]), isNull(Database.Schema.agent_session.parent_id))
 
-const isOpenChatOf = (spaceIds: ReadonlyArray<Space.ID>) =>
-  and(isChatOf(spaceIds), isNull(Database.Schema.agent_session.archived_at))
+// oxlint-disable-next-line ren/no-comments -- The chats of each space, archived ones too, that have files on the machine of their brain, which goes with it: the ones that work there, and the ones that moved away and were told that their files are still there. An earlier machine that still has their work goes too.
+export const chatsWithOwnFiles = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  spaceIds: ReadonlyArray<Space.ID>,
+) {
+  const chats = Database.Schema.agent_session
+  const machine = Database.Schema.machine
+  const left = alias(Database.Schema.session_hand, "left_hand")
+  const rows =
+    spaceIds.length === 0
+      ? []
+      : yield* transaction
+          .select({ spaceId: chats.space_id, id: chats.id, isArchived: sql<boolean>`${chats.archived_at} is not null` })
+          .from(chats)
+          .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
+          .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
+          .innerJoin(machine, eq(machine.id, Database.Schema.brain.machine_id))
+          .leftJoin(Database.Schema.session_hand, handOfChat)
+          .where(
+            and(
+              isChatOf(spaceIds),
+              or(isNotNull(machine.binding), isNotNull(machine.previous)),
+              or(
+                sql`${placementOf} = 'colocated'`,
+                exists(
+                  transaction
+                    .select({ id: left.id })
+                    .from(left)
+                    .where(
+                      and(
+                        eq(left.session_id, chats.id),
+                        eq(left.state, "leaving"),
+                        eq(left.placement, "colocated"),
+                        sql`${left.reserved_until} > now()`,
+                      ),
+                    ),
+                ),
+              ),
+            ),
+          )
+          .orderBy(chats.id)
+  return Map.groupBy(rows, (row) => row.spaceId)
+})
 
-// oxlint-disable-next-line ren/no-comments -- The chats of each space that people can open, by where they run their commands now.
+export const noChats: SpaceChanges.BrainChangePreview = {
+  working: 0,
+  keepHand: 0,
+  onOwnHand: 0,
+  withoutHand: 0,
+  withFiles: [],
+  archivedWithFiles: 0,
+}
+
+type WithFiles = { readonly id: Session.ID; readonly isArchived: boolean }
+
+// oxlint-disable-next-line ren/no-comments -- The chats whose files a change of the brain would delete without a yes from the person who asked for it.
+export const chatsThatLoseFiles = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  spaceId: Space.ID,
+  input: SpaceChanges.ChangeBrainInput,
+) {
+  const agreed = new Set(input.leaveFilesOf)
+  const found = (yield* chatsWithOwnFiles(transaction, [spaceId])).get(spaceId) ?? []
+  return found.filter((chat) => !agreed.has(chat.id))
+})
+
+const plural = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`
+
+export const fileLoss = (chats: ReadonlyArray<WithFiles>) => {
+  const archived = chats.filter((chat) => chat.isArchived).length
+  const counted = `${plural(chats.length)}${archived > 0 ? ` (${archived} archived)` : ""}`
+  return `The change would delete the files that ${counted} ${chats.length === 1 ? "has" : "have"} on the brain’s machine. Look at the change again and agree to it first.`
+}
+
+// oxlint-disable-next-line ren/no-comments -- What a change of the brain does to the chats of each space: the counts are of the ones that people can open, `withFiles` also has the archived ones.
 export const brainChangePreviews = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   spaceIds: ReadonlyArray<Space.ID>,
@@ -116,35 +188,22 @@ export const brainChangePreviews = Effect.fnUntraced(function* (
           .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
           .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
           .leftJoin(Database.Schema.session_hand, handOfChat)
-          .where(isOpenChatOf(spaceIds))
+          .where(and(isChatOf(spaceIds), isNull(chats.archived_at)))
           .groupBy(chats.space_id)
   const found = new Map(rows.map((row) => [row.spaceId, Struct.omit(row, ["spaceId"])]))
+  const withFiles = yield* chatsWithOwnFiles(transaction, spaceIds)
   return new Map<Space.ID, SpaceChanges.BrainChangePreview>(
-    spaceIds.map((id) => [id, found.get(id) ?? { working: 0, keepHand: 0, onOwnHand: 0, withoutHand: 0 }]),
+    spaceIds.map((id) => {
+      const losing = withFiles.get(id) ?? []
+      return [
+        id,
+        Struct.assign(found.get(id) ?? noChats, {
+          withFiles: losing.map((chat) => chat.id),
+          archivedWithFiles: losing.filter((chat) => chat.isArchived).length,
+        }),
+      ]
+    }),
   )
-})
-
-// oxlint-disable-next-line ren/no-comments -- How many chats of each space have their files only on the machine of their brain, which goes with it.
-export const chatsWithOwnFiles = Effect.fnUntraced(function* (
-  transaction: Database.Transaction,
-  spaceIds: ReadonlyArray<Space.ID>,
-) {
-  const chats = Database.Schema.agent_session
-  const rows =
-    spaceIds.length === 0
-      ? []
-      : yield* transaction
-          .select({ spaceId: chats.space_id, count: sql<number>`count(*)::int` })
-          .from(chats)
-          .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
-          .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
-          .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
-          .leftJoin(Database.Schema.session_hand, handOfChat)
-          .where(
-            and(isOpenChatOf(spaceIds), isNotNull(Database.Schema.machine.binding), sql`${placementOf} = 'colocated'`),
-          )
-          .groupBy(chats.space_id)
-  return new Map(rows.map((row) => [row.spaceId, row.count]))
 })
 
 export const choiceOf = Space.choiceOf

@@ -132,14 +132,7 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
           </Row>,
         ]}
       </Rows>
-      {to ? (
-        <ChangeBrainDialog
-          space={space}
-          to={to}
-          machines={all.map((each) => ({ value: each.id, label: `${each.name}, separate machine` }))}
-          onClose={() => setTo(undefined)}
-        />
-      ) : null}
+      {to ? <ChangeBrainDialog space={space} to={to} onClose={() => setTo(undefined)} /> : null}
     </Section>
   )
 }

@@ -1,5 +1,11 @@
 import { useState } from "react"
-import type { MachineProviderInfo, SpaceInfo } from "@ren/client"
+import type {
+  MachineProviderInfo,
+  SessionHandChoice,
+  SessionHandOffer,
+  SpaceBrainChangePreview,
+  SpaceInfo,
+} from "@ren/client"
 import { IconAlertCircle } from "@tabler/icons-react"
 import { Alert, AlertDescription, AlertTitle } from "@ren/ui/alert"
 import { Button } from "@ren/ui/button"
@@ -14,16 +20,17 @@ import {
 } from "@ren/ui/dialog"
 import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query"
 import { Row, Rows } from "../../components/page.js"
-import { Choice, type ChoiceOption } from "../../components/settings-shared.js"
+import { Choice } from "../../components/settings-shared.js"
 import { errorMessage } from "../../lib/errors.js"
 import { plural } from "../../lib/format.js"
+import { Offers } from "../../lib/offers.js"
 import { RouterContext } from "../../lib/router-context.js"
+import { useOffers } from "../../lib/use-offers.js"
 
-const standardMachine = "standard"
-
-function Facts(props: { working: number; keepHand: number; onOwnHand: number }) {
+function Facts(props: SpaceBrainChangePreview) {
+  const losing = props.withFiles.length
   const facts = [
     {
       count: props.working,
@@ -36,12 +43,8 @@ function Facts(props: { working: number; keepHand: number; onOwnHand: number }) 
       count: props.keepHand,
       text: props.keepHand === 1 ? "keeps its machine and its files." : "keep their machine and their files.",
     },
-    {
-      count: props.onOwnHand,
-      text: `${props.onOwnHand === 1 ? "uses" : "use"} the brain’s machine, which is deleted with its files. Ask ${props.onOwnHand === 1 ? "it" : "them"} to push first.`,
-    },
   ].filter((fact) => fact.count > 0)
-  if (facts.length === 0) return null
+  if (facts.length === 0 && losing === 0) return null
   return (
     <ul className="flex flex-col gap-2 text-sm">
       {facts.map((fact) => (
@@ -49,42 +52,117 @@ function Facts(props: { working: number; keepHand: number; onOwnHand: number }) 
           <span className="font-medium">{plural(fact.count, "chat")}</span> {fact.text}
         </li>
       ))}
+      {losing > 0 ? (
+        <li className="text-destructive">
+          <span className="font-medium">{plural(losing, "chat")}</span>
+          {props.archivedWithFiles > 0 ? `, ${props.archivedWithFiles} of them archived,` : ""}{" "}
+          {losing === 1 ? "has" : "have"} files on the brain’s machine. The switch deletes them. Ask{" "}
+          {losing === 1 ? "it" : "them"} to push first.
+        </li>
+      ) : null}
     </ul>
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- What a change of the brain does to the chats of the space, before it starts. A provider that runs no commands itself needs another machine for the chats that use the brain's.
-export function ChangeBrainDialog(props: {
-  space: SpaceInfo
+function Preview(props: { looked: UseQueryResult<SpaceBrainChangePreview, unknown> }) {
+  const looked = props.looked
+  return (
+    <>
+      {looked.data ? <Facts {...looked.data} /> : null}
+      {looked.isPending ? <Spinner /> : null}
+      {looked.isError ? (
+        <Alert>
+          <IconAlertCircle />
+          <AlertTitle className="font-normal">Couldn’t read what the switch does to the chats</AlertTitle>
+          <AlertDescription>
+            {errorMessage(looked.error)}
+            <Button variant="outline" size="sm" disabled={looked.isFetching} onClick={() => void looked.refetch()}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+    </>
+  )
+}
+
+function CommandsRow(props: {
   to: MachineProviderInfo
-  machines: ReadonlyArray<ChoiceOption<string>>
-  onClose: () => void
+  devices: { readonly offers: ReadonlyArray<SessionHandOffer>; readonly loading: boolean }
+  hand: SessionHandChoice | undefined
+  onPick: (hand: SessionHandChoice | undefined) => void
 }) {
+  const reason = `${props.to.title} can’t run them itself`
+  return (
+    <Rows>
+      {[
+        <Row
+          key="hand"
+          title="Run commands on"
+          description={
+            props.devices.loading || props.hand
+              ? `${reason}.`
+              : `${reason}, and this Ren has no other machine. Add one in Machines first.`
+          }
+        >
+          <Choice
+            label="Run commands on"
+            options={props.devices.offers.map((offer) => ({ value: Offers.keyOf(offer.hand), label: offer.name }))}
+            value={props.hand ? Offers.keyOf(props.hand) : ""}
+            disabled={!props.hand}
+            onChange={(value) =>
+              props.onPick(props.devices.offers.find((offer) => Offers.keyOf(offer.hand) === value)?.hand)
+            }
+          />
+        </Row>,
+      ]}
+    </Rows>
+  )
+}
+
+const needsHandAt = (to: MachineProviderInfo, space: SpaceInfo, preview: SpaceBrainChangePreview | undefined) =>
+  to.brain === "NeedsHand" &&
+  (space.defaultHand.placement === "colocated" ||
+    (preview !== undefined && preview.onOwnHand + preview.withFiles.length > 0))
+
+// oxlint-disable-next-line ren/no-comments -- What a change of the brain does to the chats of the space, before it starts. A provider that runs no commands itself needs another machine for the chats that use the brain's.
+export function ChangeBrainDialog(props: { space: SpaceInfo; to: MachineProviderInfo; onClose: () => void }) {
   const { api } = RouterContext.useRouterContext()
   const queryClient = useQueryClient()
-  const preview = useQuery({ ...api["space-brain"].preview.queryOptions({ id: props.space.id }), staleTime: 0 }).data
+  // oxlint-disable-next-line ren/no-comments -- Never an answer from an earlier opening: the person agrees to lose the files that they see here.
+  const looked = useQuery({
+    ...api["space-brain"].preview.queryOptions({ id: props.space.id }),
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const preview = looked.data
   const change = useMutation(api["space-brain"].change.mutationOptions())
-  const isOnBrain = props.space.defaultHand.placement === "colocated" || Boolean(preview?.onOwnHand)
-  const needsHand = props.to.brain === "NeedsHand" && isOnBrain
-  const [hand, setHand] = useState(standardMachine)
+  const devices = useOffers(props.space.id)
+  const needsHand = needsHandAt(props.to, props.space, preview)
+  const offers = devices.offers.filter(
+    (offer) => offer.hand.placement === "standard" || offer.hand.placement === "remote",
+  )
+  const [picked, setPicked] = useState<SessionHandChoice>()
+  const hand = picked ?? offers.at(0)?.hand
+  const losing = preview?.withFiles ?? []
+  const canStart = preview && !change.isPending && (!needsHand || hand)
   const start = () =>
     change.mutate(
       {
         id: props.space.id,
         brain: { provider: props.to.id, machineTemplateId: null },
-        files: "leave",
-        ...(needsHand && {
-          ownHandTo:
-            hand === standardMachine ? { placement: "standard" } : { placement: "remote", machineTemplateId: hand },
-        }),
+        leaveFilesOf: losing,
+        ownHandTo: needsHand ? hand : undefined,
       },
       {
         onSuccess: (updated) => {
           queryClient.setQueryData(api.space.get.queryOptions({ idOrSlug: props.space.id }).queryKey, updated)
           props.onClose()
         },
-        onError: (error) =>
-          toast.error("Couldn’t change the brain", { description: errorMessage(error), duration: Infinity }),
+        onError: (error) => {
+          toast.error("Couldn’t change the brain", { description: errorMessage(error), duration: Infinity })
+          void looked.refetch()
+        },
       },
     )
   return (
@@ -98,28 +176,17 @@ export function ChangeBrainDialog(props: {
             The space keeps its people, chats and settings. Only the brain changes, and messages wait until it has.
           </DialogDescription>
         </DialogHeader>
-        {preview ? <Facts {...preview} /> : <Spinner />}
+        <Preview looked={looked} />
         {needsHand ? (
-          <Rows>
-            {[
-              <Row key="hand" title="Run commands on" description={`${props.to.title} can’t run them itself.`}>
-                <Choice
-                  label="Run commands on"
-                  options={[{ value: standardMachine, label: "Ren’s standard machine" }, ...props.machines]}
-                  value={hand}
-                  onChange={setHand}
-                />
-              </Row>,
-            ]}
-          </Rows>
+          <CommandsRow to={props.to} devices={{ offers, loading: devices.loading }} hand={hand} onPick={setPicked} />
         ) : null}
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />} disabled={change.isPending}>
             Cancel
           </DialogClose>
-          <Button disabled={!preview || change.isPending} onClick={start}>
+          <Button variant={losing.length > 0 ? "destructive" : "default"} disabled={!canStart} onClick={start}>
             {change.isPending ? <Spinner data-icon="inline-start" /> : null}
-            Switch to {props.to.title}
+            {losing.length > 0 ? "Delete files and switch" : `Switch to ${props.to.title}`}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -138,16 +205,17 @@ export function BrainChangeNotice(props: { space: SpaceInfo; titleOf: (provider:
         <AlertDescription>Messages wait until every chat has its new brain.</AlertDescription>
       </Alert>
     )
-  if (!last || last.isChanged) return null
+  if (!last || (last.isChanged && last.problems.length === 0)) return null
   return (
     <Alert>
       <IconAlertCircle />
       <AlertTitle className="font-normal">
-        {props.space.name} still runs on {props.titleOf(props.space.brain.provider)}
+        {props.space.name} {last.isChanged ? "runs" : "still runs"} on {props.titleOf(props.space.brain.provider)}
       </AlertTitle>
       <AlertDescription>
-        Couldn’t copy the files of {plural(last.chatsNotCopied, "chat")}. {last.problems.join(" ")} All chats work as
-        before.
+        {last.isChanged ? "Ren couldn’t confirm everything about the old brain. " : ""}
+        {last.problems.join(" ")}
+        {last.isChanged ? "" : " All chats work as before."}
       </AlertDescription>
     </Alert>
   )

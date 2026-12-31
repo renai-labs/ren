@@ -520,6 +520,9 @@ export const Consequence = Schema.Union([
     withFiles: Schema.optionalKey(Schema.Int).annotate({
       description: "Chats with files on the brain’s machine. While there is one, apply does not start the switch.",
     }),
+    archivedWithFiles: Schema.optionalKey(Schema.Int).annotate({
+      description: "How many of the chats in `withFiles` are archived. `chats` does not count them.",
+    }),
   }),
   Schema.Struct({ type: Schema.Literal("filesMove"), chats: Schema.Int, to: Schema.String }),
   Schema.Struct({

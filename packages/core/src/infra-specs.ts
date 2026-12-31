@@ -64,7 +64,6 @@ interface LiveSpace {
   readonly brain: SpaceQueries.BrainMachine
   readonly hand: SessionHand.Choice
   readonly chats: SpaceChanges.BrainChangePreview
-  readonly withFiles: number
 }
 
 interface LiveAgent {
@@ -341,7 +340,6 @@ export const layer = Layer.effect(
               .orderBy(asc(Database.Schema.space.slug))
             const spaceIds = spaceRows.map((row) => row.space.id)
             const chats = yield* SpaceQueries.brainChangePreviews(transaction, spaceIds)
-            const withFiles = yield* SpaceQueries.chatsWithOwnFiles(transaction, spaceIds)
             const agentRows = yield* transaction
               .select({ agent: Database.Schema.agent, settings: Database.Schema.settings })
               .from(Database.Schema.agent)
@@ -413,8 +411,7 @@ export const layer = Layer.effect(
                     { ...row.space, isDefaultDeviceGone: row.isDefaultDeviceGone },
                     StandardHand.brainKindOf(registry, row.space.brain_provider),
                   ),
-                  chats: chats.get(row.space.id) ?? { working: 0, keepHand: 0, onOwnHand: 0, withoutHand: 0 },
-                  withFiles: withFiles.get(row.space.id) ?? 0,
+                  chats: chats.get(row.space.id) ?? SpaceQueries.noChats,
                 })),
               ),
               agents: yield* Effect.forEach(
@@ -809,8 +806,9 @@ export const layer = Layer.effect(
         current: LiveSpace,
       ): Option.Option<ReadonlyArray<Infra.Consequence>> => {
         const chats = current.chats.keepHand + current.chats.onOwnHand + current.chats.withoutHand
+        const withFiles = current.chats.withFiles.length
         if (current.brain.provider === runtime.wanted.brain.provider) return Option.none()
-        if (chats === 0) return Option.some([])
+        if (chats === 0 && withFiles === 0) return Option.some([])
         return Option.some([
           {
             type: "brainSwitches",
@@ -818,7 +816,8 @@ export const layer = Layer.effect(
             to: titleOf(runtime.wanted.brain.provider),
             chats,
             working: current.chats.working,
-            ...(current.withFiles > 0 && { withFiles: current.withFiles }),
+            ...(withFiles > 0 && { withFiles }),
+            ...(current.chats.archivedWithFiles > 0 && { archivedWithFiles: current.chats.archivedWithFiles }),
           },
         ])
       }
@@ -872,7 +871,8 @@ export const layer = Layer.effect(
                   ...(fields.includes("description") && { description: declaration.description ?? null }),
                   ...Struct.omit(yield* runtime.input, Option.isSome(switches) ? ["brain", "hand"] : []),
                 })
-              if (Option.isSome(switches))
+              // oxlint-disable-next-line ren/no-comments -- The plan says that a space with these files does not switch, and the rest of the folder still applies.
+              if (Option.isSome(switches) && current.chats.withFiles.length === 0)
                 yield* spaces.changeBrain(actor, current.id, switchInput(current, yield* runtime.input))
               if (fields.includes("settings"))
                 yield* spaceSettings.update(actor, current.id, { settings: declaration.settings })

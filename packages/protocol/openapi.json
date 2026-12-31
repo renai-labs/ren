@@ -24233,6 +24233,12 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991,
                 "description": "Chats with files on the brain’s machine. While there is one, apply does not start the switch."
+              },
+              "archivedWithFiles": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "How many of the chats in `withFiles` are archived. `chats` does not count them."
               }
             },
             "required": ["type", "from", "to", "chats", "working"],
@@ -33790,9 +33796,22 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "withFiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "description": "Chats with files on the brain’s machine, archived ones too. The change deletes these files, so it needs these chats in `leaveFilesOf`."
+          },
+          "archivedWithFiles": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many of the chats in `withFiles` are archived."
           }
         },
-        "required": ["working", "keepHand", "onOwnHand", "withoutHand"],
+        "required": ["working", "keepHand", "onOwnHand", "withoutHand", "withFiles", "archivedWithFiles"],
         "additionalProperties": false
       },
       "Space.BrainChangeReport": {
@@ -33944,17 +33963,19 @@
             ],
             "description": "The space’s new default hand, saved together with its new brain. Without it, only a default on the brain’s machine changes, to `ownHandTo`."
           },
-          "files": {
+          "leaveFilesOf": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": ["move", "leave"]
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Session.ID"
+                }
               },
               {
                 "type": "null"
               }
             ],
-            "description": "What happens to the files on the brain’s machine. Without it, `move`: a chat whose files cannot move stops the change before it starts."
+            "description": "The chats whose files on the brain’s machine may be deleted, from `withFiles` of the preview. While another chat has files there, the change does not start."
           }
         },
         "required": ["brain"],
