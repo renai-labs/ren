@@ -56,6 +56,9 @@ export const make = (input: {
           input: Schema.Struct({
             port: Preview.Port.annotate({ description: "The port that the app listens on." }),
             name: Preview.Name.annotate({ description: "What a person calls the app, such as Checkout." }),
+            kind: Schema.optional(Preview.Kind).annotate({
+              description: "artifact for an artifact that artifact_preview prepared. Defaults to web.",
+            }),
             path: Schema.optional(Preview.Path).annotate({ description: "The page to show first. Defaults to /." }),
           }),
           output: Schema.Struct({ preview: Preview.Info }),
@@ -63,7 +66,7 @@ export const make = (input: {
           execute: (args) =>
             input.previews
               .show(Session.ID.make(session.sessionId), {
-                kind: "web",
+                kind: args.kind ?? "web",
                 name: args.name,
                 port: args.port,
                 path: args.path ?? "/",

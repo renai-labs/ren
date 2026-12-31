@@ -31,6 +31,7 @@ export const brainTools = [
   "artifact_read",
   "artifact_delete",
   "artifact_status",
+  "artifact_preview",
   "list_devices",
   "move_chat",
   "preview_show",

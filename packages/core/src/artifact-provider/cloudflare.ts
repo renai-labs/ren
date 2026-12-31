@@ -294,7 +294,7 @@ export const layer = Layer.effect(
           })),
           ...(Option.isSome(assets) ? [{ name: "ASSETS", type: "assets" }] : []),
         ],
-        compatibility_date: "2026-06-01",
+        compatibility_date: Artifact.compatibilityDate,
         compatibility_flags: [],
         code_update_strategy: { mode: "immediate" },
         exports: ArtifactDurableObjects.exports(state.plan.objects),
