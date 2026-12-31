@@ -19,6 +19,8 @@ const isAppearance = Schema.is(PreviewDevice.Appearance)
 
 const noAnswer = new DeviceHub.Failed({ message: "The iOS Simulator did not answer." })
 
+const noShake = new DeviceHub.Failed({ message: "Ren cannot shake an iOS simulator." })
+
 const Screen = Schema.Struct({
   width: Schema.Finite,
   height: Schema.Finite,
@@ -253,8 +255,8 @@ export const open = (origin: string, id: string, tools: DeviceHub.Tools): Device
       Effect.map((answer): DeviceHub.Offered => {
         const appearance = answer.trim()
         return isAppearance(appearance)
-          ? { offers: ["appearance", "openLink", "shake"], appearance }
-          : { offers: ["openLink", "shake"], appearance: null }
+          ? { offers: ["appearance", "openLink"], appearance }
+          : { offers: ["openLink"], appearance: null }
       }),
       Effect.catch(() => Effect.succeed({ offers: [], appearance: null })),
     ),
@@ -267,9 +269,7 @@ export const open = (origin: string, id: string, tools: DeviceHub.Tools): Device
     setAppearance: (appearance) =>
       DeviceHub.outputOf(simctl("ui", id, "appearance", appearance), noAnswer).pipe(Effect.asVoid),
     openLink: (url) => DeviceHub.outputOf(simctl("openurl", id, url), DeviceHub.linkFailed).pipe(Effect.asVoid),
-    shake: DeviceHub.outputOf(simctl("spawn", id, "notifyutil", "-p", "com.apple.UIKit.SimulatorShake"), noAnswer).pipe(
-      Effect.asVoid,
-    ),
+    shake: Effect.fail(noShake),
     shutDown,
   }
 }

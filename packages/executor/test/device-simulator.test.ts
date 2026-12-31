@@ -25,7 +25,6 @@ const ready = having(mac, {
     [simctl(`ui ${simulatorID} appearance dark`)]: "",
     [simctl(`launch --terminate-running-process ${simulatorID} com.example.shop`)]: "com.example.shop: 4242\n",
     [simctl(`openurl ${simulatorID} ${link}`)]: "",
-    [simctl(`spawn ${simulatorID} notifyutil -p com.apple.UIKit.SimulatorShake`)]: "",
   },
 })
 
@@ -79,7 +78,7 @@ it.live("offers what the simulator can do, and does it", () =>
     expect((yield* viewer.nextOffers).offers).toEqual(["restartApp"])
     expect(yield* viewer.nextOffers).toEqual({
       type: "offers",
-      offers: ["restartApp", "appearance", "openLink", "shake"],
+      offers: ["restartApp", "appearance", "openLink"],
       appearance: "light",
     })
     const act = (action: Parameters<(typeof hub.client)["preview.act"]>[0]["action"]) =>
@@ -87,13 +86,12 @@ it.live("offers what the simulator can do, and does it", () =>
     const before = fake.ran.length
     yield* act({ type: "restartApp" })
     yield* act({ type: "openLink", url: link })
-    yield* act({ type: "shake" })
+    expect((yield* Effect.flip(act({ type: "shake" }))).message).toBe("Ren cannot shake an iOS simulator.")
     yield* act({ type: "appearance", appearance: "dark" })
     expect(fake.ran.slice(before)).toEqual(
       expect.arrayContaining([
         simctl(`launch --terminate-running-process ${simulatorID} com.example.shop`),
         simctl(`openurl ${simulatorID} ${link}`),
-        simctl(`spawn ${simulatorID} notifyutil -p com.apple.UIKit.SimulatorShake`),
         simctl(`ui ${simulatorID} appearance dark`),
       ]),
     )
