@@ -947,3 +947,33 @@ relayOnly.live(
       expect(logged.join()).not.toContain("an estimate")
     }),
 )
+
+it.live("a deployment that left Cloudflare still records the last hours of its brains and of its relay", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    const device = yield* Seed.laptop(brain, { url: "http://device.test", root: "/", spaceIds: [] })
+    const namespace = "namespace-relay"
+    api.active.push(active(brain.brainId, hoursAgo(4), 100), { ...active(device.id, hoursAgo(4), 100), namespace })
+    api.requests.push(requested(brain.brainId, hoursAgo(4), 30), {
+      ...requested(device.id, hoursAgo(4), 30),
+      namespace,
+    })
+    api.containers.push(container(brain.brainId, hoursAgo(4), { seconds: 100, cpu: 2.5 }))
+    for (const relay of ["server", ""]) yield* restarted(twoSweeps, [broken], { DEVICE_RELAY: relay })
+    expect(yield* stored).toMatchObject([{ organization: brain.organizationId, provider: "cloudflare" }])
+    expect(yield* storedOf("cloudflare-claude")).toMatchObject([{ provider: "cloudflare", cost_micro_usd: 328 }])
+    expect(yield* storedOf("cloudflare-relay")).toMatchObject([{ provider: "cloudflare", cost_micro_usd: 193 }])
+  }),
+)
+
+it.live("a wrong rate of a part that Ren does not use now is in the log, and does not stop Ren", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const messages: Array<string> = []
+    yield* restarted(sweepAfter(0), [broken], { DEVICE_RELAY: "server", CLOUDFLARE_GB_SECOND_MICRO_USD: "-1" }).pipe(
+      collecting(messages),
+    )
+    expect(messages.join()).toContain("The last usage of the relay of computers on Cloudflare is not read")
+  }),
+)

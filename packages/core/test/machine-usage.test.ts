@@ -219,6 +219,19 @@ it.live("a sweep that stops between two writes leaves no older run behind, also 
   }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(0, listed.length, ...events)))),
 )
 
+it.live("a deployment that left E2B still records the last runs of its machines", () =>
+  Effect.gen(function* () {
+    yield* Effect.flatMap(MachineUsage.Service, (usage) => usage.sweep).pipe(
+      Effect.provide(Layer.fresh(usageOf([]))),
+      Effect.scoped,
+    )
+    expect((yield* stored).map((row) => [row.id, row.provider])).toEqual([
+      ["e-paused", "e2b"],
+      ["e-killed", "e2b"],
+    ])
+  }),
+)
+
 it.live("records a remote hand's runs as the hand's workload, with no brain", () =>
   Effect.gen(function* () {
     const usage = yield* MachineUsage.Service
