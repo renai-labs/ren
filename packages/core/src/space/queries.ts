@@ -91,7 +91,7 @@ export const handOfChat = and(
 export const isChatOf = (spaceIds: ReadonlyArray<Space.ID>) =>
   and(inArray(Database.Schema.agent_session.space_id, [...spaceIds]), isNull(Database.Schema.agent_session.parent_id))
 
-// oxlint-disable-next-line ren/no-comments -- The chats of each space, archived ones too, that have files on the machine of their brain, which goes with it: the ones that work there, the ones that moved away and were told that their files are still there, and the ones whose work is still on an earlier machine of the brain, which goes too.
+// oxlint-disable-next-line ren/no-comments -- The chats of each space, archived ones too, that have files on the machine of their brain, which goes with it: the ones that work there, the ones that moved away and were told that their files are still there, and the ones whose work is still on an earlier machine of the brain, which goes too. MachineRemoval.owedBy has the same rule for one machine.
 export const chatsWithOwnFiles = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   spaceIds: ReadonlyArray<Space.ID>,
@@ -102,7 +102,11 @@ export const chatsWithOwnFiles = Effect.fnUntraced(function* (
   const hasMachine = or(isNotNull(machine.binding), isNotNull(machine.previous), sql`${machine.kept} <> '[]'`)
   const hasWorkOnEarlier = sql`exists (
     select 1 from jsonb_array_elements(${machine.kept} || jsonb_build_array(${machine.previous})) earlier
-    where jsonb_exists(earlier->'held', ${chats.id}) or jsonb_exists(earlier->'moving', ${chats.id}))`
+    where jsonb_exists(earlier->'held', ${chats.id}) or jsonb_exists(earlier->'moving', ${chats.id})
+      or exists (
+        select 1 from jsonb_array_elements(coalesce(earlier->'arrived', '[]')) arrival
+        where arrival->>'sessionId' = ${chats.id} and (arrival->>'generation')::int <> ${machine.generation}
+      ))`
   const rows =
     spaceIds.length === 0
       ? []
