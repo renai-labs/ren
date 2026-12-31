@@ -284,7 +284,7 @@ jobs:
           if [ "$RELEASE" = legacy ]; then
             mode=legacy
             candidate=legacy.json
-            # Preview the revision. The publisher verifies it again before recording the rollback.
+            # Preview the revision. The publisher verifies it again.
             aws s3api get-object --bucket "$BUNDLE_BUCKET" --key bundles/current.json "$RUNNER_TEMP/manifest.json" >/dev/null
             saved=$(jq -er .legacyServer.revision "$RUNNER_TEMP/manifest.json")
             [[ "$saved" =~ ^[1-9][0-9]*$ ]]
@@ -311,10 +311,12 @@ jobs:
             test "$previous" = "$saved"
             revision=$(jq -er .taskDefinitionArn legacy.json)
           fi
-          target=$(bun packages/core/script/publish-bundles.ts --check "$mode" "$previous")
+          # The rollback is recorded only when its server runs. Until then the current one keeps its downloads.
           if [ "$mode" = legacy ]; then
-            test "$target" = "$saved"
+            bun packages/core/script/publish-bundles.ts --check-rollback "$saved"
             echo "legacy=$revision" >>"$GITHUB_OUTPUT"
+          else
+            bun packages/core/script/publish-bundles.ts --prepare "$mode" "$previous"
           fi
 
       # Reuse the original task definition as a unit. The old server selects the verified `bundles` list.
@@ -370,6 +372,19 @@ jobs:
                 (.deployments[0] | .status == "PRIMARY" and .taskDefinition == $expected and .rolloutState == "COMPLETED")
               ' || { echo "Server is not running $EXPECTED. Check the rollout and desired count before retrying." >&2; exit 1; }
           echo "revision=${EXPECTED##*/}" >>"$GITHUB_OUTPUT"
+
+      # A newer server that starts from now on also gives the frozen downloads, until the next publication.
+      - name: Record the rollback
+        if: inputs.release == 'legacy'
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          BUNDLE_REGION: ${{ vars.AWS_REGION }}
+          REVISION: ${{ steps.verify.outputs.revision }}
+        run: |
+          set -euo pipefail
+          BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+          export BUNDLE_BUCKET
+          bun packages/core/script/publish-bundles.ts --record-rollback "${REVISION##*:}"
 
   # What machines download through links the server signs. The archives go up first, then current.json
   # names them, and only when the new server runs, so no machine gets code before the server that serves it.

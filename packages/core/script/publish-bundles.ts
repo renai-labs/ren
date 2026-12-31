@@ -9,7 +9,7 @@ import {
 } from "@aws-sdk/client-s3"
 import { BunRuntime } from "@effect/platform-bun"
 import { Bundle } from "@ren/schema/bundle"
-import { Config, Effect, Equal, Option, Schema } from "effect"
+import { Config, Effect, Equal, Option, Schema, type Scope } from "effect"
 import { join } from "node:path"
 import { Bundles } from "../src/bundles.js"
 
@@ -94,21 +94,22 @@ export const release = Effect.fnUntraced(function* (text: string | undefined, mo
 })
 
 // oxlint-disable-next-line ren/no-comments -- The immutable task revision binds the previous image and template. Capture it once, before updating ECS, including when publication later fails.
-export const transition = Effect.fnUntraced(function* (
-  stored: typeof Stored.Type,
-  mode: Mode,
-  run: number,
-  revision?: number,
-) {
-  if (mode === "legacy") {
-    if (!revision || revision !== stored.legacyServer?.revision)
-      return yield* new Unpublished({ message: "The verified server does not match the frozen revision" })
-    return { legacyRun: run }
-  }
+export const freeze = Effect.fnUntraced(function* (stored: typeof Stored.Type, mode: Mode, revision?: number) {
   if (mode !== "forward" || stored.parts || stored.legacyServer || !stored.bundles) return {}
   if (!revision) return yield* new Unpublished({ message: "Cannot freeze the previous server revision" })
   return { legacyServer: { revision, sha256: fingerprint(stored.bundles) } }
 })
+
+// oxlint-disable-next-line ren/no-comments -- A rollback that was cut off after its server came up did not record itself. The next forward run finds that server running and records it, so the new server keeps to the frozen list until this run publishes. That rollback had a number between the last publication and this run.
+export const unrecordedRollback = (stored: typeof Stored.Type, mode: Mode, run: number, revision?: number) =>
+  mode === "forward" &&
+  revision &&
+  revision === stored.legacyServer?.revision &&
+  stored.partsRun &&
+  stored.partsRun > (stored.legacyRun ?? 0) &&
+  stored.partsRun < run - 1
+    ? { legacyRun: run - 1 }
+    : {}
 
 // oxlint-disable-next-line ren/no-comments -- The server can read either list during rollout. Check both before changing the server and again before publishing.
 const inspect = Effect.fnUntraced(function* (mode: Mode) {
@@ -189,7 +190,11 @@ const inspect = Effect.fnUntraced(function* (mode: Mode) {
   return { run, bucket, stored, known, checksum, put, save }
 })
 
-export const check = Effect.fn("PublishBundles.check")(function* (mode: Mode, revision?: number) {
+// oxlint-disable-next-line ren/no-comments -- Checks every archive that a server can read, and writes what a later step needs: the reservation of a first install, or the revision to go back to. It never changes what a running server gives to its machines.
+export const prepare = Effect.fn("PublishBundles.prepare")(function* (
+  mode: Exclude<Mode, "legacy">,
+  revision?: number,
+) {
   const current = yield* inspect(mode)
   // oxlint-disable-next-line ren/no-comments -- Before ECS changes, reserve the empty key. An interruption can leave either image running. The first publication consumes this reservation in the same conditional write as the five parts.
   if (!current.stored.parts && !current.stored.bundles) {
@@ -210,8 +215,28 @@ export const check = Effect.fn("PublishBundles.check")(function* (mode: Mode, re
     yield* current.save({ pendingInstall: { run: current.run, from, to } })
     return
   }
-  yield* current.save(yield* transition(current.stored, mode, current.run, revision))
-  return mode === "legacy" ? current.stored.legacyServer?.revision : undefined
+  yield* current.save({
+    ...(yield* freeze(current.stored, mode, revision)),
+    ...unrecordedRollback(current.stored, mode, current.run, revision),
+  })
+})
+
+const frozen = Effect.fnUntraced(function* (revision: number) {
+  const current = yield* inspect("legacy")
+  if (revision !== current.stored.legacyServer?.revision)
+    return yield* new Unpublished({ message: "The verified server does not match the frozen revision" })
+  return current
+})
+
+// oxlint-disable-next-line ren/no-comments -- Only reads. The server can still refuse to go back, and then its machines must keep the downloads that fit it.
+export const checkRollback = Effect.fn("PublishBundles.checkRollback")(function* (revision: number) {
+  yield* frozen(revision)
+})
+
+// oxlint-disable-next-line ren/no-comments -- Run it only when the frozen revision serves. The older server always reads the frozen list; this makes each newer one read it too, until the next publication.
+export const recordRollback = Effect.fn("PublishBundles.recordRollback")(function* (revision: number) {
+  const current = yield* frozen(revision)
+  yield* current.save({ legacyRun: current.run })
 })
 
 // oxlint-disable-next-line ren/no-comments -- A workflow rerun has the same number. A revert gets a new one. Publish it atomically with the parts, even when the versions are unchanged.
@@ -259,32 +284,32 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
   return parts
 })
 
+const usage =
+  "usage: bun script/publish-bundles.ts --prepare <server|initial|forward> [revision] | --check-rollback <revision> | --record-rollback <revision> | <folder>\n"
+
 if (import.meta.main) {
-  const out = process.argv[2]
-  if (!out) {
-    process.stderr.write(
-      "usage: bun script/publish-bundles.ts --check [initial|forward|legacy] [revision] | <folder>\n",
-    )
+  const command = process.argv[2]
+  if (!command) {
+    process.stderr.write(usage)
     process.exit(1)
   }
-  BunRuntime.runMain(
-    out === "--check"
-      ? check(
-          Schema.decodeUnknownSync(Mode)(process.argv[3] ?? "server"),
-          process.argv[4] ? Schema.decodeUnknownSync(Run)(Number(process.argv[4])) : undefined,
-        ).pipe(
-          Effect.scoped,
-          Effect.map((revision) => {
-            if (revision) process.stdout.write(`${revision}\n`)
-          }),
-        )
-      : publish(out).pipe(
-          Effect.scoped,
-          Effect.flatMap((parts) =>
-            Effect.sync(() => {
-              for (const part of parts) process.stdout.write(`${part.kind} ${part.version}\n`)
-            }),
-          ),
-        ),
-  )
+  const revisionAt = (index: number) => Schema.decodeUnknownSync(Run)(Number(process.argv[index]))
+  const commands: Readonly<Record<string, () => Effect.Effect<void, unknown, Scope.Scope>>> = {
+    "--prepare": () =>
+      prepare(
+        Schema.decodeUnknownSync(Schema.Literals(["server", "forward", "initial"]))(process.argv[3]),
+        process.argv[4] ? revisionAt(4) : undefined,
+      ),
+    "--check-rollback": () => checkRollback(revisionAt(3)),
+    "--record-rollback": () => recordRollback(revisionAt(3)),
+  }
+  const publishTo = () =>
+    Effect.map(publish(command), (parts) => {
+      for (const part of parts) process.stdout.write(`${part.kind} ${part.version}\n`)
+    })
+  if (command.startsWith("--") && !commands[command]) {
+    process.stderr.write(usage)
+    process.exit(1)
+  }
+  BunRuntime.runMain((commands[command] ?? publishTo)().pipe(Effect.scoped))
 }
