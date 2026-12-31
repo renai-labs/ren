@@ -497,7 +497,12 @@ export const layer = Layer.effect(
     const rowOf = Effect.fnUntraced(function* (found: typeof table.$inferSelect) {
       if (!found.space_id) return yield* Effect.die(new Error(`Hand ${found.id} has no space`))
       if (!found.template_id) return yield* Effect.die(new Error(`Hand ${found.id} has no template`))
-      return { ...found, space_id: found.space_id, template_id: found.template_id } satisfies Row
+      return {
+        ...found,
+        space_id: found.space_id,
+        template_id: found.template_id,
+        image_template: MachineRows.madeFrom(found),
+      } satisfies Row
     })
 
     const find = (machineId: Machine.ID) =>
