@@ -220,7 +220,7 @@ export type PreviewNoteTarget = {
   source?: { component?: string; file?: string; line?: number }
 }
 
-export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed"; current?: string }
+export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed" | "unchecked"; current?: string }
 
 export type SessionMessageFileSource = { type: "inline" } | { type: "uri"; uri: string }
 

@@ -41,7 +41,7 @@ export type PreviewNoteTarget = {
   source?: { component?: string; file?: string; line?: number }
 }
 
-export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed"; current?: string }
+export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed" | "unchecked"; current?: string }
 
 export type SessionMessageFileSource = { type: "inline" } | { type: "uri"; uri: string }
 
@@ -224,7 +224,7 @@ export type SessionVcsInfo = { provider?: string; branch: { current?: string; de
 
 export type SessionVcsProject = { path: string; branch?: string }
 
-export type PreviewKind = "web" | "artifact"
+export type PreviewKind = "web" | "artifact" | "android" | "ios"
 
 export type PreviewState = "starting" | "live" | "sleeping" | "reconnecting" | "offline" | "failed" | "stopped"
 
@@ -1319,7 +1319,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1361,7 +1364,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1403,7 +1409,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1445,7 +1454,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1487,7 +1499,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1529,7 +1544,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1571,7 +1589,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null
@@ -1613,7 +1634,10 @@ export type SessionPromptInput = {
             readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
           }
           readonly edit?: { readonly before: string; readonly after: string }
-          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+          readonly issue?: {
+            readonly status: "missing" | "ambiguous" | "changed" | "unchecked"
+            readonly current?: string
+          }
         }
       }>
     } | null

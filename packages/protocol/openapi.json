@@ -28404,7 +28404,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": ["missing", "ambiguous", "changed"]
+            "enum": ["missing", "ambiguous", "changed", "unchecked"]
           },
           "current": {
             "type": "string",
