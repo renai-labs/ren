@@ -280,6 +280,61 @@ describe("brain runs", () => {
     await current.dispose()
   })
 
+  test("an open chat whose brain failed starts at the retry time without a Retry, and its first message runs once", async () => {
+    const found = await runs.seeded()
+    const current = await runs.ren()
+    const script = BrainRuns.stub.script({ reply: "started" })
+    const input = {
+      sessionId: found.sessionId,
+      harness: "opencode" as const,
+      interactive: true,
+      hand: Space.defaultHand,
+      initialMessage: {
+        messageId: Session.MessageID.create(),
+        prompt: { text: `${script.marker} hello` },
+        sender: { userId: found.creatorId },
+      },
+    }
+    await runs.database.runPromise(
+      Effect.flatMap(Database.Service, (database) =>
+        database.db
+          .update(Database.Schema.agent_session)
+          .set({ start_input: Schema.encodeSync(Session.StartInput)(input) })
+          .where(eq(Database.Schema.agent_session.id, found.sessionId)),
+      ),
+    )
+    await runs.update(found.brainId, {
+      phase: "failed",
+      failures: 3,
+      failure: "the provider is down",
+      retry_at: new Date(Date.now() + 60 * 60_000),
+      run_epoch: 1,
+    })
+    const placement = { organizationId: found.organizationId, spaceId: found.spaceId, brainId: found.brainId }
+    const access = Effect.flatMap(Brains.Service, (host) =>
+      host.access(found.sessionId, { userId: found.creatorId, memberId: Auth.MemberID.create() }),
+    )
+    await current.runPromise(Brains.Service.use((host) => host.start(input, placement)))
+    await current.runPromise(
+      Brains.StartRun.poll(await Effect.runPromise(Brains.StartRun.executionId({ input, placement, epoch: 1 }))).pipe(
+        Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("100 millis") }),
+        Effect.timeout("20 seconds"),
+      ),
+    )
+    expect(await current.runPromise(access)).toMatchObject({ status: "failed" })
+    await runs.update(found.brainId, { retry_at: new Date(Date.now() - 1000) })
+    await current.runPromise(
+      access.pipe(
+        Effect.repeat({ until: (answer) => answer.status === "ready", schedule: Schedule.spaced("200 millis") }),
+        Effect.timeout("60 seconds"),
+      ),
+    )
+    await script.called(1)
+    await current.runPromise(access)
+    expect(script.calls).toHaveLength(1)
+    await current.dispose()
+  })
+
   test("a brain waits for capacity without counting a failure, and starts once a sandbox stops", async () => {
     const first = await runs.seeded()
     const second = await runs.seeded()
