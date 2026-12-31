@@ -62,6 +62,7 @@ const kindWith = (options: {
       sample: Option.none<MachineProvider.Sample>(),
       onSample: Effect.void as Effect.Effect<unknown>,
       onStatus: Effect.void as Effect.Effect<unknown>,
+      onDestroy: Effect.void as Effect.Effect<unknown>,
       onAnswer: Effect.void as Effect.Effect<unknown>,
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
@@ -149,10 +150,14 @@ const kindWith = (options: {
               })
             : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
         destroy: (binding) =>
-          Effect.sync(() => {
-            destroyed.push(binding.number)
-            log.push(`destroy ${binding.number}`)
-          }),
+          Effect.suspend(() => switches.onDestroy).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                destroyed.push(binding.number)
+                log.push(`destroy ${binding.number}`)
+              }),
+            ),
+          ),
         status: () =>
           Effect.suspend(() => switches.onStatus).pipe(
             Effect.andThen(
@@ -1433,6 +1438,23 @@ describe("MachineLifecycle stops", () => {
       expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2, binding: null, stopping: null })
       expect(yield* memory.machines.access(id)).toEqual({ _tag: "Stopped" })
       expect(yield* memory.machines.stop(id, "shutdown")).toEqual([])
+    }),
+  )
+
+  it.effect("a stop ends although its provider never says that it destroyed the machine, and tells so", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      const asked = yield* Deferred.make<void>()
+      memory.switches.onDestroy = Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))
+      const stopping = yield* memory.machines.stop(id, "shutdown").pipe(Effect.forkChild)
+      yield* Deferred.await(asked)
+      yield* TestClock.adjust(Duration.minutes(2))
+      expect(stopping.pollUnsafe()).toBeDefined()
+      expect(yield* Fiber.join(stopping)).toContainEqual(expect.stringContaining("was not destroyed"))
+      expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2, binding: null })
     }),
   )
 

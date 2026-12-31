@@ -266,6 +266,8 @@ const infoOf = <Config, Binding>(definition: Definition<Config, Binding>): Info 
   isHand: Boolean(definition.hand),
 })
 
+const answersWithin = Duration.seconds(90)
+
 export const make = <Config, Binding>(definition: Definition<Config, Binding>): Provider => {
   const config = Schema.toCodecJson(definition.config)
   const binding = Schema.toCodecJson(definition.binding)
@@ -286,6 +288,17 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
     (value: Schema.Json, ...rest: Rest) =>
       Effect.flatMap(storedBinding(value), (found) => use(found, ...rest))
 
+  const answered = <A, E>(call: Effect.Effect<A, E>) =>
+    call.pipe(
+      Effect.timeoutOrElse({
+        duration: answersWithin,
+        orElse: () =>
+          Effect.fail(
+            new Failed({ message: `${definition.id} gave no answer within ${Duration.format(answersWithin)}` }),
+          ),
+      }),
+    )
+
   const lifeOf = (life: Life<Config, Binding>): Life<Schema.Json, Schema.Json> => {
     switch (life._tag) {
       case "Managed":
@@ -297,9 +310,9 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
               Effect.flatMap(encodeInstance),
             ),
           resume: bound(life.resume),
-          destroy: bound(life.destroy),
-          status: bound(life.status),
-          list: Effect.flatMap(life.list, (listed) =>
+          destroy: bound((found) => answered(life.destroy(found))),
+          status: bound((found) => answered(life.status(found))),
+          list: Effect.flatMap(answered(life.list), (listed) =>
             Effect.forEach(listed, (each) =>
               Effect.map(encode(each.binding), (encoded) => ({ ...each, binding: encoded })),
             ),
