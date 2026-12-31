@@ -27,10 +27,13 @@ const welcomeWithin = Duration.seconds(30)
 
 const readWithin = Duration.millis(RelayFrames.limits.offlineAfterMs)
 
-const pingEvery = Duration.millis(RelayFrames.limits.pingEveryMs)
+const lookEvery = Duration.seconds(5)
 
-// oxlint-disable-next-line ren/no-comments -- Checked at each ping, so a line with one unanswered ping is dead at the next one, and a computer that slept finds its dead line at the first ping after it wakes.
-const silentAfterMs = RelayFrames.limits.pingEveryMs * 1.5
+// oxlint-disable-next-line ren/no-comments -- A quiet line with one unanswered ping is dead. A computer that slept finds its dead line at the first look after it wakes. While a command runs, its brain says so every 5 seconds, and without that the command ends after 30: a line that is silent then must be found early enough to open another one. The last word of the brain can be 5 seconds older than the last answer of the relay, and the next look can come 5 seconds late, so 5 are left.
+const silence = {
+  quiet: { pingAfterMs: RelayFrames.limits.pingEveryMs, goneAfterMs: RelayFrames.limits.pingEveryMs * 1.5 },
+  busy: { pingAfterMs: 5000, goneAfterMs: 15_000 },
+} as const
 
 export class Ended extends Data.TaggedError("DeviceLine.Ended")<{
   readonly because: "replaced" | "removed" | "dropped"
@@ -85,6 +88,7 @@ export const run = Effect.fnUntraced(function* (options: {
   readonly server: DeviceServer.Interface
   readonly executorVersion: string
   readonly abilities: Machine.Abilities
+  readonly isBusy: Effect.Effect<boolean>
   readonly onOnline: Effect.Effect<void>
 }) {
   const connection = options.connection
@@ -103,7 +107,7 @@ export const run = Effect.fnUntraced(function* (options: {
   const outdated = yield* Deferred.make<never, Ended>()
   const openedAtMs = yield* Clock.currentTimeMillis
   // oxlint-disable-next-line ren/no-comments -- A pong only says that the way to the relay's host is open. Every other frame comes from the relay's own code.
-  const line = { heardAtMs: openedAtMs, provedAtMs: openedAtMs, provesItself: false }
+  const line = { heardAtMs: openedAtMs, provedAtMs: openedAtMs, pingedAtMs: openedAtMs, provesItself: false }
 
   const send = (frame: RelayFrames.FromDevice) => Effect.ignore(writer.write(JSON.stringify(frame)))
 
@@ -241,10 +245,13 @@ export const run = Effect.fnUntraced(function* (options: {
     return yield* dropped("The relay sent a frame that this device cannot read")
   })
 
-  const ping = Effect.gen(function* () {
+  const look = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
+    const limits = (yield* options.isBusy) ? silence.busy : silence.quiet
     const isGone = line.provesItself && now - line.provedAtMs >= RelayFrames.limits.aliveWithinMs
-    if (isGone || now - line.heardAtMs >= silentAfterMs) return yield* dropped("The relay did not answer")
+    if (isGone || now - line.heardAtMs >= limits.goneAfterMs) return yield* dropped("The relay did not answer")
+    if (now - line.pingedAtMs < limits.pingAfterMs) return
+    line.pingedAtMs = now
     yield* Effect.ignore(writer.write(RelayFrames.ping))
   })
 
@@ -262,7 +269,7 @@ export const run = Effect.fnUntraced(function* (options: {
       Effect.forever,
     ),
     Deferred.await(outdated),
-    ping.pipe(Effect.delay(pingEvery), Effect.repeat(Schedule.forever), Effect.andThen(Effect.never)),
+    look.pipe(Effect.delay(lookEvery), Effect.repeat(Schedule.forever), Effect.andThen(Effect.never)),
     Deferred.await(welcomed).pipe(
       Effect.timeoutOrElse({
         duration: welcomeWithin,

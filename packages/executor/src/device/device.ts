@@ -94,6 +94,7 @@ export const run = Effect.fn("DeviceExecutor.run")(function* (options: Options) 
       server,
       executorVersion: executor.hello.version,
       abilities,
+      isBusy: Effect.map(executor.activity, (activity) => activity.pids.length > 0),
       onOnline: Effect.sync(() => {
         drops.inARow = 0
       }).pipe(Effect.andThen(options.onStatus({ type: "online" }))),
