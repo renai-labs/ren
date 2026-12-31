@@ -717,6 +717,14 @@ describe("MachineTemplates", () => {
       yield* runs({ system: "ren-brain:sys2", binding: true })
       yield* runs({ system: "ren-brain:sys1", binding: true })
       yield* runs({ system: "ren-brain:sys2", binding: false })
+      const old = yield* Seed.hand(yield* Seed.space(setup.organizationId), template.id, { binding: {} })
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({
+          image_template: null,
+          target: { machineTemplateId: template.id, image: null, config: { label }, system: null },
+        })
+        .where(eq(Database.Schema.machine.id, old))
       const preview = (input: MachineTemplate.UpdateInput) => templates.previewUpdate(setup.admin, template.id, input)
       expect(yield* preview({ name: "Other", config: { label } })).toEqual({
         updated: 0,
@@ -725,10 +733,10 @@ describe("MachineTemplates", () => {
       })
       expect(yield* preview({ config: { label: `${label}-more` } })).toEqual({
         updated: 2,
-        replaced: 1,
+        replaced: 2,
         files: "deleted",
       })
-      expect(yield* preview({ config: { label: "less" } })).toEqual({ updated: 0, replaced: 3, files: "deleted" })
+      expect(yield* preview({ config: { label: "less" } })).toEqual({ updated: 0, replaced: 4, files: "deleted" })
       expect((yield* templates.get(setup.admin, template.id)).config).toEqual({ label })
       const member = yield* user(setup.organizationId)
       expect((yield* templates.previewUpdate(member, template.id, {}).pipe(Effect.flip))._tag).toBe(

@@ -24,6 +24,7 @@ import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { MachineProvider } from "./machine-provider.js"
+import { MachineRows } from "./machine-rows.js"
 import { Setting } from "./setting.js"
 import { Primitive } from "./primitive.js"
 import { DurableRunner } from "./durable-runner.js"
@@ -78,16 +79,15 @@ export const previewOf = (
 // oxlint-disable-next-line ren/no-comments -- Each machine that has files, with the template that it was made from. A machine without a binding has none.
 export const running = (transaction: Pick<Database.Transaction, "select">, organizationId: Auth.OrganizationID) =>
   transaction
-    .select({ template: machines.image_template })
+    .select({
+      kind: machines.kind,
+      image: machines.image,
+      image_template: machines.image_template,
+      target: machines.target,
+    })
     .from(machines)
-    .where(
-      and(
-        eq(machines.organization_id, organizationId),
-        isNotNull(machines.binding),
-        isNotNull(machines.image_template),
-      ),
-    )
-    .pipe(Effect.map((rows) => rows.flatMap((row) => row.template ?? [])))
+    .where(and(eq(machines.organization_id, organizationId), isNotNull(machines.binding)))
+    .pipe(Effect.map((rows) => rows.flatMap((row) => MachineRows.madeFrom(row) ?? [])))
 
 const actions = {
   list: Primitive.action(MachineTemplate.definition, "list"),
