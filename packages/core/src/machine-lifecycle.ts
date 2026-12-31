@@ -123,6 +123,7 @@ export type ChatAction = Extract<MachineState.Action, { readonly _tag: "NoteBusy
 export interface Change<Id extends string> {
   readonly values: Partial<Row<Id>>
   readonly chats: ReadonlyArray<ChatAction>
+  readonly interrupted: Stopped["interrupted"]
 }
 
 export interface Stopped {
@@ -145,11 +146,7 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
     values: Partial<Row<Id>>,
     only?: Pick<Row<Id>, "phase" | "generation">,
   ) => Effect.Effect<void>
-  readonly change: (
-    row: Owned<Id>,
-    decide: (row: R) => Effect.Effect<Change<Id>>,
-    options: { readonly interrupted: Option.Option<ReadonlyArray<Session.ID>> },
-  ) => Effect.Effect<Option.Option<R>>
+  readonly change: (row: Owned<Id>, decide: (row: R) => Effect.Effect<Change<Id>>) => Effect.Effect<Option.Option<R>>
   readonly isNeeded: (id: Id) => Effect.Effect<boolean>
   readonly start: (row: R) => Effect.Effect<void>
   readonly askToStop?: (target: Target, reason: "shutdown" | "move") => Effect.Effect<Stopped>
@@ -311,7 +308,8 @@ type Decide = (state: MachineState.State, at: number) => MachineState.Next
 
 interface CommitOptions<Id extends string> {
   readonly values?: Partial<Row<Id>>
-  readonly interrupted?: Option.Option<ReadonlyArray<Session.ID>>
+  readonly interrupted?: Stopped["interrupted"]
+  readonly endsWait?: boolean
   readonly reason?: string
 }
 
@@ -417,21 +415,21 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         const next = decide(state, Math.max(at, state.phaseSince + 1))
         decided.next = next
         const isRetried = row.phase === "failed" && next.state.phase !== "failed"
+        const isStale = next.state === state
         return {
-          values:
-            next.state === state
-              ? {}
-              : {
-                  ...valuesOf(row, next.state, definition.kind),
-                  ...(isRetried && { run_epoch: row.run_epoch + 1 }),
-                  ...options.values,
-                },
+          values: isStale
+            ? {}
+            : {
+                ...valuesOf(row, next.state, definition.kind),
+                ...(isRetried && { run_epoch: row.run_epoch + 1 }),
+                ...options.values,
+              },
           chats: next.actions.filter(
             (action): action is ChatAction => action._tag === "NoteBusyChats" || action._tag === "InterruptChats",
           ),
+          interrupted: isStale ? Option.none() : (options.interrupted ?? Option.none()),
         }
       }),
-      { interrupted: options.interrupted ?? Option.none() },
     )
     if (Option.isNone(before) || !decided.next) return Option.none<Committed<R>>()
     return Option.some<Committed<R>>({
@@ -912,14 +910,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const advance = Effect.fn(`${name}.step`)(function* (id: Id, epoch: number) {
     const found = yield* definition.find(id)
     if (Option.isNone(found)) return true
-    const current = yield* definition.change(
-      found.value,
-      (row) =>
-        Effect.succeed({
-          values: row.run_epoch === epoch && isResting(row) ? { run_epoch: epoch + 1 } : {},
-          chats: [],
-        }),
-      { interrupted: Option.none() },
+    const current = yield* definition.change(found.value, (row) =>
+      Effect.succeed({
+        values: row.run_epoch === epoch && isResting(row) ? { run_epoch: epoch + 1 } : {},
+        chats: [],
+        interrupted: Option.none(),
+      }),
     )
     if (Option.isNone(current)) return false
     if (current.value.run_epoch !== epoch || isResting(current.value)) return true
