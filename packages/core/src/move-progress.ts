@@ -4,15 +4,29 @@ import { Database } from "@ren/db/database"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { eq } from "drizzle-orm"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Predicate, Schema } from "effect"
 
 const moves = Database.Schema.session_move
 const templates = Database.Schema.machine_template
 const devices = Database.Schema.device
 
+// oxlint-disable-next-line ren/no-comments -- The steps in which nothing changed on the new device. After them the files get their place there and the chat follows, so nobody can take the move back.
+export const cancelable = [
+  "check",
+  "prepare",
+  "stop",
+  "pack",
+  "unpack",
+] as const satisfies ReadonlyArray<SessionHand.Step>
+
+export const canCancel = (step: SessionHand.Step) => cancelable.some((each) => each === step)
+
 export const decodeChoice = Schema.decodeUnknownSync(SessionHand.Choice)
 
-export const nameOf = Effect.fnUntraced(function* (database: Database.Interface, choice: SessionHand.Choice) {
+export const nameOf = Effect.fnUntraced(function* (
+  database: { readonly db: Pick<Database.Transaction, "select"> },
+  choice: SessionHand.Choice,
+) {
   if (choice.placement === "colocated") return "Space device"
   if (choice.placement === "standard") return "Ren cloud device"
   if (choice.placement === "none") return "No device"
@@ -46,7 +60,8 @@ export const find = Effect.fn("MoveProgress.find")(function* (
       failedMove: {
         ...common,
         reason: row.failure ?? "",
-        canLeaveFiles: row.files !== "leave" && row.step !== "stop" && row.step !== "switch",
+        // oxlint-disable-next-line ren/no-comments -- The end of a move takes the folder away when the files were not the reason.
+        canLeaveFiles: row.files !== "leave" && Predicate.isNotNull(row.to_folder),
         at: DateTime.fromDateUnsafe(row.failed_at),
       },
     }
@@ -55,7 +70,7 @@ export const find = Effect.fn("MoveProgress.find")(function* (
       ...common,
       folder: row.to_folder,
       isWaitingForDevice: row.is_waiting_for_device,
-      canCancel: row.step !== "continue",
+      canCancel: canCancel(row.step),
     },
     failedMove: null,
   }

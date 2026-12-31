@@ -99,7 +99,13 @@ export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
               asker: { type: "person", userId: actor.userId },
             })
           return yield* sessions.handInfo(actor, id)
-        }).pipe(Effect.catchTags({ ...refused, ...Primitive.failures })),
+        }).pipe(
+          Effect.catchTags({
+            ...refused,
+            ...Primitive.failures,
+            MoveRefusedError: (error) => Effect.fail(new ConflictError({ message: error.message })),
+          }),
+        ),
       )
       .handle("chat.previewHand", (request) =>
         Effect.gen(function* () {

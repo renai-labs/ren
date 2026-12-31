@@ -167,10 +167,13 @@ describe("Ren API: brain token checks", () => {
       const moves = Database.Schema.session_move
       expect(
         yield* database.db
-          .select({ files: moves.files, asker: moves.asker })
+          .select({ files: moves.files, pack: moves.pack_key, asker: moves.asker })
           .from(moves)
           .where(eq(moves.session_id, sessionId)),
-      ).toMatchObject([{ files: "checkpoint", asker: { type: "agent", reason: "offline" } }])
+      ).toMatchObject([
+        // oxlint-disable-next-line ren/no-comments -- An older Ren knows only `move` and `leave`, and would report a value that it does not know as moved.
+        { files: "move", pack: expect.stringMatching(/^checkpoints\//u), asker: { type: "agent", reason: "offline" } },
+      ])
     }),
   )
 
