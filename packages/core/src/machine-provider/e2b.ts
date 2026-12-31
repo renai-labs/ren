@@ -311,9 +311,12 @@ export const provider = Effect.gen(function* () {
     const detail = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Detail))(text).pipe(
       Effect.mapError(failed("info")),
     )
-    return detail.state === "paused" ? ("paused" as const) : ("running" as const)
+    if (detail.state === "running" || detail.state === "paused") return detail.state
+    return yield* new MachineProvider.Failed({
+      message: `E2B info: sandbox ${binding.sandboxId} has the unknown state ${detail.state ?? "(none)"}`,
+    })
   })
-  // oxlint-disable-next-line ren/no-comments -- E2B answers 404 to a timeout and to a network update of a paused sandbox too, which has all its files. Only its details tell the two apart.
+  // oxlint-disable-next-line ren/no-comments -- E2B answers 404 to a call for a paused sandbox too, which has all its files. Only its details tell the two apart.
   const missing = Effect.fnUntraced(function* (operation: string, binding: Binding) {
     if ((yield* status(binding)) === "gone") return yield* gone(binding)
     return yield* new MachineProvider.Failed({
@@ -408,7 +411,7 @@ export const provider = Effect.gen(function* () {
           HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
         ),
       )
-      if (response.status === 404) return yield* gone(binding)
+      if (response.status === 404) return yield* missing("connect", binding)
       yield* body("connect", response)
       yield* updateNetwork(binding, network)
       return { url: urlOf(binding) }
