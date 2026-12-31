@@ -7,6 +7,7 @@ import type { SessionCatalog } from "@ren/schema/session/catalog"
 import type { SessionInbox } from "@ren/schema/session/inbox"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionModel } from "@ren/schema/session/model"
+import { SessionHand } from "@ren/schema/session-hand"
 import { Option, Schema, Struct } from "effect"
 import { ClientCommand } from "./client-command.js"
 import { Mentions } from "./mentions.js"
@@ -35,11 +36,15 @@ export const Quote = Schema.Struct({
 export const quoteLimit = 20_000
 
 export interface Draft extends Schema.Schema.Type<typeof Draft> {}
+// oxlint-disable-next-line ren/no-comments -- As the API gives it to the menu and takes it back.
+const Hand = Schema.toEncoded(SessionHand.Choice)
+
 export const Draft = Schema.Struct({
   text: Schema.String,
   pasted: Schema.Array(Pasted),
   retry: Schema.optionalKey(Schema.Struct({ id: SessionMessage.ID, text: Schema.String })),
   model: Schema.optionalKey(SessionModel.Ref),
+  hand: Schema.optionalKey(Schema.Struct({ spaceId: Schema.String, choice: Hand })),
   messageId: Schema.optionalKey(SessionMessage.ID),
   files: Schema.optionalKey(Schema.Array(SessionMessage.DriveFile)),
   chat: Schema.optionalKey(Schema.Struct({ sessionId: Session.ID, spaceId: Schema.String })),
@@ -161,7 +166,9 @@ export const withMode = (draft: Draft, mode: "prompt" | "shell"): Draft =>
   mode === "shell" ? { ...draft, mode } : Struct.omit(draft, ["mode"])
 
 export const encode = (draft: Draft) =>
-  isBlank(draft) && !draft.model && !isShell(draft) && files(draft).length === 0 ? undefined : encodeStored(draft)
+  isBlank(draft) && !draft.model && !draft.hand && !isShell(draft) && files(draft).length === 0
+    ? undefined
+    : encodeStored(draft)
 
 export const retryID = (draft: Draft) =>
   draft.retry && draft.retry.text === request(draft).text ? draft.retry.id : undefined
@@ -297,6 +304,15 @@ export const withText = (draft: Draft, text: string): Draft => {
 
 export const withModel = (draft: Draft, model: SessionModel.Ref): Draft => ({ ...draft, model })
 
+export const withHand = (draft: Draft, spaceId: string, choice: typeof Hand.Type): Draft => ({
+  ...draft,
+  hand: { spaceId, choice },
+})
+
+// oxlint-disable-next-line ren/no-comments -- The device that the person picked for the chat that this draft starts. A pick is for one space.
+export const pickedHand = (draft: Draft, spaceId: string | undefined) =>
+  draft.hand && draft.hand.spaceId === spaceId ? draft.hand.choice : undefined
+
 export const addPasted = (draft: Draft, block: Pasted): Draft => ({
   ...draft,
   pasted: [...draft.pasted, { id: block.id, text: normalize(block.text) }],
@@ -319,6 +335,7 @@ export const fromHistory = (draft: Draft, entry: Pick<Draft, "text" | "pasted" |
   pasted: entry.pasted,
   ...(entry.quotes && { quotes: entry.quotes }),
   ...(draft.model && { model: draft.model }),
+  ...(draft.hand && { hand: draft.hand }),
   ...(draft.mode && { mode: draft.mode }),
 })
 

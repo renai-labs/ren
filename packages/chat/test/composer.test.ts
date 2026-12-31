@@ -152,6 +152,15 @@ describe("Composer submission", () => {
     )
   })
 
+  test("a picked device is for one space and one chat: it is stored with the draft and gone after the send", () => {
+    const hand = { placement: "none" } as const
+    const picked = Composer.withHand(draft("Hello"), "spc_1", hand)
+    expect(Composer.pickedHand(Composer.decode(Composer.encode(picked)), "spc_1")).toEqual(hand)
+    expect(Composer.pickedHand(picked, "spc_2")).toBeUndefined()
+    expect(Composer.pickedHand(Composer.fromHistory(picked, draft("Before")), "spc_1")).toEqual(hand)
+    expect(Composer.pickedHand(Composer.empty, "spc_1")).toBeUndefined()
+  })
+
   test("a picked model stays picked after a send, until the person picks another; a steer carries it", () => {
     const picked = { ...draft("Next"), model: { id: "b", providerID: "p" } }
     const steer = Composer.submission(picked, options)
