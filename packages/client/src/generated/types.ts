@@ -762,6 +762,7 @@ export type SpaceBrainChangePreview = {
   keepHand: number
   onOwnHand: number
   withoutHand: number
+  archivedOnOwnHand: number
   withFiles: Array<SessionID>
   archivedWithFiles: number
 }

@@ -36,6 +36,10 @@ export const BrainChangePreview = Schema.Struct({
   keepHand: Schema.Int.annotate({ description: "Chats that keep their hand and its files." }),
   onOwnHand: Schema.Int.annotate({ description: "Chats that use the brain’s machine, which goes with the brain." }),
   withoutHand: Schema.Int,
+  archivedOnOwnHand: Schema.Int.annotate({
+    description:
+      "Archived chats that use the brain’s machine. They need another hand too, for when a person opens them.",
+  }),
   withFiles: Schema.Array(Session.ID).annotate({
     description:
       "Chats with files on the brain’s machine, archived ones too. The change deletes these files, so it needs these chats in `leaveFilesOf`.",

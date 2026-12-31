@@ -123,7 +123,7 @@ function CommandsRow(props: {
 const needsHandAt = (to: MachineProviderInfo, space: SpaceInfo, preview: SpaceBrainChangePreview | undefined) =>
   to.brain === "NeedsHand" &&
   (space.defaultHand.placement === "colocated" ||
-    (preview !== undefined && preview.onOwnHand + preview.withFiles.length > 0))
+    (preview !== undefined && preview.onOwnHand + preview.archivedOnOwnHand + preview.withFiles.length > 0))
 
 // oxlint-disable-next-line ren/no-comments -- What a change of the brain does to the chats of the space, before it starts. A provider that runs no commands itself needs another machine for the chats that use the brain's.
 export function ChangeBrainDialog(props: { space: SpaceInfo; to: MachineProviderInfo; onClose: () => void }) {

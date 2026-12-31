@@ -923,7 +923,7 @@ describe("a change of a space's brain", () => {
           .set({ archived_at: new Date() })
           .where(eq(tables.agent_session.id, archived))
         const preview = ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)
-        expect(yield* preview).toMatchObject({ onOwnHand: 1, archivedWithFiles: 1 })
+        expect(yield* preview).toMatchObject({ onOwnHand: 1, archivedOnOwnHand: 1, archivedWithFiles: 1 })
         expect(new Set((yield* preview).withFiles)).toEqual(new Set(subject.chats))
         for (const leaveFilesOf of [undefined, [], [open]]) {
           const refused = yield* Effect.flip(

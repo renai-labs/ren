@@ -34,7 +34,15 @@ test("a change of the brain names the chats it stops, asks for a machine, and sh
   })
   await page.route("**/spaces/*/brain/preview", (route) =>
     route.fulfill({
-      json: { working: 2, keepHand: 20, onOwnHand: 10, withoutHand: 0, withFiles, archivedWithFiles: 1 },
+      json: {
+        working: 2,
+        keepHand: 20,
+        onOwnHand: 10,
+        withoutHand: 0,
+        archivedOnOwnHand: 1,
+        withFiles,
+        archivedWithFiles: 1,
+      },
     }),
   )
   const changed = (space: { compute: object }) => {

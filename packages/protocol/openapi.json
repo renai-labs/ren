@@ -33797,6 +33797,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "archivedOnOwnHand": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Archived chats that use the brain’s machine. They need another hand too, for when a person opens them."
+          },
           "withFiles": {
             "type": "array",
             "items": {
@@ -33811,7 +33817,15 @@
             "description": "How many of the chats in `withFiles` are archived."
           }
         },
-        "required": ["working", "keepHand", "onOwnHand", "withoutHand", "withFiles", "archivedWithFiles"],
+        "required": [
+          "working",
+          "keepHand",
+          "onOwnHand",
+          "withoutHand",
+          "archivedOnOwnHand",
+          "withFiles",
+          "archivedWithFiles"
+        ],
         "additionalProperties": false
       },
       "Space.BrainChangeReport": {
