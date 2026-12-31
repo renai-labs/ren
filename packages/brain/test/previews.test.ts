@@ -457,6 +457,19 @@ test("a person and the agent read on which platforms the device can show an app"
   expect((await chat.platforms("check")).map((each) => each.platform)).toEqual(["web", "ios", "android"])
 })
 
+test("the agent asks a person for what a platform needs, and cannot ask without saying what", async () => {
+  const chat = await begin()
+  const request = {
+    platform: "android",
+    ask: "install",
+    steps: [{ name: "Android Emulator", detail: "Runs the phone", by: "ren" }],
+  }
+  const answer = await chat.callTool("preview_request", { request })
+  expect(answer).toContain("prq_")
+  expect(answer).toContain("Android Emulator")
+  expect(await chat.callTool("preview_request", { request: { ...request, steps: [] } })).not.toContain("prq_")
+})
+
 test("a device with an old Ren says that nobody knows, and to update Ren", async () => {
   const chat = await begin({ hand: oldHand })
   expect(await chat.platforms("read")).toEqual([

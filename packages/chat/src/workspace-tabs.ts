@@ -1,8 +1,18 @@
 export * as WorkspaceTabs from "./workspace-tabs.js"
 
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Schema } from "effect"
 
-export const Kind = Schema.Literals(["browser", "files", "changes", "activity", "terminal", "preview", "new"])
+export const Kind = Schema.Literals([
+  "browser",
+  "files",
+  "changes",
+  "activity",
+  "terminal",
+  "preview",
+  "platform",
+  "new",
+])
 export type Kind = typeof Kind.Type
 
 const SavedTab = Schema.Struct({
@@ -18,6 +28,7 @@ const SavedTab = Schema.Struct({
     }),
   ),
   previewID: Schema.optional(Schema.String),
+  platform: Schema.optional(PreviewPlatform.Name),
 })
 
 export const Saved = Schema.Struct({
@@ -39,6 +50,7 @@ export interface Tab {
   readonly isTemporary: boolean
   readonly file?: File | undefined
   readonly previewID?: string | undefined
+  readonly platform?: PreviewPlatform.Name | undefined
 }
 
 export interface Closed {
@@ -57,13 +69,19 @@ export type Resource =
   | { readonly kind: "browser" | "changes" | "activity" | "new" }
   | { readonly kind: "files"; readonly file?: File | undefined }
   | { readonly kind: "terminal"; readonly isAnother?: boolean | undefined }
-  | { readonly kind: "preview"; readonly previewID: string; readonly name: string }
+  | {
+      readonly kind: "preview"
+      readonly previewID: string
+      readonly name: string
+      readonly platform?: PreviewPlatform.Name | undefined
+    }
+  | { readonly kind: "platform"; readonly platform: PreviewPlatform.Name }
 
 export const closedLimit = 20
 
 const closedPreviewLimit = 50
 
-const labels: Readonly<Record<Exclude<Kind, "preview">, string>> = {
+const labels: Readonly<Record<Exclude<Kind, "preview" | "platform">, string>> = {
   browser: "Browser",
   files: "Files",
   changes: "Changes",
@@ -83,10 +101,14 @@ export const isEmpty = (state: Pick<State, "tabs">) => state.tabs.every((tab) =>
 export const canShow = (state: Pick<State, "tabs" | "closedPreviews">, previewID: string) =>
   isEmpty(state) && !state.closedPreviews.includes(previewID)
 
+export const waiting = (state: Pick<State, "tabs">, platform: string | undefined) =>
+  platform ? state.tabs.find((tab) => tab.kind === "platform" && tab.platform === platform) : undefined
+
 const holderOf = (state: State, resource: Resource) => {
   const current = active(state)
   const same = state.tabs.filter((tab) => tab.kind === resource.kind)
   if (resource.kind === "preview") return same.find((tab) => tab.previewID === resource.previewID)
+  if (resource.kind === "platform") return waiting(state, resource.platform)
   if (resource.kind === "terminal" && resource.isAnother) return
   const path = resource.kind === "files" ? resource.file?.path : undefined
   if (path) return same.find((tab) => tab.file?.path === path)
@@ -102,6 +124,8 @@ const freeLabel = (tabs: ReadonlyArray<Tab>, label: string) => {
 
 const contentOf = (state: State, resource: Resource): Omit<Tab, "id" | "isTemporary"> => {
   if (resource.kind === "preview") return { kind: resource.kind, label: resource.name, previewID: resource.previewID }
+  if (resource.kind === "platform")
+    return { kind: resource.kind, label: PreviewPlatform.labels[resource.platform], platform: resource.platform }
   if (resource.kind === "files") return { kind: resource.kind, label: labels.files, file: resource.file }
   if (resource.kind === "terminal") return { kind: resource.kind, label: freeLabel(state.tabs, labels.terminal) }
   return { kind: resource.kind, label: labels[resource.kind] }
@@ -142,7 +166,8 @@ export const open = (state: State, resource: Resource, options?: { readonly isKe
     return shown(withoutNew(state), { ...focused(holder, resource), isTemporary: holder.isTemporary && !isKept })
   const isTemporary = isExploratory(resource.kind) && !isKept
   const content = { ...contentOf(state, resource), isTemporary }
-  const slot = isTemporary ? state.tabs.find((tab) => tab.isTemporary) : undefined
+  const waitingTab = resource.kind === "preview" ? waiting(state, resource.platform) : undefined
+  const slot = isTemporary ? state.tabs.find((tab) => tab.isTemporary) : waitingTab
   return slot
     ? shown(withoutNew(state), { id: slot.id, ...content })
     : added(state, { id: crypto.randomUUID(), ...content })
@@ -184,7 +209,11 @@ export const toRight = (state: State, id: string) =>
 const isOpen = (state: State, tab: Tab) =>
   tab.kind !== "terminal" &&
   state.tabs.some(
-    (each) => each.kind === tab.kind && each.file?.path === tab.file?.path && each.previewID === tab.previewID,
+    (each) =>
+      each.kind === tab.kind &&
+      each.file?.path === tab.file?.path &&
+      each.previewID === tab.previewID &&
+      each.platform === tab.platform,
   )
 
 const newestClosed = (state: State) => state.closed.findLastIndex((each) => !isOpen(state, each.tab))
@@ -229,6 +258,7 @@ export const restore = (saved: Saved | undefined): State => {
     isTemporary: tab.id === temporary,
     file: tab.file && { path: tab.file.path, line: tab.file.line },
     previewID: tab.previewID,
+    platform: tab.platform,
   }))
   const last = tabs.at(-1) ?? newTab
   return {

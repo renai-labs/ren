@@ -3,10 +3,10 @@ export * as PreviewNotes from "./preview-notes.js"
 import type { PreviewDevice } from "@ren/schema/preview-device"
 import { PreviewNote } from "@ren/schema/preview-note"
 import type { SessionMessage } from "@ren/schema/session/message"
-import { Option, Predicate, Schema, Struct } from "effect"
+import { Schema, Struct } from "effect"
+import { BrainTool } from "./brain-tool.js"
 import type { Composer } from "./composer.js"
 import { DeviceElements } from "./device-elements.js"
-import { ToolState } from "./tool-state.js"
 
 const idLetters = "0123456789abcdefghijklmnopqrstuvwxyz"
 
@@ -64,24 +64,9 @@ export interface Submitted {
 
 const Addressed = Schema.Struct({ id: PreviewNote.ID, change: Schema.optional(Schema.String) })
 const isAddressed = Schema.is(Schema.Struct({ addressed: Schema.Array(Addressed) }))
-const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
-const calls = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ tool: Schema.String, status: Schema.String })))
-
-const hasCalled = (content: SessionMessage.Tool) =>
-  content.name.endsWith("_preview_addressed") ||
-  (content.name === "execute" &&
-    Option.exists(calls(ToolState.metadata(content).toolCalls), (list) =>
-      list.some((call) => call.status === "completed" && call.tool === "ren.preview_addressed"),
-    ))
-
-const addressedIn = (value: unknown): ReadonlyArray<typeof Addressed.Type> => {
-  if (isAddressed(value)) return value.addressed
-  if (typeof value === "string") return Option.match(parse(value), { onNone: () => [], onSome: addressedIn })
-  return Predicate.isObjectOrArray(value) ? Object.values(value).flatMap(addressedIn) : []
-}
 
 const addressedBy = (content: SessionMessage.Tool) =>
-  content.state.status === "completed" && hasCalled(content) ? addressedIn(ToolState.output(content)) : []
+  BrainTool.answers(content, "preview_addressed", isAddressed).flatMap((each) => each.addressed)
 
 const hasNote = (quote: SessionMessage.Quote): quote is Submitted["quote"] => Boolean(quote.note)
 

@@ -13,6 +13,7 @@ import { ChannelReply } from "./channel-reply.js"
 import { ShownFile } from "./shown-file.js"
 import { ToolState } from "./tool-state.js"
 import { TurnProblems } from "./turn-problems.js"
+import { PreviewRequests } from "./preview-requests.js"
 import { PreviewShow } from "./preview-show.js"
 import { WebhookSetup } from "./webhook-setup.js"
 
@@ -128,7 +129,7 @@ export const resolveContent = (message: SessionMessage.Info | undefined, partID:
 }
 
 const toolRenderable = (content: SessionMessage.Tool, detail?: TimelineDetail.Detail) => {
-  if (WebhookSetup.shown(content) || PreviewShow.shown(content)) return true
+  if (WebhookSetup.shown(content) || PreviewShow.shown(content) || PreviewRequests.shown(content)) return true
   if (detail && ToolState.failed(content)) return true
   if (content.name === "todowrite") return false
   if (content.name === "question") return content.state.status !== "streaming" && content.state.status !== "running"
@@ -166,7 +167,8 @@ const shownAsCard = (content: SessionMessage.Tool) =>
   AppConnect.shown(content) ||
   ChannelConnect.shown(content) ||
   WebhookSetup.shown(content) ||
-  PreviewShow.shown(content)
+  PreviewShow.shown(content) ||
+  PreviewRequests.shown(content)
 
 const isEditTool = (content: SessionMessage.Tool) =>
   content.name === "patch" || content.name === "edit" || content.name === "write"

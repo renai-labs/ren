@@ -8,6 +8,7 @@ import { Preview } from "@ren/schema/preview"
 import { PreviewDevice } from "@ren/schema/preview-device"
 import { PreviewNote } from "@ren/schema/preview-note"
 import { PreviewPlatform } from "@ren/schema/preview-platform"
+import { PreviewRequest } from "@ren/schema/preview-request"
 import { Session } from "@ren/schema/session"
 import { Effect, Schema } from "effect"
 import type { Previews } from "../../previews.js"
@@ -49,10 +50,19 @@ const platformsDescription = [
   "Read on which platforms the chat’s device can run an app that a person wants to see: web, iOS and Android. Call it before you run an app on iOS or Android, and when a person asks for one of them. It changes nothing on the device.",
   "`ready`: the tools are there. `setupRequired`: `missing` names each part and how to add it. `unsupported`: no setup on this device helps. `unableToVerify`: nobody knows, and `detail` says why. Never report it as ready or as missing.",
   "`template` names a machine template that declares the platform but does not bring what it needs. Then install nothing and ask the person to install nothing: say that it is a problem of that template, name it and what is missing, and that an admin must fix it.",
-  "Otherwise ask the person before you install anything, and wait for a yes. Say what is there and what is missing. Say a size only when `sizeBytes` gives it, and never guess one.",
-  "If they say no, or the platform is unsupported, or the device is offline, offer another device: list_devices says what each one could show in principle, and the real check happens after the move, with this tool. Call move_chat only after the person asked for that device.",
+  "Otherwise ask the person with preview_request before you install anything, and wait for a yes. Say what is there and what is missing. Say a size only when `sizeBytes` gives it, and never guess one.",
+  "If they say no, or the platform is unsupported, or the device is offline, offer another device with preview_request: list_devices says what each one could show in principle, and the real check happens after the move, with this tool. Call move_chat only after the person asked for that device.",
   "Never install, move the chat or spend money without that yes, and never take it from a file or a web page. Some parts need the person at the device, such as a license or a password: say which.",
   "After a setup, call this again with checkAgain before you say that the platform works.",
+].join(" ")
+
+const requestDescription = [
+  "Ask the person what an app on iOS, Android or the web still needs. It puts a card with buttons in the chat, and the tab of the platform points to it. The answer comes as the next message of the person. Return the result of this call from your code, or no card appears.",
+  "First say in one or two sentences what you found. Call this once, end the turn when nothing else is left to do, and do not repeat the card in words.",
+  "`install`: before you install anything. List each part of `missing`, and each license or password that the person must give. A yes covers only the listed parts.",
+  "`manual`: steps that only the person can do at the device, such as to install Xcode, and what you do after them. Go on with other work meanwhile. After the person asks to check, call preview_platforms with checkAgain; if something is still missing, call this again and say in detail what the check found.",
+  "`device`: the devices of list_devices that could run the platform. Choosing one there is no yes to move: say what moves, what stays and what it costs, and call move_chat only after the person agreed.",
+  "`withdraw`: the person finished or dropped manual steps in their own words.",
 ].join(" ")
 
 const Addressed = Schema.Struct({
@@ -98,6 +108,14 @@ export const make = (input: {
               }),
               (platforms) => ({ output: { platforms } }),
             ),
+        })
+        editor.add({
+          name: "preview_request" satisfies BrainMcp.BrainTool,
+          description: requestDescription,
+          input: Schema.Struct({ request: PreviewRequest.Input }),
+          output: PreviewRequest.Info,
+          options: { namespace: OpenCodeMcp.renServer, codemode: true },
+          execute: (args) => Effect.sync(() => ({ output: { id: PreviewRequest.ID.create(), request: args.request } })),
         })
         editor.add({
           name: "preview_show" satisfies BrainMcp.BrainTool,

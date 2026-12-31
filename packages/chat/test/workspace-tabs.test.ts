@@ -160,4 +160,22 @@ describe("WorkspaceTabs", () => {
     expect(names(restored)).toEqual(["Changes", "a.ts", "b.ts*"])
     expect(activeName(restored)).toBe("a.ts")
   })
+
+  test("the tab of a platform waits, once, until the preview of that platform takes its place", () => {
+    const empty = WorkspaceTabs.restore(undefined)
+    const android = { kind: "platform", platform: "android" } as const
+    const asked = WorkspaceTabs.open(WorkspaceTabs.open(empty, android), android)
+    expect(asked.tabs.map((tab) => tab.label)).toEqual(["Android"])
+    expect(WorkspaceTabs.restore(WorkspaceTabs.save(asked)).tabs.at(0)?.platform).toBe("android")
+    const web = WorkspaceTabs.open(asked, { ...checkout, platform: "web" })
+    expect(web.tabs.map((tab) => tab.kind)).toEqual(["platform", "preview"])
+    const live = WorkspaceTabs.open(asked, {
+      kind: "preview",
+      previewID: "prv_pixel",
+      name: "Pixel 9",
+      platform: "android",
+    })
+    expect(live.tabs.map((tab) => tab.label)).toEqual(["Pixel 9"])
+    expect(WorkspaceTabs.active(live)?.kind).toBe("preview")
+  })
 })

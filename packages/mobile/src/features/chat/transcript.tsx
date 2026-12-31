@@ -12,6 +12,7 @@ import {
 } from "@ren/chat"
 import { Channel } from "@ren/schema/channel"
 import type { Session } from "@ren/schema/session"
+import { PreviewPlatform } from "@ren/schema/preview-platform"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
 import { type Ref, useImperativeHandle, useRef, useState } from "react"
@@ -191,6 +192,16 @@ function Block(props: { readonly block: TranscriptBlocks.Block; readonly context
       <View className="gap-2">
         {block.previews.map((preview) => (
           <Marker key={preview.id}>{`Open this chat on the web to use ${preview.name}.`}</Marker>
+        ))}
+      </View>
+    )
+  if (block.kind === "request")
+    return (
+      <View className="gap-2">
+        {block.requests.map((request) => (
+          <Marker key={request.id}>
+            {`Ren needs you before it can show ${PreviewPlatform.labels[request.question.platform]}. Answer in a message, or open this chat on the web.`}
+          </Marker>
         ))}
       </View>
     )

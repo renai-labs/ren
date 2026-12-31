@@ -5,6 +5,7 @@ import { Option } from "effect"
 import { AppConnect } from "./app-connect.js"
 import { ChannelConnect } from "./channel-connect.js"
 import { ChannelReply } from "./channel-reply.js"
+import { PreviewRequests } from "./preview-requests.js"
 import { PreviewShow } from "./preview-show.js"
 import { Projection } from "./projection.js"
 import { ShownFile } from "./shown-file.js"
@@ -62,6 +63,7 @@ export type Block =
       readonly turn: string
       readonly previews: ReadonlyArray<PreviewShow.Reference>
     }
+  | { readonly kind: "request"; readonly key: string; readonly requests: ReadonlyArray<PreviewRequests.Asked> }
   | { readonly kind: "row"; readonly key: string; readonly row: TimelineRow.Row }
   | { readonly kind: "empty"; readonly key: string; readonly turn: string }
 
@@ -134,6 +136,8 @@ function toolBlock(content: SessionMessage.Tool, key: string, turn: string): Blo
   if (webhooks.length > 0) return { kind: "webhook", key, turn, requests: webhooks }
   const previews = PreviewShow.of(content)
   if (previews.length > 0) return { kind: "preview", key, turn, previews }
+  const questions = PreviewRequests.of(content)
+  if (questions.length > 0) return { kind: "request", key, requests: questions }
   const shown = Option.getOrUndefined(ShownFile.of(content))
   return shown && { kind: "file", key, file: shown }
 }
