@@ -1,6 +1,6 @@
 import { useTransition } from "react"
 import { ChatReact } from "@ren/chat/react"
-import type { Preview } from "@ren/schema/preview"
+import { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { toast } from "@ren/ui/sonner"
@@ -8,6 +8,7 @@ import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage } from "../../lib/errors.js"
 import { usePageShown } from "../../lib/use-page-shown.js"
+import { PreviewDisplay } from "./preview-display.js"
 
 const noPreviews: ReadonlyArray<Preview.Info> = []
 
@@ -18,9 +19,16 @@ export function usePreviews(root: Session.ID, options: { readonly isSeen?: boole
   return { previews: previews ?? noPreviews, isLoaded: previews !== undefined, refresh: read.refresh }
 }
 
-type Named = Pick<Preview.Info, "id" | "name" | "address"> & { readonly detail?: string | null }
+type Named = Pick<Preview.Info, "id" | "kind" | "name" | "address"> & { readonly detail?: string | null }
 
 const sentence = (text: string) => (/[.!?]$/u.test(text) ? text : `${text}.`)
+
+const titled = (preview: Named) =>
+  Preview.isDevice(preview.kind)
+    ? `the ${PreviewDisplay.kind(preview)} ${preview.name}`
+    : `${preview.name} at ${preview.address}`
+
+const capitalized = (text: string) => `${text.slice(0, 1).toUpperCase()}${text.slice(1)}`
 
 export function useAsk(root: Session.ID) {
   const prompt = ChatReact.usePrompt(root)
@@ -61,7 +69,7 @@ export function usePreviewActions(root: Session.ID) {
     recover: (preview: Named) =>
       ask(
         [
-          `${preview.name} at ${preview.address} stopped working.`,
+          `${capitalized(titled(preview))} stopped working.`,
           preview.detail ? sentence(preview.detail) : undefined,
           "Find out why, fix it and show me the preview again.",
         ]
@@ -73,6 +81,6 @@ export function usePreviewActions(root: Session.ID) {
       ask(
         `The device of ${preview.name} is offline. Which other device could this chat use, and what would stay behind? Ask me before you move the chat.`,
       ),
-    restart: (preview: Named) => ask(`Start ${preview.name} at ${preview.address} again and show me the preview.`),
+    restart: (preview: Named) => ask(`Start ${titled(preview)} again and show me the preview.`),
   }
 }

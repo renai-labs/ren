@@ -250,7 +250,7 @@ export function WorkspacePanel(props: {
       return {
         label: preview?.name ?? tab.label,
         title: preview?.address,
-        icon: <PreviewIcon kind={preview?.kind} />,
+        icon: <PreviewIcon preview={preview} />,
       }
     }
     if (!tab.file) return { label: tab.label, icon: kindIcons.get(tab.kind) }

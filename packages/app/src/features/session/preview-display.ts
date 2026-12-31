@@ -2,17 +2,41 @@ export * as PreviewDisplay from "./preview-display.js"
 
 import type { Preview } from "@ren/schema/preview"
 
-const kinds: Readonly<Record<Preview.Kind, string>> = { web: "Web", artifact: "Artifact" }
+type Named = Pick<Preview.Info, "kind" | "name" | "address">
 
-export const place = (preview: Pick<Preview.Info, "kind" | "address">) =>
-  preview.kind === "web" ? preview.address : "Development copy"
+const nouns: Readonly<Record<Preview.Kind, string>> = {
+  web: "app",
+  artifact: "app",
+  android: "emulator",
+  ios: "simulator",
+}
+
+export const noun = (kind: Preview.Kind) => nouns[kind]
+
+export const isTablet = (preview: Named) => /ipad|tablet/iu.test(`${preview.name} ${preview.address}`)
+
+export const kind = (preview: Named) => {
+  switch (preview.kind) {
+    case "web":
+      return "Web"
+    case "artifact":
+      return "Artifact"
+    case "android":
+      return "Android emulator"
+    case "ios":
+      return isTablet(preview) ? "iPadOS simulator" : "iOS simulator"
+  }
+}
+
+export const place = (preview: Pick<Preview.Info, "kind" | "address">, computer: string | undefined) => {
+  if (preview.kind === "artifact") return "Development copy"
+  return (preview.kind !== "web" && computer) || preview.address
+}
 
 export const summary = (
-  preview: Pick<Preview.Info, "kind" | "address"> & {
-    readonly state?: Preview.State
-    readonly detail?: string | null
-  },
+  preview: Named & { readonly state?: Preview.State; readonly detail?: string | null },
+  computer: string | undefined,
 ) => {
   const isSteady = preview.state === "live" || preview.state === "sleeping"
-  return `${kinds[preview.kind]} · ${(!isSteady && preview.detail) || place(preview)}`
+  return `${kind(preview)} · ${(!isSteady && preview.detail) || place(preview, computer)}`
 }

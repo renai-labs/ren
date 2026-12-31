@@ -1,11 +1,12 @@
 import { Seed, SessionPages } from "@ren/client/react"
-import { useState } from "react"
+import { use, useState, useTransition } from "react"
 import { useAtomRefresh } from "@effect/atom-react"
 import {
   ChatState,
   ClientCommand,
   Composer,
   ModelChoice,
+  PreviewNotes,
   SessionLive,
   SessionTasks,
   SessionTitle,
@@ -33,6 +34,7 @@ import { errorMessage, errorStatus } from "../../lib/errors.js"
 import { useComposerSuggestions } from "./use-composer-suggestions.js"
 import { KeptFiles } from "./kept-files.js"
 import { notificationsOf } from "./chat-view.js"
+import { NotesContext } from "./notes-context.js"
 import { useStartingChat } from "../../lib/chat.js"
 import { Notify } from "../../lib/notify.js"
 import { ChatPreferences } from "../../lib/chat-preferences.js"
@@ -522,6 +524,21 @@ export function useChat(
   }
 }
 
+const useNoteCheck = () => {
+  const notes = use(NotesContext)
+  return (store: Drafts.Store) => {
+    const onDevices = PreviewNotes.drafts(Composer.quotes(store.get())).filter((note) => notes?.isOnDevice(note))
+    if (!notes || onDevices.length === 0) return
+    return PreviewNotes.checked(onDevices, notes.look).then((checked) => {
+      for (const { note, issue } of checked)
+        store.update((draft) =>
+          Composer.withQuoteChanged(draft, note.id, (quote) => PreviewNotes.withIssue(quote, issue)),
+        )
+      return PreviewNotes.problemOf(checked)
+    })
+  }
+}
+
 type Runner = (
   request: ChatSession.PromptInput & { text: string },
   send: (request: ChatSession.PromptInput) => Promise<unknown>,
@@ -553,9 +570,53 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
   })
   HandlerSlot.useFill(chat.runner, suggestions.run)
   const [failure, setFailure] = useState<string>()
+  const check = useNoteCheck()
+  const [isChecking, startChecking] = useTransition()
+  const submit = (options: { readonly alternative: boolean }) => {
+    const current = store.get()
+    if (Composer.isShell(current)) {
+      const command = Composer.message(current).trim()
+      if (!command) return
+      chat.shellHistory.add(command)
+      store.set(Composer.emptyShell)
+      void chat.runShell(command).catch((error: unknown) => {
+        store.update((now) => (Composer.isBlank(now) ? current : now))
+        toast.error("Couldn’t run the command", { description: errorMessage(error) })
+      })
+      return
+    }
+    const request = Composer.request(current)
+    const text = request.text.trim()
+    if (!text) return
+    const id = Composer.messageID(current) ?? SessionMessage.ID.create()
+    setFailure(undefined)
+    const submission = Composer.submission(current, {
+      working: chat.running,
+      behavior: ChatPreferences.followUp.read(platform.storage),
+      alternative: options.alternative,
+      queue: chat.canQueue,
+      current: chat.chatModel,
+    })
+    if (!submission) return
+    void platform.requestNotifications?.()
+    history.prepend(submission.sent)
+    store.set(submission.next)
+    const selection = { delivery: submission.delivery, ...(submission.model && { model: submission.model }) }
+    void suggestions
+      .run({ ...request, id, text, ...selection, files: Composer.files(current) }, chat.prompt)
+      .catch((error: unknown) => {
+        history.remove(submission.sent)
+        store.update((now) => Composer.restore(now, submission.sent, id))
+        if (Composer.quotes(current).some((quote) => quote.note)) return setFailure(errorMessage(error))
+        toast.error("Could not send your message", {
+          description: `${errorMessage(error)} Your draft has been kept.`,
+        })
+      })
+  }
   return {
     draft,
     failure,
+    isChecking,
     setDraft: store.set,
     files: { sessionId: chat.root, spaceId: chat.spaceId, update: store.update },
     suggest: suggestions.suggest,
@@ -565,45 +626,14 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
       fallback: chat.fallbackModel,
     }),
     send: (options: { readonly alternative: boolean }) => {
-      const current = store.get()
-      if (Composer.isShell(current)) {
-        const command = Composer.message(current).trim()
-        if (!command) return
-        chat.shellHistory.add(command)
-        store.set(Composer.emptyShell)
-        void chat.runShell(command).catch((error: unknown) => {
-          store.update((now) => (Composer.isBlank(now) ? current : now))
-          toast.error("Couldn’t run the command", { description: errorMessage(error) })
-        })
-        return
-      }
-      const request = Composer.request(current)
-      const text = request.text.trim()
-      if (!text) return
-      const id = Composer.messageID(current) ?? SessionMessage.ID.create()
+      const checking = check(store)
+      if (!checking) return submit(options)
       setFailure(undefined)
-      const submission = Composer.submission(current, {
-        working: chat.running,
-        behavior: ChatPreferences.followUp.read(platform.storage),
-        alternative: options.alternative,
-        queue: chat.canQueue,
-        current: chat.chatModel,
+      startChecking(async () => {
+        const problem = await checking
+        if (problem) return setFailure(problem)
+        submit(options)
       })
-      if (!submission) return
-      void platform.requestNotifications?.()
-      history.prepend(submission.sent)
-      store.set(submission.next)
-      const selection = { delivery: submission.delivery, ...(submission.model && { model: submission.model }) }
-      void suggestions
-        .run({ ...request, id, text, ...selection, files: Composer.files(current) }, chat.prompt)
-        .catch((error: unknown) => {
-          history.remove(submission.sent)
-          store.update((now) => Composer.restore(now, submission.sent, id))
-          if (Composer.quotes(current).some((quote) => quote.note)) return setFailure(errorMessage(error))
-          toast.error("Could not send your message", {
-            description: `${errorMessage(error)} Your draft has been kept.`,
-          })
-        })
     },
   }
 }

@@ -1,9 +1,11 @@
 export * as PreviewNotes from "./preview-notes.js"
 
+import type { PreviewDevice } from "@ren/schema/preview-device"
 import { PreviewNote } from "@ren/schema/preview-note"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { Option, Predicate, Schema, Struct } from "effect"
 import type { Composer } from "./composer.js"
+import { DeviceElements } from "./device-elements.js"
 import { ToolState } from "./tool-state.js"
 
 const idLetters = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -21,6 +23,8 @@ const line = (value: string) => JSON.stringify(value.replaceAll(/\s+/gu, " ").tr
 const issueText = (issue: PreviewNote.Issue) => {
   if (issue.status === "changed")
     return `The app showed other words when the person sent this: ${line(issue.current ?? "")}. Keep newer words unless the person asks otherwise.`
+  if (issue.status === "unchecked")
+    return "Ren could not look for the element on the screen when the person sent this. Read the screen first, and find it there."
   return issue.status === "missing"
     ? "The element was not on the page when the person sent this."
     : "Several elements fit this description. Ask the person which one they mean if the source does not tell."
@@ -141,4 +145,35 @@ export const withoutPin = (quote: Composer.Quote): Composer.Quote => {
     source: "a preview",
     ...(edit && { comment: `Change “${edit.before}” to “${edit.after}”.` }),
   })
+}
+
+export interface Checked {
+  readonly note: PreviewNote.Info
+  readonly issue: PreviewNote.Issue | undefined
+}
+
+export const checked = async (
+  notes: ReadonlyArray<PreviewNote.Info>,
+  look: (previewID: string) => Promise<PreviewDevice.Tree | null>,
+): Promise<ReadonlyArray<Checked>> => {
+  const groups = Map.groupBy(notes, (note) => note.previewID)
+  const found = await Promise.all(
+    [...groups].map(async ([previewID, group]) => {
+      const tree = await look(previewID)
+      return group.map((note) => ({ note, issue: DeviceElements.issueOf(tree, note.target, note.preview) }))
+    }),
+  )
+  return found.flat()
+}
+
+// oxlint-disable-next-line ren/no-comments -- A person decides about each news once: a second send goes through. A screen that Ren cannot read holds back no note.
+export const problemOf = (checks: ReadonlyArray<Checked>) => {
+  const news = checks.filter(
+    ({ issue, note }) => issue && issue.status !== "unchecked" && issue.status !== note.issue?.status,
+  )
+  if (news.length === 0) return
+  const names = [...new Set(news.map(({ note }) => note.preview))].join(" and ")
+  const what =
+    news.length === 1 ? `the element of note ${news.at(0)?.note.number}` : `the elements of ${news.length} notes`
+  return `The screen of ${names} changed: look at ${what} again, or send as it is.`
 }

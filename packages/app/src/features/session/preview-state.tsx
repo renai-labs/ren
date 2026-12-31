@@ -1,7 +1,8 @@
 import type { Preview } from "@ren/schema/preview"
-import { IconBan, IconCircleX, IconChartLine, IconWorld } from "@tabler/icons-react"
+import { IconBan, IconCircleX, IconChartLine, IconDeviceMobile, IconDeviceTablet, IconWorld } from "@tabler/icons-react"
 import { Spinner } from "@ren/ui/spinner"
 import { cn } from "cn"
+import { PreviewDisplay } from "./preview-display.js"
 
 const labels: Readonly<Record<Preview.State, string>> = {
   starting: "Starting",
@@ -13,8 +14,11 @@ const labels: Readonly<Record<Preview.State, string>> = {
   stopped: "Stopped",
 }
 
-export function PreviewIcon(props: { kind: Preview.Kind | undefined }) {
-  return props.kind === "artifact" ? <IconChartLine /> : <IconWorld />
+export function PreviewIcon(props: { preview: Pick<Preview.Info, "kind" | "name" | "address"> | undefined }) {
+  const preview = props.preview
+  if (!preview || preview.kind === "web") return <IconWorld />
+  if (preview.kind === "artifact") return <IconChartLine />
+  return PreviewDisplay.isTablet(preview) ? <IconDeviceTablet /> : <IconDeviceMobile />
 }
 
 function StateMark(props: { state: Preview.State }) {

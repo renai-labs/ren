@@ -17,6 +17,7 @@ import { useChatLinks } from "../../lib/use-chat-links.js"
 import { Keyboard } from "../../platform/keyboard.js"
 import { Platform } from "../../platform/platform.js"
 import { useWork, type SubagentRun } from "./chat-view.js"
+import { PreviewDisplay } from "./preview-display.js"
 import { PlatformSection } from "./preview-platforms.js"
 import { PreviewIcon, PreviewState } from "./preview-state.js"
 import { QuickActions } from "./quick-actions.js"
@@ -225,8 +226,8 @@ function useEntries(props: NewTabProps) {
   const previews = props.previews.map((preview): Entry => ({
     key: `preview:${preview.id}`,
     label: preview.name,
-    icon: <PreviewIcon kind={preview.kind} />,
-    note: preview.kind === "web" ? preview.address : "Artifact",
+    icon: <PreviewIcon preview={preview} />,
+    note: preview.kind === "web" ? preview.address : PreviewDisplay.kind(preview),
     state: preview.state,
     run: () => props.onPreview(preview),
   }))

@@ -5,6 +5,7 @@ import type { Session } from "@ren/schema/session"
 import { Button } from "@ren/ui/button"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@ren/ui/item"
 import { Spinner } from "@ren/ui/spinner"
+import { ComputerName } from "./computer-name.js"
 import { OpenPanel } from "./open-panel.js"
 import { PreviewDisplay } from "./preview-display.js"
 import { PreviewIcon, PreviewState } from "./preview-state.js"
@@ -59,6 +60,7 @@ function CardActions(props: { root: Session.ID; preview: Shown }) {
 
 function PreviewCard(props: { root: Session.ID; preview: Shown }) {
   const preview = props.preview
+  const computer = use(ComputerName)
   return (
     <Item
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Item renders a div inside the group's list
@@ -71,11 +73,11 @@ function PreviewCard(props: { root: Session.ID; preview: Shown }) {
         variant="icon"
         className="group-has-[[data-slot=item-description]]/item:translate-y-0 group-has-[[data-slot=item-description]]/item:self-center"
       >
-        <PreviewIcon kind={preview.kind} />
+        <PreviewIcon preview={preview} />
       </ItemMedia>
       <ItemContent className="min-w-0 basis-28 gap-0">
         <ItemTitle>{preview.name}</ItemTitle>
-        <ItemDescription className="text-xs">{PreviewDisplay.summary(preview)}</ItemDescription>
+        <ItemDescription className="text-xs">{PreviewDisplay.summary(preview, computer)}</ItemDescription>
       </ItemContent>
       <ItemActions>
         <output className="empty:hidden">{preview.state ? <PreviewState state={preview.state} /> : null}</output>

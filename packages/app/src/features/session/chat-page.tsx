@@ -20,6 +20,7 @@ import { ContextUsage } from "./context-usage.js"
 import { LimitBanner } from "./limit-banner.js"
 import { ChatActions } from "./chat-actions.js"
 import { ChatButton, PaneSwitch } from "./chat-pane.js"
+import { ComputerName } from "./computer-name.js"
 import { NotesContext, type NotesInfo } from "./notes-context.js"
 import { ChatRequests } from "./requests.js"
 import { Transcript } from "./transcript.js"
@@ -32,12 +33,15 @@ import { useCanAdminister } from "../../lib/use-organization.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ChatPreferences } from "../../lib/chat-preferences.js"
 import { ChatWorkspace } from "../../lib/chat-workspace.js"
+import { DeviceLooks } from "../../lib/device-looks.js"
 import { Preference } from "../../lib/preference.js"
 import { cn } from "cn"
 import { useChat, useChatComposer } from "./use-chat.js"
 import { useLinkedPreview } from "../../lib/use-linked-preview.js"
 import { useNarrower } from "../../lib/use-narrower.js"
 import { useFind } from "./use-find.js"
+import { usePreviews } from "./use-previews.js"
+import { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import { useAgents } from "../../lib/use-agents.js"
 import { useRunningAgent } from "./chat-view.js"
@@ -244,6 +248,7 @@ function ChatComposer(props: {
           files={composer.files}
           onSubmit={composer.send}
           failure={composer.failure}
+          sending={composer.isChecking}
           onChooseModel={chat.canChooseModel ? () => chat.setPicking(true) : undefined}
           preparing={chat.preparing}
           running={chat.running}
@@ -452,10 +457,15 @@ function useChatLayout(sessionId: string) {
 type ChatLayout = ReturnType<typeof useChatLayout>
 
 function useNotes(chat: Chat, view: ChatLayout, onPanel: (target: PanelTarget) => void): NotesInfo {
+  const looks = DeviceLooks.useLooks()
+  const { previews } = usePreviews(chat.root)
+  const devices = new Set<string>(previews.flatMap((each) => (Preview.isDevice(each.kind) ? [each.id] : [])))
   const [focus, setFocus] = useState<NotesInfo["focus"]>()
   const [reattaching, setReattaching] = useState<string>()
   const onFocus = (id: string | undefined) => setFocus(id ? { id, key: crypto.randomUUID() } : undefined)
   return {
+    ...looks,
+    isOnDevice: (note) => devices.has(note.previewID),
     store: chat.draftStore,
     submitted: PreviewNotes.submitted(chat.messages),
     focus,
@@ -643,14 +653,16 @@ export function ChatPage() {
       ) : null}
       <OpenPanel value={chat.child ? undefined : requestPanel}>
         <NotesContext value={notes}>
-          <div className="relative flex min-h-0 flex-1">
-            <ChatPane chat={chat} view={view} header={view.isSwitching && !chat.child && !renaming ? null : header} />
-            <PanelPane
-              chat={chat}
-              view={view}
-              request={pending?.chat === params.sessionId ? pending.request : undefined}
-            />
-          </div>
+          <ComputerName value={chat.hand.info?.name}>
+            <div className="relative flex min-h-0 flex-1">
+              <ChatPane chat={chat} view={view} header={view.isSwitching && !chat.child && !renaming ? null : header} />
+              <PanelPane
+                chat={chat}
+                view={view}
+                request={pending?.chat === params.sessionId ? pending.request : undefined}
+              />
+            </div>
+          </ComputerName>
         </NotesContext>
       </OpenPanel>
     </div>
