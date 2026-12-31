@@ -6,6 +6,7 @@ const groups: Readonly<Record<string, ReadonlyArray<string>>> = {
   space: ["space", "onboarding", "chat"],
   device: ["device", "chat"],
   "machine-template": ["machine-template", "chat"],
+  "space-brain": ["space-brain", "space"],
   task: ["task", "task-activity", "label", "link"],
   "task-comment": ["task-activity"],
   "space-member": ["space-member", "space"],

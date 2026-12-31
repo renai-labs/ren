@@ -32,12 +32,13 @@ export function useNewChatDevice(
   }
 }
 
-export function useOffers(spaceId: string | undefined) {
+// oxlint-disable-next-line ren/no-comments -- `isFresh`: asks again each time that the component mounts, not only after some seconds.
+export function useOffers(spaceId: string | undefined, options: { readonly isFresh?: boolean } = {}) {
   const { api } = RouterContext.useRouterContext()
   const offers = useQuery({
     ...api.chat.hands.queryOptions({ id: spaceId ?? "" }),
     enabled: Boolean(spaceId),
-    staleTime,
+    staleTime: options.isFresh ? 0 : staleTime,
   })
   return { offers: offers.data ?? [], loading: offers.isLoading, refresh: () => void offers.refetch() }
 }
