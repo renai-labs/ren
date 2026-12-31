@@ -672,6 +672,8 @@ export const layerProcess = (database: string, machine: { readonly home: string;
 const settingsOf = (chat: PullChat) => ({
   ...Struct.omit(chat, ["hand", "hasHand", "directory"]),
   hand: ChatHand.of(chat),
+  // oxlint-disable-next-line ren/no-comments -- Two devices can have the same name and the same folder.
+  ...(chat.hand?.canGetKeys === false && { machineId: chat.hand.machineId }),
 })
 
 const encodeAccess = Schema.encodeSync(Models.Access)
