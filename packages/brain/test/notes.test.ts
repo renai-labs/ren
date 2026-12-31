@@ -22,7 +22,7 @@ const noteFor = (
   text,
   description: "Ren replaced the device",
   note: options.deviceName
-    ? { type: "deviceIsBack", name: options.deviceName }
+    ? { type: "deviceIsBack", name: options.deviceName, ...(options.turn && { turn: options.turn }) }
     : { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true, ...(options.turn && { turn: options.turn }) },
   continues: options.continues,
 })
@@ -227,6 +227,33 @@ it.live("a laptop that is back starts a chat whose turn ended by itself, but not
     yield* brain.driver.wait(brain.id)
     expect(second.calls).toHaveLength(0)
     expect(yield* places(brain, note)).toEqual({ inbox: 1, history: 0 })
+  }),
+)
+
+it.live("a laptop that is back starts nothing when the person wrote again after the turn that needed it", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const prompt = Effect.fnUntraced(function* () {
+      yield* brain.driver.prompt(brain.id, Shared.stub().script().marker)
+      yield* brain.driver.wait(brain.id)
+      const sessionID = SessionID.make(brain.id)
+      const messages = (yield* brain.opencode.message.list({ sessionID, order: "asc" })).data
+      return SessionMessage.ID.make(messages.findLast((each) => each.type === "user")?.id ?? "")
+    })
+    const older = yield* prompt()
+    const newer = yield* prompt()
+    const late = Shared.stub().script()
+    const note = noteFor(brain, late.marker, { continues: true, deviceName: "Studio", turn: older })
+    yield* brain.offer([note])
+    yield* added(brain)
+    yield* brain.driver.wait(brain.id)
+    expect(late.calls).toHaveLength(0)
+    expect(yield* places(brain, note)).toEqual({ inbox: 1, history: 0 })
+    const current = Shared.stub().script()
+    yield* brain.offer([noteFor(brain, current.marker, { continues: true, deviceName: "Studio", turn: newer })])
+    yield* Effect.promise(() => current.called())
+    yield* brain.driver.wait(brain.id)
   }),
 )
 

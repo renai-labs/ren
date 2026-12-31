@@ -26,9 +26,12 @@ const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'coloca
 const messages = Database.Schema.opencode_message
 
 // oxlint-disable-next-line ren/no-comments -- The turn that a note continues. When a person writes again before the note arrives, the note must not start a second turn.
-export const turn = sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
-  where ${messages.session_id} = ${chats.id} and ${messages.type} = 'user' and ${messages.removed_at} is null
-  order by ${messages.seq} desc, ${messages.id} desc limit 1)`
+export const turnIn = (sessionId: AnyPgColumn) =>
+  sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
+    where ${messages.session_id} = ${sessionId} and ${messages.type} = 'user' and ${messages.removed_at} is null
+    order by ${messages.seq} desc, ${messages.id} desc limit 1)`
+
+export const turn = turnIn(chats.id)
 
 const encode = Schema.encodeSync(SessionNote.Info)
 
