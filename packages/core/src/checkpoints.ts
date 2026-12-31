@@ -2,6 +2,7 @@ export * as Checkpoints from "./checkpoints.js"
 
 import {
   DeleteObjectsCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -255,7 +256,7 @@ export const layerWith = (options: { readonly maxBytes: number }) =>
         ) {
           const now = yield* Clock.currentTimeMillis
           const key = `${root}${sessionId}/${crypto.randomUUID()}.tar.gz`
-          const unless = yield* database.transaction((transaction) =>
+          const last = yield* database.transaction((transaction) =>
             Effect.gen(function* () {
               const hand = yield* sender(transaction, caller, sessionId)
               if (!hand || (from.machineId && from.machineId !== hand.machineId))
@@ -279,20 +280,29 @@ export const layerWith = (options: { readonly maxBytes: number }) =>
                   .update(table)
                   .set({ ...pending, failures, failed_at: failedAt })
                   .where(eq(table.session_id, sessionId))
-                return before.fingerprint
+                return { key: before.storage_key, fingerprint: before.fingerprint }
               }
               yield* transaction.delete(table).where(eq(table.session_id, sessionId))
               yield* transaction.insert(table).values({ session_id: sessionId, ...pending })
-              return null
-            }),
-          )
-          const url = yield* Effect.promise(() =>
-            getSignedUrl(signer, new PutObjectCommand({ Bucket: storage.bucket, Key: key }), {
-              expiresIn: Duration.toSeconds(linkLifetime),
+              return { key: null, fingerprint: null }
             }),
           )
           const expiresAt = DateTime.addDuration(DateTime.makeUnsafe(now), linkLifetime)
-          return { key, link: { url, headers: {}, expiresAt }, unless, maxBytes: options.maxBytes }
+          const linkTo = (command: PutObjectCommand | GetObjectCommand) =>
+            Effect.promise(async () => ({
+              url: await getSignedUrl(signer, command, { expiresIn: Duration.toSeconds(linkLifetime) }),
+              headers: {},
+              expiresAt,
+            }))
+          return {
+            key,
+            link: yield* linkTo(new PutObjectCommand({ Bucket: storage.bucket, Key: key })),
+            unless: last.fingerprint,
+            ...(last.key && {
+              last: yield* linkTo(new GetObjectCommand({ Bucket: storage.bucket, Key: last.key })),
+            }),
+            maxBytes: options.maxBytes,
+          }
         }),
         finish: Effect.fn("Checkpoints.finish")(function* (caller, sessionId, result) {
           const size = result.type === "saved" ? yield* sizeOf(result.key).pipe(Effect.orDie) : Option.none()

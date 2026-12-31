@@ -1,9 +1,9 @@
 export * as Archive from "./archive.js"
 
 import type { SessionFilesApi } from "@ren/hand-api/session-files-api"
-import { Effect, Stream } from "effect"
+import { Effect, Predicate, Stream } from "effect"
 import { Tar } from "effect/encoding"
-import { constants, copyFile, type FileHandle, lstat, open, rm, symlink } from "node:fs/promises"
+import { constants, type FileHandle, lstat, open, rm, symlink } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { Failure } from "./failure.js"
 import { Folder } from "./folder.js"
@@ -39,12 +39,11 @@ export interface Reading {
   readonly unsettled: Set<string>
   // oxlint-disable-next-line ren/no-comments -- The files that were gone. They are not in the archive.
   readonly gone: Set<string>
-  // oxlint-disable-next-line ren/no-comments -- The files that did not stand still before. Each is copied first, because the size in the archive must be the one of the bytes after it.
-  readonly restless: ReadonlySet<string>
-  readonly copies: string
+  // oxlint-disable-next-line ren/no-comments -- The files that did not stand still before, each with the copy that goes into the archive for it. Null: it goes without this file.
+  readonly copies: ReadonlyMap<string, string | null>
 }
 
-const isGone = (failure: Failure.Failed) => failure.code === "ENOENT"
+export const isGone = (failure: Failure.Failed) => failure.code === "ENOENT"
 
 const zeros = (length: number) =>
   Stream.unfold(length, (left) =>
@@ -92,15 +91,16 @@ const readSettled = (entry: Folder.Entry, reading: Reading) =>
 export const entriesOf = Effect.fnUntraced(function* (prefix: string, entry: Folder.Entry, reading: Reading) {
   const path = `${prefix}${entry.path}`
   if (entry.target) return [Tar.symlink(path, entry.target)]
-  const isRestless = reading.restless.has(entry.source)
-  const copy = join(reading.copies, crypto.randomUUID())
+  const copy = reading.copies.get(entry.source)
+  if (Predicate.isNull(copy)) return []
   return yield* Effect.gen(function* () {
-    if (isRestless) yield* Failure.attempt(() => copyFile(entry.source, copy, constants.COPYFILE_FICLONE))
+    if (copy) {
+      const copied = yield* file(path, copy)
+      return [{ ...copied, header: { ...copied.header, mode: entry.mode } }]
+    }
     const stats = yield* Failure.attempt(() => lstat(entry.source, { bigint: true }))
     if (Folder.versionOf(stats) !== entry.version) reading.unsettled.add(entry.source)
-    const found = isRestless
-      ? yield* file(path, copy)
-      : Tar.fileStream(path, entry.size, entry.size === 0 ? Stream.empty : readSettled(entry, reading))
+    const found = Tar.fileStream(path, entry.size, entry.size === 0 ? Stream.empty : readSettled(entry, reading))
     return [{ ...found, header: { ...found.header, mode: entry.mode } }]
   }).pipe(
     Effect.catchIf(isGone, () =>
@@ -196,8 +196,10 @@ export const extract = (
   bytes: Stream.Stream<Uint8Array, Failure.Failed>,
   place: Place,
   check: (path: string) => Effect.Effect<void, Failure.Failed | SessionFilesApi.UnpackFailedError>,
+  isWanted: (path: string) => boolean = () => true,
 ) =>
   decode(bytes).pipe(
+    Stream.filter((entry) => isWanted(entry.header.path)),
     Stream.runForEach((entry) => Effect.andThen(check(entry.header.path), put(place, entry))),
     Effect.catchTag("TarError", damaged),
   )

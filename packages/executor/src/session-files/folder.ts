@@ -106,6 +106,7 @@ export const Mark = Schema.Struct({
   moveId: SessionFiles.MoveID,
   renamedFolder: Schema.NullOr(Schema.String),
   olderFolders: Schema.optionalKey(Schema.Array(Schema.String)),
+  leftBehind: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 const markIn = (folder: string) =>

@@ -780,10 +780,12 @@ export const layer = Layer.effect(
       const renamedFolder = row.renamed_folder ?? older.at(0) ?? null
       // oxlint-disable-next-line ren/no-comments -- If the switch fails after this, the chat is told where the folder is.
       if (renamedFolder !== row.renamed_folder) yield* advance(row, { renamed_folder: renamedFolder })
+      // oxlint-disable-next-line ren/no-comments -- A copy says itself what it does not have, because its computer is away. A pack of now said it when it was made.
+      const missing = isCopy(row) ? (unpacked.leftBehind ?? []) : []
       const copies = older
         .filter((folder) => folder !== renamedFolder)
         .map((folder) => `an older copy of this chat's files, in ${folder}`)
-      return { ...at, renamedFolder, leftBehind: [...new Set([...copies, ...row.left_behind])] }
+      return { ...at, renamedFolder, leftBehind: [...new Set([...copies, ...missing, ...row.left_behind])] }
     })
     type Placed = Effect.Success<ReturnType<typeof place>>
 

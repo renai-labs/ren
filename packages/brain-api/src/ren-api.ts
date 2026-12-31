@@ -388,6 +388,10 @@ export const CheckpointStarted = Schema.Struct({
   unless: Schema.NullOr(Schema.String).annotate({
     description: "The fingerprint of the copy that Ren has. The hand sends nothing when its files still have it.",
   }),
+  last: Schema.optionalKey(FileLink).annotate({
+    description:
+      "A download of the copy that Ren has. The hand takes a file from it that never stands still, because the new copy replaces it.",
+  }),
   maxBytes: Schema.Int,
 }).annotate({ identifier: "Ren.CheckpointStarted" })
 

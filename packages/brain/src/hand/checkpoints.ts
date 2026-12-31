@@ -33,7 +33,7 @@ export const make = Effect.fnUntraced(function* (
   const copy = Effect.fn("HandCheckpoints.copy")(function* (sessionId: Session.ID, device: Device) {
     const started = yield* ren.startCheckpoint(sessionId, device.access.machineId)
     if (started._tag === "None") return
-    const { key, link, maxBytes, unless } = started.value
+    const { key, last, link, maxBytes, unless } = started.value
     const failed = (error: { readonly message: string }): CheckpointResult => ({
       type: "failed",
       key,
@@ -47,6 +47,7 @@ export const make = Effect.fnUntraced(function* (
       // oxlint-disable-next-line ren/no-comments -- A folder that the person renamed must not replace the last good copy with an empty one.
       mustExist: true,
       ...(unless && { unless }),
+      ...(last && { last: { url: last.url, headers: last.headers } }),
     }).pipe(
       Effect.map((packed): CheckpointResult =>
         packed.isSent

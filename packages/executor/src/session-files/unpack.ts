@@ -313,6 +313,7 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
         ),
       { discard: true },
     )
+    return (yield* manifest).leftBehind ?? []
   })
 
   const writeMark = Effect.fnUntraced(function* (incoming: string, mark: Folder.Mark) {
@@ -346,6 +347,7 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
       moveId,
       renamedFolder,
       olderFolders: [...before, ...(renamedFolder ? [renamedFolder] : [])],
+      ...(Option.isSome(pending) && pending.value.leftBehind && { leftBehind: pending.value.leftBehind }),
     }
     yield* writeMark(incoming, mark)
     yield* Failure.attempt(async () => {
@@ -369,9 +371,10 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
               ? Effect.ignore(Failure.attempt(() => rm(incoming, { recursive: true, force: true })))
               : Effect.void,
           ),
-          Effect.andThen(Folder.olderThan(folder)),
-          Effect.flatMap((olderFolders) =>
-            writeMark(incoming, { moveId: input.moveId, renamedFolder: null, olderFolders }),
+          Effect.flatMap((leftBehind) =>
+            Effect.flatMap(Folder.olderThan(folder), (olderFolders) =>
+              writeMark(incoming, { moveId: input.moveId, renamedFolder: null, olderFolders, leftBehind }),
+            ),
           ),
         )
       const isReady = yield* Folder.readMark(incoming, input.moveId)

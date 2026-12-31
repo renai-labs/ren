@@ -49,6 +49,16 @@ export const PackFormat = Schema.Struct({
   format: Schema.Int,
   repositories: Schema.Array(Repository),
   emptyFolders: Schema.optionalKey(Schema.Array(Schema.String)),
+  madeAt: Schema.optionalKey(Schema.String),
+  leftBehind: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: "What this pack does not have, in words. A pack can be read when its machine is away.",
+  }),
+  changed: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: "The files that something wrote to while they were read, so they can be of two versions.",
+  }),
+  older: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ path: Schema.String, from: Schema.NullOr(Schema.String) })),
+  ).annotate({ description: "The files that never stood still. They are here as the last copy had them." }),
 }).annotate({
   identifier: "SessionFiles.PackFormat",
   description: "manifest.json, the first entry of a pack.",
