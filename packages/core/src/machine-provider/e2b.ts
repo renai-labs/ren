@@ -6,6 +6,7 @@ import { Packages } from "@ren/schema/packages"
 import { Auth } from "@ren/schema/auth"
 import { Identifier } from "@ren/schema/identifier"
 import { Machine } from "@ren/schema/machine"
+import { MachineTemplate } from "@ren/schema/machine-template"
 import { Space } from "@ren/schema/space"
 import { Workload } from "@ren/schema/workload"
 import { Config, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect"
@@ -145,6 +146,7 @@ const TemplateConfig = Schema.Struct({
     .annotate({ title: "Memory (MiB)" })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(2048 as const))),
   ...Packages.Setup.fields,
+  ...MachineTemplate.PlatformsConfig.fields,
 }).annotate({ title: "E2B" })
 
 const Tags = Schema.Array(Schema.Struct({ tag: Schema.String }))
@@ -361,6 +363,7 @@ export const provider = Effect.gen(function* () {
     description: "A sandbox at E2B.",
     egress: ["All", "CredentialRequests"],
     canMount: true,
+    computer: { os: "linux", arch: "x64" },
     systemImage: config.template,
     config: TemplateConfig,
     binding: Binding,

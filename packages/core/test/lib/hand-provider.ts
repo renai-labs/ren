@@ -1,6 +1,7 @@
 export * as TestProvider from "./hand-provider.js"
 
 import { Machine } from "@ren/schema/machine"
+import { MachineTemplate } from "@ren/schema/machine-template"
 import { Effect, Option, Ref, Schema } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import { MachineProvider } from "../../src/machine-provider.js"
@@ -10,6 +11,7 @@ const Config = Schema.Struct({
   label: Schema.NonEmptyString.annotate({ title: "Label", description: "A name for the test environments." }).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("standard")),
   ),
+  ...MachineTemplate.PlatformsConfig.fields,
 }).annotate({ title: "Test" })
 
 interface Probe {
@@ -116,6 +118,7 @@ export const make = (
       description: "Environments that live in the test’s memory.",
       egress: options.egress ? ["All"] : [],
       canMount: options.canMount ?? false,
+      computer: { os: "linux" },
       ...(options.canColocate && {
         brain: {
           _tag: "HasOwnHand" as const,

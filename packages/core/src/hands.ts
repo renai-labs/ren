@@ -1302,6 +1302,18 @@ export const layer = Layer.effect(
       )
     })
 
+    // oxlint-disable-next-line ren/no-comments -- What the template promised with the config that built this machine, not with a newer one.
+    const templateOf = Effect.fnUntraced(function* (machineId: Machine.ID) {
+      const made = (yield* database.db
+        .select({ name: templates.name, version: table.image_template })
+        .from(table)
+        .innerJoin(templates, eq(templates.id, sql`${table.image_template}->>'machineTemplateId'`))
+        .where(eq(table.id, machineId))
+        .pipe(Effect.orDie)).at(0)
+      const { platforms } = MachineTemplate.platformsOf(made?.version?.config ?? null)
+      return made && platforms ? { template: { name: made.name, platforms } } : {}
+    })
+
     const ownAccess = Effect.fnUntraced(function* (subject: Caller, hand: Hand) {
       if (hand.brainId !== subject.brainId || hand.generation !== subject.generation) return yield* retired
       return {
@@ -1314,6 +1326,7 @@ export const layer = Layer.effect(
         machineId: Machine.ofBrain(hand.brainId),
         canGetKeys: true,
         abilities: Machine.cloudAbilities(hand),
+        ...(yield* templateOf(Machine.ofBrain(hand.brainId))),
       } satisfies Hand.Access
     })
 
@@ -1519,6 +1532,7 @@ export const layer = Layer.effect(
         machineId: assigned.machineId,
         canGetKeys: true,
         abilities: Machine.cloudAbilities(assigned.provider),
+        ...(yield* templateOf(assigned.machineId)),
       } satisfies Hand.Access
     })
 

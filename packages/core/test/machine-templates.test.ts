@@ -176,6 +176,23 @@ describe("MachineTemplates", () => {
     }),
   )
 
+  it.live("a template says which preview platforms its config declares, and refuses one that Ren does not know", () =>
+    Effect.gen(function* () {
+      const templates = yield* MachineTemplates.Service
+      const setup = yield* team()
+      const made = yield* templates.create(setup.admin, { ...input, config: { label: "app", platforms: ["android"] } })
+      expect(made.platforms).toEqual(["android"])
+      expect((yield* templates.get(setup.ada, made.id)).platforms).toEqual(["android"])
+      const without = yield* templates.update(setup.admin, made.id, { config: { label: "app" } })
+      expect("platforms" in without).toBe(false)
+      const config = { label: "app", platforms: ["windows"] }
+      expect(yield* templates.update(setup.admin, made.id, { config }).pipe(Effect.flip)).toMatchObject({
+        _tag: "Primitive.Invalid",
+        field: "config",
+      })
+    }),
+  )
+
   it.live("an unknown provider or a config the provider refuses is Invalid, and names the field", () =>
     Effect.gen(function* () {
       const templates = yield* MachineTemplates.Service
@@ -534,10 +551,17 @@ describe("MachineTemplates", () => {
                   title: "Label",
                   description: "A name for the test environments.",
                 },
+                platforms: {
+                  type: "array",
+                  items: { $ref: "#/$defs/PreviewPlatform.Name" },
+                  title: "Preview platforms",
+                  description: expect.stringContaining("web, ios or android"),
+                  examples: [["web"]],
+                },
               },
               additionalProperties: true,
             },
-            definitions: {},
+            definitions: { "PreviewPlatform.Name": { type: "string", enum: ["web", "ios", "android"] } },
           },
         },
       ])

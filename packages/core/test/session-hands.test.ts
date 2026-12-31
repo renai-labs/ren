@@ -74,6 +74,27 @@ describe("the hands that a space offers", () => {
     }),
   )
 
+  it.live("each device says what it is, and which platforms its machine template declares", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* SessionHands.Service
+      const s = yield* setup
+      const web = yield* Seed.machineTemplate(s.organizationId, { platforms: ["web", "android"] })
+      yield* Seed.device(s.ada, { name: "Ada’s MacBook", spaceIds: [s.spaceId] })
+      const facts = Effect.map(service.offers(s.ada, s.spaceId), (offers) =>
+        offers.map((offer) => [offer.name, offer.os, offer.arch, offer.platforms]),
+      )
+      expect(yield* facts).toEqual([
+        ["Space device", "linux", undefined, undefined],
+        ["Sandbox", "linux", undefined, ["web", "android"]],
+        ["Ada’s MacBook", "macos", "arm64", undefined],
+        ["No device", undefined, undefined, undefined],
+      ])
+      yield* sql`update space set brain_provider = 'test', brain_template_id = ${web} where id = ${s.spaceId}`
+      expect((yield* facts)[0]).toEqual(["Space device", "linux", undefined, ["web", "android"]])
+    }),
+  )
+
   it.live("a default device that its owner took back is no default any more, and a new chat gets the brain's", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient

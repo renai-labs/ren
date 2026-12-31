@@ -3,13 +3,13 @@ export * as SessionHands from "./session-hands.js"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import { MachineProvider } from "@ren/schema/machine-provider"
-import type { MachineTemplate } from "@ren/schema/machine-template"
+import { MachineTemplate } from "@ren/schema/machine-template"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import type { Space } from "@ren/schema/space"
 import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Context, DateTime, Effect, Equal, Layer, Option, Struct } from "effect"
+import { Context, DateTime, Effect, Equal, Layer, Option, Struct, type Schema } from "effect"
 import type { Actor } from "./actor.js"
 import { HandChoices } from "./hand-choices.js"
 import { MachineRows } from "./machine-rows.js"
@@ -49,6 +49,7 @@ const allowed = Database.Schema.device_space
 const machines = Database.Schema.machine
 const chats = Database.Schema.agent_session
 const hands = Database.Schema.session_hand
+const spaces = Database.Schema.space
 const users = Database.Schema.user
 const messages = Database.Schema.opencode_message
 const inbox = Database.Schema.opencode_inbox
@@ -86,8 +87,10 @@ export const layer = Layer.effect(
               .select({
                 id: templates.id,
                 name: templates.name,
-                sessionsPerMachine: templates.sessions_per_machine,
                 provider: templates.provider,
+                config: templates.config,
+                imageConfig: templates.image_config,
+                sessionsPerMachine: templates.sessions_per_machine,
               })
               .from(templates)
               .where(
@@ -102,6 +105,8 @@ export const layer = Layer.effect(
               .select({
                 id: devices.id,
                 name: devices.name,
+                os: devices.os,
+                arch: devices.arch,
                 ownerId: devices.owner_user_id,
                 ownerName: users.name,
                 phase: machines.phase,
@@ -114,11 +119,29 @@ export const layer = Layer.effect(
               .innerJoin(users, eq(users.id, devices.owner_user_id))
               .where(and(isNull(devices.removed_at), SpaceQueries.isOwnerMember))
               .orderBy(asc(devices.name), asc(devices.id))
-            return { space, built, shared, isOwnHandReady: yield* HandChoices.isOwnHandReady(transaction, spaceId) }
+            const brain = (yield* transaction
+              .select({ config: templates.config, imageConfig: templates.image_config })
+              .from(spaces)
+              .innerJoin(templates, eq(templates.id, spaces.brain_template_id))
+              .where(eq(spaces.id, spaceId))).at(0)
+            return {
+              space,
+              brain,
+              built,
+              shared,
+              isOwnHandReady: yield* HandChoices.isOwnHandReady(transaction, spaceId),
+            }
           }),
         )
         const kind = StandardHand.brainKindOf(registry, found.space.provider)
         const placements = MachineProvider.handChoices(Option.getOrElse(kind, () => "HasOwnHand" as const))
+        const computerOf = (provider: string | null) =>
+          (provider
+            ? registry.providers.find((each) => each.id === provider)
+            : Option.getOrUndefined(registry.defaultBrain)
+          )?.computer
+        const declaredBy = (template: { readonly config: Schema.Json; readonly imageConfig: Schema.Json | null }) =>
+          MachineTemplate.platformsOf(template.imageConfig ?? template.config)
         const standing = { ownerName: null, isOnline: true, offlineSince: null }
         const built = found.built.filter((template) => Option.isSome(Machines.hand(registry, template.provider)))
         const offers: ReadonlyArray<Omit<SessionHand.Offer, "isDefault">> = [
@@ -126,6 +149,8 @@ export const layer = Layer.effect(
             ? [
                 {
                   ...standing,
+                  ...computerOf(found.space.provider),
+                  ...(found.brain && declaredBy(found.brain)),
                   isOnline: found.isOwnHandReady,
                   hand: { placement: "colocated" as const },
                   group: "cloud" as const,
@@ -138,6 +163,7 @@ export const layer = Layer.effect(
             ? [
                 {
                   ...standing,
+                  ...Option.getOrUndefined(registry.standardHand)?.computer,
                   hand: { placement: "standard" as const },
                   group: "cloud" as const,
                   name: names.standard,
@@ -147,6 +173,8 @@ export const layer = Layer.effect(
             : []),
           ...built.map((template) =>
             Struct.assign(standing, {
+              ...computerOf(template.provider),
+              ...declaredBy(template),
               hand: { placement: "remote" as const, machineTemplateId: template.id },
               group: "cloud" as const,
               name: template.name,
@@ -159,6 +187,8 @@ export const layer = Layer.effect(
               hand: { placement: "device" as const, deviceId: device.id },
               group: isOwn ? ("own" as const) : ("shared" as const),
               name: device.name,
+              os: device.os,
+              arch: device.arch,
               ownerName: isOwn ? null : device.ownerName,
               isOnline: device.phase !== "offline",
               offlineSince:

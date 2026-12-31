@@ -537,6 +537,7 @@ describe("E2BSandbox templates on a machine", () => {
             { command: "make test", user: "user" },
           ]),
         )
+        expect(provider.images?.stepsBetween(from, { ...from, platforms: ["web"] })).toEqual(Option.some([]))
         expect(provider.images?.stepsBetween(from, { packages: {}, buildCommands: ["make"] })).toEqual(Option.none())
         expect(provider.images?.stepsBetween(from, { ...from, buildCommands: ["make all"] })).toEqual(Option.none())
         expect(provider.images?.stepsBetween(from, { ...from, cpuCount: 4, memoryMiB: 4096 })).toEqual(Option.none())

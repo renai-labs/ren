@@ -9,6 +9,7 @@ import { Brain } from "@ren/schema/brain"
 import type { Credential } from "@ren/schema/credential"
 import { Device } from "@ren/schema/device"
 import { MachineTemplate } from "@ren/schema/machine-template"
+import type { PreviewPlatform } from "@ren/schema/preview-platform"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import type { Skill } from "@ren/schema/skill"
@@ -424,6 +425,7 @@ export const machineTemplate = Effect.fnUntraced(function* (
     readonly id?: MachineTemplate.ID
     readonly provider?: string
     readonly sessionsPerEnvironment?: number
+    readonly platforms?: ReadonlyArray<PreviewPlatform.Name>
   } = {},
 ) {
   const database = yield* Database.Service
@@ -433,7 +435,7 @@ export const machineTemplate = Effect.fnUntraced(function* (
     organization_id: organizationId,
     name: "Sandbox",
     provider: MachineProvider.ID.make(options.provider ?? "test"),
-    config: { label: "seeded" },
+    config: { label: "seeded", ...(options.platforms && { platforms: [...options.platforms] }) },
     sessions_per_machine: options.sessionsPerEnvironment ?? 8,
   })
   return id
