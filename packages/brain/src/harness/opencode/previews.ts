@@ -21,19 +21,19 @@ const description = [
   "Then call this with the port. It checks that the app belongs to this chat and answers, and puts a card with an Open button in the chat. If it fails, it says why.",
   "Call it again after you restarted the app, and for each other app that the person should see, such as an admin page on another port. Do not call it for a database or an API that no page needs.",
   "Never give the person a localhost link: it does not open on their computer.",
-  "Ren cannot show an iOS simulator yet: say so when a person asks for one. To show an app in an Android emulator, pass device too, and give the port of Expo Device Hub:",
+  "To show an app in an Android emulator or an iOS simulator, pass device too, and give the port of Expo Device Hub:",
   "1. Call preview_platforms, and do what it says about each state. Expo Device Hub counts as an install too: never download it before the person agreed.",
-  "2. Reuse a build that fits the source: an APK for Android. Build one only if there is none.",
-  "3. For Android, start the emulator as a background command, wait until adb says that it started, install the APK with `adb -s <serial> install -r` and open the app.",
+  "2. Reuse a build that fits the source: an APK for Android, an .app for the simulator for iOS. Build one only if there is none.",
+  "3. For Android, start the emulator as a background command, wait until adb says that it started, install the APK with `adb -s <serial> install -r` and open the app. For iOS, do not start the simulator: preview_show does. Install and open the app with `xcrun simctl` after it.",
   "4. For Expo or React Native, start Metro as a background command. For Android, run `adb -s <serial> reverse` for the port of Metro and for each local API that the app calls.",
-  "5. Start `npx expo-device-hub@0.30.0 --platform android --single-device <serial> --port <free port>` as a background command. Leave its address at 127.0.0.1 and do not require a token. Then call this, with the package name of the app in device.app.",
+  "5. Start `npx expo-device-hub@0.30.0 --platform <android or ios> --single-device <serial or UDID> --port <free port>` as a background command. Leave its address at 127.0.0.1 and do not require a token. Then call this, with the package name or the bundle ID of the app in device.app.",
   "If the chat’s device cannot run the platform, this fails with the words of preview_platforms: go on as that tool says.",
   "Edits of JavaScript show at once through Fast Refresh. After a change of a native dependency or of the native configuration, build and install the app again.",
-  "Use the device only with preview_act, never with adb input or another program: people control the same screen.",
+  "Use the device only with preview_act, never with adb input, simctl or another program: people control the same screen.",
 ].join(" ")
 
 const actDescription = [
-  "Use the emulator that preview_show shows. People watch the same screen, and one of you controls it at a time.",
+  "Use the emulator or the simulator that preview_show shows. People watch the same screen, and one of you controls it at a time.",
   "look reads what the screen shows: each element with its frame, from 0 to 1. Tap the middle of a frame. Look again after each step, because reading takes a few seconds and the screen changes.",
   "If a person controls the device, this fails and asks them for control. Go on with other work; never work around it. Call it with release when you are done.",
   "restartApp and restartDevice stop the app for everyone who watches and lose what it did not save: ask first if somebody watches. restartApp needs device.app of preview_show. reload works in React Native apps.",
@@ -129,7 +129,7 @@ export const make = (input: {
             path: Schema.optional(Preview.Path).annotate({ description: "The page to show first. Defaults to /." }),
             device: Schema.optional(PreviewDevice.Reference).annotate({
               description:
-                "The emulator to show, and the app on it that the person wants to see. Name the preview after its model, such as Pixel 9.",
+                "The emulator or the simulator to show, and the app on it that the person wants to see. Name the preview after its model, such as Pixel 9.",
             }),
             mayUseRunningDevice: Schema.optional(Schema.Boolean).annotate({
               description:
