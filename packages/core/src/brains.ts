@@ -171,10 +171,25 @@ export const StartRun = DurableRunner.make("StartRun", {
     input: Session.StartInput,
     placement: Schema.Struct({ organizationId: Auth.OrganizationID, spaceId: Space.ID, brainId: Brain.ID }),
     epoch: Schema.Int,
+    attempt: Schema.optionalKey(Schema.Int),
   },
   idempotencyKey: (payload) =>
-    `start:${payload.input.sessionId}:${payload.input.initialMessage?.messageId ?? ""}:${payload.epoch}`,
+    [
+      `start:${payload.input.sessionId}:${payload.input.initialMessage?.messageId ?? ""}:${payload.epoch}`,
+      ...(payload.attempt ? [payload.attempt] : []),
+    ].join(":"),
 })
+
+// oxlint-disable-next-line ren/no-comments -- What a chat's `start_input` holds beside the input, once its brain refused it. A refusal ends the run of its key, and the brain's run counter does not move, so each Retry after a refusal counts one more attempt. `refused` is null while that attempt runs.
+const StartAttempt = Schema.Struct({
+  startAttempt: Schema.Struct({ count: Schema.Int, refused: Schema.NullOr(Schema.String) }),
+})
+
+const attemptOf = (startInput: unknown) =>
+  Option.match(Schema.decodeUnknownOption(StartAttempt)(startInput), {
+    onNone: () => ({ count: 0, refused: null }),
+    onSome: (found) => found.startAttempt,
+  })
 
 // oxlint-disable-next-line ren/no-comments -- One note for every replace that stopped a chat, forced or planned (a template change at a wake): what the model lost, not why.
 const replacedMachine = {
@@ -223,6 +238,7 @@ export const layer = Layer.effect(
           organizationId: Database.Schema.agent_session.organization_id,
           spaceId: Database.Schema.agent_session.space_id,
           startedAt: Database.Schema.agent_session.started_at,
+          startInput: Database.Schema.agent_session.start_input,
         })
         .from(Database.Schema.agent_session)
         .where(eq(Database.Schema.agent_session.id, sessionId))
@@ -482,6 +498,59 @@ export const layer = Layer.effect(
     yield* brainHost.onInterrupted((interrupted) =>
       interrupted.repeated ? Effect.void : continueMarked(interrupted.brainId),
     )
+    const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
+      database.db
+        .update(Database.Schema.agent_session)
+        .set({
+          start_input: sql`${Database.Schema.agent_session.start_input} || ${JSON.stringify({
+            startAttempt: { count: attempt, refused },
+          } satisfies typeof StartAttempt.Type)}::jsonb`,
+        })
+        .where(and(eq(Database.Schema.agent_session.id, sessionId), isNull(Database.Schema.agent_session.started_at)))
+        .pipe(Effect.orDie)
+
+    // oxlint-disable-next-line ren/no-comments -- Two Retries at once make one new attempt: the second one finds no refusal any more.
+    const nextAttempt = Effect.fnUntraced(function* (sessionId: Session.ID) {
+      const startInput = Database.Schema.agent_session.start_input
+      yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({
+          start_input: sql`${startInput} || jsonb_build_object('startAttempt', jsonb_build_object(
+            'count', (${startInput} #>> '{startAttempt,count}')::int + 1, 'refused', null))`,
+        })
+        .where(
+          and(
+            eq(Database.Schema.agent_session.id, sessionId),
+            isNotNull(sql`${startInput} #>> '{startAttempt,refused}'`),
+          ),
+        )
+        .pipe(Effect.orDie)
+      return attemptOf((yield* brainOf(sessionId)).startInput).count
+    })
+
+    const ensureStart = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement, attempt: number) {
+      const row = yield* brainRow(placement.brainId)
+      yield* DurableRunner.ensure(StartRun, {
+        input,
+        placement,
+        epoch: row.runEpoch,
+        ...(attempt > 0 && { attempt }),
+      }).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine))
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- For a brain that is ready. When the brain fails, the start of the chat ends too. The brain runs again under a new run counter, so this starts the chat once more there; while a start runs, its key is the same.
+    const startingChat = Effect.fnUntraced(function* (session: Effect.Success<ReturnType<typeof brainOf>>) {
+      const attempt = attemptOf(session.startInput)
+      if (attempt.refused)
+        return { status: "failed", reason: attempt.refused, retryAt: null } satisfies Session.ClientAccess
+      if (session.startInput)
+        yield* ensureStart(
+          yield* Schema.decodeUnknownEffect(Session.StartInput)(session.startInput).pipe(Effect.orDie),
+          { organizationId: session.organizationId, spaceId: session.spaceId, brainId: session.brainId },
+          attempt.count,
+        )
+      return { status: "starting", phase: "starting the chat" } satisfies Session.ClientAccess
+    })
 
     yield* DurableRunner.register(StartRun, (payload) =>
       DurableRunner.supervise(
@@ -490,12 +559,13 @@ export const layer = Layer.effect(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
           Effect.catchTag("BrainFailed", (error) =>
             Effect.logWarning(
-              `The brain of ${payload.input.sessionId} failed; the start waits for a Retry: ${error.reason}`,
+              `The brain of ${payload.input.sessionId} failed; the start waits until it runs again: ${error.reason}`,
             ),
           ),
           Effect.catchTag("BrainRejectedError", (error) =>
             Effect.logError("The brain rejected a start").pipe(
               Effect.annotateLogs({ "ren.session.id": payload.input.sessionId, reason: error.message }),
+              Effect.andThen(refuseStart(payload.input.sessionId, payload.attempt ?? 0, error.message)),
               Effect.andThen(Ref.get(rejectedListeners)),
               Effect.flatMap((listeners) =>
                 Effect.forEach(
@@ -514,6 +584,9 @@ export const layer = Layer.effect(
               Effect.andThen(Effect.fail(error)),
             ),
           ),
+          Effect.tapDefect(() =>
+            refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
+          ),
           Observability.Trace.sessionStart,
           Effect.annotateSpans({
             "ren.session.id": payload.input.sessionId,
@@ -529,10 +602,7 @@ export const layer = Layer.effect(
       start: Effect.fn("Brains.start")(function* (input: Session.StartInput, placement: Placement) {
         if (input.initialMessage) yield* validatePrompt(input.initialMessage.prompt)
         yield* admit(placement.brainId)
-        const row = yield* brainRow(placement.brainId)
-        yield* DurableRunner.ensure(StartRun, { input, placement, epoch: row.runEpoch }).pipe(
-          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
-        )
+        yield* ensureStart(input, placement, yield* nextAttempt(input.sessionId))
       }),
       onInterrupted: brainHost.onInterrupted,
       onStartRejected: Effect.fn("Brains.onStartRejected")(function* (
@@ -564,7 +634,7 @@ export const layer = Layer.effect(
             retryAt: state.retryAt && DateTime.makeUnsafe(state.retryAt),
           } satisfies Session.ClientAccess
         if (state._tag === "Stopped") return { status: "stopped" } satisfies Session.ClientAccess
-        if (!session.startedAt) return { status: "starting", phase: "starting the chat" } satisfies Session.ClientAccess
+        if (!session.startedAt) return yield* startingChat(session)
         const signed = yield* client.clientToken(state.target, {
           sid: sessionId,
           sub: member.userId,

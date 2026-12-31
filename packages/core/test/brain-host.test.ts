@@ -734,14 +734,15 @@ describe("brain tokens", () => {
 describe("BrainHost hands", () => {
   const recordingBrain = Effect.fnUntraced(function* (status = 200) {
     const starts: Array<StartBody> = []
+    const answer = { status }
     const server = yield* serve(async (request) => {
       const payload = Schema.decodeUnknownSync(StartBody)(await request.json())
       starts.push(payload)
-      return status === 200
+      return answer.status === 200
         ? Response.json({ sessionId: payload.sessionId, harness: "opencode" })
-        : Response.json({ _tag: "BrainRejectedError", message: "the brain refused" }, { status })
+        : Response.json({ _tag: "BrainRejectedError", message: "the brain refused" }, { status: answer.status })
     })
-    return { starts, url: server.url.origin }
+    return { starts, answer, url: server.url.origin }
   })
   const hostWith = Effect.fnUntraced(function* (
     brainUrl: string,
@@ -810,8 +811,13 @@ describe("BrainHost hands", () => {
         hand,
       } satisfies Session.StartInput
       const placement = { organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId, brainId }
+      yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({ start_input: Schema.encodeSync(Session.StartInput)(input) })
+        .where(eq(Database.Schema.agent_session.id, subject.sessionId))
       yield* Context.get(context, Brains.Service).start(input, placement)
       yield* Brains.StartRun.execute({ input, placement, epoch: 0 }).pipe(Effect.provideContext(context))
+      return { input, placement }
     })
 
   const remote = (environmentTemplateId: MachineTemplate.ID) =>
@@ -956,6 +962,36 @@ describe("BrainHost hands", () => {
         ).toEqual([{ started: true }])
       }),
     12_000,
+  )
+
+  it.live("a chat that its brain refused shows the reason, and each Retry tries one more time", () =>
+    Effect.gen(function* () {
+      const recording = yield* recordingBrain(422)
+      const context = yield* hostWith(recording.url)
+      const subject = yield* seeded
+      const brain = Context.get(context, Brains.Service)
+      const { input, placement } = yield* startOn(context, subject, { placement: "none" })
+      const access = brain.access(subject.sessionId, {
+        userId: subject.owner.createdBy,
+        memberId: Auth.MemberID.create(),
+      })
+      const shows = (status: Session.ClientAccess["status"]) =>
+        access.pipe(
+          Effect.repeat({ until: (answer) => answer.status === status, schedule: Schedule.spaced("20 millis") }),
+          Effect.timeout("3 seconds"),
+        )
+      expect(yield* access).toEqual({ status: "failed", reason: "the brain refused", retryAt: null })
+      expect(recording.starts).toHaveLength(1)
+      yield* brain.start(input, placement)
+      yield* shows("failed")
+      expect(recording.starts).toHaveLength(2)
+      recording.answer.status = 200
+      yield* brain.start(input, placement)
+      yield* shows("ready")
+      expect(recording.starts.map((start) => start.initialMessage?.messageId)).toEqual(
+        Array.from({ length: 3 }, () => input.initialMessage.messageId),
+      )
+    }),
   )
 
   it.live("a remote hand gives the brain the chat's folder on it at every start; no hand gives none", () =>
