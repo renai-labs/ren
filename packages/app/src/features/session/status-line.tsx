@@ -96,9 +96,7 @@ function LineActions(props: Actions & { line: NonNullable<ReturnType<typeof Sess
         Try now
       </Button>
     )
-  return (line.state === "handFailed" || line.state === "noCapacity") && line.retryAt ? (
-    <RetryDevice root={props.root} />
-  ) : null
+  return line.state === "handFailed" && line.retryAt ? <RetryDevice root={props.root} /> : null
 }
 
 export function StatusLine(
