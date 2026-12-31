@@ -35,6 +35,8 @@ export const reportEvery = Duration.seconds(10)
 
 const reportWithin = Duration.seconds(10)
 
+const reportLifetimeMs = DeviceToken.lifetimeSeconds.report * 1000
+
 export const toleranceSeconds = 60
 
 // oxlint-disable-next-line ren/no-comments -- A hand token lives 15 minutes, and checks allow a minute of clock difference: after this time every token from before has expired.
@@ -118,7 +120,8 @@ const withoutExpired = (info: Records.Info, now: number): Records.Info => ({
   ...info,
   usedConnections: info.usedConnections.filter((used) => used.untilMs > now),
   refusals: info.refusals.filter((refused) => refused.untilMs > now),
-  reported: info.reported.filter((report) => report.untilMs > now),
+  // oxlint-disable-next-line ren/no-comments -- While a line is open, Ren must still hear that it closes, however old it is.
+  reported: info.line ? info.reported : info.reported.filter((report) => report.untilMs > now),
 })
 
 const nextTick = (info: Records.Info) => {
@@ -193,7 +196,16 @@ export const layer = Layer.effect(
       const now = yield* Clock.currentTimeMillis
       const wasCurrent = yield* records.modify(device, (info) =>
         info.line?.connection === connection
-          ? [true, { ...info, line: null, offlineSinceMs: now, reportAfterMs: now }]
+          ? [
+              true,
+              {
+                ...info,
+                line: null,
+                offlineSinceMs: now,
+                reportAfterMs: now,
+                reported: info.reported.map((report) => ({ ...report, untilMs: now + reportLifetimeMs })),
+              },
+            ]
           : [false, info],
       )
       yield* lines.forget(device, connection)
@@ -357,7 +369,7 @@ export const layer = Layer.effect(
       const own = {
         connection: line.connection,
         reportToken: line.reportToken,
-        untilMs: now + DeviceToken.lifetimeSeconds.report * 1000,
+        untilMs: now + reportLifetimeMs,
       }
       yield* records.modify(device, (info) => [
         undefined,
