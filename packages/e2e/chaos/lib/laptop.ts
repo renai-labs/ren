@@ -72,6 +72,25 @@ export const share = async (stack: ProcessStack.Instance, id: Device.ID, spaceId
   if (!answer.ok) throw new Error(`The device was not shared: ${answer.status} ${await answer.text()}`)
 }
 
+// oxlint-disable-next-line ren/no-comments -- The computer loses its line to Ren until `comesBack`, or until the test ends in any way. The brains keep theirs.
+export const goesOffline = async (stack: ProcessStack.Instance, laptop: Laptop) => {
+  const release = () => stack.publicLink.refuse(false)
+  const before = laptop.screen().length
+  stack.publicLink.refuse(true)
+  stack.publicLink.cut()
+  const lost = await laptop.sees("○ Connection lost", before).catch((error: unknown) => {
+    release()
+    throw error
+  })
+  return {
+    comesBack: async () => {
+      release()
+      await laptop.sees("● Connected", lost)
+    },
+    [Symbol.dispose]: release,
+  }
+}
+
 const Consent = Schema.Struct({ url: Schema.String })
 
 const Credentials = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Struct({ accessToken: Schema.String })))
