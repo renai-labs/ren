@@ -4,7 +4,7 @@ import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
 import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Session } from "@ren/schema/session"
-import { Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
+import { Deferred, type Duration, Effect, Fiber, Layer, Schedule, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -129,75 +129,84 @@ it.effect(
   limit,
 )
 
-it.effect(
-  "a stop interrupted between creation and enqueue restores the original input once after restart",
-  () =>
-    Effect.gen(function* () {
-      const folder = yield* Effect.acquireRelease(
-        Effect.promise(() => mkdtemp(join(tmpdir(), "ren-initial-"))),
-        (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-      )
-      const database = join(folder, "opencode.db")
-      const stored = new Map<string, string>()
-      const id = Session.ID.create()
-      const sessionID = SessionID.make(id)
-      const messageId = Session.MessageID.create()
-      const script = Shared.stub().script()
-      const start = {
-        sessionId: id,
-        harness: "opencode" as const,
-        interactive: true,
-        title: "Original",
-        initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
-      }
-      const ren = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          Bun.serve({
-            hostname: "127.0.0.1",
-            port: 0,
-            fetch: (request) => {
-              const path = new URL(request.url).pathname
-              if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
-              if (path === "/host/sync/checkpoints")
-                return Response.json({ sessions: [{ id, syncSeq: null, timeSuspended: null, savedUpload: null }] })
-              if (path !== "/host/sync/restore") return new Response(null, { status: 404 })
-              return Response.json({
-                chats: [
-                  {
-                    id,
-                    harness: "opencode",
-                    harnessVersion: null,
-                    parentId: null,
-                    revertMessageId: null,
-                    session: null,
-                    start,
-                    inbox: [],
-                  },
-                ],
-              })
-            },
-          }),
-        ),
-        (server) => Effect.promise(() => server.stop(true)),
-      )
-      const open = BrainTest.make({
-        database,
-        directory: folder,
-        id,
-        stored,
-        sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
-          Layer.provide(RenAddress.layerFixed(ren.url.origin)),
-        ),
-      })
-      const copies = Effect.fnUntraced(function* (brain: BrainTest.Service["Service"]) {
-        const inbox = yield* brain.opencode.session.inbox.list({ sessionID })
-        const history = (yield* brain.opencode.message.list({ sessionID })).data
-        return {
-          inbox: inbox.map((message) => String(message.id)).filter((each) => each === messageId),
-          history: history.map((message) => String(message.id)).filter((each) => each === messageId),
-        }
-      })
-      yield* Effect.scoped(
+const unsaved = Effect.gen(function* () {
+  const folder = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp(join(tmpdir(), "ren-initial-"))),
+    (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+  )
+  const database = join(folder, "opencode.db")
+  const stored = new Map<string, string>()
+  const id = Session.ID.create()
+  const sessionID = SessionID.make(id)
+  const messageId = Session.MessageID.create()
+  const script = Shared.stub().script()
+  const start = {
+    sessionId: id,
+    harness: "opencode" as const,
+    interactive: true,
+    title: "Original",
+    initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
+  }
+  const ren = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (request) => {
+          const path = new URL(request.url).pathname
+          if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
+          if (path === "/host/sync/checkpoints")
+            return Response.json({ sessions: [{ id, syncSeq: null, timeSuspended: null, savedUpload: null }] })
+          if (path !== "/host/sync/restore") return new Response(null, { status: 404 })
+          return Response.json({
+            chats: [
+              {
+                id,
+                harness: "opencode",
+                harnessVersion: null,
+                parentId: null,
+                revertMessageId: null,
+                session: null,
+                start,
+                inbox: [],
+              },
+            ],
+          })
+        },
+      }),
+    ),
+    (server) => Effect.promise(() => server.stop(true)),
+  )
+  const open = BrainTest.make({
+    database,
+    directory: folder,
+    id,
+    stored,
+    sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
+      Layer.provide(RenAddress.layerFixed(ren.url.origin)),
+    ),
+  })
+  const copies = Effect.fnUntraced(function* (brain: BrainTest.Service["Service"]) {
+    const inbox = yield* brain.opencode.session.inbox.list({ sessionID })
+    const history = (yield* brain.opencode.message.list({ sessionID })).data
+    return {
+      inbox: inbox.map((message) => String(message.id)).filter((each) => each === messageId),
+      history: history.map((message) => String(message.id)).filter((each) => each === messageId),
+    }
+  })
+  return {
+    id,
+    sessionID,
+    messageId,
+    script,
+    start,
+    open,
+    copies,
+    cutOff: (
+      request: (brain: BrainTest.Service["Service"]) => Effect.Effect<unknown, unknown>,
+      limit: Duration.Input,
+    ) =>
+      Effect.scoped(
         Effect.gen(function* () {
           const first = yield* open
           const connected = yield* Deferred.make<void>()
@@ -212,35 +221,66 @@ it.effect(
           yield* Deferred.await(connected)
           yield* first.fence.dispatch(
             Effect.gen(function* () {
-              const stop = yield* Effect.forkChild(
-                first.chat.session["session.interrupt"]({ params: { sessionID: id }, query: {} }).pipe(Effect.result),
-              )
+              const asked = yield* Effect.forkChild(request(first).pipe(Effect.result))
               yield* Fiber.join(created)
-              expect(yield* copies(first)).toEqual({ inbox: [], history: [] })
-              yield* TestClock.adjust("30 seconds")
-              expect(yield* Fiber.join(stop)).toMatchObject({ _tag: "Failure", failure: { _tag: "UnavailableError" } })
+              yield* TestClock.adjust(limit)
+              expect(yield* Fiber.join(asked)).toMatchObject({
+                _tag: "Failure",
+                failure: { _tag: "UnavailableError" },
+              })
             }),
           )
           expect(yield* copies(first)).toEqual({ inbox: [], history: [] })
           expect(stored.get("ren:restoring")).toContain(id)
           yield* first.opencode.session.update({ sessionID, title: "Local title" })
         }),
+      ),
+  }
+})
+
+it.effect(
+  "a stop interrupted between creation and enqueue restores the original input once after restart",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* unsaved
+      yield* chat.cutOff(
+        (brain) => brain.chat.session["session.interrupt"]({ params: { sessionID: chat.id }, query: {} }),
+        "30 seconds",
       )
-      const restarted = yield* open
-      const read = restarted.chat.session["session.get"]({ params: { sessionID: id } })
+      const restarted = yield* chat.open
+      const read = restarted.chat.session["session.get"]({ params: { sessionID: chat.id } })
       yield* read
-      expect(yield* copies(restarted)).toEqual({ inbox: [messageId], history: [] })
-      expect(stored.get("ren:restoring")).not.toContain(id)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [chat.messageId], history: [] })
       expect((yield* read).title).toBe("Local title")
-      yield* restarted.transcript.start(start, {})
-      expect(yield* copies(restarted)).toEqual({ inbox: [messageId], history: [] })
-      expect(script.calls).toHaveLength(0)
+      yield* restarted.transcript.start(chat.start)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [chat.messageId], history: [] })
+      expect(chat.script.calls).toHaveLength(0)
       const next = Shared.stub().script()
-      yield* restarted.driver.prompt(id, next.marker)
-      yield* restarted.driver.wait(id)
-      yield* restarted.transcript.start(start, {})
-      expect(yield* copies(restarted)).toEqual({ inbox: [], history: [messageId] })
+      yield* restarted.driver.prompt(chat.id, next.marker)
+      yield* restarted.driver.wait(chat.id)
+      yield* restarted.transcript.start(chat.start)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [], history: [chat.messageId] })
       expect((yield* read).title).toBe("Local title")
+    }),
+  limit,
+)
+
+it.effect(
+  "a first message whose restore was cut off before the message was there runs once at the next read",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* unsaved
+      yield* chat.cutOff((brain) => brain.chat.session["session.get"]({ params: { sessionID: chat.id } }), "2 minutes")
+      const restarted = yield* chat.open
+      const read = restarted.chat.session["session.get"]({ params: { sessionID: chat.id } })
+      expect((yield* read).title).toBe("Local title")
+      yield* restarted.driver.wait(chat.id)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [], history: [chat.messageId] })
+      expect(yield* kinds(restarted, chat.sessionID)).toEqual(["user", "assistant", "idle:succeeded"])
+      yield* read
+      yield* restarted.transcript.start(chat.start)
+      yield* restarted.driver.wait(chat.id)
+      expect(chat.script.calls).toHaveLength(1)
     }),
   limit,
 )
@@ -272,7 +312,7 @@ it.live(
       yield* Deferred.await(connected)
       const starting = yield* chat.brain.fence.dispatch(
         Effect.gen(function* () {
-          const restoring = yield* Effect.forkScoped(Effect.result(chat.brain.transcript.start(input, {})))
+          const restoring = yield* Effect.forkScoped(Effect.result(chat.brain.transcript.start(input)))
           yield* Fiber.join(created)
           yield* Effect.forkScoped(chat.brain.fence.close("shutting down"), { startImmediately: true })
           return restoring
@@ -283,7 +323,7 @@ it.live(
       const restarted = yield* chat.restart()
       const inbox = restarted.opencode.session.inbox.list({ sessionID })
       expect(yield* inbox).toMatchObject([{ id: messageId, payload: { text: script.marker } }])
-      yield* restarted.transcript.start(input, {})
+      yield* restarted.transcript.start(input)
       yield* restarted.checkUp
       expect((yield* inbox).map((entry) => String(entry.id))).toEqual([String(messageId)])
       expect(script.calls).toHaveLength(0)
@@ -369,6 +409,65 @@ it.live(
       yield* restarted.send(`more ${next.marker}`)
       yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
       expect(next.calls).toHaveLength(1)
+    }),
+  limit,
+)
+
+it.live(
+  "a stop that keeps waiting steers ends its own turn when the brain dies first, then runs the steer once",
+  () =>
+    Effect.gen(function* () {
+      for (const isSteered of [false, true]) {
+        const chat = yield* crashing
+        const script = Shared.stub().script({ hold: true })
+        yield* chat.brain.send(`go ${script.marker}`)
+        yield* Effect.promise(() => script.called())
+        const waiting = Shared.stub().script()
+        const waitingId = Session.MessageID.create()
+        yield* chat.brain.send(waiting.marker, {
+          delivery: isSteered ? "steer" : "queue",
+          messageId: waitingId,
+        })
+        yield* chat.crash()
+        yield* chat.brain.chat.session["session.interrupt"]({
+          params: { sessionID: chat.brain.id },
+          query: { resume: true },
+        })
+        yield* chat.brain.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+        const before = waiting.calls.length
+        script.set({ reply: "unexpected restart" })
+        const restarted = yield* chat.restart()
+        yield* ended(restarted)
+        yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+        expect(script.calls).toHaveLength(1)
+        expect(waiting.calls.length - before).toBe(isSteered ? 1 : 0)
+        expect((yield* kinds(restarted, chat.sessionID)).filter((kind) => kind !== "system")).toEqual(
+          isSteered
+            ? ["user", "idle:interrupted", "user", "assistant", "idle:succeeded"]
+            : ["user", "idle:interrupted"],
+        )
+        expect(
+          (yield* restarted.opencode.session.inbox.list({ sessionID: chat.sessionID })).map((item) => String(item.id)),
+        ).toEqual(isSteered ? [] : [waitingId])
+      }
+    }),
+  limit,
+)
+
+it.live(
+  "a stop holds for a message whose turn had not begun when the brain died",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const accepted = Shared.stub().script()
+      yield* chat.brain.opencode.session.prompt({ sessionID: chat.sessionID, text: accepted.marker, resume: false })
+      yield* chat.crash("update session_v2 set doorbell = 1")
+      yield* chat.brain.chat.session["session.interrupt"]({ params: { sessionID: chat.brain.id }, query: {} })
+      const restarted = yield* chat.restart()
+      yield* ended(restarted)
+      yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+      expect(accepted.calls).toHaveLength(0)
+      expect(yield* restarted.opencode.session.inbox.list({ sessionID: chat.sessionID })).toHaveLength(1)
     }),
   limit,
 )

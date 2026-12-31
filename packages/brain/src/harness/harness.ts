@@ -179,17 +179,14 @@ interface Transcript {
   readonly has: (chat: Session.ID) => Effect.Effect<boolean>
   readonly start: (
     input: Omit<Session.StartInput, "hand"> & { readonly directory?: string },
-    options?: { readonly isStopping?: boolean },
   ) => Effect.Effect<void, BrainRejectedError | SyncUnavailableError>
   readonly restore: (data: {
     readonly chat: Sync.RestoredChat
     readonly session: Sync.OpenCodeSessionRow
     readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
   }) => Effect.Effect<void>
-  readonly addNote: (
-    note: PullNote,
-    options: { readonly keepQueued: boolean },
-  ) => Effect.Effect<void, SyncUnavailableError>
+  readonly addNote: (note: PullNote) => Effect.Effect<void, SyncUnavailableError>
+  readonly stopping: (chat: Session.ID) => Effect.Effect<void>
   readonly drop: (chat: Session.ID) => Effect.Effect<void>
   readonly removeFolder: (chat: Session.ID) => Effect.Effect<void>
 }

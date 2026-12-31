@@ -264,6 +264,18 @@ const harnessed = Effect.map(
       ),
 )
 
+const notRestored = <A, R>(restored: Effect.Effect<A, Effect.Error<ReturnType<Restore.Interface["ensure"]>>, R>) =>
+  Effect.catchTags(restored, {
+    "Restore.Unavailable": (error) =>
+      Effect.fail(
+        new UnavailableError({ message: `Ren could not restore the chat: ${error.message}`, retryAfterMs: 2000 }),
+      ),
+    BrainRejectedError: (error) =>
+      Effect.logError("A restored chat could not start again", error).pipe(
+        Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
+      ),
+  })
+
 // oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its reservation on its hand.
 const touching = Effect.map(
   Effect.service(Brain.Activity),
@@ -290,22 +302,11 @@ const access = Layer.effect(
         const isStopping = route.endpoint.identifier === "session.interrupt"
         const serve = Effect.gen(function* () {
           yield* restore
-            .ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target)), { isStopping, isReading })
-            .pipe(
-              Effect.catchTags({
-                "Restore.Unavailable": (error) =>
-                  Effect.fail(
-                    new UnavailableError({
-                      message: `Ren could not restore the chat: ${error.message}`,
-                      retryAfterMs: 2000,
-                    }),
-                  ),
-                BrainRejectedError: (error) =>
-                  Effect.logError("A restored chat could not start again", error).pipe(
-                    Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
-                  ),
-              }),
-            )
+            .ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target)), {
+              isReading,
+              ...(isStopping && { stopping: Session.ID.make(target) }),
+            })
+            .pipe(notRestored)
           if (Option.isNone(scope.sid)) return yield* httpEffect
           const root = scope.sid.value
           if (yield* run((harness) => isWithin(harness, root, target), { isStopping })) return yield* httpEffect
