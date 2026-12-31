@@ -877,6 +877,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       ),
     transcript: {
       stopping: (chat) => server.stoppingAbsent(chat),
+      isStopped: (chat) => server.isStopped(chat),
       addNote: (note) =>
         mutations.withPermit(
           Effect.gen(function* () {

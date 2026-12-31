@@ -296,6 +296,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       turns.stopping(input.sessionID, { keepsSteers: input.resume === true }, api.session.interrupt(input)),
     end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
     stoppingAbsent: turns.stoppingAbsent,
+    isStopped: turns.isStopped,
     continuing: turns.continuing,
     restoring: turns.restoring,
     undoAll: (input) =>
@@ -434,6 +435,7 @@ export interface Instance {
   ) => Effect.Effect<boolean, Effect.Error<ReturnType<OpenCodeClient["session"]["interrupt"]>>>
   readonly end: (sessionID: SessionID) => ReturnType<OpenCodeClient["session"]["interrupt"]>
   readonly stoppingAbsent: Turns["stoppingAbsent"]
+  readonly isStopped: Turns["isStopped"]
   readonly continuing: Turns["continuing"]
   readonly restoring: Turns["restoring"]
   // oxlint-disable-next-line ren/no-comments -- Stages the same undo again, now also for the files that it left as they are. The client cannot do this: its call reaches the snapshot without what this gives it.

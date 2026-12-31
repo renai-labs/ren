@@ -26,12 +26,22 @@ const retired = {
   move: "Ren moved the brain to another machine",
 } as const satisfies Record<StopReason, string>
 
-// oxlint-disable-next-line ren/no-comments -- The top chats whose turn goes on elsewhere: also a turn that a restart cut off and that did not continue yet. With an inbox, only a message waits. A person's stop ends its turn for good, also when the brain died before the turn ended. A chat whose note did not reach it yet still continues with that note.
+// oxlint-disable-next-line ren/no-comments -- The top chats whose turn goes on elsewhere: also a turn that a restart cut off and that did not continue yet. With an inbox, only a message waits. A person's stop ends its turn for good, also when the brain died before the turn ended. A chat whose note did not reach it yet still continues with that note, unless a person stopped it.
 const inTurnOf = Effect.fnUntraced(function* (opened: Option.Option<Harness.Instance>) {
   const storage = yield* BrainStorage.Service
   const sync = yield* Sync.Service
   const activity = yield* Brain.Activity
-  const noted = (yield* Ref.get(activity.notes)).flatMap((note) => (note.continues ? [note.sessionId] : []))
+  const waiting = (yield* Ref.get(activity.notes)).flatMap((note) => (note.continues ? [note.sessionId] : []))
+  const turns = yield* sync.turns
+  const claims = new Map<string, number | null>(turns.map((turn) => [turn.id, turn.claimed ?? null]))
+  const noted = yield* Effect.filter(waiting, (id) =>
+    Effect.map(
+      Option.isSome(opened)
+        ? opened.value.transcript.isStopped(id)
+        : CutOffTurns.hasStop(storage, { id, claimed: claims.get(id) ?? null }),
+      (isStopped) => !isStopped,
+    ),
+  )
   if (Option.isSome(opened))
     return [
       ...noted,
@@ -41,7 +51,6 @@ const inTurnOf = Effect.fnUntraced(function* (opened: Option.Option<Harness.Inst
           : [],
       ),
     ]
-  const turns = yield* sync.turns
   const cutOff = yield* Effect.filter(
     turns.flatMap((turn) => (turn.claimed ? [{ id: turn.id, claimed: turn.claimed }] : [])),
     (turn) => Effect.map(CutOffTurns.isStoppedTurn(storage, turn), (isStopped) => !isStopped),

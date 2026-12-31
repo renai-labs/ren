@@ -94,6 +94,7 @@ const restart = Effect.fnUntraced(function* (
       restore: () => refused("restore"),
       addNote: () => refused("add notes"),
       stopping: () => refused("stop chats"),
+      isStopped: () => refused("look at a chat"),
       isWorking: () => refused("look at a chat"),
       stop: () => refused("stop a chat"),
       resume: () => refused("continue a chat"),
