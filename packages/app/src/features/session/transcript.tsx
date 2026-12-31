@@ -58,6 +58,7 @@ import { TranscriptScroll } from "../../lib/transcript-scroll.js"
 import { useNow } from "../../lib/use-now.js"
 import { LiveActivity, Narration, type LiveLine } from "./live-activity.js"
 import { useOpenActivity } from "./open-panel.js"
+import { PreviewCards } from "./preview-card.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { ChannelMark } from "../../components/channel-mark.js"
 import { useMentionedApps } from "../../lib/use-app.js"
@@ -378,6 +379,60 @@ function TurnSteps(props: {
   )
 }
 
+type CardBlock = Extract<TranscriptBlocks.Block, { kind: "webhook" | "preview" | "link" | "connect" }>
+
+const cardKinds: ReadonlySet<TranscriptBlocks.Block["kind"]> = new Set(["webhook", "preview", "link", "connect"])
+
+const isCard = (block: TranscriptBlocks.Block): block is CardBlock => cardKinds.has(block.kind)
+
+function CardBlock(props: { block: CardBlock; transcript: TranscriptProps }) {
+  const block = props.block
+  if (block.kind === "webhook")
+    return (
+      <Message>
+        <MessageContent>
+          <WebhookSetupCard requests={block.requests} onPrompt={props.transcript.onWebhookPrompt} />
+        </MessageContent>
+      </Message>
+    )
+  if (block.kind === "preview")
+    return (
+      <Message>
+        <MessageContent>
+          <PreviewCards root={props.transcript.view.root} previews={block.previews} />
+        </MessageContent>
+      </Message>
+    )
+  if (block.kind === "link")
+    return (
+      <Message>
+        <MessageContent>
+          {block.requests.map((request) => (
+            <ChannelConnectCard
+              key={`${request.provider}:${request.spaceId}:${request.agentId ?? ""}`}
+              request={request}
+              onConnected={props.transcript.onConnected}
+            />
+          ))}
+        </MessageContent>
+      </Message>
+    )
+  return (
+    <Message>
+      <MessageContent>
+        {block.connects.map((connect) => (
+          <AppConnectCard
+            key={`${connect.appId}:${connect.spaceId}`}
+            appId={connect.appId}
+            spaceId={connect.spaceId}
+            onConnected={props.transcript.onConnected}
+          />
+        ))}
+      </MessageContent>
+    </Message>
+  )
+}
+
 function BlockView(props: {
   block: TranscriptBlocks.Block | LiveSlot | FilesGroup
   transcript: TranscriptProps
@@ -446,43 +501,7 @@ function BlockView(props: {
         </MessageContent>
       </Message>
     )
-  if (block.kind === "webhook")
-    return (
-      <Message>
-        <MessageContent>
-          <WebhookSetupCard requests={block.requests} onPrompt={props.transcript.onWebhookPrompt} />
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "link")
-    return (
-      <Message>
-        <MessageContent>
-          {block.requests.map((request) => (
-            <ChannelConnectCard
-              key={`${request.provider}:${request.spaceId}:${request.agentId ?? ""}`}
-              request={request}
-              onConnected={props.transcript.onConnected}
-            />
-          ))}
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "connect")
-    return (
-      <Message>
-        <MessageContent>
-          {block.connects.map((connect) => (
-            <AppConnectCard
-              key={`${connect.appId}:${connect.spaceId}`}
-              appId={connect.appId}
-              spaceId={connect.spaceId}
-              onConnected={props.transcript.onConnected}
-            />
-          ))}
-        </MessageContent>
-      </Message>
-    )
+  if (isCard(block)) return <CardBlock block={block} transcript={props.transcript} />
   if (block.kind === "file")
     return (
       <Message>

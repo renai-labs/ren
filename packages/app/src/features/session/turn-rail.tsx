@@ -6,6 +6,12 @@ import { turnSelector, useTurnRail } from "../../lib/use-turn-rail.js"
 
 type Turn = { readonly id: string; readonly prompt: string; readonly reply: string }
 
+const wordsOf = (message: SessionMessage.User) => {
+  const shown = message.presentation
+  if (!shown) return message.text
+  return shown.displayText || shown.comments.map((quote) => quote.comment ?? quote.text).join(" ")
+}
+
 const clean = (text: string) => text.replaceAll(/\s+/gu, " ").trim()
 
 const replyOf = (messages: ReadonlyArray<SessionMessage.Info>) =>
@@ -24,7 +30,9 @@ const turnsOf = (messages: ReadonlyArray<SessionMessage.Info>): Turn[] => {
   return starts.flatMap((start, at) => {
     const message = messages[start]
     if (message?.type !== "user") return []
-    return [{ id: message.id, prompt: clean(message.text), reply: replyOf(messages.slice(start + 1, starts[at + 1])) }]
+    return [
+      { id: message.id, prompt: clean(wordsOf(message)), reply: replyOf(messages.slice(start + 1, starts[at + 1])) },
+    ]
   })
 }
 

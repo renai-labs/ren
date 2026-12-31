@@ -1,54 +1,30 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
+import { WorkspaceTabs } from "@ren/chat"
+import type { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
-import {
-  IconArrowsDiagonal,
-  IconArrowsDiagonalMinimize2,
-  IconFileDiff,
-  IconFiles,
-  IconLayoutSidebarRight,
-  IconPlus,
-  IconTerminal2,
-  IconTimeline,
-  IconWorld,
-  IconX,
-  type Icon,
-} from "@tabler/icons-react"
+import { IconArrowsDiagonal, IconArrowsDiagonalMinimize2, IconLayoutSidebarRight, IconPlus } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ren/ui/command"
-import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { FileIcon } from "@ren/ui/file-icon"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@ren/ui/tabs"
+import { Tabs, TabsContent } from "@ren/ui/tabs"
 import { FileName } from "@ren/util/file-name"
-import { cn } from "cn"
-import { revealIn } from "../../lib/use-workspace-files.js"
-import { ChangesTab } from "./workspace-changes.js"
-import type { ShellReport } from "./activity-work.js"
-import { ActivityTab } from "./workspace-activity.js"
-import { FilesTab } from "./workspace-files.js"
-import { WorkspaceProject } from "./workspace-project.js"
+import { revealIn, type Expansion } from "../../lib/use-workspace-files.js"
 import { ChatWorkspace } from "../../lib/chat-workspace.js"
-import type { Expansion } from "../../lib/use-workspace-files.js"
+import { usePreviewArrival } from "../../lib/use-preview-arrival.js"
+import type { ShellReport } from "./activity-work.js"
+import { PreviewIcon } from "./preview-state.js"
+import { PreviewTab } from "./preview-tab.js"
+import { QuickActions } from "./quick-actions.js"
+import { useChangedFiles } from "./use-changed-files.js"
+import { usePreviews } from "./use-previews.js"
+import { ActivityTab } from "./workspace-activity.js"
+import { ChangesTab } from "./workspace-changes.js"
+import { FilesTab } from "./workspace-files.js"
+import { NewTab } from "./workspace-new-tab.js"
+import { WorkspaceProject } from "./workspace-project.js"
 import { BrowserTab } from "./workspace-streams.js"
+import { WorkspaceTabBar, type TabFace } from "./workspace-tab-bar.js"
 import { TerminalTab } from "./workspace-terminal.js"
-
-type Kind = "browser" | "files" | "changes" | "activity" | "terminal"
-
-const kinds: ReadonlyArray<{ kind: Kind; label: string; description: string; icon: Icon; many?: boolean }> = [
-  { kind: "browser", label: "Browser", description: "See the pages Ren opens", icon: IconWorld },
-  { kind: "files", label: "Files", description: "Browse files in this workspace", icon: IconFiles },
-  { kind: "changes", label: "Changes", description: "See what changed in this workspace", icon: IconFileDiff },
-  { kind: "activity", label: "Activity", description: "See every step Ren took in this chat", icon: IconTimeline },
-  {
-    kind: "terminal",
-    label: "Terminal",
-    description: "Run commands in this chat’s environment",
-    icon: IconTerminal2,
-    many: true,
-  },
-]
-
-const byKind = new Map(kinds.map((each) => [each.kind, each]))
 
 type DriveTarget = { readonly spaceId: string | undefined; readonly file: SessionMessage.DriveFile }
 
@@ -63,6 +39,7 @@ export type PanelTarget =
   | { readonly kind: "changes"; readonly path: string }
   | { readonly kind: "activity"; readonly turn?: string; readonly shell?: ShellReport }
   | { readonly kind: "browser" }
+  | { readonly kind: "preview"; readonly previewID: Preview.ID; readonly name: string }
 
 export type PanelRequest = PanelTarget & { readonly id: string }
 
@@ -73,180 +50,122 @@ export interface FileTarget {
   readonly drive?: DriveTarget | undefined
 }
 
-interface OpenTab {
-  readonly id: string
-  readonly kind: Kind
-  readonly label: string
-  readonly request?: PanelRequest | undefined
-  readonly file?: FileTarget | undefined
-}
+const kindIcons = new Map<WorkspaceTabs.Kind, ReactNode>([
+  ["new", <IconPlus key="new" />],
+  ...QuickActions.all.map((each) => [each.kind, <each.icon key={each.kind} />] as const),
+])
 
-const labelOf = (tab: OpenTab) => {
-  if (!tab.file) return tab.label
-  return tab.file.drive ? tab.file.drive.file.name : FileName.base(tab.file.path)
-}
+const drivePrefix = "drive:"
 
-const driveKey = (file: SessionMessage.DriveFile) => `drive:${file.path}`
+const driveKey = (file: SessionMessage.DriveFile) => `${drivePrefix}${file.path}`
 
-const reusable = (
-  tabs: ReadonlyArray<OpenTab>,
-  current: OpenTab | undefined,
-  kind: Kind,
+const isDrive = (tab: WorkspaceTabs.Tab) => tab.file?.path.startsWith(drivePrefix) === true
+
+const withoutDrive = (saved: WorkspaceTabs.Saved): WorkspaceTabs.Saved => ({
+  ...saved,
+  tabs: saved.tabs.filter((tab) => !tab.file?.path.startsWith(drivePrefix)),
+})
+
+const folderOf = (path: string) => path.split("/").slice(0, -1).join("/")
+
+const isFor = <K extends PanelRequest["kind"]>(
   request: PanelRequest | undefined,
-) => {
-  if (!request && byKind.get(kind)?.many) return
-  return current?.kind === kind ? current : tabs.find((tab) => tab.kind === kind)
-}
+  kind: K,
+): request is Extract<PanelRequest, { kind: K }> => request?.kind === kind
 
-const openTab = (
-  tabs: ReadonlyArray<OpenTab>,
-  current: OpenTab | undefined,
-  kind: Kind,
-  request: PanelRequest | undefined,
-) => {
-  const existing = reusable(tabs, current, kind, request)
-  if (existing)
-    return {
-      tabs: tabs.map((tab) => (tab.id === existing.id && request ? { ...tab, request } : tab)),
-      active: existing.id,
-    }
-  const meta = byKind.get(kind)
-  const count = tabs.filter((tab) => tab.kind === kind).length
-  const tab = {
-    id: crypto.randomUUID(),
-    kind,
-    label: count > 0 ? `${meta?.label} ${count + 1}` : (meta?.label ?? kind),
-    ...(request && { request }),
-  }
-  return { tabs: [...tabs, tab], active: tab.id }
-}
+const terminalFolder = (request: PanelRequest | undefined) => (isFor(request, "terminal") ? request.folder : undefined)
 
-function AddMenu(props: { onPick: (kind: Kind) => void }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground" aria-label="Open a tab" />
-        }
-      >
-        <IconPlus />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-60 p-0">
-        <Command>
-          <CommandInput placeholder="Search" />
-          <CommandList>
-            <CommandEmpty>Nothing found</CommandEmpty>
-            <CommandGroup>
-              {kinds.map((each) => (
-                <CommandItem
-                  key={each.kind}
-                  value={each.label}
-                  className="data-selected:*:[svg]:text-muted-foreground"
-                  onSelect={() => {
-                    setOpen(false)
-                    props.onPick(each.kind)
-                  }}
-                >
-                  <each.icon className="text-muted-foreground" />
-                  {each.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
-function Launcher(props: { onPick: (kind: Kind) => void }) {
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-      <ul className="flex w-full max-w-80 flex-col">
-        {kinds.map((each) => (
-          <li key={each.kind}>
-            <Button
-              variant="ghost"
-              aria-label={`${each.label}: ${each.description}`}
-              onClick={() => props.onPick(each.kind)}
-              className="h-auto w-full items-start justify-start gap-3 px-3 py-2.5 text-left font-normal whitespace-normal active:not-aria-[haspopup]:scale-[0.99] motion-reduce:active:not-aria-[haspopup]:scale-100"
-            >
-              <each.icon className="mt-0.5 text-muted-foreground" />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm">{each.label}</span>
-                <span className="text-xs text-muted-foreground">{each.description}</span>
-              </span>
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
+interface Shared {
+  readonly root: Session.ID
+  readonly messages: ReadonlyArray<SessionMessage.Info>
+  readonly projects: WorkspaceProject.Projects
+  readonly expansion: Expansion
+  readonly running: boolean
+  readonly shown: boolean
+  readonly browserIds: ReadonlyArray<string>
+  readonly onOpenFile: (path: string, options: { readonly pin: boolean }) => void
+  readonly onChanges: () => void
+  readonly onMention: ((path: string) => void) | undefined
+  readonly onTerminal: (folder: string) => void
 }
 
 function TabBody(props: {
-  tab: OpenTab
-  root: Session.ID
-  messages: ReadonlyArray<SessionMessage.Info>
-  projects: WorkspaceProject.Projects
-  expansion: Expansion
-  onOpenFile: (path: string, options: { readonly pin: boolean }) => void
-  onChanges: () => void
+  tab: WorkspaceTabs.Tab
+  request: PanelRequest | undefined
+  file: FileTarget | undefined
+  shared: Shared
   onClose: () => void
-  onMention: ((path: string) => void) | undefined
-  onTerminal: (folder: string) => void
-  running: boolean
-  browserIds: ReadonlyArray<string>
-  open: boolean
 }) {
-  const request = props.tab.request
+  const request = props.request
+  const shared = props.shared
   switch (props.tab.kind) {
     case "changes":
       return (
         <ChangesTab
-          root={props.root}
-          messages={props.messages}
+          root={shared.root}
+          messages={shared.messages}
           request={request}
-          projects={props.projects}
-          onOpenFile={(path) => props.onOpenFile(path, { pin: true })}
+          projects={shared.projects}
+          onOpenFile={(path) => shared.onOpenFile(path, { pin: true })}
         />
       )
     case "activity":
       return (
         <ActivityTab
-          root={props.root}
-          messages={props.messages}
-          request={request?.kind === "activity" ? request : undefined}
-          running={props.running}
+          root={shared.root}
+          messages={shared.messages}
+          request={isFor(request, "activity") ? request : undefined}
+          running={shared.running}
         />
       )
     case "browser":
-      return props.open ? <BrowserTab root={props.root} ids={props.browserIds} running={props.running} /> : null
+      return shared.shown ? <BrowserTab root={shared.root} ids={shared.browserIds} running={shared.running} /> : null
     case "files":
       return (
         <FilesTab
-          root={props.root}
-          messages={props.messages}
-          file={props.tab.file}
-          projects={props.projects}
-          expansion={props.expansion}
-          onOpen={props.onOpenFile}
-          onChanges={props.onChanges}
+          root={shared.root}
+          messages={shared.messages}
+          file={props.file}
+          projects={shared.projects}
+          expansion={shared.expansion}
+          onOpen={shared.onOpenFile}
+          onChanges={shared.onChanges}
           onClose={props.onClose}
-          onMention={props.onMention}
-          onTerminal={props.onTerminal}
+          onMention={shared.onMention}
+          onTerminal={shared.onTerminal}
         />
       )
     case "terminal":
-      return (
-        <TerminalTab
-          root={props.root}
-          focus={request?.id}
-          folder={request?.kind === "terminal" ? request.folder : undefined}
-        />
-      )
+      return <TerminalTab root={shared.root} focus={request?.id} folder={terminalFolder(request)} />
+    case "new":
+    case "preview":
+      return null
   }
+}
+
+function PanelControls(props: { expanded: boolean; onExpand: (isExpanded: boolean) => void; onClose: () => void }) {
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="text-muted-foreground"
+        aria-label={props.expanded ? "Restore layout" : "Expand workspace"}
+        onClick={() => props.onExpand(!props.expanded)}
+      >
+        {props.expanded ? <IconArrowsDiagonalMinimize2 /> : <IconArrowsDiagonal />}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="text-muted-foreground"
+        aria-label="Close panel"
+        onClick={props.onClose}
+      >
+        <IconLayoutSidebarRight stroke={2.25} />
+      </Button>
+    </>
+  )
 }
 
 export function WorkspacePanel(props: {
@@ -255,160 +174,187 @@ export function WorkspacePanel(props: {
   request: PanelRequest | undefined
   messages: ReadonlyArray<SessionMessage.Info>
   browserIds: ReadonlyArray<string>
-  open: boolean
-  maximized: boolean
-  onMaximize: (maximized: boolean) => void
-  onClose: () => void
-  onMention: ((path: string) => void) | undefined
+  shown: boolean
+  expanded: boolean
+  narrow: boolean
   running: boolean
+  chatButton: ReactNode
+  onExpand: (isExpanded: boolean) => void
+  onClose: () => void
+  onArrival: () => void
+  onOpenChild: (id: Session.ID) => void
+  onMention: ((path: string) => void) | undefined
 }) {
-  const [tabs, setTabs] = useState<ReadonlyArray<OpenTab>>(props.saved.tabs)
-  const [active, setActive] = useState(props.saved.active)
-  const current = tabs.find((tab) => tab.id === active) ?? tabs.at(-1)
+  const [state, setState] = useState(() => WorkspaceTabs.restore(props.saved))
+  const [requests, setRequests] = useState<ReadonlyMap<string, PanelRequest>>(() => new Map())
+  const [drives, setDrives] = useState<ReadonlyMap<string, DriveTarget>>(() => new Map())
   const [handled, setHandled] = useState(() => props.request?.id)
   const [expanded, setExpanded] = useState(props.saved.expanded)
   const [chosen, setChosen] = useState(props.saved.chosen)
   const projects = WorkspaceProject.useProjects(props.root, props.messages, { chosen, onChosen: setChosen })
-  ChatWorkspace.useSavePanel(props.root, { tabs, active: current, expanded, chosen })
-  const pick = (kind: Kind, request?: PanelRequest) => {
-    const next = openTab(
-      tabs,
-      current,
-      kind,
-      request ?? (kind === "activity" ? { kind: "activity", id: crypto.randomUUID() } : undefined),
-    )
-    setTabs(next.tabs)
-    setActive(next.active)
+  const read = usePreviews(props.root, { isSeen: props.shown })
+  const previews = new Map<string, Preview.Info>(read.previews.map((preview) => [preview.id, preview]))
+  const current = WorkspaceTabs.active(state)
+  ChatWorkspace.useSavePanel(props.root, {
+    ...withoutDrive(WorkspaceTabs.save(state)),
+    expanded,
+    ...(chosen && { chosen }),
+  })
+  usePreviewArrival(read, (preview) => {
+    if (!WorkspaceTabs.canShow(state, preview.id)) return
+    setState(WorkspaceTabs.open(state, { kind: "preview", previewID: preview.id, name: preview.name }))
+    props.onArrival()
+  })
+  const open = (resource: WorkspaceTabs.Resource, options: { kept?: boolean; request?: PanelRequest } = {}) => {
+    const next = WorkspaceTabs.open(state, resource, { isKept: options.kept === true })
+    setState(next)
+    if (options.request) setRequests(new Map([...requests, [next.active, options.request]]))
   }
   const openFile = (
     path: string,
     options: { readonly pin: boolean; readonly line?: number; readonly drive?: DriveTarget },
   ) => {
-    const file: FileTarget = {
-      path,
-      preview: !options.pin,
-      ...(options.line && { line: options.line }),
-      ...(options.drive && { drive: options.drive }),
+    if (options.drive) setDrives(new Map([...drives, [path, options.drive]]))
+    open({ kind: "files", file: { path, line: options.line } }, { kept: options.pin })
+  }
+  const openActivity = () => open({ kind: "activity" }, { request: { kind: "activity", id: crypto.randomUUID() } })
+  const openQuick = (kind: QuickActions.Kind) => {
+    if (kind === "activity") return openActivity()
+    return open(kind === "terminal" ? { kind, isAnother: true } : { kind })
+  }
+  const openPath = (typed: string, line: number | undefined) => {
+    const path = typed.trim().replace(/^\/+/u, "")
+    if (path) {
+      setExpanded((previous) => revealIn(previous, path))
+      projects.reveal(path)
     }
-    const same = tabs.find((tab) => tab.file?.path === path)
-    const reuse =
-      same ??
-      (current?.kind === "files" && (!current.file || current.file.preview)
-        ? current
-        : tabs.find((tab) => tab.kind === "files" && tab.file?.preview))
-    if (reuse) {
-      const kept = same ? { ...file, preview: same.file?.preview === true && !options.pin } : file
-      setTabs(tabs.map((tab) => (tab.id === reuse.id ? { ...tab, file: kept } : tab)))
-      setActive(reuse.id)
-      return
-    }
-    const tab: OpenTab = { id: crypto.randomUUID(), kind: "files", label: "Files", file }
-    setTabs([...tabs, tab])
-    setActive(tab.id)
+    if (!path || path.endsWith("/")) return open({ kind: "files" })
+    return openFile(path, { pin: false, ...(line && { line }) })
   }
   const openRequest = (request: PanelRequest) => {
-    if (request.kind !== "files") return pick(request.kind, request)
+    if (request.kind === "preview") return open(request)
+    if (request.kind !== "files") return open({ kind: request.kind }, { request })
     if (request.drive) return openFile(driveKey(request.drive.file), { pin: true, drive: request.drive })
-    const path = request.path.trim().replace(/^\/+/u, "")
-    if (path) setExpanded((previous) => revealIn(previous, path))
-    if (path) projects.reveal(path)
-    if (!path || path.endsWith("/")) return pick("files")
-    return openFile(path, { pin: false, ...(request.line && { line: request.line }) })
+    return openPath(request.path, request.line)
   }
   if (props.request && props.request.id !== handled) {
     setHandled(props.request.id)
     openRequest(props.request)
   }
-  const close = (id: string) => {
-    const index = tabs.findIndex((tab) => tab.id === id)
-    const next = tabs.filter((tab) => tab.id !== id)
-    setTabs(next)
-    if (current?.id === id) setActive(next[Math.min(index, next.length - 1)]?.id)
+  const close = (ids: ReadonlyArray<string>) => setState(WorkspaceTabs.close(state, ids))
+  const faceOf = (tab: WorkspaceTabs.Tab): TabFace => {
+    if (tab.kind === "preview") {
+      const preview = previews.get(tab.previewID ?? "")
+      return {
+        label: preview?.name ?? tab.label,
+        title: preview?.address,
+        icon: <PreviewIcon kind={preview?.kind} />,
+      }
+    }
+    if (!tab.file) return { label: tab.label, icon: kindIcons.get(tab.kind) }
+    const name = drives.get(tab.file.path)?.file.name ?? FileName.base(tab.file.path)
+    return { label: name, title: isDrive(tab) ? name : tab.file.path, icon: <FileIcon name={name} /> }
   }
+  const placeOf = (tab: WorkspaceTabs.Tab) => {
+    if (tab.kind === "terminal") return terminalFolder(requests.get(tab.id))
+    return tab.file && !isDrive(tab) ? folderOf(tab.file.path) : undefined
+  }
+  const fileOf = (tab: WorkspaceTabs.Tab): FileTarget | undefined =>
+    tab.file && {
+      path: tab.file.path,
+      preview: tab.isTemporary,
+      line: tab.file.line,
+      drive: drives.get(tab.file.path),
+    }
+  const shared: Shared = {
+    root: props.root,
+    messages: props.messages,
+    projects,
+    expansion: { expanded, setExpanded },
+    running: props.running,
+    shown: props.shown,
+    browserIds: props.browserIds,
+    onOpenFile: openFile,
+    onChanges: () => open({ kind: "changes" }),
+    onMention: props.onMention,
+    onTerminal: (folder) =>
+      open({ kind: "terminal" }, { request: { kind: "terminal", folder, id: crypto.randomUUID() } }),
+  }
+  const others = state.tabs.filter((tab) => tab.kind !== "new")
+  const bodies = state.tabs.filter((tab) => tab.kind !== "files" || tab.id === current?.id)
   return (
     <aside aria-label="Workspace" className="flex size-full min-w-0 flex-col">
       <Tabs
-        value={current?.id ?? ""}
-        onValueChange={(value: string) => setActive(value)}
+        value={state.active}
+        onValueChange={(value: string) => setState(WorkspaceTabs.select(state, value))}
         className="min-h-0 flex-1 gap-0"
       >
-        <div className="flex h-10 shrink-0 items-center gap-1 px-2">
-          <TabsList className="h-7 min-w-0 shrink scrollbar-none justify-start gap-0.5 overflow-x-auto overscroll-contain bg-transparent p-0">
-            {tabs.map((tab) => {
-              const TabIcon = byKind.get(tab.kind)?.icon ?? IconFiles
-              const label = labelOf(tab)
-              return (
-                <span key={tab.id} className="group/tab relative flex shrink-0">
-                  <TabsTrigger
-                    value={tab.id}
-                    title={tab.file?.path}
-                    onDoubleClick={() => {
-                      if (tab.file?.preview)
-                        openFile(tab.file.path, { pin: true, ...(tab.file.drive && { drive: tab.file.drive }) })
-                    }}
-                    onAuxClick={(event) => event.button === 1 && close(tab.id)}
-                    className={cn(
-                      "h-7 max-w-48 flex-none gap-1.5 rounded-md pr-7 pl-2 text-xs font-normal text-muted-foreground data-active:bg-secondary data-active:text-foreground data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-secondary [&_svg]:text-muted-foreground",
-                      tab.file?.preview && "italic",
-                    )}
-                  >
-                    {tab.file ? <FileIcon name={label} /> : <TabIcon />}
-                    <span className="truncate">{label}</span>
-                  </TabsTrigger>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Close ${label}`}
-                    onClick={() => close(tab.id)}
-                    className="absolute top-1/2 right-1 size-5 -translate-y-1/2 rounded-sm text-muted-foreground opacity-0 transition-[color,background-color,opacity] group-hover/tab:opacity-100 focus-visible:opacity-100 group-has-[[data-active]]/tab:opacity-100 [&_svg:not([class*='size-'])]:size-3.5"
-                  >
-                    <IconX />
-                  </Button>
-                </span>
-              )
-            })}
-          </TabsList>
-          <AddMenu onPick={pick} />
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ml-auto shrink-0 text-muted-foreground"
-            aria-label={props.maximized ? "Restore panel" : "Maximize panel"}
-            onClick={() => props.onMaximize(!props.maximized)}
+        <WorkspaceTabBar state={state} faceOf={faceOf} narrow={props.narrow} shown={props.shown} onChange={setState}>
+          {props.narrow ? null : (
+            <>
+              {props.chatButton}
+              <PanelControls expanded={props.expanded} onExpand={props.onExpand} onClose={props.onClose} />
+            </>
+          )}
+        </WorkspaceTabBar>
+        {bodies.map((tab) => (
+          <TabsContent
+            key={tab.kind === "files" ? "files" : `${tab.kind}:${tab.id}`}
+            value={tab.id}
+            keepMounted={tab.kind === "preview"}
+            className="@container-size/tab flex min-h-0 flex-col"
           >
-            {props.maximized ? <IconArrowsDiagonalMinimize2 /> : <IconArrowsDiagonal />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 text-muted-foreground"
-            aria-label="Close panel"
-            onClick={props.onClose}
-          >
-            <IconLayoutSidebarRight stroke={2.25} />
-          </Button>
-        </div>
-        {tabs.length === 0 ? <Launcher onPick={pick} /> : null}
-        {[...tabs.filter((tab) => tab.kind !== "files"), ...(current?.kind === "files" ? [current] : [])].map((tab) => (
-          <TabsContent key={tab.kind === "files" ? "files" : tab.id} value={tab.id} className="flex min-h-0 flex-col">
+            {tab.kind === "new" ? (
+              <NewTabBody
+                root={props.root}
+                messages={props.messages}
+                projects={projects}
+                previews={read.previews}
+                openTabs={others
+                  .filter((each) => each.kind !== "preview")
+                  .map((each) => {
+                    const face = faceOf(each)
+                    return { tab: each, label: face.label, icon: face.icon, place: placeOf(each) }
+                  })}
+                reopenable={WorkspaceTabs.canReopen(state)}
+                onQuick={openQuick}
+                onPreview={(preview) => open({ kind: "preview", previewID: preview.id, name: preview.name })}
+                onFile={(path) => openFile(path, { pin: false })}
+                onSelect={(id) => setState(WorkspaceTabs.select(WorkspaceTabs.close(state, [tab.id]), id))}
+                onReopen={() => setState(WorkspaceTabs.reopen(state))}
+                onCloseAll={() => close(state.tabs.map((each) => each.id))}
+                onOpenChild={props.onOpenChild}
+              />
+            ) : null}
+            {tab.kind === "preview" ? (
+              <PreviewTab
+                root={props.root}
+                preview={previews.get(tab.previewID ?? "")}
+                isActive={tab.id === state.active}
+                panelOpen={props.shown}
+                onClose={() => close([tab.id])}
+              />
+            ) : null}
             <TabBody
               tab={tab}
-              root={props.root}
-              messages={props.messages}
-              projects={projects}
-              expansion={{ expanded, setExpanded }}
-              onOpenFile={openFile}
-              onChanges={() => pick("changes")}
-              onClose={() => close(tab.id)}
-              onMention={props.onMention}
-              running={props.running}
-              browserIds={props.browserIds}
-              open={props.open}
-              onTerminal={(folder) => pick("terminal", { kind: "terminal", folder, id: crypto.randomUUID() })}
+              request={requests.get(tab.id)}
+              file={fileOf(tab)}
+              shared={shared}
+              onClose={() => close([tab.id])}
             />
           </TabsContent>
         ))}
       </Tabs>
     </aside>
   )
+}
+
+function NewTabBody(
+  props: Omit<Parameters<typeof NewTab>[0], "changedFiles"> & {
+    messages: ReadonlyArray<SessionMessage.Info>
+    projects: WorkspaceProject.Projects
+  },
+) {
+  const { messages, projects, ...rest } = props
+  return <NewTab {...rest} changedFiles={useChangedFiles(props.root, { messages, projects })} />
 }

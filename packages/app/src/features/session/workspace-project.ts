@@ -27,6 +27,10 @@ const containing = (list: ReadonlyArray<SessionVcs.Project>, path: string) =>
     "",
   )
 
+// oxlint-disable-next-line ren/no-comments -- The server reads an empty path through the brain's own git, which cannot see the hand, so a repository at the top of the chat folder is asked for as "." to reach git on the hand like every other project.
+export const vcsPath = (projects: Projects) =>
+  projects.current === "" && projects.list.some((each) => each.path === "") ? "." : projects.current
+
 export function useProjects(
   root: Session.ID,
   messages: ReadonlyArray<SessionMessage.Info>,

@@ -163,6 +163,7 @@
   --radius-xl: 12px;
   --radius-2xl: 16px;
 
+  --breakpoint-workspace: 53rem;
   --text-2xs: 0.625rem;
   --text-2xs--line-height: 0.875rem;
   --text-md: 0.9375rem;

@@ -27,7 +27,7 @@ import { Theme } from "../../components/theme.js"
 import { editsOf, type Change } from "./workspace-edits.js"
 import type { PanelRequest } from "./workspace-panel.js"
 import { ProjectPicker } from "./project-picker.js"
-import type { WorkspaceProject } from "./workspace-project.js"
+import { WorkspaceProject } from "./workspace-project.js"
 import { WorkspacePending } from "../../components/workspace-pending.js"
 import { ChatPreferences } from "../../lib/chat-preferences.js"
 import { Preference } from "../../lib/preference.js"
@@ -305,10 +305,6 @@ const finishedTools = (messages: ReadonlyArray<SessionMessage.Info>) =>
     .flatMap((message) => (message.type === "assistant" ? message.content : []))
     .filter((content) => content.type === "tool" && content.state.status === "completed").length
 
-// oxlint-disable-next-line ren/no-comments -- The server reads an empty path through the brain's own git, which cannot see the hand, so a repository at the top of the chat folder is asked for as "." to reach git on the hand like every other project.
-const vcsPath = (projects: WorkspaceProject.Projects) =>
-  projects.current === "" && projects.list.some((each) => each.path === "") ? "." : projects.current
-
 function useDisplay() {
   const platform = Platform.usePlatform()
   const [diffStyle, setDiffStyle] = useState(() => ChatPreferences.diffStyle.read(platform.storage))
@@ -347,7 +343,7 @@ export function ChangesTab(props: {
   onOpenFile: (path: string) => void
 }) {
   const focus = props.request?.kind === "changes" ? props.request : undefined
-  const project = vcsPath(props.projects)
+  const project = WorkspaceProject.vcsPath(props.projects)
   const vcs = ChatReact.useVcs({ root: props.root, path: project })
   const version = finishedTools(props.messages)
   useRefreshOn(version, () => {

@@ -125,9 +125,7 @@ function useChatSuggestions(input: {
       return prompt({
         ...request,
         ...resolved,
-        text: presentation
-          ? [resolved.text, ...presentation.comments.map(Composer.formatQuoteComment)].filter(Boolean).join("\n")
-          : resolved.text,
+        text: presentation ? Composer.withComments(resolved.text, presentation.comments) : resolved.text,
         ...(presentation && { presentation: { displayText: resolved.text, comments: presentation.comments } }),
       })
     },
@@ -554,8 +552,10 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
     apps: () => chat.apps.onOpenChange(true),
   })
   HandlerSlot.useFill(chat.runner, suggestions.run)
+  const [failure, setFailure] = useState<string>()
   return {
     draft,
+    failure,
     setDraft: store.set,
     files: { sessionId: chat.root, spaceId: chat.spaceId, update: store.update },
     suggest: suggestions.suggest,
@@ -581,6 +581,7 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
       const text = request.text.trim()
       if (!text) return
       const id = Composer.messageID(current) ?? SessionMessage.ID.create()
+      setFailure(undefined)
       const submission = Composer.submission(current, {
         working: chat.running,
         behavior: ChatPreferences.followUp.read(platform.storage),
@@ -598,6 +599,7 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
         .catch((error: unknown) => {
           history.remove(submission.sent)
           store.update((now) => Composer.restore(now, submission.sent, id))
+          if (Composer.quotes(current).some((quote) => quote.note)) return setFailure(errorMessage(error))
           toast.error("Could not send your message", {
             description: `${errorMessage(error)} Your draft has been kept.`,
           })

@@ -22,6 +22,7 @@
     "@bufbuild/cel": "catalog:",
     "@effect/atom-react": "catalog:",
     "@paper-design/shaders-react": "0.0.80",
+    "@ren/annotations": "workspace:*",
     "@ren/chat": "workspace:*",
     "@ren/client": "workspace:*",
     "@ren/schema": "workspace:*",
