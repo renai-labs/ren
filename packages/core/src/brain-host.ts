@@ -184,7 +184,11 @@ export const layerCloudflare = Layer.effect(
             yield* OpenCodeStore.endBusyTurns(transaction, brainId, at, "interrupted", [])
           } else {
             if (Option.isSome(interrupted)) yield* SessionNotes.continueOnly(transaction, brainId, interrupted.value)
-            yield* SessionNotes.interruptChats(transaction, brainId, { at, outcome: "interrupted" })
+            yield* SessionNotes.interruptChats(transaction, brainId, {
+              at,
+              outcome: "interrupted",
+              isDecided: Option.isSome(interrupted),
+            })
           }
           const retired = {
             brainId,

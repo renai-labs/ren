@@ -54,6 +54,7 @@ const crashing = Effect.gen(function* () {
       database.close()
       stored.set(`ren:stop:${id}`, JSON.stringify({ ...Object(stop), keepsSteers: true }))
     },
+    stored,
     crash: (change = "") =>
       Effect.sync(() => {
         const source = new Database(first)
@@ -70,8 +71,22 @@ const crashing = Effect.gen(function* () {
         readonly cold?: boolean
         readonly opening?: Effect.Effect<void>
         readonly restoring?: Effect.Effect<void>
+        readonly saves?: boolean
       } = {},
-    ) => BrainTest.make({ database: copy, id, stored, archived, ...options }),
+    ) =>
+      BrainTest.make({
+        database: copy,
+        id,
+        stored,
+        archived,
+        ...options,
+        // oxlint-disable-next-line ren/no-comments -- No Ren answers there.
+        ...(options.saves && {
+          sync: Sync.layer(SqliteStore.make(copy), { url: "http://127.0.0.1:1", generation: 1 }).pipe(
+            Layer.provide(RenAddress.layerFixed("http://127.0.0.1:1")),
+          ),
+        }),
+      }),
   }
 })
 
@@ -739,6 +754,91 @@ it.live(
       yield* ended(restarted)
       expect(script.calls).toHaveLength(1)
       expect((yield* kinds(restarted, chat.sessionID)).at(-1)).toBe("idle:interrupted")
+    }),
+  limit,
+)
+
+it.live(
+  "a move of a brain that died continues a turn only when no person stopped it",
+  () =>
+    Effect.gen(function* () {
+      const moved = Effect.fnUntraced(function* (options: { readonly isStopped: boolean; readonly isOpen: boolean }) {
+        const chat = yield* crashing
+        const script = Shared.stub().script({ hold: true })
+        yield* chat.brain.send(script.marker)
+        yield* Effect.promise(() => script.called())
+        yield* chat.crash()
+        if (options.isStopped)
+          yield* chat.brain.chat.session["session.interrupt"]({ params: { sessionID: chat.brain.id }, query: {} })
+        const restarted = yield* chat.restart([], { cold: true, saves: true })
+        if (options.isOpen) yield* restarted.opened.get
+        const answer = yield* restarted.client.brain["brain.stop"]({ query: { reason: "move" } })
+        return answer.interrupted?.map((id) => (id === chat.brain.id ? "the chat" : id))
+      })
+      expect({
+        cold: yield* moved({ isStopped: false, isOpen: false }),
+        coldStopped: yield* moved({ isStopped: true, isOpen: false }),
+        open: yield* moved({ isStopped: false, isOpen: true }),
+        openStopped: yield* moved({ isStopped: true, isOpen: true }),
+      }).toEqual({ cold: ["the chat"], coldStopped: [], open: ["the chat"], openStopped: [] })
+    }),
+  limit,
+)
+
+it.live(
+  "a brain that died after it named a turn for a move looks again whether that turn still waits",
+  () =>
+    Effect.gen(function* () {
+      const asked = Effect.fnUntraced(function* (
+        between: (
+          brain: BrainTest.Service["Service"],
+          chat: Session.ID,
+          marker: string,
+        ) => Effect.Effect<unknown, unknown>,
+        // oxlint-disable-next-line ren/no-comments -- A turn goes on only while the brain can save it.
+        options = { saves: true },
+      ) {
+        const chat = yield* crashing
+        const script = Shared.stub().script({ hold: true })
+        yield* chat.brain.send(script.marker)
+        yield* Effect.promise(() => script.called())
+        yield* chat.crash()
+        chat.stored.set("ren:cut-off-by-move", JSON.stringify([chat.brain.id]))
+        const restarted = yield* chat.restart([], { cold: true, ...options })
+        yield* between(restarted, chat.brain.id, script.marker)
+        const answer = yield* restarted.client.brain["brain.stop"]({ query: { reason: "move" } })
+        return answer.interrupted?.map((id) => (id === chat.brain.id ? "the chat" : id))
+      })
+      // oxlint-disable-next-line ren/no-comments -- No Ren takes the save, so the stop says so. It holds all the same.
+      const stop = (brain: BrainTest.Service["Service"], sessionID: Session.ID) =>
+        brain.chat.session["session.interrupt"]({ params: { sessionID }, query: {} }).pipe(
+          Effect.catchTag("UnavailableError", () => Effect.void),
+        )
+      const named = yield* Effect.all(
+        {
+          waiting: asked(() => Effect.void),
+          goesOn: asked((brain, _id, marker) => Effect.andThen(brain.checkUp, continued(marker)), { saves: false }),
+          stoppedFirst: asked(stop),
+          stoppedLater: asked(
+            (brain, id, marker) =>
+              brain.checkUp.pipe(
+                Effect.andThen(continued(marker)),
+                Effect.andThen(stop(brain, id)),
+                Effect.andThen(brain.opencode.experimental.session.wait({ sessionID: SessionID.make(id) })),
+              ),
+            { saves: false },
+          ),
+          namedBefore: asked((brain) => brain.client.brain["brain.stop"]({ query: { reason: "move" } })),
+        },
+        { concurrency: "unbounded" },
+      )
+      expect(named).toEqual({
+        waiting: ["the chat"],
+        goesOn: ["the chat"],
+        stoppedFirst: [],
+        stoppedLater: [],
+        namedBefore: ["the chat"],
+      })
     }),
   limit,
 )

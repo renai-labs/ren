@@ -29,6 +29,8 @@ interface SessionState extends Reconcile.Snapshot {
   readonly progress: string
   readonly background: boolean
   readonly seq: number
+  // oxlint-disable-next-line ren/no-comments -- A person stopped the turn that did not end yet.
+  readonly isStopped: boolean
   readonly resend: (id: string) => Effect.Effect<void>
   readonly interrupt: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Returns when no turn of the chat runs. An interrupt returns before its turn has ended.

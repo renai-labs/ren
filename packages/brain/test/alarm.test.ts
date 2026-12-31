@@ -37,6 +37,7 @@ import { ModelCatalog } from "../src/model-catalog.js"
 import { Reconcile } from "../src/reconcile.js"
 import { Restore } from "../src/restore.js"
 import { Scheduler } from "../src/scheduler.js"
+import { Stop } from "../src/stop.js"
 import { Sync } from "../src/sync.js"
 import { BrainTest } from "./lib/brain.js"
 import { ModelsTest } from "./lib/models.js"
@@ -71,6 +72,7 @@ const restart = Effect.fnUntraced(function* (
         interrupt: () => refused("interrupt through the chat"),
         undo: () => refused("undo files"),
         redo: () => refused("redo files"),
+        leaveMove: () => Effect.void,
         models: refused("read models"),
         shells: () => refused("read shells"),
         agents: () => refused("read agents"),
@@ -156,6 +158,7 @@ const restart = Effect.fnUntraced(function* (
               Option.some({
                 step: () => Effect.suspend(() => current.steps.shift() ?? Effect.succeed({ drained: true })),
                 check: Effect.suspend(() => current.check),
+                turns: Effect.succeed([]),
                 hasAside: Effect.succeed(false),
                 isTurnSaved: () => Effect.succeed(true),
                 restore: () => Effect.void,
@@ -233,6 +236,7 @@ const restart = Effect.fnUntraced(function* (
       active: false,
       inbox: [],
       unfinished: false,
+      isStopped: false,
       questionAgeMs: undefined,
       resend: (id: string) => Effect.sync(() => void events.push(`resend:${id}`)),
       interrupt: Effect.sync(() => void events.push("interrupt")),
@@ -254,6 +258,23 @@ it.effect("the first check-up after a crash covers changes before the debounce a
     retry.current.steps = [Effect.succeed({ drained: true })]
     yield* retry.alarm
     expect(retry.current.steps).toHaveLength(1)
+  }),
+)
+
+it.effect("a stop whose turn ends during the save does not say that everything is saved", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    yield* Effect.scoped(brain.harness.get)
+    brain.current.snapshots = [brain.session({ active: true, ended: Effect.never })]
+    brain.current.steps = [
+      Effect.sync(() => {
+        brain.current.snapshots = [brain.session()]
+        return { drained: true }
+      }),
+    ]
+    const stopping = yield* Effect.forkChild(Stop.stop("shutdown").pipe(Effect.provide(brain.services)))
+    yield* TestClock.adjust("20 seconds")
+    expect(yield* Fiber.join(stopping)).toEqual({ drained: false })
   }),
 )
 

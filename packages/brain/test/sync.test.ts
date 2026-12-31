@@ -17,6 +17,7 @@ const scripted = Effect.fnUntraced(function* () {
       step: () => Effect.suspend(() => steps.shift() ?? Effect.succeed({ drained: true })),
       isTurnSaved: () => Effect.succeed(true),
       check: Effect.void,
+      turns: Effect.succeed([]),
       hasAside: Effect.succeed(false),
       restore: () => Effect.void,
       beforeMigration: Effect.void,

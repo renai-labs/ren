@@ -4,7 +4,7 @@ import { ToolCallPart } from "@opencode/ai/effect"
 import type { Bus } from "@opencode/core/bus"
 import { CodeModeAgents } from "@opencode/core/codemode/agents"
 import type { Job } from "@opencode/core/job"
-import type { Session } from "@opencode/core/session"
+import type { Session as OpenCodeSession } from "@opencode/core/session"
 import type { SessionContext } from "@opencode/core/session/context"
 import { SessionEvent } from "@opencode/core/session/event"
 import type { SessionRunner } from "@opencode/core/session/runner/index"
@@ -12,6 +12,7 @@ import type { SessionStore } from "@opencode/core/session/store"
 import { Money } from "@opencode/schema/money"
 import type { SessionMessage } from "@opencode/schema/session-message"
 import { SessionID } from "@opencode/schema/session-id"
+import { Session } from "@ren/schema/session"
 import { SessionNote } from "@ren/schema/session-note"
 import { Clock, Effect, Fiber, Option, Predicate, RcMap, Schedule, Schema, Semaphore } from "effect"
 import type { SqlClient } from "effect/sql"
@@ -37,6 +38,55 @@ const Stop = Schema.fromJsonString(
 const decodeStop = Schema.decodeUnknownOption(Stop)
 
 const encodeStop = Schema.encodeSync(Stop)
+// oxlint-disable-next-line ren/no-comments -- Whether a person stopped the turn that began at `claimed`. It needs no open harness. A turn that Ren itself ended goes on elsewhere.
+export const isStoppedTurn = (
+  storage: BrainStorage.Service["Service"],
+  turn: { readonly id: string; readonly claimed: number },
+) =>
+  Effect.map(
+    Effect.promise(() => storage.get(stopKey(turn.id))),
+    (kept) => Option.exists(decodeStop(kept), (stop) => stop.claimed === turn.claimed),
+  )
+
+const movedKey = "ren:cut-off-by-move"
+
+const leftKey = (id: string) => `ren:left-move:${id}`
+
+const Moved = Schema.fromJsonString(Schema.Array(Session.ID))
+
+type Storage = BrainStorage.Service["Service"]
+
+const allMoved = (storage: Storage) =>
+  Effect.map(
+    Effect.promise(() => storage.get(movedKey)),
+    Schema.decodeUnknownOption(Moved),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- The chats whose turn a move cut off, stored before their turns end: Ren asks again when it lost the answer, and by then no turn runs. None: no move asked yet.
+export const movedTurns = Effect.fnUntraced(function* (storage: Storage) {
+  const all = yield* allMoved(storage)
+  if (Option.isNone(all)) return all
+  return Option.some(
+    yield* Effect.filter(all.value, (id) =>
+      Effect.map(
+        Effect.promise(() => storage.get(leftKey(id))),
+        Predicate.isUndefined,
+      ),
+    ),
+  )
+})
+
+export const keepMovedTurns = Effect.fnUntraced(function* (storage: Storage, ids: ReadonlyArray<Session.ID>) {
+  yield* Effect.forEach(ids, (id) => Effect.promise(() => storage.delete(leftKey(id))), { discard: true })
+  yield* Effect.promise(() => storage.put(movedKey, Schema.encodeSync(Moved)(ids)))
+})
+
+// oxlint-disable-next-line ren/no-comments -- The brain died during a move and works again, and the turn went on here or a person stopped it. From then only what the chat does now says whether it continues elsewhere. A key of its own for each chat, because two chats can do this at once.
+const leaveMove = Effect.fnUntraced(function* (storage: Storage, id: string) {
+  const all = yield* allMoved(storage)
+  if (Option.exists(all, (ids) => ids.some((each) => each === id)))
+    yield* Effect.promise(() => storage.put(leftKey(id), "1"))
+})
 
 const stepInterrupted = { type: "aborted", message: "Step interrupted" }
 
@@ -102,7 +152,7 @@ export const make = Effect.fnUntraced(function* (
   services: {
     readonly sql: SqlClient.SqlClient
     readonly bus: Bus.Interface
-    readonly sessions: Session.Interface
+    readonly sessions: OpenCodeSession.Interface
     readonly jobs: Job.Interface
   },
   options?: Options,
@@ -312,6 +362,7 @@ export const make = Effect.fnUntraced(function* (
   })
 
   return {
+    leaveMove: (id: string) => (options ? leaveMove(options.storage, id) : Effect.void),
     // oxlint-disable-next-line ren/no-comments -- Ren ends the turn that runs now, such as at a shutdown. Kept before the end, because OpenCode forgets it when the brain dies before the turn ended. It says nothing about later work, and a person's stop does.
     ending: Effect.fn("CutOffTurns.ending")(function* (id: string) {
       const claimed = (yield* positionOf(id)).claimed
@@ -383,6 +434,12 @@ export const make = Effect.fnUntraced(function* (
           return done
         }),
       ),
+    // oxlint-disable-next-line ren/no-comments -- The chats that a person stopped and whose turn did not end yet.
+    stoppedTurns: Effect.gen(function* () {
+      if (!options) return new Set<string>()
+      const found = yield* Effect.filter(yield* claims, (claim) => isStoppedTurn(options.storage, claim))
+      return new Set(found.map((claim) => claim.id))
+    }),
     // oxlint-disable-next-line ren/no-comments -- Before OpenCode continues its cut-off turns: it continues each one, also one that a person stopped or whose chat is archived.
     prepare: Effect.gen(function* () {
       const archived = yield* quietChats
@@ -437,6 +494,7 @@ export const make = Effect.fnUntraced(function* (
           }
           const end = yield* endOf(claim)
           if (Option.isSome(end)) return yield* alone(claim.id, stopClaim(claim, end.value))
+          if (options) yield* leaveMove(options.storage, claim.id)
           if (claim.tries >= maxTries && root === sessionID) return yield* giveUp(sessionID)
           yield* tellCalls(sessionID)
         }),

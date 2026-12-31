@@ -76,6 +76,8 @@ const localHarness = Effect.gen(function* () {
         stoppingAbsent: () => Effect.void,
         continuing: (_id, _turn, work) => work(true),
         restoring: (_id, _options, work) => work(true),
+        leaveMove: () => Effect.void,
+        stoppedTurns: Effect.succeed(new Set<string>()),
         changes: Stream.empty,
         needsRecovery: false,
         continueTurns: Effect.void,
