@@ -21,6 +21,7 @@ import type { Workspace } from "@opencode/schema/workspace"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
 import { HandApi } from "@ren/hand-api/hand-api"
+import { Hand } from "@ren/schema/hand"
 import { Clock, Duration, Effect, Layer, Predicate } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import path from "node:path"
@@ -30,7 +31,8 @@ interface Limits {
   maxBytes: number
 }
 
-interface Hand {
+interface ChatHand {
+  readonly isDevice: Effect.Effect<boolean>
   readonly overrides: EnvironmentFiles.FilesImpl
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
 }
@@ -42,8 +44,8 @@ const join = (text: string, item: Tool.Content) => {
   return text === "" || text.endsWith("\n") ? text + item.text : `${text}\n${item.text}`
 }
 
-// oxlint-disable-next-line ren/no-comments -- As OpenCode's ToolOutput, but a long result is saved on the chat's hand, where the chat's read tool finds it. A chat with no hand keeps OpenCode's own.
-const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
+// oxlint-disable-next-line ren/no-comments -- As OpenCode's ToolOutput, but a long result is saved on the chat's hand, where the chat's read tool finds it. On a person's own device that is Ren's folder there: the brain's own data folder has no place on it. A chat with no hand keeps OpenCode's own.
+const layer = (handOf: (workspaceId: Workspace.ID) => ChatHand) =>
   Layer.effect(
     Service,
     Effect.gen(function* () {
@@ -51,7 +53,10 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
       const location = yield* Location.Service
       if (!location.workspaceID) return openCode
       const hand = handOf(location.workspaceID)
-      const directory = path.join((yield* Global.Service).data, DIRECTORY)
+      const data = (yield* Global.Service).data
+      const directoryNow = Effect.map(hand.isDevice, (isDevice) =>
+        path.join(isDevice ? Hand.sharedDirectoryOf({ directory: location.directory }) : data, DIRECTORY),
+      )
       const scope = yield* Effect.scope
       const state = State.create<Limits, Editor>({
         name: "tool-output",
@@ -63,20 +68,21 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           },
         }),
       })
-      const sweep = hand.spawner
-        .string(
-          ChildProcess.make("sh", [
-            "-c",
-            `find "$1" -maxdepth 1 -type f -name 'tool_*' -mmin "+$2" -delete`,
-            "ren-sweep",
-            directory,
-            String(Duration.toMinutes(RETENTION)),
-          ]),
-        )
-        .pipe(
-          Effect.asVoid,
-          Effect.catchCause((cause) => Effect.logWarning("Removing old tool output from the hand failed", cause)),
-        )
+      const sweep = directoryNow.pipe(
+        Effect.flatMap((directory) =>
+          hand.spawner.string(
+            ChildProcess.make("sh", [
+              "-c",
+              `find "$1" -maxdepth 1 -type f -name 'tool_*' -mmin "+$2" -delete`,
+              "ren-sweep",
+              directory,
+              String(Duration.toMinutes(RETENTION)),
+            ]),
+          ),
+        ),
+        Effect.asVoid,
+        Effect.catchCause((cause) => Effect.logWarning("Removing old tool output from the hand failed", cause)),
+      )
       const swept = { nextAtMs: 0 }
       // oxlint-disable-next-line ren/no-comments -- Only after a save: the hand is awake then, and old output alone never wakes it.
       const sweepSometimes = Effect.gen(function* () {
@@ -107,7 +113,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           const lines = newlinesIn(bytes) + (bytes.at(-1) === 10 ? 0 : 1)
           if (lines <= limits.maxLines && bytes.length <= limits.maxBytes)
             return { ...result, metadata: { ...result.metadata, truncated: false } }
-          const file = path.join(directory, fileName())
+          const file = path.join(yield* directoryNow, fileName())
           const failure = yield* write(file, bytes).pipe(
             Effect.as(undefined),
             Effect.catch((error) =>
@@ -139,7 +145,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           }
         }),
         save: Effect.fnUntraced(function* (bytes, extension) {
-          const file = path.join(directory, fileName() + extension)
+          const file = path.join(yield* directoryNow, fileName() + extension)
           yield* write(file, bytes).pipe(Effect.orDie)
           return file
         }),
@@ -148,7 +154,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
     }),
   )
 
-export const node = (handOf: (workspaceId: Workspace.ID) => Hand) =>
+export const node = (handOf: (workspaceId: Workspace.ID) => ChatHand) =>
   LayerNode.make({
     service: Service,
     tag: ToolOutput.node.tag,

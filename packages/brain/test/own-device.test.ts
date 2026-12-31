@@ -185,6 +185,17 @@ it.live("on a person's own device the agent is told which keys and apps it does 
   }),
 )
 
+it.live("a long result is saved in Ren's folder on a person's own device, where the chat can read it", () =>
+  Effect.gen(function* () {
+    const { github } = yield* repository
+    const chat = yield* open(github, { access: device, hand })
+    const code = "return Array.from({ length: 3000 }, (_, line) => `line ${line}`).join('\\n')"
+    const saved = /full output saved to ([^\]\\]+)\]/.exec(result(yield* chat.tool("execute", { code })))?.[1] ?? ""
+    expect(saved).toStartWith(join(home, ".ren", "tool-output"))
+    expect(result(yield* chat.tool("read", { path: saved, offset: 2999 }))).toContain("line 2999")
+  }),
+)
+
 it.live("a chat that moves from a cloud machine to a person's own device keeps no key there", () =>
   Effect.gen(function* () {
     const { github } = yield* repository
