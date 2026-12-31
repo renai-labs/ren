@@ -59,6 +59,9 @@ const kindWith = (options: {
       applied: Option.none<ReadonlyArray<string>>(),
       system: "system",
       sample: Option.none<MachineProvider.Sample>(),
+      // oxlint-disable-next-line ren/no-comments -- What happens while the provider answers a request for the samples or the status.
+      onSample: Effect.void as Effect.Effect<unknown>,
+      onStatus: Effect.void as Effect.Effect<unknown>,
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
@@ -145,10 +148,14 @@ const kindWith = (options: {
             log.push(`destroy ${binding.number}`)
           }),
         status: () =>
-          Effect.suspend(() =>
-            switches.hasStatus
-              ? Effect.succeed(switches.isPaused ? ("paused" as const) : ("running" as const))
-              : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" })),
+          Effect.suspend(() => switches.onStatus).pipe(
+            Effect.andThen(
+              Effect.suspend(() =>
+                switches.hasStatus
+                  ? Effect.succeed(switches.isPaused ? ("paused" as const) : ("running" as const))
+                  : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" })),
+              ),
+            ),
           ),
         list: Effect.sync(() =>
           [...rows.values()].flatMap((row) =>
@@ -172,7 +179,9 @@ const kindWith = (options: {
           return Effect.sync(() => void leases.push(Duration.toSeconds(window)))
         }),
       bootError: () => Effect.succeed(switches.fatal),
-      ...(options.canSample && { samples: () => Effect.sync(() => switches.sample) }),
+      ...(options.canSample && {
+        samples: () => Effect.suspend(() => switches.onSample).pipe(Effect.andThen(Effect.sync(() => switches.sample))),
+      }),
     })
     const read = (id: Hand.ID) =>
       Effect.sync(() => rows.get(id)).pipe(Effect.flatMap(Effect.fromNullishOr), Effect.orDie)
@@ -1243,6 +1252,102 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
         binding: { number: 1 },
       })
       expect(found.memory.destroyed).toEqual([])
+    }),
+  )
+})
+
+describe("MachineLifecycle of a machine that does not answer", () => {
+  // oxlint-disable-next-line ren/no-comments -- Its samples stopped, so only a newer answer, or its provider, can say that it still works.
+  const silent = Effect.gen(function* () {
+    reports.length = 0
+    const memory = yield* kindWith({ canUpdateInPlace: true, canSample: true, kind: "brain" })
+    memory.switches.boots = true
+    const id = memory.add()
+    yield* memory.machines.access(id)
+    memory.switches.sample = Option.some({ at: yield* DateTime.now, memory: 0.4, disk: 0.4 })
+    yield* TestClock.adjust(Duration.minutes(2))
+    memory.switches.answers = false
+    return { memory, id }
+  })
+  const isKept = Effect.fnUntraced(function* (found: Effect.Success<typeof silent>) {
+    expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
+    expect([found.memory.images.length, found.memory.destroyed, reports]).toEqual([1, [], []])
+  })
+  // oxlint-disable-next-line ren/no-comments -- A check that waits for its samples until `release`.
+  const heldCheck = Effect.fnUntraced(function* (found: Effect.Success<typeof silent>) {
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    found.memory.switches.onSample = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release)))
+    const check = yield* found.memory.machines.check(found.id).pipe(Effect.forkChild)
+    yield* Deferred.await(entered)
+    found.memory.switches.onSample = Effect.void
+    return Deferred.succeed(release, undefined).pipe(Effect.andThen(Fiber.join(check)))
+  })
+
+  it.effect("it is kept when its provider pauses it during the check and then cannot say so", () =>
+    Effect.gen(function* () {
+      const found = yield* silent
+      found.memory.switches.onSample = Effect.sync(() =>
+        Object.assign(found.memory.switches, { isPaused: true, hasStatus: false }),
+      )
+      yield* found.memory.machines.check(found.id)
+      yield* isKept(found)
+      found.memory.switches.hasStatus = true
+      yield* found.memory.machines.check(found.id)
+      yield* isKept(found)
+      expect(found.memory.switches.isPaused).toBe(false)
+    }),
+  )
+
+  it.effect("it is kept when it answered another check while this one waited for its samples", () =>
+    Effect.gen(function* () {
+      const found = yield* silent
+      const release = yield* heldCheck(found)
+      found.memory.switches.answers = true
+      yield* found.memory.machines.check(found.id)
+      found.memory.switches.answers = false
+      yield* release
+      yield* isKept(found)
+      expect(yield* found.memory.read(found.id)).toMatchObject({ unanswered_since: null })
+    }),
+  )
+
+  it.effect("a late sample of the time before a wake leaves no mark on the machine that woke", () =>
+    Effect.gen(function* () {
+      const found = yield* silent
+      const release = yield* heldCheck(found)
+      found.memory.switches.isPaused = true
+      yield* found.memory.machines.check(found.id)
+      expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "ready", unanswered_since: null })
+      yield* release
+      yield* isKept(found)
+      expect(yield* found.memory.read(found.id)).toMatchObject({ unanswered_since: null })
+    }),
+  )
+
+  it.effect("one lost answer does not replace it, although its samples are late", () =>
+    Effect.gen(function* () {
+      const found = yield* silent
+      found.memory.switches.onSample = Effect.sync(() => Object.assign(found.memory.switches, { answers: true }))
+      yield* found.memory.machines.check(found.id)
+      yield* isKept(found)
+    }),
+  )
+
+  it.effect("two lost answers 6 min apart do not count as 5 min of silence", () =>
+    Effect.gen(function* () {
+      const found = yield* silent
+      const lose = Effect.gen(function* () {
+        found.memory.switches.answers = false
+        found.memory.switches.sample = Option.some({ at: yield* DateTime.now, memory: 0.4, disk: 0.4 })
+        yield* found.memory.machines.check(found.id)
+      })
+      yield* lose
+      yield* TestClock.adjust(Duration.minutes(6))
+      found.memory.switches.onStatus = Effect.sync(() => Object.assign(found.memory.switches, { answers: true }))
+      yield* lose
+      yield* isKept(found)
+      expect(yield* found.memory.read(found.id)).toMatchObject({ unanswered_since: null })
     }),
   )
 })

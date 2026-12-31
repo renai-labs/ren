@@ -47,6 +47,7 @@ const events = (at: number, generation: number): ReadonlyArray<MachineState.Even
   ),
   ...(["move", "shutdown"] as const).map((reason) => ({ _tag: "StopAsked", reason, at, generation }) as const),
   { _tag: "NoAnswer", reason: "silent", at, generation, attempt: 0 },
+  { _tag: "Frozen", unansweredSince: 0, at, generation, attempt: 0 },
   { _tag: "Failed", reason: "failed", at, generation, attempt: 0 },
   { _tag: "CannotStart", reason: "checksum", at, generation, attempt: 0 },
   { _tag: "UpdateFailed", reason: "checksum", at, generation, attempt: 0 },
