@@ -2,18 +2,20 @@ import { Preference } from "../../lib/preference.js"
 import { PromptInput } from "./prompt-input.js"
 import { Logomark } from "../../icons/logomark.js"
 import { ModelPicker } from "../../components/model-picker.js"
+import { AgentPicker } from "./agent-picker.js"
 import { WorkingIn } from "../../components/working-in.js"
 import { RepositoriesPicker } from "./repositories-picker.js"
 import { useState } from "react"
-import { Composer, ModelChoice } from "@ren/chat"
+import { Composer, Selection } from "@ren/chat"
+import { ChatReact } from "@ren/chat/react"
 import { useMutation } from "@tanstack/react-query"
 import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
-import type { SessionModel } from "@ren/schema/session/model"
 import { toast } from "@ren/ui/sonner"
 import { useMe } from "../../lib/use-me.js"
 import { useModels } from "../../lib/use-models.js"
+import { useSelection } from "../../lib/use-selection.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { errorMessage } from "../../lib/errors.js"
 import { startChat } from "../../lib/chat.js"
@@ -46,12 +48,22 @@ export function HomePage(props: {
   const spaceId =
     draft.chat?.spaceId ?? spaces.find((space) => space.id === (search.spaceId ?? remembered))?.id ?? spaces.at(0)?.id
   const [sessionId, setSessionId] = useState(() => draft.chat?.sessionId ?? Session.ID.create())
-  const [sent, setSent] = useState<Composer.Draft>()
   const [picking, setPicking] = useState(false)
   const history = Drafts.useHistory()
-  const writeDraft = Drafts.useWrite()
   const models = useModels(sessionId, spaceId)
-  const model = ModelChoice.pick(models.models, [(sent ?? draft).model, models.fallback])
+  const selections = ChatReact.useAtoms().selections
+  const selection = useSelection({
+    scope: props.draftKey,
+    spaceId,
+    models: models.models,
+    fallback: models.fallback,
+  })
+  const [sent, setSent] = useState<{
+    readonly draft: Composer.Draft
+    readonly agent: string
+    readonly model: typeof selection.model
+  }>()
+  const shown = sent ?? { draft, agent: selection.agent, model: selection.model }
   const prepare = useMutation(api.chat.prepare.mutationOptions())
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set())
   const create = useMutation(api.session.create.mutationOptions())
@@ -59,13 +71,10 @@ export function HomePage(props: {
   const mentions = useMentionSuggestions(spaceId, draft)
   const suggest = mentions.suggest
   const starting = create.isPending
-  const modelsLoading = models.loading
+  const loading = models.loading || selection.waiting
   const chooseSpace = (next: string) => {
     setPreference(ChatPreferences.homeSpace, next)
     void navigate({ to: "/", search: { spaceId: next } })
-  }
-  const chooseModel = (next: SessionModel.Ref) => {
-    kept.update((current) => Composer.withModel(current, next))
   }
   const type = (next: Composer.Draft) => {
     setDraft(next)
@@ -75,7 +84,7 @@ export function HomePage(props: {
       void router.loadRouteChunk(router.routesById["/_authed/_shell/sessions/$sessionId/"])
     }
   }
-  const waiting = starting || modelsLoading
+  const waiting = starting || loading
   const open = (id: Session.ID) => void navigate({ to: "/sessions/$sessionId", params: { sessionId: id } })
   const send = (options: { readonly alternative: boolean }) => {
     const trimmed = Composer.message(draft).trim()
@@ -87,12 +96,21 @@ export function HomePage(props: {
       ...(files.length > 0 && { files: files.map((file) => ({ path: file.path, name: file.name })) }),
     }
     history.prepend(draft)
+    const picked = selection.read()
+    const start = selection.switches({ reverted: false })
     const created = (options.alternative ? createInBackground : create).mutateAsync({
       id: sessionId,
       spaceId,
+      ...(start.agent?.id && { agentId: start.agent.id }),
       message,
-      ...(model && { model }),
+      ...(start.model && { model: start.model }),
     })
+    selections.update(sessionId, selection.promote)
+    selection.replace(Selection.empty)
+    const restore = () => {
+      selections.update(sessionId, () => Selection.empty)
+      selection.replace(picked)
+    }
     startChat(platform, me.user.id, sessionId, {
       spaceId,
       created,
@@ -100,7 +118,6 @@ export function HomePage(props: {
     })
     void created.then(props.onStarted, () => undefined)
     setDraft(Composer.empty)
-    if (draft.model && model) writeDraft(Drafts.session(sessionId), Composer.withModel(Composer.empty, model))
     if (options.alternative) {
       setSessionId(Session.ID.create())
       void created.then(
@@ -110,17 +127,19 @@ export function HomePage(props: {
           }),
         (error: unknown) => {
           history.remove(draft)
+          restore()
           kept.update((current) => (Composer.isBlank(current) ? draft : current))
           toast.error("Could not start the chat", { description: errorMessage(error) })
         },
       )
       return
     }
-    setSent(draft)
+    setSent(shown)
     ComposerMotion.leave()
     open(sessionId)
     created.catch((error: unknown) => {
       history.remove(draft)
+      restore()
       setSent(undefined)
       const next = Session.ID.create()
       setSessionId(next)
@@ -153,7 +172,7 @@ export function HomePage(props: {
               </>
             }
             spaceId={spaceId}
-            value={sent ?? draft}
+            value={shown.draft}
             onChange={type}
             onSubmit={send}
             alternative="Start the chat in the background"
@@ -173,15 +192,25 @@ export function HomePage(props: {
             suggest={suggest}
             artifact={props.artifact}
             model={
-              <ModelPicker
-                models={models.models}
-                value={model}
-                loading={modelsLoading}
-                disabled={starting}
-                onChange={chooseModel}
-                open={picking}
-                onOpenChange={setPicking}
-              />
+              <>
+                <AgentPicker
+                  agents={loading ? [] : selection.agents}
+                  value={shown.agent}
+                  disabled={starting}
+                  onChange={selection.chooseAgent}
+                  onCycle={selection.cycleAgent}
+                />
+                <ModelPicker
+                  models={models.models}
+                  value={shown.model}
+                  loading={loading}
+                  disabled={starting}
+                  onChange={selection.chooseModel}
+                  effortOf={selection.effortOf}
+                  open={picking}
+                  onOpenChange={setPicking}
+                />
+              </>
             }
           />
         </div>

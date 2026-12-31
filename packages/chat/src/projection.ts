@@ -685,6 +685,7 @@ export const project = (input: Input): Projection => {
     input.messages.flatMap((message) =>
       message.type === "compaction" ||
       message.type === "model-switched" ||
+      message.type === "agent-switched" ||
       (message.type === "synthetic" && detail && TimelineDetail.noticePlacement(message, detail) === "separate")
         ? [message.id]
         : [],

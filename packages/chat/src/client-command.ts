@@ -5,6 +5,7 @@ import { Search } from "@ren/schema/search"
 
 export type ID =
   | "model.choose"
+  | "agent.cycle"
   | "session.compact"
   | "session.undo"
   | "session.redo"
@@ -29,6 +30,7 @@ export interface Command extends Option<ID> {
 
 export const builtins: ReadonlyArray<Command> = [
   { id: "model.choose", trigger: "model", description: "Choose model", type: "builtin" },
+  { id: "agent.cycle", trigger: "agent", description: "Switch to the next agent", type: "builtin" },
   { id: "session.compact", trigger: "compact", description: "Compact chat", type: "builtin" },
   { id: "session.undo", trigger: "undo", description: "Undo last message", type: "builtin" },
   { id: "session.redo", trigger: "redo", description: "Restore undone messages", type: "builtin" },

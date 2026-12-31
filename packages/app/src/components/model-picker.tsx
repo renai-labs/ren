@@ -149,7 +149,10 @@ interface Picker {
 const usePicker = (
   models: ReadonlyArray<Choice>,
   value: SessionModel.Ref | undefined,
-  onChange: (model: SessionModel.Ref) => void,
+  options: {
+    readonly onChange: (model: SessionModel.Ref, chosenEffort: string | undefined) => void
+    readonly effortOf: ((model: Choice) => string | undefined) | undefined
+  },
 ): Picker | undefined => {
   const recent = Preference.usePreference(ChatPreferences.modelRecent)
   const setPreference = Preference.useSetPreference()
@@ -157,23 +160,25 @@ const usePicker = (
   if (!shown) return undefined
   const key = modelKey(shown.model)
   const variant = value?.variant ?? shown.model.variants.at(0)?.id
+  const variantOf = (model: Choice) =>
+    modelKey(model) === key ? variant : ModelChoice.defaultEffort(model, options.effortOf?.(model))
   return {
     current: shown.model,
     listed: shown.listed,
     variant,
     isCurrent: (model) => modelKey(model) === key,
-    variantOf: (model) => (modelKey(model) === key ? variant : ModelChoice.defaultEffort(model, undefined)),
+    variantOf,
     pick: (model, next) => {
       setPreference(
         ChatPreferences.modelRecent,
         [modelKey(model), ...recent.filter((each) => each !== modelKey(model))].slice(0, 5),
       )
-      onChange(ModelChoice.choose(model, next ?? (modelKey(model) === key ? variant : undefined)))
+      options.onChange(ModelChoice.choose(model, next ?? variantOf(model)), next)
     },
   }
 }
 
-const chipClass = "min-w-0 justify-start font-normal text-muted-foreground"
+const chipClass = "min-w-0 justify-start font-normal text-muted-foreground @max-md/toolbar:px-1.5"
 
 function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOpen: () => void }) {
   const current = props.picker.current
@@ -190,8 +195,10 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
     >
       {/* oxlint-disable-next-line ren/no-comments -- Provider / Model: the provider shrinks first, so the model's name stays whole on a narrow composer. */}
       <span className="flex min-w-0 items-center whitespace-nowrap">
-        <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
-        <span aria-hidden className="mx-1 text-muted-foreground/40">
+        <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60 @max-md/toolbar:hidden">
+          {providerOf(current)}
+        </bdi>
+        <span aria-hidden className="mx-1 text-muted-foreground/40 @max-md/toolbar:hidden">
           /
         </span>
         <bdi className="min-w-0 truncate text-foreground/90">
@@ -200,7 +207,7 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
         </bdi>
         {props.picker.listed ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
       </span>
-      <IconChevronDown className="-mr-1 -ml-0.5" />
+      <IconChevronDown className="-mr-1 -ml-0.5 @max-md/toolbar:hidden" />
     </InputGroupButton>
   )
 }
@@ -216,7 +223,7 @@ function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
         render={<InputGroupButton size="sm" aria-label="Choose effort" className={chipClass} />}
       >
         <span className="truncate">{variant ? ModelChoice.effortLabel(variant) : "Default"}</span>
-        <IconChevronDown className="-mr-1 -ml-0.5" />
+        <IconChevronDown className="-mr-1 -ml-0.5 @max-md/toolbar:hidden" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-auto min-w-36">
         <DropdownMenuRadioGroup
@@ -415,7 +422,7 @@ function ModelDialog(props: {
   }
   const choose = (row: Row, variant?: string) => {
     close()
-    props.picker.pick(row.model, variant ?? effortOf(row.model))
+    props.picker.pick(row.model, variant ?? staged[modelKey(row.model)])
     props.onOpenChange(false)
   }
   const reveal = (row: Row) =>
@@ -582,11 +589,12 @@ export function ModelPicker(props: {
   value: SessionModel.Ref | undefined
   loading?: boolean | undefined
   disabled?: boolean | undefined
-  onChange: (model: SessionModel.Ref) => void
+  onChange: (model: SessionModel.Ref, chosenEffort: string | undefined) => void
+  effortOf?: ((model: Choice) => string | undefined) | undefined
   open?: boolean | undefined
   onOpenChange?: ((open: boolean) => void) | undefined
 }) {
-  const picker = usePicker(props.models, props.value, props.onChange)
+  const picker = usePicker(props.models, props.value, { onChange: props.onChange, effortOf: props.effortOf })
   const [own, setOwn] = useState(false)
   const open = props.open ?? own
   const setOpen = (next: boolean) => {
@@ -604,7 +612,7 @@ export function ModelPicker(props: {
     )
   if (!picker) return null
   return (
-    <span className="ml-auto flex min-w-0 items-center gap-0.5">
+    <span className="flex min-w-0 items-center gap-0.5">
       <ModelChip picker={picker} disabled={props.disabled} onOpen={() => setOpen(true)} />
       <EffortChip picker={picker} disabled={props.disabled} />
       <ModelDialog models={props.models} picker={picker} open={open} onOpenChange={setOpen} />

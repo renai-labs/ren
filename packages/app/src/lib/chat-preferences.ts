@@ -49,6 +49,9 @@ export const shellHistory = Preference.make("chat.shell-history.v1", Schema.Arra
 
 export const modelRecent = Preference.make("chat.model-recent.v1", Schema.Array(Schema.String), [])
 
+// oxlint-disable-next-line ren/no-comments -- The effort last chosen for each model, which a model picked later in any chat starts with.
+export const modelEffort = Preference.make("chat.model-effort.v1", Schema.Record(Schema.String, Schema.String), {})
+
 export const panelWidth = Preference.make("chat.panel-width.v1", Schema.NullOr(Schema.Number), null)
 
 export const fileTree = Preference.make("chat.file-tree.v1", Schema.Boolean, true)

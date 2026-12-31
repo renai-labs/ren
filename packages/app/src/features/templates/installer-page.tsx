@@ -338,6 +338,29 @@ function NewSpaceRows(props: { entry: Template.Entry }) {
   )
 }
 
+function SetupRows(props: { entry: Template.Entry }) {
+  const fragment = props.entry.fragment
+  const folder = Object.keys(fragment.memory).find((path) => path.includes("/"))
+  const automations = [
+    ...Object.entries(fragment.schedules).map(([slug, schedule]) => schedule.name ?? slug),
+    ...Object.keys(fragment.webhooks),
+  ]
+  return (
+    <>
+      {folder ? (
+        <GridRow label="Memory">
+          <Item name={`${folder.split("/").at(0)}/`} meta="The agent adds it during setup" />
+        </GridRow>
+      ) : null}
+      {automations.length ? (
+        <GridRow label="Automations">
+          <Item name={automations.join(", ")} meta="The agent offers to add them during setup" />
+        </GridRow>
+      ) : null}
+    </>
+  )
+}
+
 function ChannelRow(props: FormProps & { kind: Channels.Provider; onConnected: () => void }) {
   const api = RouterContext.useRouterContext().api
   const installs = useQuery(Channels.installsOptions(api))
@@ -634,7 +657,7 @@ function InstallRows(
         {kinds.map((kind) => (
           <ChannelRow key={kind} {...props} kind={kind} />
         ))}
-        {fresh ? <AutomationRows {...props} appName={appName} /> : null}
+        {fresh ? <AutomationRows {...props} appName={appName} /> : <SetupRows entry={props.entry} />}
       </dl>
     </div>
   )

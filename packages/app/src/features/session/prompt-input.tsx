@@ -124,7 +124,7 @@ function AddMenu(props: {
           {props.onRepositories ? (
             <DropdownMenuItem onClick={props.onRepositories}>
               <IconGitBranch />
-              Repositories
+              Repositories for this space
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
@@ -196,7 +196,7 @@ function AppsStrip(props: {
       <>
         <InputGroupButton size="sm" className="-ml-1 font-normal text-muted-foreground" onClick={() => setAdding(true)}>
           <IconLayoutGridAdd />
-          Add Apps
+          <span className="@max-md/toolbar:sr-only">Add Apps</span>
         </InputGroupButton>
         {dialogs}
       </>
@@ -223,7 +223,7 @@ function AppsStrip(props: {
               <span className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-chart-3 ring-2 ring-card" />
             ) : null}
           </span>
-          {only ? only.app.name : plural(apps.length, "app")}
+          <span className="@max-md/toolbar:hidden">{only ? only.app.name : plural(apps.length, "app")}</span>
         </PopoverTrigger>
         <PopoverContent side="top" align="start" className="w-80 gap-0 p-1">
           <PopoverTitle className="sr-only">Apps this chat can use</PopoverTitle>
@@ -668,7 +668,7 @@ function SendPill(props: Send & { other: { readonly label: string; readonly onSe
   return (
     <span
       className={cn(
-        "flex h-8 items-center overflow-hidden rounded-full transition-colors duration-150 ease-out",
+        "flex h-8 shrink-0 items-center overflow-hidden rounded-full transition-colors duration-150 ease-out",
         sendState(props).filled ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground",
       )}
     >
@@ -756,7 +756,7 @@ function ComposerToolbar(props: {
   const [appsOpen, setAppsOpen] = useControlled({ value: props.apps?.open, onChange: props.apps?.onOpenChange })
   const [adding, setAdding] = useState(false)
   return (
-    <InputGroupAddon align="block-end" className="px-3 pt-0 pb-3">
+    <InputGroupAddon align="block-end" className="@container/toolbar px-3 pt-0 pb-3 max-sm:gap-1">
       {shell ? null : (
         <AddMenu
           onAttach={props.onAttach}

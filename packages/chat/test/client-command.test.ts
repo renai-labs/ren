@@ -22,6 +22,7 @@ test.each([
 describe("client commands in the / list", () => {
   const all = {
     "model.choose": true,
+    "agent.cycle": true,
     "session.compact": true,
     "session.undo": true,
     "session.redo": true,
@@ -44,6 +45,7 @@ describe("client commands in the / list", () => {
     )
     expect(listed.map((item) => [item.trigger, item.client])).toEqual([
       ["model", "model.choose"],
+      ["agent", "agent.cycle"],
       ["undo", "session.undo"],
       ["redo", "session.redo"],
       ["clear", "session.new"],
@@ -67,6 +69,7 @@ describe("client commands in the / list", () => {
     const available = { ...all, "panel.terminal": false, "file.open": false, "apps.open": false }
     expect(ClientCommand.suggestions(ClientCommand.offered(available), [], "").map((item) => item.trigger)).toEqual([
       "model",
+      "agent",
       "compact",
       "undo",
       "redo",

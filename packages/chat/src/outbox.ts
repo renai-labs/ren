@@ -2,9 +2,11 @@ export * as Outbox from "./outbox.js"
 
 // oxlint-disable typescript/no-misused-spread -- schema types are plain readonly structs; Struct.assign would widen the literal tags these updates keep
 
+import { AgentIdentity } from "@ren/schema/agent/identity"
 import type { Session } from "@ren/schema/session"
 import { SessionInbox } from "@ren/schema/session/inbox"
 import { SessionMessage } from "@ren/schema/session/message"
+import { SessionModel } from "@ren/schema/session/model"
 import { type DateTime, Schema } from "effect"
 import { ChatState } from "./chat-state.js"
 import { Reducer } from "./reducer.js"
@@ -20,6 +22,12 @@ export interface Prompt {
   readonly uploads?: ReadonlyArray<SessionMessage.DriveFile>
 }
 
+export interface Agent extends Schema.Schema.Type<typeof Agent> {}
+export const Agent = Schema.Struct({
+  id: Schema.NullOr(AgentIdentity.ID).annotate({ description: "Null for Ren." }),
+  name: Schema.String,
+})
+
 // oxlint-disable-next-line ren/no-comments -- A message the brain has not accepted yet, as the host keeps it in browser storage per chat.
 export interface Kept extends Schema.Schema.Type<typeof Kept> {}
 export const Kept = Schema.Struct({
@@ -32,6 +40,8 @@ export const Kept = Schema.Struct({
     Schema.Array(Schema.Struct({ id: Schema.String, mention: Schema.optionalKey(SessionMessage.Mention) })),
   ),
   files: Schema.optionalKey(Schema.Array(SessionMessage.DriveFile)),
+  agent: Schema.optionalKey(Agent),
+  model: Schema.optionalKey(SessionModel.Ref),
 })
 
 export const isFresh = (state: ChatState.State, sessionID: string, id: string) =>

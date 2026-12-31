@@ -143,6 +143,18 @@ const onboardingText = (
       : []),
   ].join("\n")
 
+// oxlint-disable-next-line ren/no-comments -- One agent goes through every onboarding task in one chat: the first task's agent that can run a chat.
+const onboarderOf = (
+  entry: Template.Entry,
+  result: TemplateInstallReceipt,
+  tasks: ReadonlyArray<TemplateInstallReceipt["created"][number]>,
+) => {
+  const source = tasks
+    .flatMap((task) => entry.onboarding[task.source ?? ""]?.agent ?? [])
+    .find((name) => !entry.fragment.agents[name]?.isSubagent)
+  return result.created.find((item) => item.kind === "agent" && item.source === source)
+}
+
 const setupText = (name: string, approved: TemplateInstallPreview) => {
   const places = approved.changes.filter((change) => change.kind === "channel" && change.action !== "skip")
   if (!places.length) return `Set up ${name}.`
@@ -156,7 +168,7 @@ export const chatOf = (
   options: { readonly link: string | undefined; readonly appUrl: string },
 ) => {
   const tasks = result.created.filter((item) => item.kind === "task")
-  const agentId = tasks.length ? undefined : firstAgentOf(result)?.id
+  const agentId = (tasks.length ? onboarderOf(entry, result, tasks) : firstAgentOf(result))?.id
   if (!tasks.length && !options.link && (hasFactory(result) || !agentId)) return
   const text =
     tasks.length || options.link ? onboardingText(entry.name, tasks, options) : setupText(entry.name, approved)

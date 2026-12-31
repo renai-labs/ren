@@ -403,10 +403,12 @@ test("a member switches the model from the list as the session's setting, an unk
         payload: { model: { providerID: "stub", id: "stub-other" } },
       }).pipe(Effect.flip)
       expect(child._tag).toBe("InvalidRequestError")
+      const pulls = yield* brain.pulls
       yield* brain.chat.session["session.model.switch"]({
         params,
         payload: { model: { providerID: "stub", id: "stub-other" } },
       })
+      expect(yield* brain.pulls).toBe(pulls + 1)
       yield* brain.start({ model: { endpointId: "stub", modelId: "stub-model" } })
       const script = stub.script()
       yield* brain.chat.session["session.prompt"]({

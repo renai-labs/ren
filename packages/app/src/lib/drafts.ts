@@ -1,9 +1,13 @@
 export * as Drafts from "./drafts.js"
 
 import { Composer, ComposerHistory } from "@ren/chat"
+import { Struct } from "effect"
 import { useRef, useState, useSyncExternalStore } from "react"
 import { Platform } from "../platform/platform.js"
 import { useMe } from "./use-me.js"
+
+// oxlint-disable-next-line ren/no-comments -- An older version kept the picked model in the draft; it is in `Selections` now.
+const decode = (raw: string | undefined): Composer.Draft => Struct.omit(Composer.decode(raw), ["model"])
 
 export const fresh = "new"
 
@@ -31,7 +35,7 @@ export function useDraft(key: string, initial?: Composer.Draft) {
   const drafts = platform.drafts ?? platform.storage
   const read = () => {
     const stored = drafts.get(key)
-    return stored === undefined && initial ? initial : Composer.decode(stored)
+    return stored === undefined && initial ? initial : decode(stored)
   }
   const [kept, setKept] = useState(() => ({ key, draft: read() }))
   const latest = useRef(kept)
@@ -56,7 +60,7 @@ export interface Store {
 }
 
 const makeStore = (drafts: Pick<Platform.Drafts, "get" | "set" | "remove">, key: string): Store => {
-  let current = Composer.decode(drafts.get(key))
+  let current = decode(drafts.get(key))
   const listeners = new Set<() => void>()
   const set = (next: Composer.Draft) => {
     current = next

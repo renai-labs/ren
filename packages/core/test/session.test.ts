@@ -241,6 +241,39 @@ describe("Session", () => {
     }),
   )
 
+  it.live(
+    "a chat changes to another main agent of its space and back to Ren, also while it works, and a task's chat keeps its agent",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* Session.Service
+        const owner = yield* Seed.owner()
+        const actor = actorOf(owner)
+        const expert = yield* Seed.agent(owner, "expert", { isSubagent: false })
+        const helper = yield* Seed.agent(owner, "helper", { isSubagent: true })
+        const outsider = yield* Seed.agent(
+          { organizationId: owner.organizationId, spaceId: yield* Seed.space(owner.organizationId) },
+          "outsider",
+          { isSubagent: false },
+        )
+        const id = Session.ID.create()
+        yield* sessions.create(actor, { id, spaceId: owner.spaceId })
+
+        expect((yield* sessions.assign(actor, id, { agentId: expert })).agentId).toBe(expert)
+        for (const agentId of [helper, outsider])
+          expect(yield* Effect.flip(sessions.assign(actor, id, { agentId }))).toMatchObject({
+            _tag: "Primitive.NotFound",
+          })
+        expect((yield* sessions.get(actor, id)).agentId).toBe(expert)
+        expect((yield* sessions.assign(actor, id, { agentId: null })).agentId).toBeNull()
+
+        const busy = yield* chat(owner, "2026-01-01", {}, { time_suspended: 1 })
+        expect((yield* sessions.assign(actor, busy, { agentId: expert })).agentId).toBe(expert)
+        const task = yield* chat(owner, "2026-01-01", { origin: "task" })
+        expect((yield* Effect.flip(sessions.assign(actor, task, { agentId: expert })))._tag).toBe("Primitive.Conflict")
+        expect((yield* sessions.get(actor, task)).agentId).toBeNull()
+      }),
+  )
+
   it.live("a chat started with an agent of its space runs that agent, and an agent of another space is not found", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

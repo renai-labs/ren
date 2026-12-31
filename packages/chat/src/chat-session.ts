@@ -38,6 +38,7 @@ import { Outbox } from "./outbox.js"
 import { QueueRewrite } from "./queue-rewrite.js"
 import { Reads } from "./reads.js"
 import { Reducer } from "./reducer.js"
+import { Selection } from "./selection.js"
 import { WebSearch } from "./websearch.js"
 
 export const messagePageLimit = 20
@@ -105,6 +106,8 @@ export const quote = (form: Form.Info, answer: Form.Answer) =>
 
 export class AccessFailed extends Data.TaggedError("ChatSession.AccessFailed")<{ readonly cause: unknown }> {}
 
+export class AgentRefused extends Data.TaggedError("ChatSession.AgentRefused")<{ readonly message: string }> {}
+
 export interface Options {
   readonly sessionID: Session.ID
   readonly access: (input: { readonly unreachable: boolean }) => Effect.Effect<Session.ClientAccess, unknown>
@@ -116,6 +119,11 @@ export interface Options {
   readonly outbox?: {
     readonly load: Effect.Effect<ReadonlyArray<Outbox.Kept>>
     readonly keep: (items: ReadonlyArray<Outbox.Kept>) => Effect.Effect<void>
+  }
+  // oxlint-disable-next-line ren/no-comments -- The composer's pick for this chat, and Ren's switch of its agent: the brain has no route for one, because Ren decides which agents a chat may run.
+  readonly selection?: {
+    readonly update: (change: (entry: Selection.Entry) => Selection.Entry) => Selection.Entry
+    readonly assign: (agentId: Outbox.Agent["id"]) => Effect.Effect<void, unknown>
   }
   readonly initialMessageLimit?: number
   readonly sender?: SessionMessage.Sender
@@ -147,13 +155,18 @@ export interface Mentions {
   readonly skills?: ReadonlyArray<{ readonly id: string; readonly mention?: SessionMessage.Mention }>
 }
 
-export interface PromptInput extends Mentions {
+// oxlint-disable-next-line ren/no-comments -- What the chat switches to before a message that steers. A queued message switches nothing: it runs as the chat is when its turn comes.
+export interface Switch {
+  readonly agent?: Outbox.Agent
+  readonly model?: SessionModel.Ref
+}
+
+export interface PromptInput extends Mentions, Switch {
   readonly text: string
   readonly presentation?: SessionMessage.Presentation
   readonly files?: ReadonlyArray<SessionMessage.DriveFile>
   readonly delivery?: SessionInbox.Delivery
   readonly id?: SessionMessage.ID
-  readonly model?: SessionModel.Ref
   readonly resume?: boolean
 }
 
@@ -161,11 +174,10 @@ export class QueueRefused extends Data.TaggedError("ChatSession.QueueRefused")<{
   readonly reason: QueueRewrite.Refusal | "reverted"
 }> {}
 
-export interface CommandInput extends Mentions {
+export interface CommandInput extends Mentions, Switch {
   readonly name: string
   readonly text: string
   readonly delivery?: SessionInbox.Delivery
-  readonly model?: SessionModel.Ref
 }
 
 export const leadingTurnPageDelay = "200 millis"
@@ -260,6 +272,14 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   const report = options.onError ?? ((error: unknown) => Effect.logWarning("A chat read failed", error))
 
   const update = (f: (current: ChatState.State) => ChatState.State) => SubscriptionRef.update(state, f)
+
+  const runningOf = (current: ChatState.State): Selection.Running => ({
+    agent: current.info[root]?.agent,
+    model: current.info[root]?.model,
+  })
+
+  const reselect = (change: (entry: Selection.Entry) => Selection.Entry) =>
+    Effect.sync(() => void options.selection?.update(change))
 
   const kept = yield* Ref.make(options.outbox ? yield* options.outbox.load : [])
   const keep = (f: (items: ReadonlyArray<Outbox.Kept>) => ReadonlyArray<Outbox.Kept>) =>
@@ -396,9 +416,14 @@ export const make = Effect.fnUntraced(function* (options: Options) {
           )
         }
         case "Info":
-          return yield* api.session
-            .get({ sessionID: read.sessionID })
-            .pipe(Effect.flatMap((info) => update((current) => Hydrate.info(current, [info]))))
+          return yield* api.session.get({ sessionID: read.sessionID }).pipe(
+            Effect.tap((info) => update((current) => Hydrate.info(current, [info]))),
+            Effect.flatMap((info) =>
+              read.sessionID === root
+                ? reselect((entry) => Selection.hydrated(entry, { agent: info.agent, model: info.model }))
+                : Effect.void,
+            ),
+          )
         case "Children":
           return yield* api.session.children({ sessionID: read.sessionID }).pipe(
             Effect.tap((sessions) =>
@@ -555,6 +580,14 @@ export const make = Effect.fnUntraced(function* (options: Options) {
 
   const modelsRevision = yield* SubscriptionRef.make(0)
 
+  const selectedBy = (frame: SessionEvent.Frame, running: Selection.Running): ReadonlyArray<Selection.Selected> => {
+    if (frame.type === "session.agent.selected" && frame.data.sessionID === root)
+      return [{ kind: "agent", running: { ...running, agent: frame.data.agent } }]
+    if (frame.type === "session.model.selected" && frame.data.sessionID === root)
+      return [{ kind: "model", running: { ...running, model: frame.data.model } }]
+    return []
+  }
+
   const reread = Effect.suspend(() => {
     reads.invalidate()
     return Effect.forEach([...wanted.values()], refresh, { discard: true })
@@ -562,20 +595,26 @@ export const make = Effect.fnUntraced(function* (options: Options) {
 
   const onFrames = (frames: ReadonlyArray<SessionEvent.Frame>) =>
     Effect.gen(function* () {
-      const commands = yield* SubscriptionRef.modify(state, (current) => {
-        const result = frames.reduce<Reducer.Result>(
+      const applied = yield* SubscriptionRef.modify(state, (current) => {
+        const result = frames.reduce<Reducer.Result & { readonly selected: ReadonlyArray<Selection.Selected> }>(
           (accumulated, frame) => {
             if (frame.type !== "server.connected" && !isEvent(frame)) return accumulated
             const next =
               frame.type === "server.connected"
                 ? Reducer.connected(accumulated.state)
                 : Reducer.apply(accumulated.state, frame)
-            return { state: next.state, commands: [...accumulated.commands, ...next.commands] }
+            return {
+              state: next.state,
+              commands: [...accumulated.commands, ...next.commands],
+              selected: [...accumulated.selected, ...selectedBy(frame, runningOf(next.state))],
+            }
           },
-          { state: current, commands: [] },
+          { state: current, commands: [], selected: [] },
         )
-        return [result.commands, result.state]
+        return [result, result.state]
       })
+      const commands = applied.commands
+      for (const event of applied.selected) yield* reselect((entry) => Selection.reconcile(entry, event))
       if (frames.some((frame) => frame.type === "server.connected")) yield* reread
       if (frames.some((frame) => frame.type === "models.changed"))
         yield* SubscriptionRef.update(modelsRevision, (n) => n + 1)
@@ -650,11 +689,42 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       )
     })
 
-  const applySelection = Effect.fnUntraced(function* (
-    model: SessionModel.Ref | undefined,
-    delivery: SessionInbox.Delivery,
-  ) {
+  // oxlint-disable-next-line ren/no-comments -- Holds the pick that a send carries until the server runs it. A refused send gives it back; one that did not reach the server keeps it for the retry.
+  const carrying = <A, E>(input: Switch, delivery: SessionInbox.Delivery, sending: Effect.Effect<A, E>) =>
+    Effect.suspend(() => {
+      const selection = options.selection
+      if (!selection || delivery !== "steer" || !(input.agent || input.model)) return sending
+      const held = selection.update((entry) =>
+        Selection.track(entry, {
+          ...(input.agent && { agent: input.agent.name }),
+          ...(input.model && { model: input.model }),
+        }),
+      ).pick
+      return sending.pipe(
+        Effect.tap(() =>
+          Effect.flatMap(SubscriptionRef.get(state), (current) =>
+            reselect((entry) => Selection.accepted(entry, held, runningOf(current))),
+          ),
+        ),
+        Effect.tapError((error) =>
+          error instanceof AccessFailed ? Effect.void : reselect((entry) => Selection.cancelled(entry, held)),
+        ),
+      )
+    })
+
+  const applySelection = Effect.fnUntraced(function* (input: Switch, delivery: SessionInbox.Delivery) {
     const api = yield* client
+    const model = input.model
+    if (input.agent && options.selection && delivery === "steer")
+      yield* options.selection.assign(input.agent.id).pipe(
+        Effect.mapError((cause) =>
+          isUnreachable(cause)
+            ? new AccessFailed({ cause })
+            : new AgentRefused({
+                message: cause instanceof Error ? cause.message : "Ren could not change the agent",
+              }),
+        ),
+      )
     const staged = ChatState.revertMessageID(yield* SubscriptionRef.get(state), root)
     if (staged) {
       yield* api.session.revert.commit({ sessionID: root })
@@ -664,7 +734,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     return api
   })
 
-  const prompt = Effect.fnUntraced(function* (input: PromptInput) {
+  const deliver = Effect.fnUntraced(function* (input: PromptInput) {
     const id = input.id ?? SessionMessage.ID.create()
     const files = input.files?.length ? input.files : undefined
     const delivery = input.delivery ?? "steer"
@@ -692,8 +762,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       text: input.text,
       delivery,
       ...presentation,
-      ...(input.agents && { agents: input.agents }),
-      ...(input.skills && { skills: input.skills }),
+      ...Struct.pick(input, ["agents", "skills", "agent", "model"]),
       ...(files && { files }),
     }
     yield* keep((items) =>
@@ -711,7 +780,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       Effect.gen(function* () {
         if (sends.stops !== stopsAtEnqueue)
           return yield* new AccessFailed({ cause: new Error("An earlier send could not reach Ren") })
-        const api = yield* applySelection(input.model, delivery)
+        const api = yield* applySelection(input, delivery)
         return yield* api.session.prompt({
           sessionID: root,
           id,
@@ -770,6 +839,8 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     return id
   })
 
+  const prompt = (input: PromptInput) => carrying(input, input.delivery ?? "steer", deliver(input))
+
   const retryMessage = Effect.fnUntraced(function* (id: SessionMessage.ID) {
     const stalled = (yield* SubscriptionRef.get(state)).stalled
     const unsent = (yield* Ref.get(kept)).filter((item) => stalled.get(item.id) === "unsent")
@@ -811,18 +882,22 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   const command = Effect.fnUntraced(function* (input: CommandInput) {
     const delivery = input.delivery ?? "steer"
     yield* connection.wake
-    yield* send(
-      Effect.gen(function* () {
-        const api = yield* applySelection(input.model, delivery)
-        return yield* api.session.command({
-          sessionID: root,
-          name: input.name,
-          text: input.text,
-          delivery,
-          ...(input.agents && { agents: input.agents }),
-          ...(input.skills && { skills: input.skills }),
-        })
-      }),
+    yield* carrying(
+      input,
+      delivery,
+      send(
+        Effect.gen(function* () {
+          const api = yield* applySelection(input, delivery)
+          return yield* api.session.command({
+            sessionID: root,
+            name: input.name,
+            text: input.text,
+            delivery,
+            ...(input.agents && { agents: input.agents }),
+            ...(input.skills && { skills: input.skills }),
+          })
+        }),
+      ),
     )
     yield* execute({ _tag: "Revalidate", read: { _tag: "Pending", sessionID: root } })
   })
@@ -916,12 +991,16 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     }).pipe(Effect.ensuring(execute({ _tag: "Revalidate", read: { _tag: "Pending", sessionID: root } })))
 
   const compaction = (id: SessionMessage.ID, model: SessionModel.Ref | undefined) =>
-    send(
-      Effect.gen(function* () {
-        const api = yield* client
-        if (model) yield* api.session.model.switch({ sessionID: root, model })
-        return yield* api.session.compact({ sessionID: root, id })
-      }),
+    carrying(
+      { ...(model && { model }) },
+      "steer",
+      send(
+        Effect.gen(function* () {
+          const api = yield* client
+          if (model) yield* api.session.model.switch({ sessionID: root, model })
+          return yield* api.session.compact({ sessionID: root, id })
+        }),
+      ),
     ).pipe(
       Effect.tap((item) => update((current) => Outbox.compacted(current, root, id, item))),
       Effect.tapError(() => update((current) => Outbox.compactFailed(current, root, id))),

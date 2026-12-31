@@ -33,6 +33,7 @@ import {
 import type { NonEmptyReadonlyArray } from "effect/Array"
 import { Array, Context, DateTime, Duration, Effect, Layer, Option, Result, Schema, Semaphore, Struct } from "effect"
 import { Access } from "./access.js"
+import { AgentQueries } from "./agent/queries.js"
 import { Actor } from "./actor.js"
 import { Billing } from "./billing.js"
 import { Brains } from "./brains.js"
@@ -509,6 +510,35 @@ export const layer = Layer.effect(
               .set({ archived_at: sql`now()` })
               .where(eq(Database.Schema.agent_session.id, id))
             return toInfo(yield* find(transaction, actor, eq(Database.Schema.agent_session.id, id)))
+          }),
+        )
+      }),
+      // oxlint-disable-next-line ren/no-comments -- The chat keeps its history. Its brain pulls the new agent before the model switch or message that follows, and a turn that runs then goes on as the new agent from its next step.
+      assign: Effect.fn("Session.assign")(function* (actor: Actor.Info, id: Session.ID, input: Session.AssignInput) {
+        return yield* database.transaction((transaction) =>
+          Effect.gen(function* () {
+            const where = eq(Database.Schema.agent_session.id, id)
+            const row = yield* find(transaction, actor, where, actions.assign)
+            if (row.session.origin !== "chat" || row.session.parent_id || row.session.archived_at)
+              return yield* new Primitive.Conflict({
+                message: "Only an open chat that a person started changes its agent.",
+              })
+            if (
+              input.agentId &&
+              (yield* transaction
+                .select({ id: Database.Schema.agent.id })
+                .from(Database.Schema.agent)
+                .where(
+                  and(
+                    eq(Database.Schema.agent.id, input.agentId),
+                    eq(Database.Schema.agent.organization_id, actor.organizationId),
+                    AgentQueries.isUsableIn(row.session.space_id, actor.organizationId),
+                  ),
+                )).length === 0
+            )
+              return yield* new Primitive.NotFound({ message: "Agent not found." })
+            yield* transaction.update(Database.Schema.agent_session).set({ agent_id: input.agentId }).where(where)
+            return toInfo(yield* find(transaction, actor, where))
           }),
         )
       }),

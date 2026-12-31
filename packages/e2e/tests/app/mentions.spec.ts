@@ -67,7 +67,7 @@ test("a member mentions a task and another chat through the @ categories, and th
     /^Tasks/,
     /^Chats/,
     /^Apps/,
-    /^Agents/,
+    /^Subagents/,
     /^Files/,
     /^Repositories/,
   ])

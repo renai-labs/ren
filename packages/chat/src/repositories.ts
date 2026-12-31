@@ -10,7 +10,7 @@ export interface Info {
 }
 
 // oxlint-disable-next-line ren/no-comments -- A reference is a read-only copy, so the copy never promises changes.
-export const copy = "Ren reads a copy of these repositories."
+export const copy = "Every chat in this space can read a copy of the repositories you add."
 
 export interface Parsed {
   readonly repository: string
