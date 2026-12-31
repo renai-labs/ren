@@ -341,3 +341,39 @@ test("an open chat reads the brain's model list again when the brain's models ch
     expect(ids(after)).toContain("stub-new")
     expect(streams).toBe(1)
   }).pipe(Effect.scoped, Effect.runPromise))
+
+test("previews are read again every two seconds while one starts, and when a turn starts, a tool call ends and the turn ends", () =>
+  Effect.gen(function* () {
+    const reads: { state: "starting" | "live"; count: number } = { state: "starting", count: 0 }
+    const made = yield* setupWith((path, next) => {
+      if (!path.endsWith("/preview")) return next()
+      reads.count += 1
+      const preview = {
+        id: "prv_checkout",
+        sessionID: path.split("/").at(3),
+        kind: "web",
+        name: "Checkout",
+        address: "localhost:3000",
+        path: "/",
+        state: reads.state,
+        detail: null,
+        runID: "run_1",
+        viewers: 0,
+        createdAtMs: 1,
+        presentedAtMs: reads.count,
+      }
+      return Promise.resolve(Response.json([preview]))
+    })
+    const root = made.brain.id
+    const previews = made.atoms.previews(root)
+    made.registry.mount(made.atoms.previewPolling({ root, isSeen: false }))
+    const first = (result: Atom.Type<typeof previews>) =>
+      AsyncResult.isSuccess(result) ? result.value.at(0) : undefined
+    yield* made.until(previews, (result) => first(result)?.state === "starting")
+    reads.state = "live"
+    yield* made.until(previews, (result) => first(result)?.state === "live")
+    const settled = reads.count
+    const script = stub.script({ tool: { name: "skill", input: { name: "missing" } } })
+    yield* made.atoms.run(made.registry, root, (opened) => opened.prompt({ text: script.marker }))
+    yield* made.until(previews, (result) => (first(result)?.presentedAtMs ?? 0) >= settled + 3)
+  }).pipe(Effect.scoped, Effect.runPromise))

@@ -5,6 +5,7 @@ import { Option } from "effect"
 import { AppConnect } from "./app-connect.js"
 import { ChannelConnect } from "./channel-connect.js"
 import { ChannelReply } from "./channel-reply.js"
+import { PreviewShow } from "./preview-show.js"
 import { Projection } from "./projection.js"
 import { ShownFile } from "./shown-file.js"
 import { TimelineRow } from "./timeline-row.js"
@@ -54,6 +55,12 @@ export type Block =
       readonly key: string
       readonly turn: string
       readonly requests: ReadonlyArray<WebhookSetup.Reference>
+    }
+  | {
+      readonly kind: "preview"
+      readonly key: string
+      readonly turn: string
+      readonly previews: ReadonlyArray<PreviewShow.Reference>
     }
   | { readonly kind: "row"; readonly key: string; readonly row: TimelineRow.Row }
   | { readonly kind: "empty"; readonly key: string; readonly turn: string }
@@ -125,6 +132,8 @@ function toolBlock(content: SessionMessage.Tool, key: string, turn: string): Blo
   if (requests.length > 0) return { kind: "link", key, requests }
   const webhooks = WebhookSetup.of(content)
   if (webhooks.length > 0) return { kind: "webhook", key, turn, requests: webhooks }
+  const previews = PreviewShow.of(content)
+  if (previews.length > 0) return { kind: "preview", key, turn, previews }
   const shown = Option.getOrUndefined(ShownFile.of(content))
   return shown && { kind: "file", key, file: shown }
 }
@@ -135,8 +144,23 @@ function pushSteps(blocks: Block[], key: string, turn: string, steps: Step[]) {
   else if (steps.length > 0) blocks.push({ kind: "steps", key, turn, steps })
 }
 
+function pushPreviews(blocks: Block[], part: Extract<Block, { kind: "preview" }>) {
+  const shown = new Set(
+    blocks.flatMap((block) =>
+      block.kind === "preview" && block.turn === part.turn ? block.previews.map((preview) => preview.id) : [],
+    ),
+  )
+  const previews = part.previews.filter((preview) => !shown.has(preview.id))
+  const last = blocks.at(-1)
+  if (previews.length === 0) return
+  if (last?.kind === "preview" && last.turn === part.turn)
+    blocks[blocks.length - 1] = { ...last, previews: [...last.previews, ...previews] }
+  else blocks.push({ ...part, previews })
+}
+
 function pushPart(blocks: Block[], part: Block) {
   const last = blocks.at(-1)
+  if (part.kind === "preview") return pushPreviews(blocks, part)
   if (part.kind === "webhook" && last?.kind === "webhook" && last.turn === part.turn)
     blocks[blocks.length - 1] = { ...last, requests: WebhookSetup.unique([...last.requests, ...part.requests]) }
   else blocks.push(part)
