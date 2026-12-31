@@ -124,7 +124,7 @@ it.live("a move ends the running turn, loses nothing, and the turn continues on 
     yield* Effect.promise(() =>
       stub.waitFor((call) => {
         const messages = JSON.stringify(call.body.messages)
-        return messages.includes(running.marker) && messages.includes("Ren replaced your device with a new one.")
+        return messages.includes(running.marker) && messages.includes("Ren restarted this chat.")
       }),
     )
   }),
