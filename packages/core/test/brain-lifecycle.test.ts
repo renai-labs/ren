@@ -2,8 +2,10 @@ import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Shared } from "@ren/brain/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
+import { Brain } from "@ren/schema/brain"
+import { Machine } from "@ren/schema/machine"
 import { eq } from "drizzle-orm"
-import { Deferred, Effect, Fiber, Layer, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schedule, Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -121,5 +123,36 @@ describe("the chats of a brain that stops", () => {
       expect(reasons).toContain("shutdown")
       expect(yield* continuing).toEqual([])
     }).pipe(Effect.provide(stack)),
+  )
+})
+
+describe("a brain that lost an answer", () => {
+  it.live("is asked again although it pulls, so its next answer ends the silence", () =>
+    Effect.gen(function* () {
+      const subject = yield* awake(() =>
+        Response.json({
+          brain: Brain.ID.create(),
+          generation: 1,
+          version: "test",
+          isOpen: true,
+          holders: 0,
+          waitingSince: null,
+          nextReconcileAt: null,
+        }),
+      )
+      const database = yield* Database.Service
+      yield* database.db.update(Database.Schema.brain).set({ last_pulled_at: new Date(Date.now() + 3_600_000) })
+      yield* Seed.updateMachine(subject.brainId, { unanswered_since: new Date(Date.now() - 60_000) })
+      const machine = Database.Schema.machine
+      const since = yield* database.db
+        .select({ at: machine.unanswered_since })
+        .from(machine)
+        .where(eq(machine.id, Machine.ofBrain(subject.brainId)))
+        .pipe(
+          Effect.repeat({ until: (rows) => !rows.at(0)?.at, schedule: Schedule.spaced("50 millis") }),
+          Effect.timeoutOption("5 seconds"),
+        )
+      expect(Option.isSome(since)).toBe(true)
+    }).pipe(Effect.provide(stackWith({ BRAIN_PULL_TIMEOUT: "300 millis" }))),
   )
 })
