@@ -859,7 +859,7 @@ export const layer = Layer.effect(
                 ...Struct.omit(change.values, ["id"]),
                 ...(Option.isSome(target) && { target: target.value }),
               })
-            yield* PendingWork.follow(transaction, { machineId: row.id }, row.previous, change.values)
+            yield* PendingWork.follow(transaction, { machineId: row.id }, row, change.values)
             return Option.some({ row, target })
           }),
         ).pipe(

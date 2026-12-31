@@ -98,7 +98,7 @@ export const noteHand = Effect.fn("SessionNotes.noteHand")(function* (
 
 export type Outcome = Pick<
   Extract<SessionNote.Info, { readonly type: "handReplaced" }>,
-  "work" | "because" | "renamedFolder"
+  "work" | "because" | "renamedFolder" | "leftBehind" | "hasEnded"
 >
 
 // oxlint-disable-next-line ren/no-comments -- The machine of the chat was replaced. The note goes before the one that continues the chat, so the agent reads it first.

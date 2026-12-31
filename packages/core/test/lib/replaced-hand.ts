@@ -9,7 +9,7 @@ import { Hand } from "@ren/schema/hand"
 import { Identifier } from "@ren/schema/identifier"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm"
 import { ConfigProvider, Duration, Effect, Exit, Layer, Ref, Schedule, Schema, Scope, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
@@ -59,6 +59,8 @@ export const make = Effect.fnUntraced(function* (options: {
   // oxlint-disable-next-line ren/no-comments -- The executor of this generation answers these calls with a defect, as one that does not know them. `isOld`: it also does not say that it can.
   // oxlint-disable-next-line ren/no-comments -- The new machine cannot download a repository this many times.
   readonly gitFails?: number
+  // oxlint-disable-next-line ren/no-comments -- The storage does not answer the old machine this many times.
+  readonly storageFails?: number
   // oxlint-disable-next-line ren/no-comments -- The provider knows the first machine by its id from before the machine table.
   readonly hasOldLabel?: boolean
   readonly breaks?: { readonly generation: number; readonly calls: ReadonlyArray<Call>; readonly isOld: boolean }
@@ -130,6 +132,29 @@ export const make = Effect.fnUntraced(function* (options: {
                       }),
                     )
                   : executor.sessionFiles.prepare(input),
+            },
+          }),
+        ),
+      ).pipe(Layer.provide(TestHand.rooted(workspace)))
+    const storageFails = options.storageFails
+    if (storageFails && generation === 1)
+      return Layer.effect(
+        Executor.Service,
+        Effect.map(Executor.Service, (executor) =>
+          Executor.Service.of({
+            ...executor,
+            sessionFiles: {
+              ...executor.sessionFiles,
+              pack: (input) =>
+                seen.filter((each) => each.call === "pack").length <= storageFails
+                  ? Effect.fail(
+                      new SessionFilesApi.PackFailedError({
+                        reason: "failed",
+                        message: "Ren’s storage answered 503",
+                        isStorageAway: true,
+                      }),
+                    )
+                  : executor.sessionFiles.pack(input),
             },
           }),
         ),
@@ -453,6 +478,16 @@ export const make = Effect.fnUntraced(function* (options: {
           rows.flatMap((row) => (row.sessionId === chat.sessionId && "work" in row.note ? [row.note.work] : [])),
         ),
     ),
+    // oxlint-disable-next-line ren/no-comments -- All notes of the chat, the newest first.
+    notesOf: (chat: (typeof chats)[number]) =>
+      Effect.map(
+        database.db
+          .select({ note: notes.note })
+          .from(notes)
+          .where(eq(notes.session_id, chat.sessionId))
+          .orderBy(desc(notes.created_at)),
+        (rows) => rows.map((row) => row.note),
+      ),
     waiting: Effect.map(
       database.db
         .select({ id: Database.Schema.session_hand.session_id })

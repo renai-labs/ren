@@ -146,7 +146,12 @@ describe("SessionNotes", () => {
       yield* saved(caller, rootId, { isBusy: true })
       yield* add(rootId, replaced, { continues: true })
       yield* database.transaction((transaction) =>
-        PendingWork.follow(transaction, { machineId, brainId: caller.brainId }, null, { previous }),
+        PendingWork.follow(
+          transaction,
+          { machineId, brainId: caller.brainId },
+          { previous: null, generation: 1 },
+          { previous },
+        ),
       )
       expect((yield* notesOf(rootId)).map((row) => row.note)).toEqual([{ ...replaced, isFilesLost: false }])
       expect(yield* SessionNotes.waiting(database.db, caller)).toEqual([])

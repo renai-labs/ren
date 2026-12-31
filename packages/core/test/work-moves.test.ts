@@ -214,6 +214,50 @@ it.live("a git server that is away for a moment costs nothing", () =>
   }),
 )
 
+it.live("a storage that is away for longer than a silent machine may be costs nothing", () =>
+  Effect.gen(function* () {
+    const hand = yield* ReplacedHand.make({
+      chats: 1,
+      storageFails: 3,
+      limits: { ...short, silent: Duration.seconds(1) },
+    })
+    yield* write(hand, 0)
+    yield* hand.outdated
+    yield* hand.ready(yield* chatOf(hand, 0))
+    expect([yield* works(hand, 2), yield* hand.worksOf]).toEqual([["work of 0"], [["moved"]]])
+  }),
+)
+
+it.live("a storage that stays away keeps the old machine, and the chat is told why", () =>
+  Effect.gen(function* () {
+    const hand = yield* ReplacedHand.make({
+      chats: 1,
+      storageFails: 100,
+      limits: { all: Duration.seconds(2), least: Duration.seconds(1), silent: Duration.seconds(20) },
+    })
+    const chat = yield* chatOf(hand, 0)
+    yield* write(hand, 0)
+    yield* hand.outdated
+    yield* hand.ready(chat)
+    expect(yield* hand.notesOf(chat)).toMatchObject([{ work: "kept", because: "failed" }])
+    expect(yield* kept(hand)).toEqual([1])
+  }),
+)
+
+it.live("a chat with only empty folders has them on the new machine", () =>
+  Effect.gen(function* () {
+    const hand = yield* ReplacedHand.make({ chats: 1 })
+    const chat = yield* chatOf(hand, 0)
+    const folderOf = (generation: number) => dirname(hand.fileOf(generation, chat.sessionId).name ?? "")
+    yield* Effect.promise(() => mkdir(join(folderOf(1), "inbox/pending"), { recursive: true }))
+    yield* hand.outdated
+    yield* hand.ready(chat)
+    yield* hand.settled
+    expect(yield* Effect.promise(() => readdir(join(folderOf(2), "inbox")))).toEqual(["pending"])
+    expect(hand.destroyed.map((each) => each.generation)).toEqual([1])
+  }),
+)
+
 it.live("an error of the database in the middle starts the move again", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
@@ -800,5 +844,154 @@ it.live("a chat is told when the files that it left on a machine are lost with i
       .from(Database.Schema.session_note)
       .where(eq(Database.Schema.session_note.session_id, left.sessionId))
     expect(notes).toEqual([{ note: { type: "handReplaced", work: "lost", from: "Sandbox" } }])
+  }),
+)
+
+it.live("a retry that failed keeps the old machine for as long as the chat is told", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const { hand, chat } = yield* keptFirst()
+    hand.silent.add(1)
+    const soon = new Date(Date.now() + 60_000).toISOString()
+    yield* sql`update machine set kept = jsonb_set(kept, '{0,until}', to_jsonb(${soon}::text)) where kind = 'hand'`
+    expect(yield* retry(hand, 0)).toBe(true)
+    yield* hand.ready(chat)
+    yield* until(hand, (machine) => machine.kept.every((each) => each.moving.length === 0 && !each.beatAt))
+    const keptUntil = Date.parse((yield* hand.machine)?.kept.at(0)?.until ?? "")
+    expect((keptUntil - Date.now()) / 86_400_000).toBeCloseTo(7, 1)
+    expect(yield* hand.worksOf).toEqual([["kept", "kept"]])
+  }),
+)
+
+const keepsWork = (hand: Replaced, generation: number, chat: Replaced["chats"][number]) =>
+  Effect.gen(function* () {
+    hand.silent.add(generation)
+    yield* hand.outdated
+    yield* hand.ready(chat)
+    yield* hand.settled
+    expect(yield* kept(hand)).toContain(generation)
+  })
+
+it.live("two old machines that each kept a version of the work give both, also at the first try of each", () =>
+  Effect.gen(function* () {
+    const hand = yield* ReplacedHand.make({ chats: 1, limits: short })
+    const chat = yield* chatOf(hand, 0)
+    yield* write(hand, 0, 1, "version A")
+    yield* keepsWork(hand, 1, chat)
+    yield* write(hand, 0, 2, "version B")
+    yield* keepsWork(hand, 2, chat)
+    hand.silent.clear()
+    for (const left of [1, 0]) {
+      expect(yield* retry(hand, 0)).toBe(true)
+      yield* hand.ready(chat)
+      yield* until(hand, (machine) => machine.kept.length === left)
+    }
+    expect(yield* texts(hand, 3, chat.sessionId)).toEqual(["version A", "version B"])
+    expect(new Set(hand.destroyed.map((each) => each.generation))).toEqual(new Set([1, 2]))
+  }),
+)
+
+const loses = (hand: Replaced, generation: number, chat: Replaced["chats"][number]) =>
+  Effect.gen(function* () {
+    hand.gone.add(generation)
+    hand.silent.add(generation)
+    yield* Effect.exit(
+      hand.ren(Hands.Service.use((hands) => hands.access(chat, Seed.noOwnHand, { unreachable: true }))),
+    )
+  })
+
+const arrivedOn = (hand: Replaced, generation: number) =>
+  works(hand, generation).pipe(
+    Effect.repeat({ until: (found) => found.some(Boolean), schedule: Schedule.spaced("50 millis") }),
+    Effect.timeout("20 seconds"),
+  )
+
+it.live("a chat whose work had arrived gets it again when the new machine is lost before the others were done", () =>
+  Effect.gen(function* () {
+    const hand = yield* ReplacedHand.make({ chats: 2 })
+    yield* write(hand, 0)
+    yield* write(hand, 1)
+    const door = hand.stopAt("prepare", 2)
+    yield* hand.outdated
+    yield* Effect.exit(hand.access(yield* chatOf(hand, 0)))
+    yield* door.entered
+    yield* arrivedOn(hand, 2)
+    yield* hand.worksOf.pipe(
+      Effect.repeat({ until: (all) => all.flat().length === 1, schedule: Schedule.spaced("50 millis") }),
+      Effect.timeout("20 seconds"),
+    )
+    yield* loses(hand, 2, yield* chatOf(hand, 0))
+    yield* door.loseAnswer
+    yield* Effect.forEach(hand.chats, hand.ready, { concurrency: 2 })
+    expect((yield* hand.settled)?.generation).toBe(3)
+    expect(yield* works(hand, 3)).toEqual(["work of 0", "work of 1"])
+    expect(new Set(hand.destroyed.map((each) => each.generation))).toEqual(new Set([1, 2]))
+  }),
+)
+
+it.live("an old machine stays when the new one is lost after a retry, while other work is still on it", () =>
+  Effect.gen(function* () {
+    const hand = yield* ReplacedHand.make({ chats: 2, limits: short })
+    yield* write(hand, 0)
+    yield* write(hand, 1)
+    yield* keepsWork(hand, 1, yield* chatOf(hand, 0))
+    hand.silent.delete(1)
+    const chat = yield* chatOf(hand, 0)
+    expect(yield* retry(hand, 0)).toBe(true)
+    yield* hand.ready(chat)
+    expect(yield* works(hand, 2)).toEqual(["work of 0", null])
+    yield* loses(hand, 2, chat)
+    yield* until(hand, (machine) => machine.generation === 3 && machine.phase === "ready")
+    yield* sweep(hand)
+    yield* hand.ready(chat)
+    expect(yield* works(hand, 3)).toEqual(["work of 0", null])
+    expect(yield* kept(hand)).toEqual([1])
+  }),
+)
+
+const git = (directory: string, ...args: ReadonlyArray<string>) =>
+  Effect.promise(async () => {
+    const child = Bun.spawn(["git", "-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
+      cwd: directory,
+      stdout: "ignore",
+    })
+    expect(await child.exited).toBe(0)
+  })
+
+it.live("an old machine stays while it has work that no pack can carry, and the chat is told which", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const hand = yield* ReplacedHand.make({ chats: 1 })
+    const chat = yield* chatOf(hand, 0)
+    const folder = dirname(yield* write(hand, 0))
+    const notebook = join(folder, "a.nb")
+    yield* Effect.promise(async () => {
+      await writeFile(join(folder, ".gitattributes"), "*.nb filter=strip\n")
+      await writeFile(notebook, "one\n")
+    })
+    yield* git(folder, "init", "--quiet")
+    yield* git(folder, "config", "filter.strip.clean", "cat")
+    yield* git(folder, "add", "--all")
+    yield* git(folder, "commit", "--quiet", "--message", "first")
+    yield* Effect.promise(() => writeFile(notebook, "edited\n"))
+    yield* hand.outdated
+    yield* hand.ready(chat)
+    yield* hand.settled
+    expect([yield* works(hand, 2), hand.destroyed, yield* kept(hand)]).toEqual([["work of 0"], [], [1]])
+    const note = (yield* hand.notesOf(chat)).at(0)
+    expect(note).toMatchObject({ type: "handReplaced", work: "moved", leftBehind: ["a.nb"] })
+    yield* sweep(hand)
+    yield* cleanup(hand)
+    expect(yield* Effect.promise(() => Bun.file(notebook).text())).toBe("edited\n")
+    expect(yield* retry(hand, 0)).toBe(true)
+    yield* hand.ready(chat)
+    yield* until(hand, (machine) => machine.kept.every((each) => each.moving.length === 0 && !each.beatAt))
+    expect([hand.destroyed, yield* kept(hand), yield* texts(hand, 2, chat.sessionId)]).toEqual([[], [1], ["work of 0"]])
+    yield* sql`update machine set kept = jsonb_set(kept, '{0,until}', '"2020-01-01T00:00:00Z"') where kind = 'hand'`
+    yield* sweep(hand)
+    expect(yield* kept(hand)).toEqual([])
+    expect(
+      (yield* hand.notesOf(chat)).filter((each) => each.type === "handReplaced" && each.work === "lost"),
+    ).toHaveLength(1)
   }),
 )

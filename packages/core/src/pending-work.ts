@@ -44,7 +44,7 @@ const onMachine = (client: Client, place: Place) => {
   const isHere = (row: typeof hands | typeof next) =>
     place.brainId ? eq(row.placement, "colocated") : eq(row.machine_id, place.machineId)
   return client
-    .select({ id: hands.id })
+    .select({ id: hands.id, sessionId: hands.session_id })
     .from(hands)
     .innerJoin(chats, eq(chats.id, hands.session_id))
     .where(
@@ -192,6 +192,7 @@ export const loseHeld = Effect.fn("PendingWork.loseHeld")(function* (
   transaction: Database.Transaction,
   machineId: Machine.ID,
   held: ReadonlyArray<string>,
+  options: { readonly hasEnded?: true } = {},
 ) {
   if (held.length === 0) return
   const ids = held.map((id) => Session.ID.make(id))
@@ -203,7 +204,7 @@ export const loseHeld = Effect.fn("PendingWork.loseHeld")(function* (
       .innerJoin(brains, eq(brains.id, chats.brain_id))
       .where(and(isCurrent, inArray(chats.id, ids), sql`${machineOf} = ${machineId}`))).map((chat) => chat.sessionId),
   )
-  yield* SessionNotes.noteReplacedHand(transaction, [...here], { work: "lost" })
+  yield* SessionNotes.noteReplacedHand(transaction, [...here], { work: "lost", ...options })
   yield* tellLeft(
     transaction,
     ids.filter((id) => !here.has(id)),
@@ -264,13 +265,120 @@ const stopRetries = Effect.fnUntraced(function* (transaction: Database.Transacti
     .where(eq(machines.id, machineId))
 })
 
+interface Sources {
+  readonly previous: Machine.Previous | null
+  readonly kept: ReadonlyArray<Machine.Previous>
+}
+
+const sourcesOf = (machine: Sources) => [...(machine.previous ? [machine.previous] : []), ...machine.kept]
+
+const mapSources = (machine: Sources, change: (source: Machine.Previous) => Machine.Previous): Sources => ({
+  previous: machine.previous && change(machine.previous),
+  kept: machine.kept.map(change),
+})
+
+// oxlint-disable-next-line ren/no-comments -- What the earlier machines know after the work of a chat on one of them, `from`, is settled. Work that had arrived there from a still older one went on with it, or is lost with it: then the older one has the last copy, and a person can ask for it.
+export const settledIn = (
+  machine: Sources & { readonly generation: number },
+  sessionId: Session.ID,
+  from: number,
+  outcome: Outcome,
+): Sources =>
+  mapSources(machine, (source) => {
+    const others = (source.arrived ?? []).filter((each) => each.sessionId !== sessionId)
+    const arrived = [...others, { sessionId, generation: machine.generation }]
+    if (source.generation !== from) {
+      const isCarried = source.arrived?.some((each) => each.sessionId === sessionId && each.generation === from)
+      if (!isCarried || outcome.work === "kept") return source
+      return outcome.work === "lost"
+        ? Struct.assign(source, { arrived: others, held: [...new Set([...source.held, sessionId])] })
+        : Struct.assign(source, { arrived })
+    }
+    const isHeld = outcome.work === "kept" || (outcome.work === "moved" && Boolean(outcome.leftBehind?.length))
+    return Struct.assign(source, {
+      moving: source.moving.filter((id) => id !== sessionId),
+      held: [...source.held.filter((id) => id !== sessionId), ...(isHeld ? [sessionId] : [])],
+      ...(outcome.work === "moved" && { arrived }),
+    })
+  })
+
+// oxlint-disable-next-line ren/no-comments -- An earlier machine is gone, and work that had arrived there from a still older one with it.
+export const lostWith = (machine: Sources, generation: number) =>
+  mapSources(machine, (source) => {
+    const lost = (source.arrived ?? []).filter((each) => each.generation === generation)
+    if (lost.length === 0) return source
+    return Struct.assign(source, {
+      arrived: source.arrived?.filter((each) => !lost.includes(each)) ?? [],
+      held: [...new Set([...source.held, ...lost.map((each) => each.sessionId)])],
+    })
+  })
+
+// oxlint-disable-next-line ren/no-comments -- The machine where this work had arrived is lost. The newest of the earlier machines that still has it gives it again, and an older version waits for a person.
+const sendAgain = Effect.fnUntraced(function* (transaction: Database.Transaction, place: Place) {
+  const machine = (yield* transaction
+    .select({ previous: machines.previous, kept: machines.kept })
+    .from(machines)
+    .where(eq(machines.id, place.machineId))).at(0)
+  if (!machine) return
+  const known = new Set(sourcesOf(machine).map((source) => source.generation))
+  const lostOf = (source: Machine.Previous) =>
+    (source.arrived ?? []).flatMap((each) => (known.has(each.generation) ? [] : [each.sessionId]))
+  if (sourcesOf(machine).every((source) => lostOf(source).length === 0)) return
+  const here = new Map((yield* onMachine(transaction, place)).map((hand) => [String(hand.sessionId), hand.id]))
+  const generations = sourcesOf(machine)
+    .toSorted((one, other) => other.generation - one.generation)
+    .map((source) => ({ generation: source.generation, lost: lostOf(source) }))
+  // oxlint-disable-next-line ren/no-comments -- One machine at a time gives work: what a kept one has waits while the last one moves.
+  const givesAgain = (source: Machine.Previous, id: string) =>
+    here.has(id) &&
+    (!machine.previous || source.generation === machine.previous.generation) &&
+    generations.find((each) => each.lost.includes(id))?.generation === source.generation
+  const again = new Set(sourcesOf(machine).flatMap((source) => lostOf(source).filter((id) => givesAgain(source, id))))
+  const next = mapSources(machine, (source) => {
+    const lost = lostOf(source)
+    if (lost.length === 0) return source
+    const moving = lost.filter((id) => givesAgain(source, id))
+    const known = Struct.assign(source, {
+      arrived: (source.arrived ?? []).filter((each) => !lost.includes(each.sessionId)),
+      held: [
+        ...source.held.filter((id) => !lost.includes(id)),
+        ...lost.filter((id) => here.has(id) && !moving.includes(id)),
+      ],
+    })
+    // oxlint-disable-next-line ren/no-comments -- The last machine moves the work of every chat that waits.
+    if (moving.length === 0 || source.generation === machine.previous?.generation) return known
+    return Struct.assign(known, {
+      moving: [...source.moving, ...moving],
+      epoch: source.epoch + 1,
+      triedMs: 0,
+      beatAt: null,
+    })
+  })
+  yield* transaction.update(machines).set(next).where(eq(machines.id, place.machineId))
+  const older = new Set(generations.flatMap((each) => each.lost.filter((id) => here.has(id) && !again.has(id))))
+  yield* SessionNotes.noteReplacedHand(
+    transaction,
+    [...older].map((id) => Session.ID.make(id)),
+    { work: "kept" },
+  )
+  const waits = [...again].flatMap((id) => here.get(id) ?? [])
+  if (waits.length > 0) yield* transaction.update(hands).set({ is_work_pending: true }).where(inArray(hands.id, waits))
+})
+
 // oxlint-disable-next-line ren/no-comments -- In the transaction that changes a machine: the chats wait from the moment that the old machine is kept for them, and stop waiting when it is not any more.
 export const follow = Effect.fn("PendingWork.follow")(function* (
   transaction: Database.Transaction,
   place: Place,
-  before: Machine.Previous | null,
-  values: { readonly previous?: Machine.Previous | null },
+  row: { readonly previous: Machine.Previous | null; readonly generation: number },
+  values: {
+    readonly previous?: Machine.Previous | null
+    readonly generation?: number
+    readonly phase?: Machine.Phase
+  },
 ) {
+  const before = row.previous
+  if ((values.generation ?? row.generation) !== row.generation && values.phase !== "stopped")
+    yield* sendAgain(transaction, place)
   if (!("previous" in values)) return
   if (!values.previous) {
     if (!before) return
