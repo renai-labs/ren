@@ -67,7 +67,7 @@ describe("SessionRunner", () => {
       ).toHaveLength(1)
       expect([
         turn.text.startsWith("GitHub acme/api · octocat\n"),
-        turn.text.endsWith(`again ${script.marker}`),
+        turn.text.replace(/\n\n<sent_at [^>]*\/>$/u, "").endsWith(`again ${script.marker}`),
       ]).toEqual([true, true])
     }),
   )
