@@ -219,20 +219,20 @@ export const layer = Layer.effect(
       transaction: Database.Transaction,
       row: Row,
       change: MachineLifecycle.Change<Brain.ID>,
-      interrupted: Option.Option<ReadonlyArray<Session.ID>>,
       at: Date,
     ) {
       const isEnding = Boolean(change.values.generation) && change.values.generation !== row.generation
       const outcome = change.chats.flatMap((action) => (action._tag === "InterruptChats" ? [action.outcome] : [])).at(0)
       if (change.chats.some((action) => action._tag === "NoteBusyChats"))
         yield* SessionNotes.noteBusyChats(transaction, row.id)
-      if (!isEnding && Option.isNone(interrupted)) return Option.none<Interrupted>()
+      if (!isEnding && Option.isNone(change.interrupted)) return Option.none<Interrupted>()
       if (isEnding) yield* SessionNotes.noteLostMessages(transaction, row.id)
       if (outcome === "shutdown") {
         yield* endChats(transaction, row.id, at)
         return Option.none<Interrupted>()
       }
-      if (Option.isSome(interrupted)) yield* SessionNotes.continueOnly(transaction, row.id, interrupted.value)
+      if (Option.isSome(change.interrupted))
+        yield* SessionNotes.continueOnly(transaction, row.id, change.interrupted.value)
       if (!isEnding) return Option.none<Interrupted>()
       const sessionIds = yield* SessionNotes.interruptChats(transaction, row.id, {
         at,
@@ -249,7 +249,6 @@ export const layer = Layer.effect(
     const change = Effect.fn("BrainLifecycle.change")(function* (
       owned: MachineLifecycle.Owned<Brain.ID>,
       decide: (row: Row) => Effect.Effect<MachineLifecycle.Change<Brain.ID>>,
-      options: { readonly interrupted: Option.Option<ReadonlyArray<Session.ID>> },
     ) {
       const at = yield* now
       const changed = yield* MachineRows.change(database, (transaction) =>
@@ -267,7 +266,7 @@ export const layer = Layer.effect(
             yield* MachineRows.update(transaction, Machine.ofBrain(owned.id), Struct.omit(decided.values, ["id"]))
           return Option.some({
             row,
-            interrupted: yield* changeChats(transaction, row, decided, options.interrupted, at),
+            interrupted: yield* changeChats(transaction, row, decided, at),
           })
         }),
       )
