@@ -122,13 +122,7 @@ export const provider = Effect.gen(function* () {
         return { binding, url: yield* urlOf(binding) }
       }),
       resume: Effect.fn("SelfHostDocker.resume")(function* (binding) {
-        const state = yield* Docker.stateOf(runDocker, binding.containerId)
-        if (Option.isNone(state))
-          return yield* new MachineProvider.Gone({ message: `The container ${binding.name} no longer exists` })
-        if (state.value !== "running") {
-          const resumed = yield* runDocker([state.value === "paused" ? "unpause" : "start", binding.containerId])
-          if (resumed.exitCode !== 0) return yield* failed(resumed.stderr)
-        }
+        yield* Docker.wake(runDocker, binding.containerId)
         return { url: yield* urlOf(binding) }
       }),
       destroy: (binding) => Docker.destroy(runDocker, binding.containerId),
