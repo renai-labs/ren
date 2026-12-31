@@ -22,6 +22,9 @@ export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()("MachineP
 
 export class Gone extends Schema.TaggedError<Gone>()("MachineProvider.Gone", { message: Schema.String }) {}
 
+// oxlint-disable-next-line ren/no-comments -- The provider refused the call because the machine is paused. It has all its files, and only a resume wakes it.
+export class Paused extends Schema.TaggedError<Paused>()("MachineProvider.Paused", { message: Schema.String }) {}
+
 export class Failed extends Schema.TaggedError<Failed>()("MachineProvider.Failed", { message: Schema.String }) {}
 
 export class Capacity extends Schema.TaggedError<Capacity>()("MachineProvider.Capacity", {
@@ -127,8 +130,9 @@ export interface Managed<Config, Binding> {
   readonly resume: (
     binding: Binding,
     network: Network,
-  ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
+  ) => Effect.Effect<{ readonly url: string }, Gone | Paused | Failed | Capacity>
   readonly destroy: (binding: Binding) => Effect.Effect<void, Failed>
+  // oxlint-disable-next-line ren/no-comments -- Failed means that nobody knows. A state that the provider does not explain is Failed too, never "running" or "gone", because Ren ends a machine on the ground of those two.
   readonly status: (binding: Binding) => Effect.Effect<Status, Failed>
   readonly list: Effect.Effect<ReadonlyArray<Workload.Info & { readonly binding: Binding }>, Failed>
 }
@@ -228,9 +232,9 @@ export interface Definition<Config, Binding> {
   // oxlint-disable-next-line ren/no-comments -- The provider's own image, which a machine without a template runs and a template's image is built on.
   readonly systemImage?: string
   readonly images?: Images<Config>
-  readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
+  readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Paused | Failed>
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
-  readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Failed>
+  readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Paused | Failed>
   // oxlint-disable-next-line ren/no-comments -- Why a machine that does not answer could not start, when it says so.
   readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
   // oxlint-disable-next-line ren/no-comments -- Installs a new release on a hand that cannot update itself, and keeps its files. Without it, the hand is replaced.
@@ -238,6 +242,7 @@ export interface Definition<Config, Binding> {
     binding: Binding,
     variables: Readonly<Record<string, string>>,
   ) => Effect.Effect<{ readonly url: string }, Failed>
+  // oxlint-disable-next-line ren/no-comments -- The newest measurement of the machine. None: the provider knows that it takes none now. Failed: it does not say.
   readonly samples?: (binding: Binding) => Effect.Effect<Option.Option<Sample>, Failed>
   readonly lost?: Stream.Stream<Lost>
   readonly usage?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<MachineUsage>, Failed>
