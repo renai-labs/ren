@@ -23,6 +23,7 @@ import {
   Schedule,
   Schema,
   Stream,
+  Struct,
 } from "effect"
 import { DeviceRelay } from "../device-relay.js"
 import { Signer } from "../signer.js"
@@ -81,9 +82,38 @@ const isBelow = (version: string, minimum: string) => {
 
 const nextConnection = (last: string | null) => {
   const next = Identifier.suffix(Machine.ID.create())
-  // oxlint-disable-next-line ren/no-comments -- A server whose clock went back would make a smaller id, and the relay would refuse the device until the clock caught up.
-  return last && next <= last ? `${last}0` : next
+  if (!last || next > last) return next
+  // oxlint-disable-next-line ren/no-comments -- A server whose clock went back makes a smaller id. After the last one that Ren heard of it is greater, and each request still gets an id of its own: the relay takes an id only once. The second line keeps the ids short while the clock is behind.
+  const short = `${last.slice(0, next.length)}${next}`
+  return short > last ? short : `${last}${next}`
 }
+
+const accepts = (
+  row: Pick<typeof device.$inferSelect, "connection_id" | "removed_at">,
+  said: { readonly connection: string; readonly isOnline: boolean },
+) => {
+  const last = row.connection_id ?? ""
+  return said.isOnline ? !row.removed_at && said.connection >= last : said.connection === last
+}
+
+const save = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  row: { readonly id: Device.ID; readonly machineId: Machine.ID },
+  facts: DeviceToken.Facts,
+) {
+  yield* transaction
+    .update(device)
+    .set({
+      os: facts.os,
+      arch: facts.arch,
+      root: facts.root,
+      abilities: facts.abilities,
+      browsers: facts.browsers,
+      executor_version: facts.executorVersion,
+    })
+    .where(eq(device.id, row.id))
+  yield* transaction.update(machine).set({ url: facts.url }).where(eq(machine.id, row.machineId))
+})
 
 export const layer = Layer.effect(
   Service,
@@ -154,26 +184,26 @@ export const layer = Layer.effect(
             minimum,
           })
         const address = relay.value.address(id)
+        const facts = Struct.assign(input, { url: address.callUrl })
         const prepared = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const row = (yield* transaction
-              .update(device)
-              .set({
-                os: input.os,
-                arch: input.arch,
-                root: input.root,
-                abilities: input.abilities,
-                browsers: input.browsers,
-                executor_version: input.executorVersion,
+              .select({
+                id: device.id,
+                machineId: device.machine_id,
+                connection: device.connection_id,
+                onlineSince: device.online_since,
               })
+              .from(device)
               .where(and(eq(device.id, id), isNull(device.removed_at)))
-              .returning({ machineId: device.machine_id, connection: device.connection_id })).at(0)
+              .for("update")).at(0)
             if (!row) return yield* new Removed({ message: "This device was removed from Ren." })
-            const updated = yield* transaction
-              .update(machine)
-              .set({ url: address.callUrl })
+            // oxlint-disable-next-line ren/no-comments -- While another line is open, commands go there, so what this request says waits for its own line. Without an open line it can be saved now, also for a server from before this change that hears the report.
+            if (!row.onlineSince) yield* save(transaction, row, facts)
+            const machines = yield* transaction
+              .select({ generation: machine.generation })
+              .from(machine)
               .where(eq(machine.id, row.machineId))
-              .returning({ generation: machine.generation })
             const spaces = yield* transaction
               .select({ id: shared.space_id })
               .from(shared)
@@ -181,7 +211,7 @@ export const layer = Layer.effect(
               .orderBy(shared.space_id)
             return {
               ...row,
-              generation: updated.at(0)?.generation ?? 1,
+              generation: machines.at(0)?.generation ?? 1,
               spaceIds: spaces.map((space) => space.id),
               refusals: yield* refusals(transaction, id),
             }
@@ -203,6 +233,7 @@ export const layer = Layer.effect(
           }),
           reportToken: yield* sign({
             typ: DeviceToken.ReportClaims.fields.typ.literal,
+            facts,
             exp: nowSeconds + DeviceToken.lifetimeSeconds.report,
           }),
           publicKeys: yield* signer.publicKeys("hand").pipe(Effect.orDie),
@@ -217,19 +248,20 @@ export const layer = Layer.effect(
           toleranceSeconds: report.isOnline ? toleranceSeconds : Number.MAX_SAFE_INTEGER,
         })
         if (Option.isNone(claims)) return yield* new ReportRefused({ message: "The report token is not valid." })
-        const { connection, device: id } = claims.value
+        const { connection, device: id, facts } = claims.value
         const at = DateTime.toDateUtc(report.at)
         yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const row = (yield* transaction.select().from(device).where(eq(device.id, id)).for("update")).at(0)
-            const last = row?.connection_id ?? ""
-            const isAccepted = report.isOnline ? !row?.removed_at && connection >= last : connection === last
-            if (!row || !isAccepted)
+            if (!row || !accepts(row, { connection, isOnline: report.isOnline }))
               return yield* new ReportRefused({ message: "Another connection of this device is newer." })
+            // oxlint-disable-next-line ren/no-comments -- A relay can say more than once that one line is open. Another line starts the time again, also when Ren never heard that the last one closed.
+            const openSince = connection === row.connection_id ? row.online_since : null
             yield* transaction
               .update(device)
-              .set({ connection_id: connection, online_since: report.isOnline ? (row.online_since ?? at) : null })
+              .set({ connection_id: connection, online_since: report.isOnline ? (openSince ?? at) : null })
               .where(eq(device.id, id))
+            if (report.isOnline && facts) yield* save(transaction, { id, machineId: row.machine_id }, facts)
             const phase = report.isOnline ? "ready" : "offline"
             yield* transaction
               .update(machine)
