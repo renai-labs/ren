@@ -8,6 +8,7 @@ import { cp, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Database } from "../../src/database.js"
+import { Postgres } from "../../src/postgres.js"
 
 const migrations = new URL("../../migration", import.meta.url).pathname
 
@@ -48,7 +49,10 @@ export const before = <A, E>(
       const drizzle = yield* Database.Service
       yield* migrate(drizzle.db, { migrationsFolder: earlier })
       return yield* body(migrate(drizzle.db, { migrationsFolder: upTo }).pipe(Effect.orDie, Effect.asVoid))
-    }).pipe(Effect.provide(Database.layer), Effect.provide(PgClient.layer({ url: Redacted.make(target.href) })))
+    }).pipe(
+      Effect.provide(Database.layer),
+      Effect.provide(PgClient.layer({ url: Redacted.make(target.href), applicationName: Postgres.applicationName })),
+    )
   }).pipe(
     Effect.scoped,
     Effect.provide(PgClient.layerConfig({ url: Config.map(databaseUrl, (url) => Redacted.make(url)) })),
