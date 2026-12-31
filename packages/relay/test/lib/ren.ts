@@ -33,6 +33,8 @@ export interface Computer {
   generation: number
   advancedMs: number
   readonly answering: Latch.Latch
+  // oxlint-disable-next-line ren/no-comments -- Runs when the device asks which relay is the right one, before the answer.
+  onAsk: Effect.Effect<void>
   connection: string
   connects: number
   browsers: ReadonlyArray<string>
@@ -61,6 +63,7 @@ export const computer = Effect.fnUntraced(function* (renUrl: string, relayUrl: s
     generation: 1,
     advancedMs: 0,
     answering: yield* Latch.make(true),
+    onAsk: Effect.void,
     connection: "",
     connects: 0,
     browsers: [],
@@ -161,6 +164,7 @@ const link = HttpApiBuilder.group(DeviceApi.Api, "device", (handlers) =>
     .handle("device.relay", () =>
       Effect.gen(function* () {
         const found = yield* computerOf((yield* DeviceApi.CallingDevice).deviceId)
+        yield* found.onAsk
         return { connectUrl: `${found.relayUrl}${RelayApi.paths.connect(found.device)}` }
       }),
     )
