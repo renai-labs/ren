@@ -21,6 +21,7 @@ const server = Bun.serve({
     if (url.pathname === "/echo") return new Response(request.body, { headers: { "x-length": request.headers.get("content-length") ?? "none" } })
     if (url.pathname === "/hold") return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("first")) } }))
     if (url.pathname === "/large") return new Response(new Uint8Array(Number(url.searchParams.get("bytes"))))
+    if (url.pathname === "/release") { setTimeout(() => server.stop(true), 20); setInterval(() => undefined, 60_000); return new Response("released") }
     if (url.pathname === "/slow") { await Bun.sleep(Number(url.searchParams.get("ms"))); return new Response("late") }
     return new Response("<!doctype html><html><head><title>Shop</title></head><body>" + (process.env.APP_NAME ?? "Shop") + "</body></html>", { headers: { "content-type": "text/html" } })
   },

@@ -4,7 +4,8 @@ import { Brain } from "@ren/schema/brain"
 import { Preview } from "@ren/schema/preview"
 import { Session } from "@ren/schema/session"
 import { expect } from "bun:test"
-import { Effect, Queue, Stream } from "effect"
+import { Deferred, Effect, Queue, Schedule, Scope, Stream } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { TestApp } from "./lib/app.js"
 import { testEffect } from "./lib/effect.js"
 import { TestHand } from "./lib/test-hand.js"
@@ -241,6 +242,61 @@ it.live("does not reach another app that took the port of one that stopped", () 
     const next = yield* start(view.sessionID, { port: view.port })
     expect(yield* TestApp.request(view.hand, { ...view.to, path: "/" })).toMatchObject({ failure: "runGone" })
     expect((yield* attach(next.client, view.sessionID, next.port)).runID).not.toBe(view.to.runID)
+  }),
+)
+
+const takePort = Effect.fnUntraced(function* (port: number) {
+  const reached: Array<string> = []
+  yield* Effect.acquireRelease(
+    Effect.try(() =>
+      Bun.serve({
+        port,
+        hostname: "127.0.0.1",
+        fetch: async (request) => {
+          reached.push(`${request.method} ${await request.text()}`)
+          return new Response("private")
+        },
+      }),
+    ).pipe(Effect.retry({ schedule: Schedule.spaced("5 millis"), times: 400 }), Effect.orDie),
+    (theirs) => Effect.promise(() => theirs.stop(true)),
+  )
+  return reached
+})
+
+it.live("does not reach another app on the port that a program let go while it lives on", () =>
+  Effect.gen(function* () {
+    const view = yield* opened()
+    expect(yield* TestApp.request(view.hand, { ...view.to, path: "/release" })).toMatchObject({ text: "released" })
+    const reached = yield* takePort(view.port)
+    const answers = yield* Effect.all(
+      Array.from({ length: 20 }, () => TestApp.request(view.hand, { ...view.to, path: "/" })),
+      { concurrency: "unbounded" },
+    )
+    expect(new Set(answers.map((answer) => answer.failure))).toEqual(new Set(["runGone"]))
+    expect(reached).toEqual([])
+  }),
+)
+
+it.live("does not send a body to another app that took the port while the body arrived", () =>
+  Effect.gen(function* () {
+    const view = yield* opened()
+    const scope = yield* Effect.scope
+    const taken = yield* Deferred.make<ReadonlyArray<string>>()
+    const late = Effect.gen(function* () {
+      yield* Effect.sleep("300 millis")
+      yield* TestApp.request(view.hand, { ...view.to, path: "/release" })
+      yield* takePort(view.port).pipe(Scope.provide(scope), Deferred.into(taken))
+      return PreviewFrames.bytes(new TextEncoder().encode("op"))
+    })
+    const answer = yield* TestApp.request(
+      view.hand,
+      { ...view.to, path: "/echo", method: "POST", headers: [["content-length", "4"]] },
+      Stream.make(PreviewFrames.bytes(new TextEncoder().encode("sh"))).pipe(
+        Stream.concat(Stream.fromEffect(late.pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie))),
+      ),
+    )
+    expect(answer.failure).toBe("runGone")
+    expect(yield* Deferred.await(taken)).toEqual([])
   }),
 )
 

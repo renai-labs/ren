@@ -6,7 +6,7 @@ import { PreviewFrames } from "@ren/hand-api/preview-frames"
 import type { Brain } from "@ren/schema/brain"
 import { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
-import { Clock, Deferred, Duration, Effect, Option, Queue, Schedule, Sink, Stream, Struct } from "effect"
+import { Clock, Deferred, Duration, Effect, Option, Queue, Schedule, Semaphore, Sink, Stream, Struct } from "effect"
 import { realpath } from "node:fs/promises"
 import { sep } from "node:path"
 import { Ports } from "./ports.js"
@@ -59,6 +59,8 @@ interface Run {
   readonly owner: Owner | undefined
   readonly grants: Map<Preview.GrantID, Grant>
   readonly sockets: Map<PreviewFrames.SocketID, AppSocket>
+  readonly checking: Semaphore.Semaphore
+  nextCheck: Deferred.Deferred<boolean> | undefined
   verifiedAtMs: number
 }
 
@@ -94,6 +96,7 @@ const bytesIn = (frames: Stream.Stream<PreviewFrames.Frame, PreviewFrames.Unread
 
 export const make = Effect.fnUntraced(function* (commands: Commands) {
   const runs = new Map<Preview.RunID, Run>()
+  const ownScope = yield* Effect.scope
 
   const endGrant = (run: Run, id: Preview.GrantID) => {
     const grant = run.grants.get(id)
@@ -135,6 +138,24 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
         listener.host === run.listener.host,
     )
   })
+
+  // oxlint-disable-next-line ren/no-comments -- A program can let go of its port and live on while another one takes the port. So a request waits for a check that begins after it. A page asks for many files at once, and all that wait share the next check.
+  const isServedNow = (run: Run) =>
+    Effect.uninterruptibleMask((restore) => {
+      if (run.nextCheck) return restore(Deferred.await(run.nextCheck))
+      const next = Deferred.makeUnsafe<boolean>()
+      run.nextCheck = next
+      const check = Effect.suspend(() => {
+        run.nextCheck = undefined
+        return stillServes(run)
+      })
+      return run.checking.withPermit(check).pipe(
+        Deferred.into(next),
+        // ast-grep-ignore: require-fork-error-handling -- the requests that wait get every failure
+        Effect.forkIn(ownScope),
+        Effect.andThen(restore(Deferred.await(next))),
+      )
+    })
 
   const find = Effect.fnUntraced(function* (brain: Brain.ID, id: Preview.RunID) {
     const run = runs.get(id)
@@ -221,6 +242,8 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
       ...Struct.pick(own, ["listener", "owner"]),
       grants: new Map(),
       sockets: new Map(),
+      checking: yield* Semaphore.make(1),
+      nextCheck: undefined,
       verifiedAtMs: yield* Clock.currentTimeMillis,
     }
     const status = yield* probe(run, input.path)
@@ -297,6 +320,7 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
     Stream.unwrap(
       Effect.gen(function* () {
         const body = yield* bodyOf(head, frames)
+        if (!(yield* isServedNow(run))) return Stream.make(appStopped)
         const controller = yield* Effect.acquireRelease(
           Effect.sync(() => new AbortController()),
           (aborting) => Effect.sync(() => aborting.abort()),
@@ -418,13 +442,13 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
     frames: Stream.Stream<PreviewFrames.Frame, PreviewFrames.Unreadable>,
   ) {
     const run = yield* find(brain, head.runID)
-    if (!run) return Stream.make(failed("runGone", "The app stopped."))
+    if (!run) return Stream.make(appStopped)
     const grant = run.grants.get(head.grantID)
     if (!grant || grant.untilMs <= (yield* Clock.currentTimeMillis))
       return Stream.make(failed("grantEnded", "This view of the app ended."))
-    if (head.type === "connect" && !(yield* stillServes(run))) {
+    if (head.type === "connect" && !(yield* isServedNow(run))) {
       yield* drop(run)
-      return Stream.make(failed("runGone", "The app stopped."))
+      return Stream.make(appStopped)
     }
     const answered = framesOf(run, head, frames)
     return withPings(answered).pipe(
@@ -464,6 +488,8 @@ export const make = Effect.fnUntraced(function* (commands: Commands) {
       ),
   }
 })
+
+const appStopped = failed("runGone", "The app stopped.")
 
 const unreadable = failed("noAnswer", "The device could not read the request.")
 
