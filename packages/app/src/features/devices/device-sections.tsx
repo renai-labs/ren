@@ -124,13 +124,20 @@ export function DeviceSections() {
   const { api, auth } = RouterContext.useRouterContext()
   const me = useMe().user.id
   const admin = useQuery(canAdministerOptions(auth)).data === true
+  const page = { page: 1, pageSize: pickerPageSize }
+  // oxlint-disable-next-line ren/no-comments -- A list of their own: behind many devices of other people, the one that a person just connected would be on a later page.
   const listed = useQuery({
-    ...api.device.list.queryOptions({ page: 1, pageSize: pickerPageSize }),
+    ...api.device.list.queryOptions({ ...page, owned: true }),
     refetchInterval: refreshEvery,
   }).data
+  const visible = useQuery({
+    ...api.device.list.queryOptions(page),
+    refetchInterval: refreshEvery,
+    enabled: admin,
+  }).data
   if (!listed) return null
-  const own = listed.items.filter((device) => device.ownerUserId === me)
-  const shared = listed.items.filter((device) => device.ownerUserId !== me)
+  const own = listed.items
+  const shared = visible?.items.filter((device) => device.ownerUserId !== me) ?? []
   return (
     <>
       {listed.canConnect && own.length > 0 ? (
