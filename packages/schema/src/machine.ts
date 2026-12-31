@@ -84,6 +84,7 @@ export const Ability = {
   update: "update",
   awake: "awake",
   preview: "preview",
+  previewPlatforms: "preview.platforms",
 } as const
 
 export const Abilities = Schema.Array(Schema.String).annotate({

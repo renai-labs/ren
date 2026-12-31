@@ -6,6 +6,7 @@ import { MachineProvider } from "./machine-provider.js"
 import { HostName } from "./host-name.js"
 import { Identifier } from "./identifier.js"
 import { Pagination } from "./pagination.js"
+import { PreviewPlatform } from "./preview-platform.js"
 import { Primitive } from "./primitive.js"
 
 export const ID = Identifier.make("tpl", "MachineTemplate.ID")
@@ -67,6 +68,10 @@ export const Info = Schema.Struct({
   sessionsPerMachine: Schema.Int,
   sessionsPerEnvironment: Schema.Int.annotate({ description: "The old name of `sessionsPerMachine`." }),
   networking: Networking,
+  platforms: Schema.optionalKey(Schema.Array(PreviewPlatform.Name)).annotate({
+    description:
+      "The platforms that a machine of the template can show running apps on. Left out: nobody declared them.",
+  }),
   buildStatus: BuildStatus,
   image: Schema.NullOr(Schema.String).annotate({
     description: "The last image that built. Machines use it while a later build runs or after it fails.",
