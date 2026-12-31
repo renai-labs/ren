@@ -1,17 +1,34 @@
 DO $$
 DECLARE
   has_older_server boolean;
+  holds_tables boolean;
 BEGIN
+  SELECT EXISTS (
+    SELECT 1 FROM pg_locks
+    WHERE pid = pg_backend_pid() AND granted AND mode IN ('ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')
+      AND relation IN ('brain'::regclass, 'machine'::regclass, 'session_hand'::regclass, 'space'::regclass,
+        'environment'::regclass, 'session_environment'::regclass)
+  ) INTO holds_tables;
   FOR attempt IN 1..120 LOOP
     PERFORM pg_stat_clear_snapshot();
     SELECT EXISTS (
       SELECT 1 FROM pg_stat_activity
       WHERE datname = current_database() AND application_name = '@effect/sql-pg' AND pid <> pg_backend_pid()
     ) INTO has_older_server;
+    IF has_older_server AND holds_tables THEN
+      RAISE EXCEPTION 'A server that still uses the old tables is connected, and this migration came in the same deploy as an earlier one. Deploy the release before this one alone first, or stop all servers.';
+    END IF;
     IF NOT has_older_server THEN
       BEGIN
         LOCK TABLE brain, machine, agent_session, session_hand, space, machine_template, environment_template,
           environment, session_environment IN ACCESS EXCLUSIVE MODE NOWAIT;
+        PERFORM pg_stat_clear_snapshot();
+        IF EXISTS (
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND application_name = '@effect/sql-pg' AND pid <> pg_backend_pid()
+        ) THEN
+          RAISE lock_not_available;
+        END IF;
         IF current_setting('server_version_num')::integer >= 170000 THEN
           PERFORM set_config('transaction_timeout', '10s', true);
         END IF;
