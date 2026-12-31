@@ -84,11 +84,11 @@ describe.skipIf(!old)("old code with new code", () => {
       const built = await MachineBundle.read(mix.bundle, bucket.url)
       const programs = await mkdtemp(path.join(os.tmpdir(), "ren-chaos-machine-"))
       cleanups.push(() => rm(programs, { recursive: true, force: true }))
-      const entries = await MachineBundle.entries(programs, mix.start, built)
-      const stack = await ProcessStack.start({ entries, bootWithin: "6 minutes" })
+      const machine = await MachineBundle.entries(programs, mix.start, built)
+      const stack = await ProcessStack.start({ entries: machine.programs, bootWithin: "6 minutes" })
       running.push(stack)
       await turnWithCommand(stack)
-      expect(await stack.running(path.join(programs, "start.js"))).toHaveLength(1)
+      expect(await stack.running(machine.runs)).toHaveLength(1)
       const brain = built.downloads.find((each) => each.kind === "brain")?.tree
       const executor = built.downloads.find((each) => each.kind === "executor")?.tree
       expect(await stack.running(`/code/brain/${brain}/packages/cell/src/bun.ts`)).toHaveLength(1)
