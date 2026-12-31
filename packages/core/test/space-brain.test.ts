@@ -310,6 +310,19 @@ const seeded = Effect.gen(function* () {
 
 type Seeded = Effect.Success<typeof seeded>
 
+const keptMachine = (subject: Seeded, work: Pick<Machine.Previous, "held" | "arrived">): Machine.Previous => ({
+  provider: alpha,
+  binding: { brain: subject.shared, generation: 1 },
+  generation: 1,
+  hasOldId: false,
+  epoch: 0,
+  triedMs: 0,
+  beatAt: null,
+  moving: [],
+  until: new Date(Date.now() + 86_400_000).toISOString(),
+  ...work,
+})
+
 const suspended = Effect.fnUntraced(function* (sessionId: Session.ID, options: { readonly isBusy: boolean }) {
   const database = yield* Database.Service
   const row = {
@@ -990,24 +1003,39 @@ describe("a change of a space's brain", () => {
       const subject = yield* seeded
       const [chat] = subject.chats
       yield* send(ren, chat)
-      const kept = {
-        provider: alpha,
-        binding: { brain: subject.shared, generation: 1 },
-        generation: 1,
-        hasOldId: false,
-        epoch: 0,
-        triedMs: 0,
-        beatAt: null,
-        moving: [],
-        held: [chat],
-        until: new Date(Date.now() + 86_400_000).toISOString(),
-      }
       // oxlint-disable-next-line ren/no-comments -- The next machine of the brain could not start, and the chat uses another device by now.
-      yield* Seed.updateMachine(subject.shared, { generation: 2, phase: "failed", binding: null, kept: [kept] })
+      yield* Seed.updateMachine(subject.shared, {
+        generation: 2,
+        phase: "failed",
+        binding: null,
+        kept: [keptMachine(subject, { held: [chat] })],
+      })
       expect(yield* ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)).toMatchObject({ withFiles: [chat] })
       expect((yield* Effect.flip(change(ren, subject, to(beta))))._tag).toBe("Primitive.Conflict")
       yield* change(ren, subject, to(beta, { leaveFilesOf: [chat] }))
       expect((yield* settled(subject)).brain_provider).toBe(beta)
+    }),
+  )
+
+  it.live("work that arrived on a machine that is gone since counts as files that a change would delete", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      yield* send(ren, chat)
+      const arrivedOn = (generation: number) =>
+        Seed.updateMachine(subject.shared, {
+          generation: 3,
+          phase: "failed",
+          binding: null,
+          kept: [keptMachine(subject, { held: [], arrived: [{ sessionId: chat, generation }] })],
+        })
+      yield* arrivedOn(3)
+      expect(yield* ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)).toMatchObject({ withFiles: [] })
+      yield* arrivedOn(2)
+      expect(yield* ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)).toMatchObject({ withFiles: [chat] })
+      expect((yield* Effect.flip(change(ren, subject, to(beta))))._tag).toBe("Primitive.Conflict")
     }),
   )
 
