@@ -2,9 +2,15 @@ export * as MachineProviders from "./machine-providers.js"
 
 import { Config, Effect, Option, Schema } from "effect"
 
-const IDs = Schema.NonEmptyArray(Schema.Literals(["local", "docker", "e2b", "self-host-docker", "cloudflare"])).check(
+const handsOnly: ReadonlySet<string> = new Set(["docker", "boat"])
+
+const IDs = Schema.NonEmptyArray(
+  Schema.Literals(["local", "docker", "e2b", "boat", "self-host-docker", "cloudflare"]),
+).check(
   Schema.isUnique(),
-  Schema.makeFilter((ids) => ids.some((id) => id !== "docker") || "docker runs only hands; add a provider for brains"),
+  Schema.makeFilter(
+    (ids) => ids.some((id) => !handsOnly.has(id)) || "docker and boat run only hands; add a provider for brains",
+  ),
 )
 
 type ID = (typeof IDs.Type)[number]

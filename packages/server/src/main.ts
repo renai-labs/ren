@@ -62,6 +62,7 @@ import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { Retention } from "@ren/core/retention"
 import { MachineEgress } from "@ren/core/machine-egress"
+import { Boat } from "@ren/core/machine-provider/boat"
 import { E2BSandbox } from "@ren/core/machine-provider/e2b"
 import { MachineUsage } from "@ren/core/machine-usage"
 import { WorkMoves } from "@ren/core/work-moves"
@@ -146,6 +147,7 @@ const machineProviders = Layer.unwrap<
       ),
       docker: Docker.provider,
       e2b: E2BSandbox.provider,
+      boat: Boat.provider,
       "self-host-docker": SelfHostDocker.provider,
     }
     return Machines.layer<
