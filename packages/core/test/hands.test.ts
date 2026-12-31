@@ -308,6 +308,41 @@ describe("Hands", () => {
     }),
   )
 
+  for (const change of ["the chat gets another hand", "a new machine replaces the hand"] as const)
+    it.live(`an access that waited while ${change} gives no token of the former one`, () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient
+        const database = yield* Database.Service
+        const subject = yield* handsWith()
+        const organizationId = yield* Seed.organization()
+        const session = yield* subjectIn(organizationId)
+        const next = yield* Seed.machineTemplate(organizationId)
+        yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+        const access = subject.hands.access(session, { _tag: "Remote" })
+        yield* access
+        const former = (yield* bindingOf(session)).machineId
+        const waits = yield* Deferred.make<void>()
+        const resume = yield* Deferred.make<void>()
+        const late = yield* access.pipe(
+          Effect.provideService(Statement.CurrentTransformer, (statement) =>
+            statement.compile()[0].startsWith('select "refusals"')
+              ? Deferred.succeed(waits, undefined).pipe(Effect.andThen(Deferred.await(resume)), Effect.as(statement))
+              : Effect.succeed(statement),
+          ),
+          Effect.flip,
+          Effect.forkChild,
+        )
+        yield* Deferred.await(waits)
+        yield* change === "the chat gets another hand"
+          ? database.transaction((transaction) =>
+              subject.hands.apply(transaction, session.brainId, { placement: "remote", version: Seed.version(next) }),
+            )
+          : client`update machine set generation = generation + 1 where id = ${former}`
+        yield* Deferred.succeed(resume, undefined)
+        expect((yield* Fiber.join(late))._tag).toBe("Hands.Starting")
+      }).pipe(Effect.timeout("4 seconds")),
+    )
+
   it.live("a chat gets its hand again when the cleanup deletes its expired one at the same moment", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient

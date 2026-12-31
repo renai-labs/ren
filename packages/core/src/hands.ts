@@ -300,6 +300,25 @@ export const layer = Layer.effect(
             .where(and(eq(chats.id, caller.sessionId), eq(chats.brain_id, caller.brainId)))
             .for("key share")).at(0)
           if (!chat) return yield* new NotFound({ reason: "noHand", message: "The chat is no longer on this brain." })
+          if (machine !== Machine.ofBrain(caller.brainId)) {
+            const isAssigned = (yield* transaction
+              .select({ id: table.id })
+              .from(sessions)
+              .innerJoin(table, eq(table.id, sessions.machine_id))
+              .where(
+                and(
+                  eq(sessions.session_id, caller.sessionId),
+                  current,
+                  eq(table.id, machine),
+                  eq(table.generation, target.generation),
+                ),
+              )).length
+            if (!isAssigned)
+              return yield* new Starting({
+                message: "The device of this chat changed.",
+                since: DateTime.makeUnsafe(chat.now),
+              })
+          }
           const iat = Math.max(Math.floor(chat.now / 1000), (calling.refusedUntil ?? 0) + 1)
           const exp = Math.floor((chat.now + Duration.toMillis(lifetime)) / 1000)
           const claims = {
@@ -382,6 +401,12 @@ export const layer = Layer.effect(
               reason: "typeRemoved",
               message: `The environment template of session ${subject.sessionId} is archived`,
             })
+          const provider = handOf(template.provider)
+          if (Option.isNone(provider))
+            return yield* new NotFound({
+              reason: "typeRemoved",
+              message: `Session ${subject.sessionId} has no environment template this Ren can run`,
+            })
           // oxlint-disable-next-line ren/no-comments -- The machines of the chat's version in its space, oldest first, with the reservations that other chats hold on each now.
           const held = alias(sessions, "held")
           const machines = yield* transaction
@@ -428,7 +453,7 @@ export const layer = Layer.effect(
               reserved_until: MachineLifecycle.later(at, reservation),
             })
             .where(and(eq(sessions.session_id, subject.sessionId), current))
-          return machineId
+          return { machineId, provider: provider.value }
         }),
       )
     }, Observability.Trace.handAssign)
@@ -902,31 +927,19 @@ export const layer = Layer.effect(
           })
         return yield* ownAccess(subject, applied.hand.value)
       }
-      const templateRows = yield* database.db
-        .select({ provider: templates.provider })
-        .from(sessions)
-        .innerJoin(templates, eq(templates.id, sessions.template_id))
-        .where(and(current, eq(sessions.session_id, subject.sessionId)))
-        .pipe(Effect.orDie)
-      const provider = handOf(templateRows.at(0)?.provider ?? null)
-      if (Option.isNone(provider))
-        return yield* new NotFound({
-          reason: templateRows.length ? "typeRemoved" : "noHand",
-          message: `Session ${subject.sessionId} has no environment template this Ren can run`,
-        })
       const assigned = yield* assign(subject)
       // oxlint-disable-next-line ren/no-comments -- The brain could not reach this hand; a gone or frozen machine is replaced, a running one kept.
-      if (options.unreachable) yield* hands.check(assigned)
-      const target = yield* ready(assigned)
+      if (options.unreachable) yield* hands.check(assigned.machineId)
+      const target = yield* ready(assigned.machineId)
       yield* refuseRetired(target)
       return {
-        directory: directoryOf(provider.value, subject.sessionId),
+        directory: directoryOf(assigned.provider, subject.sessionId),
         url: new URL(target.url),
-        ...(yield* signToken(subject, assigned, target)),
+        ...(yield* signToken(subject, assigned.machineId, target)),
         generation: target.generation,
         egress: target.egress,
         // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the machine shares.
-        sharedDirectory: `${provider.value.hand.root}/.ren`,
+        sharedDirectory: `${assigned.provider.hand.root}/.ren`,
       } satisfies Hand.Access
     })
 
