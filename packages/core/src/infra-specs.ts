@@ -207,13 +207,18 @@ const step = InfraPlan.step
 
 const byPath = InfraPlan.byPath
 
-// oxlint-disable-next-line ren/no-comments -- The change saves the new hand together with the new brain. A hand that was saved first would stay when files stop the change, and the next wake would replace the machine with these files.
+// oxlint-disable-next-line ren/no-comments -- The change saves the new hand and scope together with the new brain. A hand that was saved first would stay when files stop the change, and the next wake would replace the machine with these files.
 const switchInput = (
   current: LiveSpace,
-  input: Pick<SpaceSchema.UpdateInput, "brain" | "hand">,
+  input: Pick<SpaceSchema.UpdateInput, "brain" | "brainScope" | "hand">,
 ): SpaceChanges.ChangeBrainInput => {
   const hand = input.hand ? SpaceQueries.choiceOf(input.hand) : current.hand
-  return { brain: input.brain ?? current.brain, hand, ...(hand.placement !== "device" && { ownHandTo: hand }) }
+  return {
+    brain: input.brain ?? current.brain,
+    ...(input.brainScope && { brainScope: input.brainScope }),
+    hand,
+    ...(hand.placement !== "device" && { ownHandTo: hand }),
+  }
 }
 
 export const layer = Layer.effect(
@@ -869,7 +874,7 @@ export const layer = Layer.effect(
                 yield* spaces.update(actor, current.id, {
                   ...(fields.includes("name") && { name: declaration.name }),
                   ...(fields.includes("description") && { description: declaration.description ?? null }),
-                  ...Struct.omit(yield* runtime.input, Option.isSome(switches) ? ["brain", "hand"] : []),
+                  ...Struct.omit(yield* runtime.input, Option.isSome(switches) ? ["brain", "brainScope", "hand"] : []),
                 })
               // oxlint-disable-next-line ren/no-comments -- The plan says that a space with these files does not switch, and the rest of the folder still applies.
               if (Option.isSome(switches) && current.chats.withFiles.length === 0)

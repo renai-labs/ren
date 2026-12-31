@@ -181,7 +181,8 @@ export const layer = Layer.effect(
           const space = locked.space
           const found = yield* locked.phases
           if (found.length !== locked.brains || found.some((row) => row.phase !== "stopped")) return false
-          const scope = Machines.scopeOf(registry, { provider, scope: space.brain_scope })
+          const wanted = input.brainScope ?? space.brain_scope
+          const scope = Machines.scopeOf(registry, { provider, scope: wanted })
           yield* assignAll(transaction, { space, scope, provider })
           yield* giveNewHands(transaction, space.id, input)
           const hand = defaultAfter(registry, space, input)
@@ -190,6 +191,7 @@ export const layer = Layer.effect(
             .set({
               ...SpaceQueries.brainColumns(SpaceQueries.brainMachineOf(input.brain)),
               ...(hand && SpaceQueries.handColumns(hand)),
+              brain_scope: wanted,
               compute_revision: sql`${spaces.compute_revision} + 1`,
               ...(yield* finished(space, { isChanged: true, chatsNotCopied: 0, problems }, { hasStopped: true })),
             })

@@ -118,6 +118,7 @@ type SpaceBrainChangeInput = {
   readonly brain: SpaceBrainChangeRequest["payload"]["brain"]
   readonly ownHandTo?: SpaceBrainChangeRequest["payload"]["ownHandTo"]
   readonly hand?: SpaceBrainChangeRequest["payload"]["hand"]
+  readonly brainScope?: SpaceBrainChangeRequest["payload"]["brainScope"]
   readonly leaveFilesOf?: SpaceBrainChangeRequest["payload"]["leaveFilesOf"]
 }
 const EndpointSpaceBrainChange = (raw: RawClient["space-brain"]) => (input: SpaceBrainChangeInput) =>
@@ -127,6 +128,7 @@ const EndpointSpaceBrainChange = (raw: RawClient["space-brain"]) => (input: Spac
       brain: input["brain"],
       ownHandTo: input["ownHandTo"],
       hand: input["hand"],
+      brainScope: input["brainScope"],
       leaveFilesOf: input["leaveFilesOf"],
     },
   }).pipe(Effect.mapError(mapClientError))

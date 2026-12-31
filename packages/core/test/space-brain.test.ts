@@ -790,6 +790,22 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("the scope of a change is saved with the new brain, and not when the change does not start", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* send(ren, subject.chats[0])
+      yield* database.db.update(tables.session_hand).set({ placement: "colocated" })
+      const input = to(beta, { brainScope: "session" })
+      expect((yield* Effect.flip(change(ren, subject, input)))._tag).toBe("Primitive.Conflict")
+      expect((yield* spaceOf(subject)).brain_scope).toBe("space")
+      yield* change(ren, subject, Struct.assign(input, { leaveFilesOf: subject.chats }))
+      expect(yield* settled(subject)).toMatchObject({ brain_provider: beta, brain_scope: "session" })
+    }),
+  )
+
   it.live("the old brain can neither save nor reach a hand after the switch", () =>
     Effect.gen(function* () {
       const world = yield* hosts

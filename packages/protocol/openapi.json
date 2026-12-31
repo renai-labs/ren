@@ -33963,6 +33963,17 @@
             ],
             "description": "The space’s new default hand, saved together with its new brain. Without it, only a default on the brain’s machine changes, to `ownHandTo`."
           },
+          "brainScope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Brain.Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The space’s new brain scope, saved together with its new brain."
+          },
           "leaveFilesOf": {
             "anyOf": [
               {

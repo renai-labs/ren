@@ -571,6 +571,7 @@ export const layer = Layer.effect(
               })
             const current = SpaceQueries.brainMachine(space, deploymentProvider)
             const brain = SpaceQueries.brainMachineOf(input.brain)
+            const isNewMachine = current.machineTemplateId !== brain.machineTemplateId
             yield* checkChange(registry, transaction, actor, input, space)
             // oxlint-disable-next-line ren/no-comments -- A brain can name a platform that its space does not. A change to the provider that the space has already brings it back.
             const platforms = BrainPlace.onDemandIds(registry).filter((provider) => provider !== brain.provider)
@@ -597,12 +598,13 @@ export const layer = Layer.effect(
                   updated_at: sql`now()`,
                 })
                 .where(eq(Database.Schema.space.id, id))
-            } else if (current.machineTemplateId !== brain.machineTemplateId)
+            } else if (isNewMachine || input.brainScope)
               yield* transaction
                 .update(Database.Schema.space)
                 .set({
                   ...SpaceQueries.brainColumns(brain),
-                  compute_revision: sql`${Database.Schema.space.compute_revision} + 1`,
+                  brain_scope: input.brainScope,
+                  compute_revision: sql`${Database.Schema.space.compute_revision} + ${Number(isNewMachine)}`,
                   updated_at: sql`now()`,
                 })
                 .where(eq(Database.Schema.space.id, id))

@@ -663,6 +663,7 @@ export function make(options: ClientOptions) {
               brain: input["brain"],
               ownHandTo: input["ownHandTo"],
               hand: input["hand"],
+              brainScope: input["brainScope"],
               leaveFilesOf: input["leaveFilesOf"],
             },
             successStatus: 200,
