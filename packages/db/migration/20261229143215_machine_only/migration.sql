@@ -1,20 +1,36 @@
 -- Drizzle stopped naming the old columns in the previous release. Drop them once all servers use the new tables.
 -- A save locks the brain before its chat. Never queue behind a save with any other table locked.
 -- Release the whole attempt before sleeping, even when autovacuum holds the table. Leave vacuum running.
+-- A server that still uses the old tables would fail at each request after the drop, and equal copies do not show that
+-- none runs. Such a server connects as "@effect/sql-pg", the default name of its client. A later one connects as "ren".
+-- So wait until the last old one is gone, or refuse and drop nothing. The view is a snapshot until it is cleared.
 DO $$
+DECLARE
+  has_older_server boolean;
 BEGIN
   FOR attempt IN 1..120 LOOP
-    BEGIN
-      LOCK TABLE brain, machine, agent_session, session_hand, space, machine_template, environment_template,
-        environment, session_environment IN ACCESS EXCLUSIVE MODE NOWAIT;
-      IF current_setting('server_version_num')::integer >= 170000 THEN
-        PERFORM set_config('transaction_timeout', '10s', true);
-      END IF;
-      RETURN;
-    EXCEPTION WHEN lock_not_available THEN
-      IF attempt < 120 THEN PERFORM pg_sleep(0.5); END IF;
-    END;
+    PERFORM pg_stat_clear_snapshot();
+    SELECT EXISTS (
+      SELECT 1 FROM pg_stat_activity
+      WHERE datname = current_database() AND application_name = '@effect/sql-pg' AND pid <> pg_backend_pid()
+    ) INTO has_older_server;
+    IF NOT has_older_server THEN
+      BEGIN
+        LOCK TABLE brain, machine, agent_session, session_hand, space, machine_template, environment_template,
+          environment, session_environment IN ACCESS EXCLUSIVE MODE NOWAIT;
+        IF current_setting('server_version_num')::integer >= 170000 THEN
+          PERFORM set_config('transaction_timeout', '10s', true);
+        END IF;
+        RETURN;
+      EXCEPTION WHEN lock_not_available THEN
+        NULL;
+      END;
+    END IF;
+    IF attempt < 120 THEN PERFORM pg_sleep(0.5); END IF;
   END LOOP;
+  IF has_older_server THEN
+    RAISE EXCEPTION 'A server that still uses the old tables is connected. Finish the deploy of the release before this one first.';
+  END IF;
   RAISE EXCEPTION 'The tables of the machine_only migration stayed locked by other transactions in 120 tries';
 END $$;
 --> statement-breakpoint
