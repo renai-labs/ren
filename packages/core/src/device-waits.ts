@@ -227,6 +227,9 @@ const candidates = (client: Pick<Database.Transaction, "select">) =>
     .innerJoin(brains, eq(brains.id, chats.brain_id))
     .innerJoin(brainMachine, eq(brainMachine.id, brains.machine_id))
 
+// oxlint-disable-next-line ren/no-comments -- A person can write in the chat of a run later. That turn is not the run any more.
+const isLastTurn = sql`${runs.message_id} = ${SessionNotes.turnIn(runs.session_id)}`
+
 // oxlint-disable-next-line ren/no-comments -- Of the runs of one schedule that wait, only the newest is worth doing now. The others end in the transaction that continues the newest, so a later sweep does not find them.
 const skipOlderRuns = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
@@ -236,7 +239,7 @@ const skipOlderRuns = Effect.fnUntraced(function* (
   const own = (yield* transaction
     .select({ scheduleId: runs.schedule_id })
     .from(runs)
-    .where(and(eq(runs.session_id, chat.sessionId), eq(runs.status, "started")))
+    .where(and(eq(runs.session_id, chat.sessionId), eq(runs.status, "started"), isLastTurn))
     .orderBy(desc(runs.scheduled_at))
     .limit(1)).at(0)
   if (!own) return true
@@ -244,7 +247,7 @@ const skipOlderRuns = Effect.fnUntraced(function* (
     .select({ id: runs.id, sessionId: runs.session_id })
     .from(runs)
     .innerJoin(hands, eq(hands.session_id, runs.session_id))
-    .where(and(eq(runs.schedule_id, own.scheduleId), eq(runs.status, "started"), isWaiting(at)))
+    .where(and(eq(runs.schedule_id, own.scheduleId), eq(runs.status, "started"), isLastTurn, isWaiting(at)))
     .orderBy(desc(runs.scheduled_at), desc(runs.id))
   const newest = waiting.at(0)?.sessionId
   if (newest !== chat.sessionId) return false
@@ -271,7 +274,10 @@ const continueChat = Effect.fnUntraced(function* (transaction: Database.Transact
   const chat = (yield* candidates(transaction)
     .where(and(canContinue(at), eq(chats.id, sessionId)))
     .for("update", { of: hands, skipLocked: true })).at(0)
-  if (!chat || !(yield* skipOlderRuns(transaction, chat, at))) return []
+  if (!chat) return []
+  // oxlint-disable-next-line ren/no-comments -- The mark is from the last finished save. The messages of the next turn can be here already, and then the save that brings its end takes the mark away.
+  if (!(yield* failedInLastTurn(transaction, chat.sessionId))) return []
+  if (!(yield* skipOlderRuns(transaction, chat, at))) return []
   yield* SessionNotes.write(transaction, [
     {
       sessionId: chat.sessionId,

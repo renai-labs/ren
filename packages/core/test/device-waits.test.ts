@@ -10,7 +10,7 @@ import { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
 import { and, eq, sql } from "drizzle-orm"
-import { Duration, Effect, Layer } from "effect"
+import { Duration, Effect, Layer, Ref } from "effect"
 import { DeviceWaits } from "../src/device-waits.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { SessionSync } from "../src/session-sync.js"
@@ -40,6 +40,8 @@ interface Turn {
   readonly says?: string
   readonly outcome?: SessionMessage.Outcome
   readonly isRunning?: boolean
+  // oxlint-disable-next-line ren/no-comments -- Ren has the messages, and the save is not finished.
+  readonly beforeCommit?: Effect.Effect<void, never, Database.Service>
 }
 
 const laptop = Effect.gen(function* () {
@@ -145,6 +147,7 @@ const chatOn = Effect.fnUntraced(function* (device: Laptop) {
     ]
     const upload = yield* sync.startUpload(caller, sessionId, { harness: "opencode", parentId: null })
     yield* sync.uploadMessages(caller, sessionId, upload, messages)
+    if (turn.beforeCommit) yield* turn.beforeCommit
     const saved = (yield* database.db
       .select({ id: Database.Schema.opencode_message.id })
       .from(Database.Schema.opencode_message)
@@ -181,6 +184,23 @@ const chatOn = Effect.fnUntraced(function* (device: Laptop) {
       .delete(Database.Schema.session_note)
       .where(eq(Database.Schema.session_note.session_id, sessionId)),
   }
+})
+
+const scheduleFor = Effect.fnUntraced(function* (device: Laptop) {
+  const database = yield* Database.Service
+  const id = Schedule.ID.create()
+  yield* database.db.insert(Database.Schema.schedule).values({
+    id,
+    organization_id: device.owner.organizationId,
+    space_id: device.owner.spaceId,
+    slug: "tests",
+    name: "Tests",
+    owner_id: device.owner.createdBy,
+    cron: "* * * * *",
+    time_zone: "UTC",
+    message: "Run the tests",
+  })
+  return id
 })
 
 const sweep = (at: Date) => Effect.flatMap(Database.Service, (database) => DeviceWaits.continueReady(database, at))
@@ -283,6 +303,23 @@ describe("a chat whose laptop went to sleep", () => {
       const chat = yield* chatOn(device)
       yield* chat.save({ failsWith: "lineDropped", wasRunning: true })
       expect(yield* sweep(after("10 minutes"))).toEqual([chat.sessionId])
+    }),
+  )
+
+  it.live("does not go on when a newer message of the person is here already and its save is not finished", () =>
+    Effect.gen(function* () {
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const chat = yield* chatOn(device)
+      yield* chat.save({ failsWith: "offline" })
+      const found = yield* Ref.make<ReadonlyArray<Session.ID>>([])
+      yield* chat.writes({
+        at: after("2 minutes"),
+        beforeCommit: Effect.flatMap(sweep(after("10 minutes")), (started) => Ref.set(found, started)),
+      })
+      expect(yield* Ref.get(found)).toEqual([])
+      expect(yield* chat.notes).toEqual([])
+      expect(yield* chat.hand).toMatchObject({ waiting_since: null, continued_at: [] })
     }),
   )
 
@@ -428,18 +465,7 @@ describe("a chat whose laptop went to sleep", () => {
         const database = yield* Database.Service
         const device = yield* laptop
         yield* device.comesBack(new Date(start - 60_000 * 10))
-        const scheduleId = Schedule.ID.create()
-        yield* database.db.insert(Database.Schema.schedule).values({
-          id: scheduleId,
-          organization_id: device.owner.organizationId,
-          space_id: device.owner.spaceId,
-          slug: "tests",
-          name: "Tests",
-          owner_id: device.owner.createdBy,
-          cron: "* * * * *",
-          time_zone: "UTC",
-          message: "Run the tests",
-        })
+        const scheduleId = yield* scheduleFor(device)
         const run = Effect.fnUntraced(function* (scheduledAt: Date, turn: Turn = {}) {
           const chat = yield* chatOn(device)
           yield* database.db.insert(Database.Schema.schedule_run).values({
@@ -480,6 +506,38 @@ describe("a chat whose laptop went to sleep", () => {
           ["started", null, null],
         ])
       }),
+  )
+
+  it.live("a person's own message in the chat of an old run goes on beside the newest run", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const scheduleId = yield* scheduleFor(device)
+      const run = Effect.fnUntraced(function* (scheduledAt: Date, turn: Turn) {
+        const chat = yield* chatOn(device)
+        yield* database.db.insert(Database.Schema.schedule_run).values({
+          id: ScheduleRun.ID.create(),
+          schedule_id: scheduleId,
+          scheduled_at: scheduledAt,
+          trigger: "timed",
+          status: "started",
+          session_id: chat.sessionId,
+          message_id: chat.messageId(),
+        })
+        yield* chat.save(turn)
+        return chat
+      })
+      const older = yield* run(after(0), {})
+      yield* older.writes({ at: after("1 minute"), failsWith: "offline" })
+      const newest = yield* run(after("2 minutes"), { failsWith: "offline" })
+      expect((yield* sweep(after("5 minutes"))).toSorted()).toEqual([older.sessionId, newest.sessionId].toSorted())
+      const runs = yield* database.db
+        .select({ status: Database.Schema.schedule_run.status })
+        .from(Database.Schema.schedule_run)
+        .where(eq(Database.Schema.schedule_run.schedule_id, scheduleId))
+      expect(runs).toEqual([{ status: "started" }, { status: "started" }])
+    }),
   )
 
   it.live.todo("case 10: a chat that a person moves away takes its last copy of the work along", () => Effect.void)
