@@ -222,6 +222,8 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
   const leftOut = new Map<string, LeftOut>()
   // oxlint-disable-next-line ren/no-comments -- Changed files that are not saved, such as one that Ren refused. They wait for their next change or the next list.
   const passedOver = new Map<string, DriveDisk.Signature>()
+  // oxlint-disable-next-line ren/no-comments -- Changed files that could not be read, and when. Such an error can pass without a change of the file.
+  const unread = new Map<string, { readonly signature: DriveDisk.Signature; readonly at: number }>()
   // oxlint-disable-next-line ren/no-comments -- Names that two files of this folder share. None of the two is saved or replaced.
   const shared = new Map<string, string>()
   // oxlint-disable-next-line ren/no-comments -- What this device itself did to a file of the drive, in order. A list that Ren began to read before that is older. `file` is undefined after a delete.
@@ -521,6 +523,10 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     }
     if (!isSettled(key, file.signature, now)) return true
     if (isJudged(key, file.signature)) return false
+    const failed = unread.get(key)
+    if (failed && DriveDisk.isSame(failed.signature, file.signature) && now - failed.at < Duration.toMillis(firstRetry))
+      return false
+    unread.delete(key)
     if (file.signature.sizeBytes > Drive.maxFileBytes) {
       passedOver.set(key, file.signature)
       yield* problem(file.path, tooLarge)
@@ -528,7 +534,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     }
     const digest = yield* attempt(() => digestOf(join(root, file.onDisk))).pipe(
       Effect.catch((error) => {
-        passedOver.set(key, file.signature)
+        unread.set(key, { signature: file.signature, at: now })
         return Effect.as(problem(file.path, unreadable(error)), null)
       }),
     )
@@ -567,6 +573,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     const again = yield* Effect.forEach(there, ([key, file]) => look(key, file, now))
     for (const key of wants.keys()) if (!there.has(key)) forgetUpload(key)
     for (const key of seen.keys()) if (!there.has(key)) seen.delete(key)
+    for (const key of unread.keys()) if (!there.has(key)) unread.delete(key)
     yield* Effect.forEach(
       savers.keys(),
       (key) => {
@@ -770,6 +777,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     current.access = list.access
     problems.clear()
     passedOver.clear()
+    unread.clear()
     for (const [key, want] of wants) {
       want.notBefore = 0
       if (want.isRunning) continue
@@ -1000,7 +1008,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       const now = yield* Clock.currentTimeMillis
       const uploads = [...wants.values()].filter((want) => want.type === "upload")
       if (isAgain || uploads.some((want) => want.notBefore <= now)) return { state: "busy" }
-      return { state: uploads.length > 0 ? "later" : "idle" }
+      return { state: uploads.length > 0 || unread.size > 0 ? "later" : "idle" }
     }).pipe(Effect.orElseSucceed((): Progress => ({ state: "later" }))),
     open: Effect.fnUntraced(function* (input: DriveApi.OpenInput) {
       const now = yield* Clock.currentTimeMillis
@@ -1167,6 +1175,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
         if (!file) return yield* new HandApi.FileNotFoundError({ path })
         seen.set(key, { signature: file.signature, at: 0 })
         passedOver.delete(key)
+        unread.delete(key)
         const isChanging = yield* look(key, file, yield* Clock.currentTimeMillis)
         const entry = entries.get(key)
         if (entry && isSaved(key, file.signature)) return Effect.succeed({ path: entry.path })

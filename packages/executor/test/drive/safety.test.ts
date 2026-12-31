@@ -535,6 +535,8 @@ describe("a drive folder keeps going", () => {
       expect(failed.toSorted()).toEqual(["locked", "secret.txt"])
       yield* open(drive)
       expect(yield* listed(drive.root)).toContain("locked\t")
+      expect(yield* drive.folder.progress).toEqual({ state: "later" })
+      expect(yield* drive.folder.waiting).toEqual({ files: ["secret.txt"], refused: [] })
     }),
   )
 
