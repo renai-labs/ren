@@ -793,15 +793,16 @@ export const layer = Layer.effect(
           Option.isSome(target) &&
           (yield* helloOf(target.value, MachineLifecycle.timing.wake).pipe(
             Effect.map((hello) => (hello.abilities ?? []).includes(Machine.Ability.update)),
-            Effect.catchTag("MachineLifecycle.Unreachable", () => Effect.succeed(false)),
           ))
         if (canUpdate) return "update" as const
+        const canBootstrap = Boolean((yield* providerOf(row)).bootstrapHand)
+        if (!canBootstrap) return "replace" as const
+        // oxlint-disable-next-line ren/no-comments -- During a deploy the server is newer than the published executor. The next release brings one that runs the steps, and the hand keeps its files until then.
+        if (isCurrent) return "keep" as const
         if (
-          !isCurrent &&
           row.bundles &&
           format === "current" &&
-          (Option.exists(versions, (wanted) => Boolean(wanted.starter)) || row.bundles.starter) &&
-          (yield* providerOf(row)).bootstrapHand
+          (Option.exists(versions, (wanted) => Boolean(wanted.starter)) || row.bundles.starter)
         )
           return "bootstrap" as const
         return "replace" as const
