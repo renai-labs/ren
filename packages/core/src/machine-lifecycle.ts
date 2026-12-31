@@ -128,6 +128,8 @@ export type ChatAction = Extract<MachineState.Action, { readonly _tag: "NoteBusy
 export interface Change<Id extends string> {
   readonly values: Partial<Row<Id>>
   readonly chats: ReadonlyArray<ChatAction>
+  // oxlint-disable-next-line ren/no-comments -- The chats whose turn a stop cut off, only from the answer that ended the stop. A late or second answer says nothing about the machine that the row has now.
+  readonly interrupted: Stopped["interrupted"]
 }
 
 // oxlint-disable-next-line ren/no-comments -- What the kind could not confirm of a stop, and the chats whose turn the stop cut off. No list: an older brain does not say.
@@ -153,11 +155,7 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
     only?: Pick<Row<Id>, "phase" | "generation">,
   ) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- In one transaction: locks the row, asks what changes, writes it, and does the kind's own work for its chats. Gives the row before it. None when the row does not exist.
-  readonly change: (
-    row: Owned<Id>,
-    decide: (row: R) => Effect.Effect<Change<Id>>,
-    options: { readonly interrupted: Option.Option<ReadonlyArray<Session.ID>> },
-  ) => Effect.Effect<Option.Option<R>>
+  readonly change: (row: Owned<Id>, decide: (row: R) => Effect.Effect<Change<Id>>) => Effect.Effect<Option.Option<R>>
   // oxlint-disable-next-line ren/no-comments -- Whether work waits for the machine after Ren lost it, such as a chat to continue. Then the next one starts at once.
   readonly isNeeded: (id: Id) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Starts the durable run for the row's run epoch, which calls `run`.
@@ -331,7 +329,9 @@ type Decide = (state: MachineState.State, at: number) => MachineState.Next
 interface CommitOptions<Id extends string> {
   // oxlint-disable-next-line ren/no-comments -- What the caller learned with its event, such as the binding of a created machine. Written only when the event counts.
   readonly values?: Partial<Row<Id>>
-  readonly interrupted?: Option.Option<ReadonlyArray<Session.ID>>
+  readonly interrupted?: Stopped["interrupted"]
+  // oxlint-disable-next-line ren/no-comments -- The event ends a wait, so a new run takes over from the one that sleeps until its end.
+  readonly endsWait?: boolean
   // oxlint-disable-next-line ren/no-comments -- Why the machine is replaced, for the error report.
   readonly reason?: string
 }
@@ -443,21 +443,21 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         decided.next = next
         // oxlint-disable-next-line ren/no-comments -- The start of a chat gives up on a failed brain and has the epoch in its key, so a new epoch lets it run again.
         const isRetried = row.phase === "failed" && next.state.phase !== "failed"
+        const isStale = next.state === state
         return {
-          values:
-            next.state === state
-              ? {}
-              : {
-                  ...valuesOf(row, next.state, definition.kind),
-                  ...(isRetried && { run_epoch: row.run_epoch + 1 }),
-                  ...options.values,
-                },
+          values: isStale
+            ? {}
+            : {
+                ...valuesOf(row, next.state, definition.kind),
+                ...(isRetried && { run_epoch: row.run_epoch + 1 }),
+                ...options.values,
+              },
           chats: next.actions.filter(
             (action): action is ChatAction => action._tag === "NoteBusyChats" || action._tag === "InterruptChats",
           ),
+          interrupted: isStale ? Option.none() : (options.interrupted ?? Option.none()),
         }
       }),
-      { interrupted: options.interrupted ?? Option.none() },
     )
     if (Option.isNone(before) || !decided.next) return Option.none<Committed<R>>()
     return Option.some<Committed<R>>({
@@ -961,14 +961,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const advance = Effect.fn(`${name}.step`)(function* (id: Id, epoch: number) {
     const found = yield* definition.find(id)
     if (Option.isNone(found)) return true
-    const current = yield* definition.change(
-      found.value,
-      (row) =>
-        Effect.succeed({
-          values: row.run_epoch === epoch && isResting(row) ? { run_epoch: epoch + 1 } : {},
-          chats: [],
-        }),
-      { interrupted: Option.none() },
+    const current = yield* definition.change(found.value, (row) =>
+      Effect.succeed({
+        values: row.run_epoch === epoch && isResting(row) ? { run_epoch: epoch + 1 } : {},
+        chats: [],
+        interrupted: Option.none(),
+      }),
     )
     if (Option.isNone(current)) return false
     if (current.value.run_epoch !== epoch || isResting(current.value)) return true
