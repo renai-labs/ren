@@ -877,7 +877,11 @@ export const layer = Layer.effect(
             (refusal) =>
               executor["executor.refuseBrain"]({ brain: refusal.brain, before: refusal.before }).pipe(
                 Effect.catchTag("UnauthorizedError", () =>
-                  Effect.logWarning(`Hand ${target.machineId} cannot refuse the retired brain ${refusal.brain}`),
+                  helloOf(target, refusedWithin).pipe(
+                    Effect.andThen(
+                      Effect.logWarning(`Hand ${target.machineId} cannot refuse the retired brain ${refusal.brain}`),
+                    ),
+                  ),
                 ),
                 Effect.andThen(dropRefusal(target.machineId, refusal)),
               ),

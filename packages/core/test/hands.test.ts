@@ -1,5 +1,5 @@
 import { Machines } from "../src/machines.js"
-import { FetchHttpClient, HttpClient, HttpClientError, HttpServer } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse, HttpServer } from "effect/http"
 import { TestHand } from "@ren/executor/testing"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -295,6 +295,57 @@ describe("Hands", () => {
       expect(yield* refused).toBeGreaterThanOrEqual(last)
     }),
   )
+
+  for (const hand of [
+    { name: "from before the refusals", key: keys[0], answered: "Success", left: 0 },
+    { name: "without the key of Ren's tokens", key: keys[1], answered: "Failure", left: 1 },
+  ] as const)
+    it.live(`a refusal that a hand ${hand.name} answers with 401 leaves ${hand.left} open`, () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient
+        const http = Layer.effect(
+          HttpClient.HttpClient,
+          Effect.map(
+            HttpClient.HttpClient,
+            HttpClient.transform((answer, request) =>
+              request.body._tag === "Uint8Array" &&
+              new TextDecoder().decode(request.body.body).includes("executor.refuseBrain")
+                ? Effect.succeed(
+                    HttpClientResponse.fromWeb(
+                      request,
+                      Response.json({ _tag: "UnauthorizedError", message: "Authentication required" }, { status: 401 }),
+                    ),
+                  )
+                : answer,
+            ),
+          ),
+        ).pipe(Layer.provide(FetchHttpClient.layer))
+        const subject = yield* handsWith({}, {}, { http })
+        const owner = yield* Seed.owner()
+        const chat = yield* Seed.subject(owner.organizationId, owner.spaceId)
+        const template = yield* Seed.machineTemplate(owner.organizationId)
+        const id = yield* Seed.hand(owner.spaceId, template, {
+          phase: "ready",
+          keep_alive_until: new Date(Date.now() + 60_000),
+        })
+        const workspace = yield* Effect.acquireRelease(
+          Effect.promise(() => mkdtemp(join(tmpdir(), "hand-"))),
+          (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+        )
+        const server = yield* Layer.build(
+          TestHand.layer({ machineId: id, generation: 1, workspace, publicKeys: [hand.key.publicKey] }),
+        )
+        const refusals = JSON.stringify([{ brain: Brain.ID.create(), before: 1, confirmedAt: null }])
+        yield* client`update machine set url = ${yield* TestHand.url.pipe(Effect.provide(server))},
+          refusals = ${refusals}::jsonb where id = ${id}`
+        yield* subject.hands.bind(chat, Seed.version(template))
+        const access = yield* subject.hands.access(chat, { _tag: "Remote" }).pipe(Effect.result)
+        expect(access._tag).toBe(hand.answered)
+        expect(yield* client`select jsonb_array_length(refusals) as left from machine where id = ${id}`).toEqual([
+          { left: hand.left },
+        ])
+      }),
+    )
 
   it.live("a colocated hand holds the authenticated generation through signing and rejects a retired caller", () =>
     Effect.gen(function* () {
