@@ -190,7 +190,10 @@ const settings = {
   RELAY_OBJECT_NAMESPACE_ID: "namespace-relay",
 }
 
-const layerWith = (providers: ReadonlyArray<typeof Cloudflare.provider | typeof broken>) =>
+const usageOf = (
+  providers: ReadonlyArray<typeof Cloudflare.provider | typeof broken>,
+  changed: Partial<Record<keyof typeof settings, string>> = {},
+) =>
   MachineUsage.layer.pipe(
     Layer.provideMerge(Usage.layer),
     Layer.provide(
@@ -198,10 +201,11 @@ const layerWith = (providers: ReadonlyArray<typeof Cloudflare.provider | typeof 
     ),
     Layer.provide(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
     Layer.provide(analytics),
-    Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(settings))),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...settings, ...changed }))),
     Layer.provideMerge(DurableRunner.layerMemory),
-    Layer.provideMerge(Testing.layer),
   )
+
+const layerWith = (...input: Parameters<typeof usageOf>) => usageOf(...input).pipe(Layer.provideMerge(Testing.layer))
 
 const it = testEffect(layerWith([Cloudflare.provider]))
 
@@ -253,6 +257,12 @@ const collecting = (messages: Array<string>) =>
   Effect.provide(Logger.layer([Logger.make((options) => void messages.push(String(options.message)))]))
 
 const events = Database.Schema.usage_event
+
+// oxlint-disable-next-line ren/no-comments -- A server that starts again on the same database, with nothing in its memory.
+const restarted = <A, E, R>(
+  effect: Effect.Effect<A, E, R | MachineUsage.Service>,
+  ...input: Parameters<typeof usageOf>
+) => effect.pipe(Effect.provide(Layer.fresh(usageOf(...input))), Effect.scoped)
 
 const stored = Effect.flatMap(Database.Service, (database) =>
   database.db.select().from(events).where(eq(events.source, "cloudflare")).orderBy(asc(events.time)).pipe(Effect.orDie),
@@ -406,6 +416,46 @@ it.live("a part that could not be read is not forgotten when the next sweep fail
     api.failsBefore = ""
     yield* Effect.andThen(sweepAfter(40), sweepAfter(70))
     expect((yield* stored).map((row) => row.time)).toEqual([new Date(hoursAgo(24 * 6 - 1)), new Date(hoursAgo(4))])
+  }),
+)
+
+it.live("a part that could not be read is still read after a restart of the server", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    api.active.push(active(brain.brainId, hoursAgo(24 * 6), 7), active(brain.brainId, hoursAgo(5), 100))
+    api.requests.push(requested(brain.brainId, hoursAgo(24 * 6), 1), requested(brain.brainId, hoursAgo(5), 30))
+    api.failsBefore = hoursAgo(24 * 4)
+    yield* twoSweeps
+    expect((yield* stored).map((row) => row.time)).toEqual([new Date(hoursAgo(4))])
+    api.failsBefore = ""
+    yield* restarted(Effect.andThen(sweepAfter(35), sweepAfter(65)), [Cloudflare.provider])
+    expect((yield* stored).map((row) => row.time)).toEqual([new Date(hoursAgo(24 * 6 - 1)), new Date(hoursAgo(4))])
+  }),
+)
+
+it.live("an old hour that the database did not take is read and written again, and after that no more", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    const database = yield* Database.Service
+    const old = [hoursAgo(24 * 6), hoursAgo(24 * 6 - 1)] as const
+    api.active.push(active(brain.brainId, hoursAgo(5), 100))
+    api.requests.push(requested(brain.brainId, hoursAgo(5), 30))
+    api.failsBefore = hoursAgo(24 * 4)
+    yield* twoSweeps
+    api.failsBefore = ""
+    api.active.push(active(brain.brainId, old[0], 7))
+    api.requests.push(requested(brain.brainId, old[0], 1))
+    yield* database.db.execute(sql.raw(`alter table usage_event add constraint refuses check (time <> '${old[1]}')`))
+    yield* Effect.andThen(sweepAfter(35), sweepAfter(65))
+    yield* database.db.execute(sql`alter table usage_event drop constraint refuses`)
+    expect(yield* stored).toHaveLength(1)
+    yield* sweepAfter(70)
+    expect((yield* stored).map((row) => row.time)).toEqual([new Date(old[1]), new Date(hoursAgo(4))])
+    api.asked = []
+    yield* sweepAfter(75)
+    expect(api.asked.every(({ variables }) => variables.filter.datetimeHour_geq > hoursAgo(28))).toBe(true)
   }),
 )
 

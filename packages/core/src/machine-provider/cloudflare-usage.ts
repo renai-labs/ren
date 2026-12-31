@@ -4,8 +4,8 @@ import { Database } from "@ren/db/database"
 import { Brain } from "@ren/schema/brain"
 import { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
-import { inArray } from "drizzle-orm"
-import { Array, Config, DateTime, Duration, Effect, Equal, Option, Schema } from "effect"
+import { and, eq, inArray } from "drizzle-orm"
+import { Array, Config, DateTime, Duration, Effect, Equal, Option, Schema, Struct } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { MachineProvider } from "../machine-provider.js"
 
@@ -28,7 +28,7 @@ const longest = Duration.days(1)
 
 const shortest = Duration.hours(1)
 
-// oxlint-disable-next-line ren/no-comments -- How far back Ren reads when it has no usage row of these days.
+// oxlint-disable-next-line ren/no-comments -- How far back Ren reads. A server reads all of it once after its start, because an earlier one can have left hours that it could not read or write.
 const lookBack = Duration.days(7)
 
 const Count = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))
@@ -284,61 +284,64 @@ const connect = Effect.gen(function* () {
     })
 })
 
-const hourly = <A>(dataset: Dataset<A>): MachineProvider.Metered => {
-  // oxlint-disable-next-line ren/no-comments -- The highest numbers that a sweep saw for each hour of a thing, and since when. Cloudflare answers from several copies, and one that is behind gives lower numbers for a while.
+const events = Database.Schema.usage_event
+
+const hourMillis = Duration.toMillis(shortest)
+
+const hourly = Effect.fnUntraced(function* <A>(dataset: Dataset<A>) {
+  const database = yield* Database.Service
+
+  // oxlint-disable-next-line ren/no-comments -- The highest numbers that a sweep saw for each hour of a thing, and since when. Cloudflare answers from several copies, and one that is behind gives lower numbers for a while. `isStored`: the database has its row.
   const seen = new Map<
     string,
     {
       readonly hour: DateTime.Utc
       readonly numbers: Numbers
       readonly since: DateTime.Utc
-      readonly isRecorded: boolean
+      readonly isStored: boolean
     }
   >()
 
-  // oxlint-disable-next-line ren/no-comments -- The start of the oldest part that the last sweep could not read.
-  const unread: { from?: DateTime.Utc } = {}
+  // oxlint-disable-next-line ren/no-comments -- The starts of the hours that Cloudflare gave to this server.
+  const given = new Set<number>()
 
-  // oxlint-disable-next-line ren/no-comments -- Remembers the numbers of an answer, and tells whether they can be recorded.
-  const settles = (answer: Hour, now: DateTime.Utc) => {
+  // oxlint-disable-next-line ren/no-comments -- Remembers the numbers of an answer, and tells whether they can be recorded now.
+  const settles = (answer: Hour, at: { readonly asked: DateTime.Utc; readonly answered: DateTime.Utc }) => {
     const before = seen.get(answer.id)
     const numbers = before ? highest(before.numbers, answer.numbers) : answer.numbers
-    const since = before && Equal.equals(before.numbers, numbers) ? before.since : now
-    const isSettled =
+    const since = before && Equal.equals(before.numbers, numbers) ? before.since : at.answered
+    seen.set(answer.id, { hour: answer.hour, numbers, since, isStored: Boolean(before?.isStored) })
+    return (
+      !before?.isStored &&
       answer.isWhole &&
       Equal.equals(answer.numbers, numbers) &&
-      Duration.isGreaterThanOrEqualTo(DateTime.distance(since, now), unchangedFor)
-    seen.set(answer.id, { hour: answer.hour, numbers, since, isRecorded: isSettled || Boolean(before?.isRecorded) })
-    return isSettled
+      Duration.isGreaterThanOrEqualTo(DateTime.distance(since, at.asked), unchangedFor)
+    )
   }
 
-  // oxlint-disable-next-line ren/no-comments -- Reads the newer half of a time that is too long and after it the older one. Cloudflare can also refuse a shorter time, by the plan of the account, or answer with a sample. A failure of the older half keeps the newer one.
+  interface Part {
+    readonly from: DateTime.Utc
+    readonly until: DateTime.Utc
+    readonly answer: A
+  }
+
+  // oxlint-disable-next-line ren/no-comments -- Reads the newer half of a time that is too long and after it the older one. Cloudflare can also refuse a shorter time, by the plan of the account, or answer with a sample.
   const readHours = (
     from: DateTime.Utc,
     until: DateTime.Utc,
-  ): Effect.Effect<ReadonlyArray<A>, MachineProvider.Failed> => {
+  ): Effect.Effect<ReadonlyArray<Part>, MachineProvider.Failed> => {
     const length = DateTime.distance(from, until)
     const inParts = Effect.gen(function* () {
       const middle = DateTime.startOf(DateTime.addDuration(from, Duration.times(length, 0.5)), "hour")
       const newer = yield* readHours(middle, until)
-      const older = yield* readHours(from, middle).pipe(
-        Effect.catchTag("MachineProvider.Failed", (error) =>
-          Effect.suspend(() => {
-            unread.from = unread.from ? DateTime.min(unread.from, from) : from
-            return Effect.logWarning(
-              `Usage from ${DateTime.formatIso(from)} to ${DateTime.formatIso(middle)} could not be read; the next sweep reads it again: ${error.message}`,
-            )
-          }).pipe(Effect.as([])),
-        ),
-      )
-      return [...older, ...newer]
+      return [...newer, ...(yield* readOlder(from, middle))]
     })
     if (Duration.isGreaterThan(length, longest)) return inParts
     const canSplit = Duration.isGreaterThan(length, shortest)
     return dataset.read(from, until).pipe(
       Effect.flatMap((answer) => {
-        if (!canSplit) return Effect.succeed([dataset.ofOneHour(answer)])
-        return dataset.isSample(answer) ? inParts : Effect.succeed([answer])
+        if (!canSplit) return Effect.succeed([{ from, until, answer: dataset.ofOneHour(answer) }])
+        return dataset.isSample(answer) ? inParts : Effect.succeed([{ from, until, answer }])
       }),
       Effect.catchTag("CloudflareUsage.Refused", (refused) =>
         canSplit
@@ -350,30 +353,47 @@ const hourly = <A>(dataset: Dataset<A>): MachineProvider.Metered => {
     )
   }
 
-  return {
+  // oxlint-disable-next-line ren/no-comments -- A failure of an older time keeps what was read of the newer one.
+  const readOlder = (from: DateTime.Utc, until: DateTime.Utc): Effect.Effect<ReadonlyArray<Part>> =>
+    readHours(from, until).pipe(
+      Effect.catchTag("MachineProvider.Failed", (error) =>
+        Effect.logWarning(
+          `Usage from ${DateTime.formatIso(from)} to ${DateTime.formatIso(until)} could not be read; the next sweep reads it again: ${error.message}`,
+        ).pipe(Effect.as([])),
+      ),
+    )
+
+  // oxlint-disable-next-line ren/no-comments -- Only the database knows which hours are recorded: a write can fail, and another server can have written an hour.
+  const markStored = Effect.gen(function* () {
+    const waiting = [...seen].flatMap(([id, entry]) => (entry.isStored ? [] : [id]))
+    const found = yield* Effect.forEach(Array.chunksOf(waiting, 1000), (ids) =>
+      database.db
+        .select({ id: events.id })
+        .from(events)
+        .where(and(eq(events.source, dataset.source), inArray(events.id, ids)))
+        .pipe(Effect.orDie),
+    )
+    for (const row of found.flat()) {
+      const entry = seen.get(row.id)
+      if (entry) seen.set(row.id, Struct.assign(entry, { isStored: true }))
+    }
+  })
+
+  const metered: MachineProvider.Metered = {
     _tag: "Metered",
     source: dataset.source,
-    read: Effect.fn("CloudflareUsage.read")(function* (since) {
-      const now = yield* DateTime.now
-      const until = DateTime.startOf(DateTime.subtractDuration(now, settled), "hour")
-      const oldest = DateTime.startOf(DateTime.subtractDuration(now, lookBack), "hour")
-      const recent = Option.match(since, {
-        onNone: () => oldest,
-        onSome: (time) => DateTime.startOf(DateTime.subtractDuration(time, readAgain), "hour"),
-      })
-      // oxlint-disable-next-line ren/no-comments -- An older hour that is not recorded yet is read until it is, for as long as Ren looks back.
-      const open = [...seen.values()].filter((entry) => !entry.isRecorded).map((entry) => entry.hour)
-      const from = DateTime.max(
-        oldest,
-        [...open, ...(unread.from ? [unread.from] : [])].reduce((first, hour) => DateTime.min(first, hour), recent),
-      )
-      if (DateTime.isGreaterThanOrEqualTo(from, until)) return []
+    // oxlint-disable-next-line ren/no-comments -- It does not use the time of the newest row: an older hour can still be missing. An hour is read until Cloudflare gave it and its rows are stored, and each hour of the last day every time.
+    read: Effect.fn("CloudflareUsage.read")(function* () {
+      const asked = yield* DateTime.now
+      const until = DateTime.toEpochMillis(DateTime.startOf(DateTime.subtractDuration(asked, settled), "hour"))
+      const oldest = DateTime.toEpochMillis(DateTime.startOf(DateTime.subtractDuration(asked, lookBack), "hour"))
+      yield* markStored
       yield* Effect.forEach(
-        [...seen].filter(([, entry]) => DateTime.isLessThan(entry.hour, from)),
+        [...seen].filter(([, entry]) => DateTime.toEpochMillis(entry.hour) < oldest),
         ([id, dropped]) =>
           Effect.suspend(() => {
             seen.delete(id)
-            return dropped.isRecorded
+            return dropped.isStored
               ? Effect.void
               : Effect.logWarning(
                   `The usage of ${id} is not recorded: Cloudflare never gave its numbers whole and unchanged`,
@@ -381,25 +401,49 @@ const hourly = <A>(dataset: Dataset<A>): MachineProvider.Metered => {
           }),
         { discard: true },
       )
-      const before = unread.from
-      delete unread.from
-      const answers = yield* readHours(from, until).pipe(
-        Effect.tapError(() => Effect.sync(() => before && (unread.from = before))),
+      for (const hour of given) if (hour < oldest) given.delete(hour)
+
+      const open = new Set(
+        [...seen.values()].flatMap((entry) => (entry.isStored ? [] : [DateTime.toEpochMillis(entry.hour)])),
       )
-      const hours = yield* dataset.hoursOf(answers)
-      const ready = hours.flatMap((hour) => {
-        const isNew = !seen.get(hour.id)?.isRecorded
-        return settles(hour, now) ? [{ hour, isNew }] : []
-      })
-      const estimates = ready.filter(({ hour, isNew }) => isNew && hour.isEstimate).map(({ hour }) => hour.id)
+      const isWanted = (hour: number) =>
+        hour >= oldest &&
+        hour < until &&
+        (hour >= until - Duration.toMillis(readAgain) || !given.has(hour) || open.has(hour))
+      const wanted = Array.makeBy((until - oldest) / hourMillis, (index) => oldest + index * hourMillis).filter(
+        isWanted,
+      )
+      const [newest, ...older] = Array.zip(
+        wanted.filter((hour) => !isWanted(hour - hourMillis)),
+        wanted.filter((hour) => !isWanted(hour + hourMillis)),
+      )
+        .map(([first, last]) => [DateTime.makeUnsafe(first), DateTime.makeUnsafe(last + hourMillis)] as const)
+        .toReversed()
+      if (!newest) return []
+      const parts = [
+        ...(yield* readHours(...newest)),
+        ...(yield* Effect.forEach(older, (range) => readOlder(...range))).flat(),
+      ]
+      const hours = yield* dataset.hoursOf(parts.map((part) => part.answer))
+      const answered = yield* DateTime.now
+      const ready = hours.filter((hour) => settles(hour, { asked, answered }))
+      for (const part of parts)
+        for (
+          let hour = DateTime.toEpochMillis(part.from);
+          hour < DateTime.toEpochMillis(part.until);
+          hour += hourMillis
+        )
+          given.add(hour)
+      const estimates = ready.filter((hour) => hour.isEstimate).map((hour) => hour.id)
       if (estimates.length > 0)
         yield* Effect.logInfo(
           `Cloudflare counted only a sample; the numbers are an estimate for ${estimates.join(", ")}`,
         )
-      return ready.map(({ hour }) => hour.span)
+      return ready.map((hour) => hour.span)
     }),
   }
-}
+  return metered
+})
 
 const logUnknown = (count: number) =>
   count > 0
@@ -417,7 +461,7 @@ const objects = Effect.fnUntraced(function* (input: {
   const read = yield* connect
   const filter = { namespaceId: input.namespace }
   const idOf = (row: { readonly dimensions: typeof ObjectHour.Type }) => row.dimensions.objectId
-  return hourly<Objects>({
+  return yield* hourly<Objects>({
     source: input.source,
     read: (from, until) =>
       Effect.all({
@@ -523,7 +567,7 @@ const isSampled = (row: typeof Contained.Type) =>
 const containers = Effect.fnUntraced(function* (ownersOf: OwnersOf) {
   const rates = yield* Config.all(containerRates)
   const read = yield* connect
-  return hourly<ReadonlyArray<typeof Contained.Type>>({
+  return yield* hourly<ReadonlyArray<typeof Contained.Type>>({
     source: "cloudflare-claude",
     read: (from, until) =>
       read(
