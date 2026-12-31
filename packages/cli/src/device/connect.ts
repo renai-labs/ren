@@ -35,10 +35,23 @@ const nameOf = (os: Device.Os) =>
   ).pipe(Effect.map((name) => name.slice(0, Device.maximumNameLength).trim()))
 
 const leave = Effect.fn("DeviceConnect.leave")(function* (stored: DeviceProcess.StoredDevice) {
+  const output = yield* Output.Service
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
   yield* HttpClientRequest.post(new URL("/device/leave", stored.url)).pipe(
     HttpClientRequest.bearerToken(stored.deviceToken),
     http.execute,
+    Effect.timeout("5 seconds"),
+    // oxlint-disable-next-line ren/no-comments -- 401: Ren does not have this device any more.
+    Effect.catchIf(
+      (error) => error._tag === "HttpClientError" && error.response?.status === 401,
+      () => Effect.void,
+    ),
+    Effect.retry({ schedule: Schedule.spaced("1 second"), times: 2 }),
+    Effect.catch(() =>
+      output.diagnostic(
+        `Ren could not be told, so ${stored.name ?? "the computer from before"} can still be in the list. Remove it in ${new URL("settings/machines", stored.url).href}`,
+      ),
+    ),
   )
 })
 
@@ -72,7 +85,7 @@ const pair = Effect.fn("DeviceConnect.pair")(function* (
     })
   const pairing = yield* client.devicePairingStart.start({ name: yield* nameOf(computer.os), ...computer })
   yield* output.diagnostic(
-    `To connect this computer, check this code in your browser:\n\n    ${pairing.code}\n\n${input.noBrowser ? `Open ${pairing.approveUrl}` : `Opened ${pairing.approveUrl.split("#").at(0)}`}\nThe code works for 10 minutes. Waiting…\n`,
+    `To connect this computer, check this code in your browser:\n\n    ${pairing.code}\n\n${input.noBrowser ? `Open ${pairing.approveUrl}` : `Opening ${pairing.approveUrl.split("#").at(0)}. If no page opens, go there and enter the code.`}\nThe code works for 10 minutes. Waiting…\n`,
   )
   if (!input.noBrowser)
     yield* Effect.try(() =>
@@ -101,9 +114,9 @@ const pair = Effect.fn("DeviceConnect.pair")(function* (
     const before = yield* DeviceProgramFile.device
     yield* DeviceProgramFile.store(device)
     return before
-  }).pipe(Effect.onError(() => Effect.ignore(leave(device))))
+  }).pipe(Effect.onError(() => leave(device)))
   // oxlint-disable-next-line ren/no-comments -- One computer is one device: the new connection replaces the one before.
-  if (Option.isSome(previous)) yield* Effect.ignore(leave(previous.value))
+  if (Option.isSome(previous)) yield* leave(previous.value)
   yield* output.result(
     Connected,
     { deviceId: claimed.deviceId, name, organization },
