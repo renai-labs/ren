@@ -63,7 +63,7 @@ const kindWith = (options: {
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
-    const running = new Set<Hand.ID>()
+    const running = new Set<string>()
     const images: Array<Option.Option<string>> = []
     const networks: Array<Option.Option<ReadonlyArray<string>>> = []
     const traffics: Array<MachineProvider.EgressTraffic> = []
@@ -230,15 +230,16 @@ const kindWith = (options: {
           return Option.some(row)
         }),
       isNeeded: () => Effect.succeed(options.isNeeded ?? true),
-      // oxlint-disable-next-line ren/no-comments -- Like the durable run: one run per machine at a time; an ensure during it does nothing.
-      start: (row) =>
-        !holder.run || running.has(row.id)
+      start: (row) => {
+        const key = `${row.id}:${row.run_epoch}`
+        return !holder.run || running.has(key)
           ? Effect.void
-          : Effect.sync(() => running.add(row.id)).pipe(
+          : Effect.sync(() => running.add(key)).pipe(
               Effect.andThen(holder.run(row.id, row.run_epoch)),
               Effect.ignore,
-              Effect.ensuring(Effect.sync(() => running.delete(row.id))),
-            ),
+              Effect.ensuring(Effect.sync(() => running.delete(key))),
+            )
+      },
       startup: () =>
         Effect.succeed({
           variables: { POSTHOG_PROJECT_KEY: "phc_ren", REN_URL: "https://ren.test" },
@@ -714,6 +715,23 @@ describe("MachineLifecycle", () => {
       yield* Fiber.join(access)
       expect(yield* memory.read(id)).toMatchObject({ phase: "ready", failures: 0 })
       expect(reports.filter((report) => report.includes("no room"))).toHaveLength(1)
+    }),
+  )
+
+  it.effect("the Retry button asks a full provider at once, and the wait it ended starts nothing more", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.boots = true
+      memory.switches.capacity = true
+      const id = memory.add()
+      const waiting = yield* memory.machines.access(id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(1))
+      expect(yield* memory.read(id)).toMatchObject({ phase: "capacity" })
+      yield* memory.machines.retry(id)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1 })
+      yield* TestClock.adjust(capacityFor)
+      yield* Fiber.join(waiting)
+      expect(memory.images).toHaveLength(2)
     }),
   )
 
