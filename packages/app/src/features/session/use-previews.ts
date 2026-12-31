@@ -60,6 +60,11 @@ export function usePreviewActions(root: Session.ID) {
           .filter(Boolean)
           .join(" "),
       ),
+    // oxlint-disable-next-line ren/no-comments -- The agent knows which devices this chat may move to, and what such a move leaves behind.
+    moveAway: (preview: Named) =>
+      ask(
+        `The device of ${preview.name} is offline. Which other device could this chat use, and what would stay behind? Ask me before you move the chat.`,
+      ),
     restart: (preview: Named) => ask(`Start ${preview.name} at ${preview.address} again and show me the preview.`),
   }
 }

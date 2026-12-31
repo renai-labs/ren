@@ -775,7 +775,7 @@ const previewHandlers = HttpApiBuilder.group(ChatApi, "preview", (group) =>
     const rootOf = (target: Session.ID) =>
       Effect.map(scopeOf, (scope) => Session.ID.make(Option.getOrElse(scope.sid, () => target)))
     return group
-      .handle("preview.list", (request) => Effect.flatMap(rootOf(request.params.sessionID), previews.list))
+      .handle("preview.list", (request) => Effect.flatMap(rootOf(request.params.sessionID), previews.look))
       .handle("preview.open", (request) =>
         Effect.gen(function* () {
           const root = yield* rootOf(request.params.sessionID)

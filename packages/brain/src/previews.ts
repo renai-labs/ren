@@ -38,6 +38,14 @@ const farewellWithin = Duration.seconds(3)
 
 const restartWithin = Duration.seconds(5)
 
+// oxlint-disable-next-line ren/no-comments -- How long an app may take to start again before Ren calls it failed without a person who asked.
+const comesBackWithin = Duration.seconds(15)
+
+const lookAgainAfter = Duration.seconds(4)
+
+// oxlint-disable-next-line ren/no-comments -- A device that Ren cannot reach, and that is not offline, has this long to answer.
+const givesUpAfter = Duration.minutes(1)
+
 const maxPerChat = 20
 
 const Grant = Schema.Struct({
@@ -54,6 +62,8 @@ const Saved = Schema.Struct({
   ...Struct.omit(Preview.Info.fields, ["viewers"]),
   port: Preview.Port,
   grants: Schema.Array(Grant),
+  // oxlint-disable-next-line ren/no-comments -- The preview is on a machine that Ren pauses, so a check can start the machine again.
+  canSleep: Schema.optionalKey(Schema.Boolean),
 })
 type Saved = typeof Saved.Type
 
@@ -83,6 +93,8 @@ type Frames = Stream.Stream<PreviewFrames.Frame, PreviewClient.Unreached | HandC
 
 export interface Interface {
   readonly list: (sessionID: Session.ID) => Effect.Effect<ReadonlyArray<Preview.Info>>
+  // oxlint-disable-next-line ren/no-comments -- The list for a person. While somebody looks, Ren checks each preview that it lost by itself, in the background and once for everybody.
+  readonly look: (sessionID: Session.ID) => Effect.Effect<ReadonlyArray<Preview.Info>>
   readonly show: (
     sessionID: Session.ID,
     input: {
@@ -153,9 +165,19 @@ const endOf = (now: number, input: { readonly isTab: boolean; readonly viewer: V
   )
 
 const infoOf = (saved: Saved, now: number): Preview.Info => ({
-  ...Struct.omit(saved, ["port", "grants"]),
+  ...Struct.omit(saved, ["port", "grants", "canSleep"]),
   viewers: new Set(saved.grants.filter(isLive(now)).map((grant) => grant.userID)).size,
 })
+
+const isLost = (saved: Saved) => saved.state === "reconnecting" || saved.state === "offline"
+
+// oxlint-disable-next-line ren/no-comments -- What a brain that starts again remembers, it did not check. It also does not start a paused machine for a preview that nobody watches: a person resumes that one.
+const remembered = (saved: Saved, now: number): Saved => {
+  if (saved.state !== "live" && saved.state !== "starting" && saved.state !== "reconnecting") return saved
+  return saved.canSleep && !saved.grants.some(isLive(now))
+    ? { ...saved, state: "sleeping", detail: null }
+    : { ...saved, state: "reconnecting" }
+}
 
 export const layer = Layer.effect(
   Service,
@@ -163,12 +185,13 @@ export const layer = Layer.effect(
     const info = yield* Brain.Info
     const storage = yield* BrainStorage.Service
     const connections = yield* Effect.serviceOption(HandConnections.Service)
+    const scope = yield* Effect.scope
     const stored = (yield* Effect.promise(() => storage.get(storageKey))) ?? "[]"
+    const startedAtMs = yield* Clock.currentTimeMillis
     const previews = new Map<Preview.ID, Saved>(
       Option.getOrElse(Schema.decodeUnknownOption(File)(stored), () => []).map((saved) => [
         saved.id,
-        // oxlint-disable-next-line ren/no-comments -- What a brain that starts again remembers, it did not check.
-        saved.state === "live" || saved.state === "starting" ? { ...saved, state: "reconnecting" as const } : saved,
+        remembered(saved, startedAtMs),
       ]),
     )
     const codes = new Map<
@@ -176,6 +199,8 @@ export const layer = Layer.effect(
       { readonly preview: Preview.ID; readonly token: string; readonly path: string; readonly untilMs: number }
     >()
     const checks = new Map<Preview.ID, Deferred.Deferred<void>>()
+    const checkedAtMs = new Map<Preview.ID, number>()
+    const unreachedSinceMs = new Map<Preview.ID, number>()
     const views = new Map<Preview.GrantID, Deferred.Deferred<void>>()
     const saving = yield* Semaphore.make(1)
     const leasing = yield* Semaphore.make(1)
@@ -230,10 +255,21 @@ export const layer = Layer.effect(
         ? connections.value.connect(sessionID)
         : new HandConnections.Unavailable({ sessionId: sessionID, failure: noHand })
 
-    const lostHand = (id: Preview.ID, failure: HandConnections.Unavailable["failure"]) => {
-      if (failure.kind === "final") return learn(id, { state: "failed", detail: failure.what })
-      return learn(id, { state: failure.code === "offline" ? "offline" : "reconnecting", detail: failure.what })
-    }
+    const lostHand = Effect.fnUntraced(function* (id: Preview.ID, failure: HandConnections.Unavailable["failure"]) {
+      if (failure.code === "offline" || failure.code === "moving") {
+        unreachedSinceMs.delete(id)
+        // oxlint-disable-next-line ren/no-comments -- The app tells a person in its own words what to do about a device that is offline.
+        return yield* failure.code === "offline"
+          ? learn(id, { state: "offline", detail: null })
+          : learn(id, { state: "reconnecting", detail: failure.what })
+      }
+      const now = yield* Clock.currentTimeMillis
+      const sinceMs = unreachedSinceMs.get(id) ?? now
+      const isGivenUp = failure.kind === "final" || now - sinceMs >= Duration.toMillis(givesUpAfter)
+      if (isGivenUp) unreachedSinceMs.delete(id)
+      else unreachedSinceMs.set(id, sinceMs)
+      yield* learn(id, { state: isGivenUp ? "failed" : "reconnecting", detail: failure.what })
+    })
 
     // oxlint-disable-next-line ren/no-comments -- An agent stops and starts its app all the time, so an app that is gone is first looked for again.
     const ended = (id: Preview.ID) =>
@@ -261,9 +297,10 @@ export const layer = Layer.effect(
             }),
           ),
           Effect.andThen(
-            saved.state === "reconnecting" || saved.state === "offline"
-              ? learn(id, { state: "live", detail: null })
-              : Effect.void,
+            Effect.suspend(() => {
+              unreachedSinceMs.delete(id)
+              return isLost(saved) ? learn(id, { state: "live", detail: null }) : Effect.void
+            }),
           ),
           Effect.as(true),
           Effect.catch((error) => {
@@ -284,13 +321,14 @@ export const layer = Layer.effect(
           reason: "unsupported",
           message: "Ren on this device is too old to show previews. Update it and try again.",
         })
-      return yield* connection.client["preview.attach"]({
+      const attached = yield* connection.client["preview.attach"]({
         sessionID: saved.sessionID,
         port: saved.port,
         directory: connection.directory,
         path: saved.path,
         waitMs,
       })
+      return { runID: attached.runID, canSleep: connection.abilities?.includes(Machine.Ability.awake) ?? false }
     }, Effect.scoped)
 
     const stopRun = (sessionID: Session.ID, runID: Preview.RunID) =>
@@ -307,22 +345,62 @@ export const layer = Layer.effect(
       }
       if (attached._tag === "Success") {
         const isSame = attached.success.runID === saved.runID
+        unreachedSinceMs.delete(saved.id)
         yield* change(saved.id, {
           state: "live",
           detail: null,
-          runID: attached.success.runID,
+          ...attached.success,
           ...(!isSame && { grants: [] }),
         })
         return Option.none<string>()
       }
       const error = attached.failure
+      // oxlint-disable-next-line ren/no-comments -- The agent shows the app again meanwhile. What it finds counts, not this older look.
+      if (previews.get(saved.id)?.presentedAtMs !== saved.presentedAtMs) return Option.some(error.message)
       if (error._tag === "PreviewAttachError") {
+        unreachedSinceMs.delete(saved.id)
         yield* change(saved.id, { state: "failed", detail: error.message, runID: null, grants: [] })
         return Option.some(error.message)
       }
       const failure = HandConnections.failureOf(error)
       if (failure) yield* lostHand(saved.id, failure)
       return Option.some(failure?.what ?? error.message)
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- One look at the app for everybody who asks meanwhile.
+    const checkOnce = Effect.fnUntraced(function* (saved: Saved, within: Duration.Duration) {
+      const running = checks.get(saved.id)
+      if (running) return yield* Deferred.await(running)
+      const done = Deferred.makeUnsafe<void>()
+      checks.set(saved.id, done)
+      yield* recover(saved, Duration.toMillis(within)).pipe(
+        Effect.ensuring(
+          Effect.flatMap(Clock.currentTimeMillis, (now) => {
+            checks.delete(saved.id)
+            checkedAtMs.set(saved.id, now)
+            return Deferred.succeed(done, undefined)
+          }),
+        ),
+      )
+    })
+
+    const list = (sessionID: Session.ID) =>
+      Effect.map(Clock.currentTimeMillis, (now) =>
+        [...previews.values()].filter((saved) => saved.sessionID === sessionID).map((saved) => infoOf(saved, now)),
+      )
+
+    const checkLost = Effect.fnUntraced(function* (sessionID: Session.ID) {
+      const now = yield* Clock.currentTimeMillis
+      const isDue = (saved: Saved) =>
+        saved.sessionID === sessionID &&
+        isLost(saved) &&
+        !checks.has(saved.id) &&
+        now - (checkedAtMs.get(saved.id) ?? 0) >= Duration.toMillis(lookAgainAfter)
+      yield* Effect.forEach(
+        [...previews.values()].filter(isDue),
+        (saved) => checkOnce(saved, comesBackWithin).pipe(Effect.withErrorReporting, Effect.forkIn(scope)),
+        { discard: true },
+      )
     })
 
     const keepAwake = (sessionID: Session.ID) =>
@@ -357,10 +435,8 @@ export const layer = Layer.effect(
     }
 
     return Service.of({
-      list: (sessionID) =>
-        Effect.map(Clock.currentTimeMillis, (now) =>
-          [...previews.values()].filter((saved) => saved.sessionID === sessionID).map((saved) => infoOf(saved, now)),
-        ),
+      list,
+      look: (sessionID) => Effect.andThen(checkLost(sessionID), list(sessionID)),
       show: Effect.fn("Previews.show")(function* (sessionID, input) {
         const now = yield* Clock.currentTimeMillis
         const known = [...previews.values()].find((saved) => saved.sessionID === sessionID && saved.port === input.port)
@@ -380,7 +456,10 @@ export const layer = Layer.effect(
         }
         previews.set(saved.id, saved)
         yield* save
-        const failed = yield* recover(saved, PreviewApi.maxWaitMs)
+        const failed = yield* recover(saved, PreviewApi.maxWaitMs).pipe(
+          // oxlint-disable-next-line ren/no-comments -- A turn that a person stops ends this wait. Whoever looks next finds out whether the app started.
+          Effect.onInterrupt(() => learn(saved.id, { state: "reconnecting" })),
+        )
         if (Option.isSome(failed)) return yield* new Refused({ message: failed.value })
         return yield* shown(saved.id).pipe(Effect.orDie)
       }),
@@ -439,21 +518,9 @@ export const layer = Layer.effect(
       }),
       check: Effect.fn("Previews.check")(function* (sessionID, id) {
         const saved = yield* find(sessionID, id)
-        const running = checks.get(id)
-        if (running) yield* Deferred.await(running)
-        else if (saved.state !== "stopped") {
-          const done = yield* Deferred.make<void>()
-          checks.set(id, done)
-          if (saved.state !== "live") yield* change(id, { state: "reconnecting" })
-          yield* recover(saved, Duration.toMillis(restartWithin)).pipe(
-            Effect.ensuring(
-              Effect.suspend(() => {
-                checks.delete(id)
-                return Deferred.succeed(done, undefined)
-              }),
-            ),
-          )
-        }
+        if (saved.state === "stopped") return yield* shown(id)
+        if (saved.state !== "live" && !checks.has(id)) yield* change(id, { state: "reconnecting" })
+        yield* checkOnce(saved, restartWithin)
         return yield* shown(id)
       }),
       stop: Effect.fn("Previews.stop")(function* (sessionID, id, viewer) {

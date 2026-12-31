@@ -117,6 +117,34 @@ test("a person uses the app that Ren runs, leaves notes on its elements and sees
   await expect(page.getByRole("button", { name: "Remove note 2" })).toHaveCount(0)
 })
 
+test("an app that stops ends in a message with a way on, and shows again once it runs", async ({ page }) => {
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  const port = await freePort()
+  const shown = await script(page.request, { tools: run(port), reply: "The shop is running." })
+  await page.goto("/")
+  await send(page, `${shown} Build a shop`)
+  const panel = page.getByRole("complementary", { name: "Workspace" })
+  await expect(panel.locator("iframe").contentFrame().getByRole("heading", { name: "Your cart" })).toBeVisible(start)
+  await expect(page.getByText("The shop is running.")).toBeVisible(start)
+  const ended = await script(page.request, {
+    tools: [{ name: "shell", input: { command: "pkill -f '[s]hop.mjs'", description: "Stop the shop" } }],
+    reply: "The shop has ended.",
+  })
+  await send(page, `${ended} Stop it`)
+  await expect(panel.getByText("Shop isn’t running")).toBeVisible({ timeout: 90_000 })
+  await expect(panel.getByRole("button", { name: "Ask Ren to recover" })).toBeVisible()
+  const again = await script(page.request, {
+    tools: [
+      { name: "shell", input: { command: `PORT=${port} node shop.mjs`, description: "Start", background: true } },
+    ],
+    reply: "It runs again.",
+  })
+  await send(page, `${again} Start it`)
+  await expect(page.getByText("It runs again.")).toBeVisible(start)
+  await panel.getByRole("button", { name: "Try again" }).click()
+  await expect(panel.locator("iframe").contentFrame().getByRole("heading", { name: "Your cart" })).toBeVisible(start)
+})
+
 test("notes survive a failed send and an element that is gone", async ({ page }) => {
   const { panel, shop } = await openShop(page)
   await panel.getByRole("button", { name: "Comment" }).click()

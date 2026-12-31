@@ -52,12 +52,24 @@ function NoticeActions(props: { root: Session.ID; preview: Preview.Info }) {
   const actions = usePreviewActions(props.root)
   const busy = actions.isBusy ? <Spinner data-icon="inline-start" /> : null
   const check = () => actions.checkAgain(preview)
-  if (preview.state === "sleeping" || preview.state === "offline")
+  if (preview.state === "sleeping")
     return (
       <Button size="sm" disabled={actions.isBusy} onClick={check}>
         {busy}
-        {preview.state === "sleeping" ? "Resume" : "Try now"}
+        Resume
       </Button>
+    )
+  if (preview.state === "offline")
+    return (
+      <>
+        <Button size="sm" disabled={actions.isBusy} onClick={check}>
+          {busy}
+          Try now
+        </Button>
+        <Button size="sm" variant="secondary" disabled={actions.isBusy} onClick={() => actions.moveAway(preview)}>
+          Use another device
+        </Button>
+      </>
     )
   if (preview.state === "failed")
     return (
