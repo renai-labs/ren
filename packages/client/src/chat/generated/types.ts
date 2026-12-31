@@ -843,6 +843,7 @@ export type PreviewPlatformReadiness = {
   state: PreviewPlatformState
   detail: string | null
   missing: Array<PreviewPlatformMissing>
+  template?: string
 }
 
 export type PreviewOpened = {

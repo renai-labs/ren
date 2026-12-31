@@ -1616,6 +1616,9 @@ export type SessionHandOffer = {
   isOnline: boolean
   offlineSince: string | null
   sessionsPerMachine: number | null
+  os?: DeviceOs
+  arch?: DeviceArch
+  platforms?: Array<PreviewPlatformName>
 }
 
 export type FactoryEntry = { agentId: string; maxRuns?: number; finish?: true; to?: Array<FactoryEdge> }

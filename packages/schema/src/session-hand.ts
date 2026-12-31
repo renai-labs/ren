@@ -5,6 +5,7 @@ import { Auth } from "./auth.js"
 import { DeviceIdentity } from "./device/identity.js"
 import { Identifier } from "./identifier.js"
 import { MachineTemplate } from "./machine-template.js"
+import { PreviewPlatform } from "./preview-platform.js"
 import { SessionFiles } from "./session-files.js"
 import { SessionMessage } from "./session/message.js"
 
@@ -108,7 +109,16 @@ export const Offer = Schema.Struct({
   isOnline: Schema.Boolean,
   offlineSince: Schema.NullOr(Schema.DateTimeUtc),
   sessionsPerMachine: Schema.NullOr(Schema.Int).annotate({ description: "Null for a hand with no limit." }),
-}).annotate({ identifier: "SessionHand.Offer", description: "One row of the device menu." })
+  os: Schema.optionalKey(DeviceIdentity.Os),
+  arch: Schema.optionalKey(DeviceIdentity.Arch),
+  platforms: Schema.optionalKey(Schema.Array(PreviewPlatform.Name)).annotate({
+    description:
+      "The platforms that its machine template declares for previews. Ren did not check them. Left out: nobody declared them.",
+  }),
+}).annotate({
+  identifier: "SessionHand.Offer",
+  description: "One row of the device menu. `os` and `arch` are left out when Ren does not know them.",
+})
 
 export const Offers = Schema.Array(Offer).annotate({ identifier: "SessionHand.Offers" })
 export type Offers = typeof Offers.Type

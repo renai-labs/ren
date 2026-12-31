@@ -1,6 +1,6 @@
 export * as MachineTemplate from "./machine-template.js"
 
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { Auth } from "./auth.js"
 import { MachineProvider } from "./machine-provider.js"
 import { HostName } from "./host-name.js"
@@ -51,6 +51,23 @@ export type Networking = typeof Networking.Type
 
 const unrestricted = { type: "unrestricted" } as const satisfies Networking
 
+// oxlint-disable-next-line ren/no-comments -- A setting of each provider's config, so a machine keeps what the config of its image promised.
+export const PlatformsConfig = Schema.Struct({
+  platforms: Schema.optionalKey(
+    Schema.Array(PreviewPlatform.Name).annotate({
+      title: "Preview platforms",
+      description:
+        "The platforms that this machine can show running apps on: web, ios or android. One per line. Ren reports a problem of this machine when a tool for one of them is missing.",
+      examples: [["web"]],
+    }),
+  ),
+})
+
+const decodePlatforms = Schema.decodeUnknownOption(PlatformsConfig)
+
+export const platformsOf = (config: Schema.Json) =>
+  Option.getOrElse(decodePlatforms(config), (): typeof PlatformsConfig.Type => ({}))
+
 export const BuildStatus = Schema.Literals(["queued", "building", "ready", "failed"]).annotate({
   identifier: "MachineTemplate.BuildStatus",
   description: "The state of the latest build of the image. A provider that builds no image is ready at once.",
@@ -70,7 +87,7 @@ export const Info = Schema.Struct({
   networking: Networking,
   platforms: Schema.optionalKey(Schema.Array(PreviewPlatform.Name)).annotate({
     description:
-      "The platforms that a machine of the template can show running apps on. Left out: nobody declared them.",
+      "The platforms that the config says a machine of the template can show running apps on. Left out: nobody declared them.",
   }),
   buildStatus: BuildStatus,
   image: Schema.NullOr(Schema.String).annotate({
