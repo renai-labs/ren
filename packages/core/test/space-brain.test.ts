@@ -1135,6 +1135,29 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("an idle chat still opens after a second change that did not start", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* send(ren, chat)
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      yield* change(ren, subject, to(alpha))
+      yield* settled(subject)
+      const later = yield* Seed.session(subject.owner)
+      yield* Seed.updateMachine(Brain.ofSession(later), { provider: alpha, binding: { brain: "x", generation: 1 } })
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta))
+      yield* database.transaction((transaction) => HandChoices.give(transaction, [later], { placement: "colocated" }))
+      yield* ren.changes.start(subject.owner.spaceId)
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({ isChanged: false })
+      const member = { userId: subject.owner.createdBy, memberId: Auth.MemberID.create() }
+      expect(yield* ren.brains.access(chat, member)).toMatchObject({ status: "starting" })
+    }),
+  )
+
   it.live("the report of a change names what an old brain could not confirm", () =>
     Effect.gen(function* () {
       const world = yield* hosts
