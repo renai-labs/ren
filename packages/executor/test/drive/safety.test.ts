@@ -384,6 +384,40 @@ describe("a drive folder and the version of each file", () => {
     }),
   )
 
+  it.effect(
+    "old versions take no more space than the limit: the oldest go first, and none that a program changed",
+    () =>
+      Effect.gen(function* () {
+        const drive = yield* setup({ replacedBytes: 10 })
+        const kept = Effect.promise(async () => {
+          const folder = join(drive.root, ".ren", "replaced")
+          const files = (await readdir(folder)).filter((name) => !name.endsWith(".json"))
+          return (await Promise.all(files.map((name) => Bun.file(join(folder, name)).text()))).toSorted()
+        })
+        const replace = Effect.fnUntraced(function* (text: string) {
+          drive.storage.put("log.txt", text)
+          yield* open(drive)
+          yield* work(drive)
+          yield* TestClock.adjust("1 minute")
+        })
+        yield* replace("one.")
+        const program = openSync(join(drive.root, "log.txt"), "a")
+        yield* Effect.addFinalizer(() => Effect.sync(() => closeSync(program)))
+        yield* replace("two.")
+        yield* replace("tre.")
+        yield* drive.folder.check
+        expect(yield* kept).toEqual(["one.", "two."])
+        writeSync(program, "more")
+        yield* replace("for.")
+        yield* drive.folder.check
+        expect(yield* read(drive.root, "log (kept on this device).txt")).toBe("one.more")
+        expect(yield* kept).toEqual(["tre.", "two."])
+        yield* replace("end.")
+        yield* drive.folder.check
+        expect(yield* kept).toEqual(["for.", "tre."])
+      }),
+  )
+
   it.effect("what a program wrote to the old version before a restart is found without a chat", () =>
     Effect.gen(function* () {
       const drive = yield* setup()
