@@ -104,7 +104,7 @@ export const labelArgs = (owner: string, labels: Pick<MachineProvider.Labels, "k
     `ren.${label}`,
   ])
 
-export const stateOf = (runDocker: Cli, containerId: string) =>
+const stateOf = (runDocker: Cli, containerId: string) =>
   runDocker(["container", "inspect", "--format", "{{.State.Status}}", containerId]).pipe(
     Effect.flatMap((inspected) => {
       if (inspected.exitCode === 0) return Effect.succeedSome(inspected.stdout)
@@ -114,14 +114,25 @@ export const stateOf = (runDocker: Cli, containerId: string) =>
     }),
   )
 
+const asleep = new Set(["created", "exited", "paused"])
+
 export const statusOf = (runDocker: Cli, containerId: string) =>
   Effect.map(
     stateOf(runDocker, containerId),
     Option.match({
       onNone: () => "gone" as const,
-      onSome: (state) => (state === "paused" ? ("paused" as const) : ("running" as const)),
+      onSome: (state) => (asleep.has(state) ? ("paused" as const) : ("running" as const)),
     }),
   )
+
+export const wake = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
+  const state = yield* stateOf(runDocker, containerId)
+  if (Option.isNone(state))
+    return yield* new MachineProvider.Gone({ message: `The container ${containerId} no longer exists` })
+  if (state.value === "running") return
+  const woken = yield* runDocker([state.value === "paused" ? "unpause" : "start", containerId])
+  if (woken.exitCode !== 0) return yield* new MachineProvider.Failed({ message: woken.stderr })
+})
 
 export const destroy = Effect.fnUntraced(function* (runDocker: Cli, containerId: string) {
   const removed = yield* runDocker(["rm", "--force", containerId])
@@ -165,14 +176,7 @@ export const provider = Effect.gen(function* () {
   })
 
   const resume = Effect.fn("Docker.resume")(function* (binding: typeof Binding.Type) {
-    const running = yield* runDocker(["container", "inspect", "--format", "{{.State.Running}}", binding.containerId])
-    if (running.exitCode !== 0 && isMissing(running.stderr))
-      return yield* new MachineProvider.Gone({ message: `The container ${binding.containerId} no longer exists` })
-    if (running.exitCode !== 0) return yield* new MachineProvider.Failed({ message: running.stderr })
-    if (running.stdout !== "true") {
-      const restarted = yield* runDocker(["start", binding.containerId])
-      if (restarted.exitCode !== 0) return yield* new MachineProvider.Failed({ message: restarted.stderr })
-    }
+    yield* wake(runDocker, binding.containerId)
     const published = yield* runDocker(["port", binding.containerId, executorPort])
     const hostPort = /:(\d+)$/mu.exec(published.stdout)?.at(1)
     if (published.exitCode !== 0 || !hostPort)

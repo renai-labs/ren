@@ -8,7 +8,7 @@ import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Auth } from "@ren/schema/auth"
 import { Space } from "@ren/schema/space"
-import { ConfigProvider, Duration, Effect, Layer, Option } from "effect"
+import { ConfigProvider, Duration, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Docker } from "../src/machine-provider/docker.js"
 import { MachineProvider } from "../src/machine-provider.js"
@@ -67,6 +67,18 @@ describe.skipIf(!hasDocker)("the Docker machine provider", () => {
         yield* client["files.write"]({ path: "session/note.txt", bytes: written })
         expect((yield* client["files.read"]({ path: "session/note.txt" })).bytes).toEqual(written)
         expect(yield* provider.life.status(binding)).toBe("running")
+        const { containerId } = yield* Schema.decodeUnknownEffect(Schema.Struct({ containerId: Schema.String }))(
+          binding,
+        )
+        for (const command of ["pause", "stop"]) {
+          yield* Effect.sync(() => Bun.spawnSync(["docker", command, containerId]))
+          expect(yield* provider.life.status(binding)).toBe("paused")
+          const woken = new URL((yield* provider.life.resume(binding, MachineProvider.unrestricted)).url)
+          yield* MachineProvider.waitForExecutor(yield* HttpClient.HttpClient, woken, Duration.seconds(30))
+          expect(yield* provider.life.status(binding)).toBe("running")
+          const again = yield* HandClient.make({ url: woken, token: Effect.succeed(token) })
+          expect((yield* again["files.read"]({ path: "session/note.txt" })).bytes).toEqual(written)
+        }
         expect((yield* provider.life.list).toSorted((left, right) => left.generation - right.generation)).toEqual([
           { kind: "hand", id: machineId, generation: 1, binding },
           { kind: "hand", id: machineId, generation: 2, binding: replaced.binding },
