@@ -44,6 +44,7 @@ import { Hands } from "../../src/hands.js"
 import { MachineEgress } from "../../src/machine-egress.js"
 import { MachineNetwork } from "../../src/machine-network.js"
 import { Machines } from "../../src/machines.js"
+import { MoveProgress } from "../../src/move-progress.js"
 import { ObjectStorage } from "../../src/object-storage.js"
 import { SessionMoves } from "../../src/session-moves.js"
 import { Signer } from "../../src/signer.js"
@@ -108,6 +109,17 @@ const doors = Effect.gen(function* () {
 })
 
 const patience = "15 seconds"
+
+const dropped = () =>
+  Response.json(
+    {
+      _tag: "RelayRefusal",
+      reason: "lineDropped",
+      wasSent: true,
+      offlineSince: null,
+    } satisfies RelayFrames.Refusal,
+    { status: RelayFrames.refusalStatus.lineDropped },
+  )
 
 const refused = (status: number) =>
   new Response(JSON.stringify({ _tag: "BrainRejectedError", message: "It cannot." }), { status })
@@ -423,25 +435,30 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
             await Effect.runPromise(
               laptopPhase("ready").pipe(Effect.delay(backAfter), Effect.forkDetach, Effect.asVoid),
             )
-          return Response.json(
-            {
-              _tag: "RelayRefusal",
-              reason: "lineDropped",
-              wasSent: true,
-              offlineSince: null,
-            } satisfies RelayFrames.Refusal,
-            { status: RelayFrames.refusalStatus.lineDropped },
-          )
+          return dropped()
         }),
       sleeps: laptopPhase("offline"),
       wakes: laptopPhase("ready"),
+      // oxlint-disable-next-line ren/no-comments -- Its program starts again with another folder for the chats. The machine is the same one.
+      hasOtherRoot: Effect.gen(function* () {
+        const root = join(laptopFolder, "other")
+        yield* Effect.promise(() => mkdir(root, { recursive: true }))
+        yield* database.db.update(Database.Schema.device).set({ root }).where(eq(Database.Schema.device.id, laptop.id))
+        return root
+      }),
       isRefused: database.db
         .delete(Database.Schema.device_space)
         .where(eq(Database.Schema.device_space.device_id, laptop.id)),
     },
     sent: door.sent,
-    // oxlint-disable-next-line ren/no-comments -- What the brain does after a turn: the laptop packs the chat's folder, and Ren keeps it as the last copy.
-    copies: Effect.gen(function* () {
+    // oxlint-disable-next-line ren/no-comments -- The line to the device that gets this call drops, and `also` happens at the same time.
+    dropsAt: (call: Call, nth: number, also: Effect.Effect<unknown> = Effect.void) =>
+      door.meet(call, nth, async () => {
+        await Effect.runPromise(also)
+        return dropped()
+      }),
+    // oxlint-disable-next-line ren/no-comments -- What the brain does after a turn: the laptop packs the chat's folder, and Ren keeps it as the last copy. The copy is with Ren when the effect inside runs.
+    copyArrives: Effect.gen(function* () {
       const machine = Database.Schema.machine
       const caller = {
         brainId: session.brainId,
@@ -464,7 +481,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         withinMs: 60_000,
         mustExist: true,
       })
-      yield* withRen(
+      return withRen(
         Checkpoints.Service.use((copies) =>
           copies.finish(caller, session.sessionId, {
             type: "saved",
@@ -474,8 +491,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
             repositories: packed.repositories,
           }),
         ),
-      )
-      seen.clear()
+      ).pipe(Effect.andThen(Effect.sync(() => seen.clear())))
     }).pipe(Effect.scoped),
     // oxlint-disable-next-line ren/no-comments -- Ren replaces the second machine: it is empty, and its generation is one more.
     replaceSecond: Effect.gen(function* () {
@@ -564,6 +580,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     ren: withRen,
     row,
     settled,
+    progress: MoveProgress.find(database, session.sessionId),
     // oxlint-disable-next-line ren/no-comments -- Waits until the call reaches the door, and gives what lets it through.
     stopAt: (call: Call, nth = 1) => {
       const entered = Promise.withResolvers<void>()
@@ -668,6 +685,16 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
           }),
         ),
       ).pipe(Effect.map(Option.getOrThrow)),
+    // oxlint-disable-next-line ren/no-comments -- A person picks the first machine, which the chat has already.
+    stays: withRen(
+      SessionMoves.Service.use((moves) =>
+        moves.start({
+          sessionId: session.sessionId,
+          to: { placement: "remote", machineTemplateId: templates.first },
+          asker: { type: "person", userId: owner.createdBy },
+        }),
+      ),
+    ),
     current: Effect.map(
       database.db
         .select({
