@@ -1,6 +1,7 @@
 export * as SpaceChanges from "./space-changes.js"
 
 import { Schema } from "effect"
+import { Brain } from "./brain.js"
 import { SessionHand } from "./session-hand.js"
 import { Session } from "./session.js"
 import { Space } from "./space.js"
@@ -15,6 +16,9 @@ export const ChangeBrainInput = Schema.Struct({
   hand: Schema.optional(Space.HandInput).annotate({
     description:
       "The space’s new default hand, saved together with its new brain. Without it, only a default on the brain’s machine changes, to `ownHandTo`.",
+  }),
+  brainScope: Schema.optional(Brain.Scope).annotate({
+    description: "The space’s new brain scope, saved together with its new brain.",
   }),
   leaveFilesOf: Schema.optional(Schema.Array(Session.ID)).annotate({
     description:

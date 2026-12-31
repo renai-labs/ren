@@ -280,7 +280,7 @@ describe("InfraSpecs machines", () => {
   )
 
   it.live(
-    "a folder that changes a space's brain provider changes it with its hand, or none of them while chats have files there",
+    "a folder that changes a space's brain provider changes it with its scope and hand, or none of them while chats have files there",
     () =>
       Effect.gen(function* () {
         const infra = yield* InfraSpecs.Service
@@ -291,14 +291,14 @@ describe("InfraSpecs machines", () => {
         yield* Seed.session({ ...chat, brainId: shared })
         const wanted = yield* InfraFixture.current(
           o.admin,
-          folder(o, { home: { name: "Home", brain: { provider: "cloud" } } }, {}),
+          folder(o, { home: { name: "Home", brainScope: "session", brain: { provider: "cloud" } } }, {}),
         )
         const planned = yield* infra.plan(o.admin, wanted)
         expect(planned.problems).toEqual([])
         expect(planned.changes).toMatchObject([
           {
             path: "spaces/home",
-            fields: ["brain", "hand"],
+            fields: ["brainScope", "brain", "hand"],
             consequences: [{ type: "brainSwitches", from: "Test", to: "Test", chats: 1, working: 0 }],
           },
         ])
@@ -336,6 +336,7 @@ describe("InfraSpecs machines", () => {
           brain_change_step: "files",
           brain_change_input: {
             brain: { provider: "cloud" },
+            brainScope: "session",
             hand: { placement: "standard" },
           },
         })

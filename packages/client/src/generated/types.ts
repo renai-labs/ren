@@ -2869,6 +2869,7 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
+    readonly brainScope?: ("session" | "space") | undefined
     readonly leaveFilesOf?: ReadonlyArray<string> | undefined
   }["brain"]
   readonly ownHandTo?: {
@@ -2898,6 +2899,7 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
+    readonly brainScope?: ("session" | "space") | undefined
     readonly leaveFilesOf?: ReadonlyArray<string> | undefined
   }["ownHandTo"]
   readonly hand?: {
@@ -2927,8 +2929,39 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
+    readonly brainScope?: ("session" | "space") | undefined
     readonly leaveFilesOf?: ReadonlyArray<string> | undefined
   }["hand"]
+  readonly brainScope?: {
+    readonly brain: {
+      readonly provider: string | null
+      readonly machineTemplateId?: string | null | undefined
+      readonly environmentTemplateId?: string | null | undefined
+    }
+    readonly ownHandTo?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly machineTemplateId: string }
+          | { readonly placement: "standard" }
+          | { readonly placement: "device"; readonly deviceId: string }
+          | { readonly placement: "none" }
+        )
+      | undefined
+    readonly hand?:
+      | (
+          | (
+              | { readonly placement: "colocated" }
+              | { readonly placement: "remote"; readonly machineTemplateId: string }
+              | { readonly placement: "standard" }
+              | { readonly placement: "device"; readonly deviceId: string }
+              | { readonly placement: "none" }
+            )
+          | { readonly placement: "remote"; readonly environmentTemplateId: string }
+        )
+      | undefined
+    readonly brainScope?: ("session" | "space") | undefined
+    readonly leaveFilesOf?: ReadonlyArray<string> | undefined
+  }["brainScope"]
   readonly leaveFilesOf?: {
     readonly brain: {
       readonly provider: string | null
@@ -2956,6 +2989,7 @@ export type SpaceBrainChangeInput = {
           | { readonly placement: "remote"; readonly environmentTemplateId: string }
         )
       | undefined
+    readonly brainScope?: ("session" | "space") | undefined
     readonly leaveFilesOf?: ReadonlyArray<string> | undefined
   }["leaveFilesOf"]
 }
