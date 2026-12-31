@@ -321,13 +321,24 @@ export const layerCloudflare = Layer.effect(
       hand: () => Effect.succeedNone,
       refreshNetwork: () => Effect.void,
       unavailable: (brainId) => Effect.flatMap(target(brainId), (found) => Cache.invalidate(opened, found)),
-      // oxlint-disable-next-line ren/no-comments -- The next call of Ren raises the generation of the object, which first erases what an older one left there.
+      // oxlint-disable-next-line ren/no-comments -- The next call of Ren raises the generation of the object, which first erases what an older one left there. A shutdown stops each brain one time, so it must not find one that starts behind it: the lock makes the start of a shutdown wait for this change.
       retry: Effect.fnUntraced(function* (brainId) {
-        yield* database.db
-          .update(machines)
-          .set({ phase: "ready", phase_since: sql`now()` })
-          .where(and(isFound(yield* find(brainId)), eq(machines.phase, "stopped")))
-          .pipe(Effect.orDie)
+        const found = yield* find(brainId)
+        const spaces = Database.Schema.space
+        yield* MachineRows.change(database, (transaction) =>
+          Effect.gen(function* () {
+            const space = (yield* transaction
+              .select({ shutdown: spaces.shutdown_state })
+              .from(spaces)
+              .where(eq(spaces.id, found.owner.space_id))
+              .for("share")).at(0)
+            if (!space || space.shutdown) return
+            yield* transaction
+              .update(machines)
+              .set({ phase: "ready", phase_since: sql`now()` })
+              .where(and(isFound(found), eq(machines.phase, "stopped")))
+          }),
+        )
       }),
       notify: (brainId) => pushTo(client, brainId, awake(brainId)),
       stop: Effect.fn("BrainHost.stopObject")(function* (brainId: Brain.ID, reason: BrainLifecycle.StopReason) {
