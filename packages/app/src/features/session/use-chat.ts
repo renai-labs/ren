@@ -29,7 +29,7 @@ import { useMe } from "../../lib/use-me.js"
 import { useMembers } from "../../lib/use-members.js"
 import { useModels } from "../../lib/use-models.js"
 import { useSpaces } from "../../lib/use-spaces.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, errorStatus } from "../../lib/errors.js"
 import { useComposerSuggestions } from "./use-composer-suggestions.js"
 import { notificationsOf } from "./chat-view.js"
 import { useStartingChat } from "../../lib/chat.js"
@@ -146,7 +146,7 @@ function useHand(root: Session.ID, boot: ChatSession.Boot | undefined) {
     refetchInterval: (query) =>
       query.state.data?.state.status === "starting" || query.state.data?.move ? changingHandEvery : handEvery,
   })
-  const info = state.isError ? undefined : state.data
+  const info = errorStatus(state.error) === 404 ? undefined : state.data
   return { info, isStarting: info?.state.status === "starting" }
 }
 
