@@ -1,13 +1,17 @@
 export * as RelaySuite from "./suite.js"
 
 import { BunServices, BunSocket } from "@effect/platform-bun"
-import { Processes, Relay } from "@ren/executor/testing"
+import { Processes, Relay, TestApp } from "@ren/executor/testing"
 import type { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import type { HandToken } from "@ren/hand-api/hand-token"
+import { PreviewClient } from "@ren/hand-api/preview-client"
+import { PreviewFrames } from "@ren/hand-api/preview-frames"
 import { RelayApi } from "@ren/hand-api/relay-api"
 import { RelayFrames } from "@ren/hand-api/relay-frames"
 import { Brain } from "@ren/schema/brain"
+import { Preview } from "@ren/schema/preview"
+import { Session } from "@ren/schema/session"
 import { afterAll, expect, test } from "bun:test"
 import { Context, Deferred, Effect, Fiber, Layer, ManagedRuntime, Queue, Schema, type Scope, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -126,6 +130,55 @@ const follow = Effect.fnUntraced(function* (client: HandClient.Client, id: HandA
   return { ended: Fiber.join(fiber), stop: Fiber.interrupt(fiber), seen: watched.seen }
 })
 
+const previewOf = Effect.fnUntraced(function* (host: RelayHost.Host, computer: TestRen.Computer) {
+  const { brain, client } = yield* brainOn(host, computer)
+  const sessionID = Session.ID.create()
+  const spawned = yield* client["process.spawn"]({
+    command: "sh",
+    arguments: ["-c", `exec '${process.execPath}' -e "$APP_SOURCE"`],
+    variables: { APP_SOURCE: TestApp.source },
+    sessionID,
+  })
+  yield* Effect.addFinalizer(() => client["process.kill"]({ id: spawned.id, signal: "SIGKILL" }).pipe(Effect.ignore))
+  const ready = yield* client["process.output"]({ id: spawned.id }).pipe(
+    Stream.filter((event) => event.type === "stdout"),
+    Stream.map((event) => new TextDecoder().decode(event.bytes)),
+    Stream.runHead,
+  )
+  const [, port] = yield* TestApp.portIn(ready._tag === "Some" ? ready.value : "")
+  const { runID } = yield* client["preview.attach"]({ sessionID, port, directory: "/", path: "/", waitMs: 0 })
+  const grantID = Preview.GrantID.create()
+  yield* client["preview.lease"]({ runID, grants: [{ id: grantID, forMs: 60_000 }] })
+  const hand = { url: new URL(callUrl(host, computer)), token: yield* TestRen.handToken(computer, brain) }
+  const to = { runID, grantID }
+  return {
+    client,
+    hand,
+    to,
+    connect: Effect.gen(function* () {
+      const socketID = PreviewFrames.SocketID.create()
+      const frames = yield* Queue.unbounded<PreviewFrames.Frame | { readonly type: "lost"; readonly reason: string }>()
+      yield* PreviewClient.open(hand, {
+        type: "connect",
+        ...to,
+        socketID,
+        path: "/live",
+        headers: [],
+        protocols: [],
+      }).pipe(
+        Stream.runForEach((frame) => Queue.offer(frames, frame)),
+        Effect.catch((error) => Queue.offer(frames, { type: "lost", reason: error.refusal?.reason ?? error.message })),
+        Effect.forkScoped,
+      )
+      return {
+        next: Queue.take(frames),
+        send: (text: string) =>
+          PreviewClient.open(hand, { type: "send", ...to, socketID }, PreviewFrames.text(text)).pipe(Stream.runCollect),
+      }
+    }),
+  }
+})
+
 const waitsForFile = {
   command: "sh",
   arguments: ["-c", "echo first; until [ -e go ]; do sleep 0.02; done; echo second"],
@@ -168,6 +221,67 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
       const large = new TextEncoder().encode("0123456789abcdef".repeat(chunk * 4))
       yield* client["files.write"]({ path: "large.bin", bytes: large })
       expect(Buffer.compare((yield* client["files.read"]({ path: "large.bin" })).bytes, large)).toBe(0)
+    }),
+  )
+
+  it(
+    "shows an app of a laptop: pages, an upload larger than a call, and a WebSocket",
+    Effect.gen(function* () {
+      const { host, computer } = yield* newComputer
+      yield* laptopOnline(computer)
+      const view = yield* previewOf(host, computer)
+      expect(yield* TestApp.request(view.hand, { ...view.to, path: "/" })).toMatchObject({ status: 200, isWhole: true })
+      const part = PreviewFrames.bytes(new Uint8Array(chunk).fill(7))
+      const parts = RelayFrames.limits.requestBytes / chunk + 1
+      const upload = yield* TestApp.request(
+        view.hand,
+        { ...view.to, path: "/echo", method: "POST" },
+        Stream.fromIterable(Array.from({ length: parts }, () => part)),
+      )
+      expect(upload).toMatchObject({ status: 200, isWhole: true, bytes: { length: parts * chunk } })
+      const socket = yield* view.connect
+      expect(yield* Effect.all([socket.next, socket.next])).toMatchObject([
+        { message: { type: "opened" } },
+        { text: "hello" },
+      ])
+      yield* socket.send("over the relay")
+      expect(yield* socket.next).toEqual({ type: "text", text: "over the relay" })
+    }),
+  )
+
+  it(
+    "goes on with other calls while nobody reads a large answer of an app",
+    Effect.gen(function* () {
+      const { host, computer } = yield* newComputer
+      yield* laptopOnline(computer)
+      const view = yield* previewOf(host, computer)
+      const stuck = yield* Deferred.make<void>()
+      yield* PreviewClient.open(view.hand, {
+        type: "http",
+        ...view.to,
+        method: "GET",
+        path: `/large?bytes=${64 * 1024 * 1024}`,
+        headers: [],
+      }).pipe(
+        Stream.runForEach(() => Deferred.succeed(stuck, undefined).pipe(Effect.andThen(Effect.never))),
+        Effect.forkScoped,
+      )
+      yield* Deferred.await(stuck)
+      expect(yield* TestApp.request(view.hand, { ...view.to, path: "/" })).toMatchObject({ status: 200 })
+      expect(yield* view.client["executor.hello"]()).toMatchObject({ protocol: 2 })
+    }),
+  )
+
+  it(
+    "ends the open WebSocket of an app when Ren removes the device",
+    Effect.gen(function* () {
+      const { host, computer } = yield* newComputer
+      yield* laptopOnline(computer)
+      const view = yield* previewOf(host, computer)
+      const socket = yield* view.connect
+      yield* Effect.all([socket.next, socket.next])
+      yield* post(`${host.url}${RelayApi.paths.disconnect(computer.device)}`, yield* TestRen.relayToken(computer))
+      expect(yield* socket.next).toMatchObject({ type: "lost" })
     }),
   )
 

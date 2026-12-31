@@ -1,5 +1,6 @@
 export * as Routes from "./routes.js"
 
+import { PreviewFrames } from "@ren/hand-api/preview-frames"
 import { RelayApi } from "@ren/hand-api/relay-api"
 import { Device } from "@ren/schema/device"
 import { Effect, Option, Schema } from "effect"
@@ -25,7 +26,16 @@ const answerRen = (isAccepted: boolean) => (isAccepted ? HttpServerResponse.empt
 export const calls = Effect.gen(function* () {
   const relay = yield* Relay.Service
   return [
-    HttpRouter.route("POST", "/devices/:device/v1/rpc", ofDevice(relay.call)),
+    HttpRouter.route(
+      "POST",
+      "/devices/:device/v1/rpc",
+      ofDevice((device) => relay.call(device)),
+    ),
+    HttpRouter.route(
+      "POST",
+      `/devices/:device${PreviewFrames.path}`,
+      ofDevice((device) => relay.call(device, PreviewFrames.path)),
+    ),
     HttpRouter.route(
       "POST",
       "/devices/:device/disconnect",

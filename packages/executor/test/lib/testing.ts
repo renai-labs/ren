@@ -1,4 +1,5 @@
 export { Executor } from "../../src/executor.js"
+export { TestApp } from "./app.js"
 export { TestHand } from "./test-hand.js"
 export { DriveHand } from "./drive-hand.js"
 export { Image } from "./image.js"

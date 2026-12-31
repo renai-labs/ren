@@ -18,6 +18,8 @@ import { Archive } from "./archive.js"
 import { Brains } from "./brains.js"
 import { Drives } from "./drives.js"
 import { Files } from "./files.js"
+import { Ports } from "./ports.js"
+import { Previews } from "./previews.js"
 import { Processes } from "./processes.js"
 import { SessionFilesHand } from "./session-files/session-files-hand.js"
 import { Setup } from "./setup.js"
@@ -92,6 +94,7 @@ export interface Interface {
   readonly setup: (entries: ReadonlyArray<HandApi.SetupEntry>) => Effect.Effect<void, HandApi.SetupFailedError>
   readonly update: (input: HandApi.UpdateInput) => Effect.Effect<void, HandApi.UpdateFailedError>
   readonly sessionFiles: ReturnType<typeof SessionFilesHand.make>
+  readonly previews: Previews.Interface
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/executor/Executor") {}
@@ -150,6 +153,7 @@ export const layer = Layer.effect(
         ),
     )
     const processes = yield* Processes.make({ workspace, variables: visible, writeDecryptList })
+    const previews = yield* Previews.make(processes.commands)
     const brains = yield* Brains.make(join(config.home, ".ren", "brains.json"))
 
     if (Option.isSome(config.forwarderFolder))
@@ -177,17 +181,20 @@ export const layer = Layer.effect(
           ability.files,
           ability.setup,
           ability.sessionFiles,
+          ...(Ports.isSupported ? [ability.preview] : []),
           ...(canMount ? [ability.drivesMount] : []),
           ...(Option.isSome(config.startScript) ? [ability.update] : []),
         ],
       },
-      ...Struct.omit(processes, ["running"]),
+      ...Struct.omit(processes, ["running", "commands"]),
       activity: Effect.all({ commands: processes.running, isQuiet: brains.isIdle }).pipe(
         Effect.map((found) => ({ pids: found.commands.pids, isIdle: found.commands.isIdle && found.isQuiet })),
       ),
       accepts: brains.accepts,
       running: brains.running,
-      refuse: (input) => Effect.ensuring(brains.refuse(input), processes.stop(input)),
+      refuse: (input) =>
+        Effect.ensuring(brains.refuse(input), Effect.andThen(previews.refuse(input.brain), processes.stop(input))),
+      previews,
       ...Files.make(workspace),
       unpack: Archive.unpack(workspace),
       pack: Archive.pack(workspace),

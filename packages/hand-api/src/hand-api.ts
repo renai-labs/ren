@@ -5,12 +5,14 @@ import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
+import { Session } from "@ren/schema/session"
 import { Identifier } from "@ren/schema/identifier"
 import { Packages } from "@ren/schema/packages"
 import { Primitive } from "@ren/schema/primitive"
 import { Brain } from "@ren/schema/brain"
 import { Context, Duration, Effect, ErrorReporter, Schema } from "effect"
 import { Rpc, type RpcClientError, RpcGroup, RpcMiddleware } from "effect/rpc"
+import { PreviewApi } from "./preview-api.js"
 import { SessionFilesApi } from "./session-files-api.js"
 import { Signal } from "./signal.js"
 
@@ -72,6 +74,9 @@ export const SpawnInput = Schema.Struct({
   }),
   shell: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
   hasStdin: Schema.optionalKey(Schema.Boolean),
+  sessionID: Schema.optionalKey(Session.ID).annotate({
+    description: "The root chat that starts the process. A preview shows only what its own chat started.",
+  }),
   outputFile: Schema.optionalKey(
     Schema.String.annotate({
       description: "A file on the executor that gets the process’s stdout and stderr, in the order they arrive",
@@ -417,6 +422,7 @@ export const Rpcs = RpcGroup.make(
   }),
 )
   .merge(SessionFilesApi.Rpcs)
+  .merge(PreviewApi.Rpcs)
   .middleware(Authentication)
   .merge(
     RpcGroup.make(

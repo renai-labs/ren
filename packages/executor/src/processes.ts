@@ -3,6 +3,7 @@ export * as Processes from "./processes.js"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Signal } from "@ren/hand-api/signal"
 import { Brain } from "@ren/schema/brain"
+import type { Session } from "@ren/schema/session"
 import {
   Cause,
   Clock,
@@ -21,6 +22,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { mkdir, open } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { OutputLog } from "./output-log.js"
+import { Ports } from "./ports.js"
+import type { Previews } from "./previews.js"
 
 const exitedLimitBytes = 64 * 1024 * 1024
 
@@ -29,6 +32,8 @@ const exitedKeptFor = Duration.seconds(45)
 const sweepEvery = Duration.seconds(1)
 
 const stdinCapacity = 16
+
+const maxOwners = 1000
 
 interface Entry {
   readonly id: HandApi.ProcessID
@@ -57,6 +62,8 @@ export const make = Effect.fnUntraced(function* (options: {
   const path = (value: string) => resolve(options.workspace, value)
   const processes = new Map<HandApi.ProcessID, Entry>()
   const timedOut = new Map<HandApi.ProcessID, { readonly brain: Brain.ID; readonly atMs: number }>()
+  // oxlint-disable-next-line ren/no-comments -- By process group, also of a command that ended: a server that it left behind is still in its group.
+  const owners = new Map<number, Previews.Owner & { startedAt: string | undefined }>()
   const scope = yield* Effect.scope
 
   const touch = Effect.fnUntraced(function* (brain: Brain.ID, id: HandApi.ProcessID) {
@@ -69,6 +76,28 @@ export const make = Effect.fnUntraced(function* (options: {
     entry.seenAtMs = yield* Clock.currentTimeMillis
     return entry
   })
+
+  const remember = (found: { readonly sessionID: Session.ID | undefined } & Omit<Previews.Owner, "sessionID">) => {
+    const owner = { ...found, startedAt: undefined }
+    owners.delete(owner.group)
+    owners.set(owner.group, owner)
+    const oldest = owners.keys().next().value
+    if (owners.size > maxOwners && oldest) owners.delete(oldest)
+    return Effect.map(Ports.startOf(owner.group), (startedAt) => Object.assign(owner, { startedAt }))
+  }
+
+  // oxlint-disable-next-line ren/no-comments -- A command that ended leaves its number to any later process. A living process with that number is the command only if it started when the command did.
+  const ownerOf = (pids: ReadonlyArray<number>) =>
+    Effect.gen(function* () {
+      for (const pid of pids) {
+        const owner = owners.get(pid)
+        if (!owner) continue
+        const startedAt = yield* Ports.startOf(pid)
+        if (!startedAt || startedAt === owner.startedAt) return owner
+        owners.delete(pid)
+      }
+      return
+    })
 
   const release = (entry: Entry) =>
     Effect.sync(() => processes.delete(entry.id)).pipe(Effect.andThen(Scope.close(entry.scope, Exit.void)))
@@ -159,6 +188,10 @@ export const make = Effect.fnUntraced(function* (options: {
       seenAtMs: yield* Clock.currentTimeMillis,
     }
     processes.set(id, entry)
+    yield* remember({ id, brain: caller.brain, sessionID: input.sessionID, group: Number(handle.pid) }).pipe(
+      Effect.withErrorReporting,
+      Effect.forkIn(entryScope, { startImmediately: true }),
+    )
     const tagged = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, type: "stdout" | "stderr") =>
       stream.pipe(
         Stream.map((bytes) => ({ type, bytes })),
@@ -263,5 +296,15 @@ export const make = Effect.fnUntraced(function* (options: {
     isIdle: processes.size === 0,
   }))
 
-  return { spawn, output, writeStdin, heartbeat, kill, stop, stopAll: releaseAll(() => true), running }
+  const commands: Previews.Commands = {
+    ownerOf,
+    // oxlint-disable-next-line ren/no-comments -- A person who looks at an app keeps it running, also while its brain sleeps.
+    keep: (id) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        const entry = processes.get(id)
+        if (entry) entry.seenAtMs = now
+      }),
+  }
+
+  return { commands, spawn, output, writeStdin, heartbeat, kill, stop, stopAll: releaseAll(() => true), running }
 })

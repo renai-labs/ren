@@ -7,6 +7,7 @@ import { Context, Duration, Effect, Layer, Random, type Redacted } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { Executor } from "../executor.js"
+import { Ports } from "../ports.js"
 import { DeviceDrives } from "../drive/drives.js"
 import { ConnectedBrowsers } from "./browsers.js"
 import { DeviceLine } from "./line.js"
@@ -32,6 +33,7 @@ const abilities: Machine.Abilities = [
   Machine.Ability.shell,
   Machine.Ability.files,
   Machine.Ability.sessionFiles,
+  ...(Ports.isSupported ? [Machine.Ability.preview] : []),
   Machine.Ability.driveCopy,
   Machine.Ability.awake,
 ]

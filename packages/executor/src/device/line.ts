@@ -1,6 +1,7 @@
 export * as DeviceLine from "./line.js"
 
 import type { DeviceApi } from "@ren/hand-api/device-api"
+import { PreviewFrames } from "@ren/hand-api/preview-frames"
 import { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Machine } from "@ren/schema/machine"
 import {
@@ -12,6 +13,7 @@ import {
   Effect,
   FiberMap,
   Option,
+  Queue,
   Redacted,
   Schedule,
   Schema,
@@ -45,6 +47,9 @@ interface Call {
   readonly credit: Semaphore.Semaphore
   readonly ended: Deferred.Deferred<void>
   readonly body: Array<Uint8Array>
+  // oxlint-disable-next-line ren/no-comments -- Of a call that reads its body as it comes: what the relay sent and the call did not take yet.
+  readonly input?: Queue.Queue<Uint8Array, Cause.Done>
+  waitingBytes: number
   bodyBytes: number
   owedBytes: number
 }
@@ -122,6 +127,27 @@ export const run = Effect.fnUntraced(function* (options: {
       { discard: true },
     )
 
+  const answerPreview = Effect.fnUntraced(function* (
+    id: number,
+    call: Call,
+    input: Queue.Queue<Uint8Array, Cause.Done>,
+    headers: Readonly<Record<string, string>>,
+  ) {
+    yield* send({ type: "response", call: id, status: 200, headers: { "content-type": PreviewFrames.contentType } })
+    const body = Stream.fromQueue(input).pipe(
+      Stream.tap((bytes) =>
+        Effect.suspend(() => {
+          call.waitingBytes -= bytes.length
+          return send({ type: "credit", call: id, bytes: bytes.length })
+        }),
+      ),
+    )
+    yield* options.server
+      .preview(body, headers.authorization)
+      .pipe(Stream.runForEach((bytes) => sendBody(id, call, bytes)))
+    yield* send({ type: "end", call: id })
+  })
+
   const answer = Effect.fnUntraced(function* (id: number, call: Call, headers: Readonly<Record<string, string>>) {
     const refused = yield* options.server.authenticate(headers.authorization).pipe(Effect.flip, Effect.option)
     if (Option.isSome(refused)) {
@@ -133,6 +159,7 @@ export const run = Effect.fnUntraced(function* (options: {
         yield* Deferred.fail(outdated, dropped("Ren has a new key"))
       return
     }
+    if (call.input) return yield* answerPreview(id, call, call.input, headers)
     yield* Deferred.await(call.ended)
     // oxlint-disable-next-line ren/no-comments -- A call such as files.unpack answers after minutes. The status is known now, so the relay does not wait for the result.
     yield* send({
@@ -146,11 +173,21 @@ export const run = Effect.fnUntraced(function* (options: {
     yield* send({ type: "end", call: id })
   }, Effect.scoped)
 
-  const start = Effect.fnUntraced(function* (id: number, headers: Readonly<Record<string, string>>) {
+  const start = Effect.fnUntraced(function* (
+    id: number,
+    headers: Readonly<Record<string, string>>,
+    path: string | undefined,
+  ) {
+    if (path && path !== PreviewFrames.path) {
+      yield* send({ type: "failed", call: id, message: "The device does not know this call" })
+      return true
+    }
     const call: Call = {
       credit: yield* Semaphore.make(RelayFrames.limits.windowBytes),
       ended: yield* Deferred.make<void>(),
       body: [],
+      ...(path && { input: yield* Queue.unbounded<Uint8Array, Cause.Done>() }),
+      waitingBytes: 0,
       bodyBytes: 0,
       owedBytes: 0,
     }
@@ -180,11 +217,24 @@ export const run = Effect.fnUntraced(function* (options: {
     const received = RelayFrames.decodeBody(frame)
     const call = calls.get(received.call)
     if (!call) return true
+    if (call.input) {
+      call.waitingBytes += received.bytes.length
+      if (call.waitingBytes > RelayFrames.limits.windowBytes) return false
+      yield* Queue.offer(call.input, received.bytes)
+      return true
+    }
     call.bodyBytes += received.bytes.length
     if (call.bodyBytes > RelayFrames.limits.requestBytes) return false
     call.body.push(received.bytes)
     yield* send({ type: "credit", call: received.call, bytes: received.bytes.length })
     return true
+  })
+
+  const endBody = Effect.fnUntraced(function* (id: number) {
+    const call = calls.get(id)
+    if (!call) return
+    yield* Deferred.succeed(call.ended, undefined)
+    if (call.input) yield* Queue.end(call.input)
   })
 
   const receivedFrame = Effect.fnUntraced(function* (
@@ -197,12 +247,10 @@ export const run = Effect.fnUntraced(function* (options: {
         yield* options.onOnline
         return true
       case "request":
-        return yield* start(frame.call, frame.headers)
-      case "end": {
-        const call = calls.get(frame.call)
-        if (call) yield* Deferred.succeed(call.ended, undefined)
+        return yield* start(frame.call, frame.headers, frame.path)
+      case "end":
+        yield* endBody(frame.call)
         return true
-      }
       case "cancel":
         Option.map(FiberMap.getUnsafe(answering, frame.call), (fiber) => fiber.interruptUnsafe())
         return true
