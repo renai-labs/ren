@@ -69,23 +69,26 @@ export const layer = Layer.effect(
       ),
     )
 
-    // oxlint-disable-next-line ren/no-comments -- A chat whose hand is another one now asks Ren for access again, so no call reaches the hand it used before. The other chats keep their connections. An older Ren says only that the hand of the whole brain changed.
+    // oxlint-disable-next-line ren/no-comments -- A chat whose hand is another one now asks Ren for access again, so no call reaches the hand it used before. The other chats keep their connections. An older Ren says only that the hand of the whole brain changed, which counts for each chat until Ren names its hand.
     const closeReplaced = Effect.fnUntraced(function* (reply: PullReply) {
       if (Option.isNone(connections)) return
       const known = new Map((yield* settings.chats).map((chat) => [chat.id, chat.hand]))
+      const revision = Option.fromNullishOr(reply.computeRevision)
+      const previous = yield* Ref.getAndSet(computeRevision, revision)
+      const isChanged = Option.isSome(previous) && Option.isSome(revision) && previous.value !== revision.value
+      if (!reply.chats.some((chat) => chat.hand)) {
+        if (isChanged) yield* connections.value.reset
+        return
+      }
       yield* Effect.forEach(
         reply.chats.filter((chat) => {
+          if (!chat.hand || !known.has(chat.id)) return false
           const before = known.get(chat.id)
-          return before && chat.hand && ChatHand.isReplaced(before, chat.hand)
+          return before ? ChatHand.isReplaced(before, chat.hand) : isChanged
         }),
         (chat) => connections.value.release(chat.id),
         { discard: true },
       )
-      const revision = Option.fromNullishOr(reply.computeRevision)
-      const previous = yield* Ref.getAndSet(computeRevision, revision)
-      if (reply.chats.some((chat) => chat.hand)) return
-      if (Option.isSome(previous) && Option.isSome(revision) && previous.value !== revision.value)
-        yield* connections.value.reset
     })
 
     const keepNotes = (reply: PullReply) => Ref.set(activity.notes, reply.notes ?? [])

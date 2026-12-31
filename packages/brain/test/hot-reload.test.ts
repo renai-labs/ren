@@ -496,6 +496,35 @@ it.live("a pull closes the hand connection of a chat whose hand is another one n
   }),
 )
 
+it.live(
+  "a pull closes the connection of a chat when Ren names its hand for the first time, only if the hand can be another one",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* open()
+      const chat = Session.ID.create()
+      yield* opened.holdInFlight(chat)
+      const named = {
+        placement: "device",
+        name: "Ada’s MacBook",
+        machineId: Machine.ID.create(),
+        generation: 1,
+        folder: null,
+        canGetKeys: false,
+        status: "ready",
+        changedAt: DateTime.makeUnsafe(0),
+      }
+      const releasedAt = Effect.fnUntraced(function* (computeRevision: number) {
+        opened.answer(undefined, { computeRevision: 1, chats: [{ id: chat, agent: null, archived: false }] })
+        yield* opened.reload.pull
+        opened.released.length = 0
+        opened.answer(undefined, { computeRevision, chats: [{ id: chat, agent: null, archived: false, hand: named }] })
+        yield* opened.reload.pull
+        return [...opened.released]
+      })
+      expect([yield* releasedAt(1), yield* releasedAt(2)]).toEqual([[], [chat]])
+    }),
+)
+
 it.live("a chat whose files a person asked for stays marked until a pull can name it", () =>
   Effect.gen(function* () {
     const opened = yield* open()
