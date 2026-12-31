@@ -4,7 +4,7 @@ import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
 import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Session } from "@ren/schema/session"
-import { Deferred, type Duration, Effect, Fiber, Layer, Schedule, Stream } from "effect"
+import { Deferred, type Duration, Effect, Fiber, Layer, Schedule, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -470,6 +470,78 @@ it.live(
       yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
       expect(accepted.calls).toHaveLength(0)
       expect(yield* restarted.opencode.session.inbox.list({ sessionID: chat.sessionID })).toHaveLength(1)
+    }),
+  limit,
+)
+
+it.live(
+  "the answer to a stop comes after Ren has the end of the turn, so a new machine does not continue it",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "ren-stop-saved-"))),
+        (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+      )
+      const id = Session.ID.create()
+      const claims: Array<unknown> = []
+      const ren = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: async (request) => {
+              const path = new URL(request.url).pathname
+              if (path === "/host/sync/checkpoints")
+                return Response.json({ sessions: [{ id, syncSeq: null, timeSuspended: null, savedUpload: null }] })
+              if (path === "/host/sync/restore")
+                return Response.json({
+                  chats: [
+                    {
+                      id,
+                      harness: "opencode",
+                      harnessVersion: null,
+                      parentId: null,
+                      revertMessageId: null,
+                      session: null,
+                      inbox: [],
+                    },
+                  ],
+                })
+              if (path === `/host/sync/sessions/${id}/uploads`) return Response.json({ upload: 1 })
+              if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
+              if (path.endsWith("/commit")) {
+                const body = Schema.decodeUnknownSync(
+                  Schema.Struct({ session: Schema.Struct({ time_suspended: Schema.NullOr(Schema.Number) }) }),
+                )(await request.json())
+                // oxlint-disable-next-line ren/no-comments -- A slow Ren: an answer that does not wait for the save would come first.
+                await Bun.sleep(200)
+                claims.push(body.session.time_suspended)
+              }
+              return new Response(null, { status: 204 })
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      )
+      const database = join(folder, "opencode.db")
+      const brain = yield* BrainTest.make({
+        database,
+        directory: folder,
+        id,
+        sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
+          Layer.provide(RenAddress.layerFixed(ren.url.origin)),
+        ),
+      })
+      yield* brain.start()
+      const script = Shared.stub().script({ hold: true })
+      yield* brain.send(script.marker)
+      yield* Effect.promise(() => script.called())
+      yield* Effect.sync(() => claims.at(-1)).pipe(
+        Effect.repeat({ until: (claim) => typeof claim === "number", schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("10 seconds"),
+      )
+      yield* brain.chat.session["session.interrupt"]({ params: { sessionID: id }, query: { resume: true } })
+      expect(claims.at(-1)).toBeNull()
     }),
   limit,
 )

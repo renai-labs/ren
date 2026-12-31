@@ -11,7 +11,7 @@ import { Money } from "@opencode/schema/money"
 import type { SessionMessage } from "@opencode/schema/session-message"
 import { SessionID } from "@opencode/schema/session-id"
 import { SessionNote } from "@ren/schema/session-note"
-import { Effect, Option, Predicate, RcMap, Schema, Semaphore } from "effect"
+import { Effect, Option, Predicate, RcMap, Schedule, Schema, Semaphore } from "effect"
 import type { SqlClient } from "effect/sql"
 import type { BrainStorage } from "../../brain-storage.js"
 
@@ -241,13 +241,20 @@ export const make = Effect.fnUntraced(function* (
     }),
     // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop is kept before `interrupt` runs, for the same reason.
     stopping: <A, E>(id: string, stopOptions: { readonly keepsSteers: boolean }, interrupt: Effect.Effect<A, E>) =>
-      alone(
-        id,
-        positionOf(id).pipe(
-          Effect.flatMap((position) => keepStop(id, { ...position, ...stopOptions })),
-          Effect.andThen(interrupt),
-        ),
-      ).pipe(Effect.withSpan("CutOffTurns.stopping")),
+      Effect.gen(function* () {
+        const position = yield* positionOf(id)
+        const done = yield* alone(id, Effect.andThen(keepStop(id, { ...position, ...stopOptions }), interrupt))
+        // oxlint-disable-next-line ren/no-comments -- OpenCode can answer before the turn ended. A command that does not end holds this back only for a short time.
+        if (position.claimed)
+          yield* positionOf(id).pipe(
+            Effect.repeat({
+              while: (now) => now.claimed === position.claimed,
+              schedule: Schedule.spaced("50 millis"),
+            }),
+            Effect.timeoutOption("5 seconds"),
+          )
+        return done
+      }).pipe(Effect.withSpan("CutOffTurns.stopping")),
     // oxlint-disable-next-line ren/no-comments -- A person stops a chat that this disk does not have yet, before its restore starts.
     stoppingAbsent: (id: string) => alone(id, keepStop(id, { claimed: null, seq: null, keepsSteers: false })),
     // oxlint-disable-next-line ren/no-comments -- Work that continues a turn: it may start one only when no person stopped the chat after that turn, and no person wrote after `turn`, the message that the turn answered.

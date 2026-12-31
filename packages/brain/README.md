@@ -80,6 +80,8 @@ A Stop wins over everything that wants to continue the chat after it: a note of 
 
 The next message of a person ends the Stop.
 
+The answer to a Stop waits until Ren has the end of the turn, for 5 seconds at most. A new machine then does not continue the turn when this one is lost right after the Stop.
+
 ## Machines
 
 The image has only Linux and tools. Everything that Ren writes, and every npm package, is a download, in five parts (`@ren/schema/bundle`):
