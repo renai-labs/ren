@@ -227,6 +227,7 @@ it.live("only the newest line of a device says whether it is online", () =>
     expect(yield* refused(report(older, { isOnline: true, at: at("10:03") }))).toBe("DeviceLine.ReportRefused")
     const online = yield* rowOf(id)
     expect([online.machine.phase, online.machine.offline_since]).toEqual(["ready", null])
+    expect(online.device.online_since).toEqual(DateTime.toDateUtc(at("10:01")))
     yield* report(newer, { isOnline: false, at: at("10:04") })
     yield* report(newer, { isOnline: false, at: at("10:05") })
     const offline = yield* rowOf(id)
