@@ -125,7 +125,10 @@ export const layer = Layer.effect(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Current))),
         Effect.flatMap((manifest) => {
           const rolledBack = (manifest.legacyRun ?? 0) > (manifest.partsRun ?? 0)
-          const parts = format === "legacy" || rolledBack ? manifest.bundles : (manifest.parts ?? manifest.bundles)
+          const parts =
+            format === "legacy" || rolledBack
+              ? (manifest.bundles ?? manifest.parts)
+              : (manifest.parts ?? manifest.bundles)
           return parts
             ? Effect.succeedSome(parts)
             : Effect.fail(new Error(`No ${format} machine parts in current.json`))
