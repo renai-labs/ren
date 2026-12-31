@@ -237,6 +237,21 @@ it.live(
     }),
 )
 
+it.live("a message whose move failed starts no second one", () =>
+  Effect.gen(function* () {
+    const chat = yield* setup
+    yield* chat.sync([chat.fromAda])
+    const allowed = yield* chat.move(cloud, "asked")
+    yield* chat.sql`insert into session_move (id, session_id, from_hand_id, to_hand, files, asker, step, failure, failed_at)
+      select 'smv_failed', session_id, id, ${JSON.stringify(allowed.to)}::jsonb, 'move', ${JSON.stringify(allowed.asker)}::jsonb,
+        'prepare', 'Node 24 went offline.', now() from session_hand where session_id = ${chat.sessionId}`
+    expect(yield* Effect.flip(chat.move(cloud, "asked"))).toMatchObject({
+      reason: "noPerson",
+      message: expect.stringContaining("Node 24 went offline."),
+    })
+  }),
+)
+
 it.live("Ren saves the chat before it reads who started the turn, and refuses when it cannot", () =>
   Effect.gen(function* () {
     const chat = yield* setup
