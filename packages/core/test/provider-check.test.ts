@@ -3,8 +3,8 @@ import { Testing } from "@ren/db/testing"
 import { Database } from "@ren/db/database"
 import { Brain } from "@ren/schema/brain"
 import type { Space } from "@ren/schema/space"
-import { eq } from "drizzle-orm"
-import { Effect, Layer } from "effect"
+import { eq, sql } from "drizzle-orm"
+import { Effect, Layer, Logger } from "effect"
 import { Machines } from "../src/machines.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { ProviderCheck } from "../src/provider-check.js"
@@ -64,23 +64,44 @@ describe("ProviderCheck", () => {
     }),
   )
 
-  it.live("a platform that still holds a brain, or messages to erase, cannot leave the settings", () =>
-    Effect.gen(function* () {
-      const database = yield* Database.Service
-      const chat = yield* Seed.session(yield* Seed.owner())
-      const brainId = Brain.ofSession(chat)
-      yield* Seed.updateMachine(brainId, { provider: "platform", binding: null, phase: "ready" })
-      expect(yield* message).toContain("Chats are at the brain providers platform, which this Ren does not register")
-      yield* Seed.updateMachine(brainId, { phase: "stopped" })
-      yield* ProviderCheck.run
-      yield* database.db.insert(Database.Schema.brain_erase).values({
-        brain_id: brainId,
-        organization_id: yield* Seed.organization(),
-        provider: "platform",
-        next_generation: 2,
-      })
-      expect(yield* message).toContain("Messages of deleted chats are still at the brain providers platform")
-    }),
+  it.live(
+    "a platform that still holds a brain cannot leave the settings, but what nobody can act on only is an error in the log",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const owner = yield* Seed.owner()
+        const brainId = Brain.ofSession(yield* Seed.session(owner))
+        yield* Seed.updateMachine(brainId, { provider: "platform", binding: null, phase: "ready" })
+        expect(yield* message).toContain("Chats are at the brain providers platform, which this Ren does not register")
+        yield* Seed.updateMachine(brainId, { phase: "stopped" })
+        yield* ProviderCheck.run
+        const errors: Array<string> = []
+        const logger = Logger.make((entry) => {
+          if (entry.logLevel === "Error") errors.push(String(entry.message))
+        })
+        const start = ProviderCheck.run.pipe(Effect.provide(Logger.layer([logger])))
+        yield* start
+        expect(errors).toEqual([])
+        yield* database.db.insert(Database.Schema.brain_erase).values([
+          { brain_id: brainId, organization_id: owner.organizationId, provider: "platform", next_generation: 2 },
+          {
+            brain_id: Brain.ID.create(),
+            organization_id: owner.organizationId,
+            provider: "platform",
+            next_generation: 2,
+            next_try_at: sql`'infinity'`,
+          },
+        ])
+        yield* start
+        expect(errors).toEqual([expect.stringContaining("messages of 1 deleted or stopped brain at platform")])
+        expect(yield* database.db.$count(Database.Schema.brain_erase)).toBe(2)
+        yield* database.db.delete(Database.Schema.brain_erase)
+        errors.length = 0
+        yield* Seed.updateMachine(brainId, { phase: "ready" })
+        yield* database.db.update(Database.Schema.space).set({ archived_at: new Date() })
+        yield* start
+        expect(errors).toEqual([expect.stringContaining("messages of 1 brain of archived spaces at platform")])
+      }),
   )
 
   it.live("a space that names a removed provider stops the start, also when its brain has no machine", () =>
