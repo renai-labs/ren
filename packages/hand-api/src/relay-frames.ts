@@ -37,7 +37,15 @@ export const FromRelay = Schema.Union([
     connection: Schema.String,
     features: Schema.Array(Schema.String),
   }),
-  Schema.Struct({ type: Schema.Literal("request"), call: Call, headers: Headers }),
+  Schema.Struct({
+    type: Schema.Literal("request"),
+    call: Call,
+    headers: Headers,
+    path: Schema.optionalKey(Schema.String).annotate({
+      description:
+        "What the call is for, when it is no call of the Hand API. The device reads its body as it comes, of any size.",
+    }),
+  }),
   Schema.Struct({ type: Schema.Literal("end"), call: Call }),
   Schema.Struct({ type: Schema.Literal("cancel"), call: Call }),
   Schema.Struct({ type: Schema.Literal("credit"), call: Call, bytes: Schema.Int }),

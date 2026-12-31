@@ -1,6 +1,14 @@
+# <app>-<brain>.<domain of REN_PREVIEW_URL> is an app that a chat runs: its brain serves it, on an origin of its own.
 # Page loads get the app (except the API's own pages), /brains/<container>/ goes to a brain, the rest to the API.
 # REN_ADDRESS is :80 for plain HTTP, or a domain for automatic HTTPS.
 {$REN_ADDRESS::80} {
+	@preview header_regexp preview Host ^[0-9a-hjkmnp-tv-z]{26}-([0-9a-hjkmnp-tv-z]{26})\.
+	handle @preview {
+		reverse_proxy ren-brn_{re.preview.1}:4800 {
+			flush_interval -1
+		}
+	}
+
 	root * /srv
 	redir /app /
 	redir /app/ /

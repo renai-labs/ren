@@ -652,6 +652,7 @@ jobs:
       - name: Build the app
         env:
           VITE_REN_API_URL: ${{ vars.REN_API_URL }}
+          VITE_REN_PREVIEW_URL: ${{ vars.REN_PREVIEW_URL }}
           VITE_REN_VERSION: ${{ github.sha }}
           VITE_POSTHOG_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
           VITE_POSTHOG_HOST: ${{ vars.POSTHOG_API_HOST }}

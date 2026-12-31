@@ -444,6 +444,78 @@ const adaptGroupVcs = (raw: RawClient["vcs"]) => ({
   diff: EndpointVcsDiff(raw),
 })
 
+type PreviewListRequest = Parameters<RawClient["preview"]["preview.list"]>[0]
+type PreviewListInput = { readonly sessionID: PreviewListRequest["params"]["sessionID"] }
+const EndpointPreviewList = (raw: RawClient["preview"]) => (input: PreviewListInput) =>
+  raw["preview.list"]({ params: { sessionID: input["sessionID"] } }).pipe(Effect.mapError(mapClientError))
+
+type PreviewOpenRequest = Parameters<RawClient["preview"]["preview.open"]>[0]
+type PreviewOpenInput = {
+  readonly sessionID: PreviewOpenRequest["params"]["sessionID"]
+  readonly previewID: PreviewOpenRequest["params"]["previewID"]
+  readonly path?: PreviewOpenRequest["payload"]["path"]
+  readonly isTab?: PreviewOpenRequest["payload"]["isTab"]
+}
+const EndpointPreviewOpen = (raw: RawClient["preview"]) => (input: PreviewOpenInput) =>
+  raw["preview.open"]({
+    params: { sessionID: input["sessionID"], previewID: input["previewID"] },
+    payload: { path: input["path"], isTab: input["isTab"] },
+  }).pipe(Effect.mapError(mapClientError))
+
+type PreviewRenewRequest = Parameters<RawClient["preview"]["preview.renew"]>[0]
+type PreviewRenewInput = {
+  readonly sessionID: PreviewRenewRequest["params"]["sessionID"]
+  readonly previewID: PreviewRenewRequest["params"]["previewID"]
+  readonly grantID: PreviewRenewRequest["payload"]["grantID"]
+  readonly isVisible: PreviewRenewRequest["payload"]["isVisible"]
+}
+const EndpointPreviewRenew = (raw: RawClient["preview"]) => (input: PreviewRenewInput) =>
+  raw["preview.renew"]({
+    params: { sessionID: input["sessionID"], previewID: input["previewID"] },
+    payload: { grantID: input["grantID"], isVisible: input["isVisible"] },
+  }).pipe(Effect.mapError(mapClientError))
+
+type PreviewCloseRequest = Parameters<RawClient["preview"]["preview.close"]>[0]
+type PreviewCloseInput = {
+  readonly sessionID: PreviewCloseRequest["params"]["sessionID"]
+  readonly previewID: PreviewCloseRequest["params"]["previewID"]
+  readonly grantID: PreviewCloseRequest["payload"]["grantID"]
+}
+const EndpointPreviewClose = (raw: RawClient["preview"]) => (input: PreviewCloseInput) =>
+  raw["preview.close"]({
+    params: { sessionID: input["sessionID"], previewID: input["previewID"] },
+    payload: { grantID: input["grantID"] },
+  }).pipe(Effect.mapError(mapClientError))
+
+type PreviewCheckRequest = Parameters<RawClient["preview"]["preview.check"]>[0]
+type PreviewCheckInput = {
+  readonly sessionID: PreviewCheckRequest["params"]["sessionID"]
+  readonly previewID: PreviewCheckRequest["params"]["previewID"]
+}
+const EndpointPreviewCheck = (raw: RawClient["preview"]) => (input: PreviewCheckInput) =>
+  raw["preview.check"]({ params: { sessionID: input["sessionID"], previewID: input["previewID"] } }).pipe(
+    Effect.mapError(mapClientError),
+  )
+
+type PreviewStopRequest = Parameters<RawClient["preview"]["preview.stop"]>[0]
+type PreviewStopInput = {
+  readonly sessionID: PreviewStopRequest["params"]["sessionID"]
+  readonly previewID: PreviewStopRequest["params"]["previewID"]
+}
+const EndpointPreviewStop = (raw: RawClient["preview"]) => (input: PreviewStopInput) =>
+  raw["preview.stop"]({ params: { sessionID: input["sessionID"], previewID: input["previewID"] } }).pipe(
+    Effect.mapError(mapClientError),
+  )
+
+const adaptGroupPreview = (raw: RawClient["preview"]) => ({
+  list: EndpointPreviewList(raw),
+  open: EndpointPreviewOpen(raw),
+  renew: EndpointPreviewRenew(raw),
+  close: EndpointPreviewClose(raw),
+  check: EndpointPreviewCheck(raw),
+  stop: EndpointPreviewStop(raw),
+})
+
 const adaptClient = (raw: RawClient) => ({
   event: adaptGroupEvent(raw["event"]),
   model: adaptGroupModel(raw["model"]),
@@ -454,6 +526,7 @@ const adaptClient = (raw: RawClient) => ({
   command: adaptGroupCommand(raw["command"]),
   file: adaptGroupFile(raw["file"]),
   vcs: adaptGroupVcs(raw["vcs"]),
+  preview: adaptGroupPreview(raw["preview"]),
 })
 
 export const make = (options?: { readonly baseUrl?: URL | string }) =>

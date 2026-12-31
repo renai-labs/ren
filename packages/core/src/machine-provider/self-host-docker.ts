@@ -23,9 +23,16 @@ export const provider = Effect.gen(function* () {
   const config = yield* Config.all({
     image: Config.String("SELF_HOST_MACHINE_IMAGE").pipe(Config.withDefault("ren-machine")),
     network: Config.option(Config.String("SELF_HOST_DOCKER_NETWORK")),
+    previewUrl: Config.String("SELF_HOST_BRAIN_PREVIEW_URL").pipe(Config.withDefault("")),
+    proxyUrl: Config.option(Config.URL("SELF_HOST_BRAIN_PROXY_URL")),
     owner: Config.String("SELF_HOST_DOCKER_OWNER").pipe(Config.withDefault("ren")),
     port: Config.Int("BRAIN_PORT").pipe(Config.withDefault(4800)),
   })
+  // oxlint-disable-next-line ren/no-comments -- Browsers find *.localhost on their own computer. Any other address of Ren needs a domain with a wildcard, which only its owner can set up.
+  const localPreviews = Option.filter(config.proxyUrl, (url) => url.hostname === "localhost")
+  const previewUrl =
+    config.previewUrl ||
+    Option.match(localPreviews, { onNone: () => "", onSome: (url) => `${url.protocol}//*.${url.host}` })
   const runDocker = yield* Docker.cli
   const brainPort = `${config.port}/tcp`
   const failed = (message: string) => new MachineProvider.Failed({ message })
@@ -69,6 +76,7 @@ export const provider = Effect.gen(function* () {
       // oxlint-disable-next-line ren/no-comments -- The image holds Ren's code, so there is nothing to download.
       REN_BUNDLES: "[]",
       ...Option.match(proxy, { onNone: () => ({}), onSome: (found) => MachineProvider.proxyEnv(found, caFile) }),
+      ...(previewUrl && { REN_PREVIEW_URL: previewUrl }),
       ...variables,
     }
     yield* write(
@@ -111,7 +119,8 @@ export const provider = Effect.gen(function* () {
           ...Docker.labelArgs(config.owner, input.labels),
           ...Option.match(config.network, {
             onNone: () => ["--publish", `127.0.0.1::${brainPort}`],
-            onSome: (network) => ["--network", network],
+            // oxlint-disable-next-line ren/no-comments -- The alias has no generation: the web proxy knows only the brain's id from an app's address.
+            onSome: (network) => ["--network", network, "--network-alias", `ren-${input.labels.id}`.toLowerCase()],
           }),
           "--env",
           `BRAIN_PORT=${config.port}`,

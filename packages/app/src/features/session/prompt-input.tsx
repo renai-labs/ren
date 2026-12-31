@@ -14,6 +14,7 @@ import { Session } from "@ren/schema/session"
 import { Search } from "@ren/schema/search"
 import { SessionMessage } from "@ren/schema/session/message"
 import { cn } from "cn"
+import { DraftNotes } from "./preview-notes.js"
 import type { Suggest } from "./use-composer-suggestions.js"
 import { toast } from "@ren/ui/sonner"
 import {
@@ -787,6 +788,11 @@ function pasteKind(event: ClipboardEvent<HTMLTextAreaElement>) {
   )
 }
 
+const placeholderOf = (input: { readonly shell: boolean; readonly noted: boolean }) => {
+  if (input.shell) return "e.g. git status"
+  return input.noted ? "Add a message…" : "Ask anything, @ to mention"
+}
+
 export function PromptInput(props: {
   textareaRef?: Ref<HTMLTextAreaElement | null> | undefined
   value: Composer.Draft
@@ -808,6 +814,7 @@ export function PromptInput(props: {
   queue?: ReactNode
   apps?: { readonly open: boolean; readonly onOpenChange: (open: boolean) => void } | undefined
   alternative?: string | undefined
+  failure?: string | undefined
 }) {
   const textarea = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle<HTMLTextAreaElement | null, HTMLTextAreaElement | null>(props.textareaRef, () => textarea.current)
@@ -934,8 +941,9 @@ export function PromptInput(props: {
     ...mentioned,
     ...linksOf(text).filter((link) => !mentioned.some((mark) => link.start < mark.end && link.end > mark.start)),
   ].toSorted((a, b) => a.start - b.start)
-  const attachments =
-    Composer.files(draft).length + uploads.uploads.length + Composer.quotes(draft).length + draft.pasted.length > 0
+  const notes = Composer.quotes(draft).filter((quote) => quote.note)
+  const quotes = Composer.quotes(draft).filter((quote) => !quote.note)
+  const attachments = Composer.files(draft).length + uploads.uploads.length + quotes.length + draft.pasted.length > 0
   return (
     <div ref={root} className="relative flex flex-col gap-2">
       {suggest ? <SuggestionMenu suggest={suggest} anchor={root} below={home} onChoose={choose} /> : null}
@@ -974,6 +982,17 @@ export function PromptInput(props: {
           place(result.text, result.cursor)
         }}
       >
+        {notes.length > 0 ? (
+          <InputGroupAddon align="block-start" className="px-2 pt-2">
+            <DraftNotes
+              quotes={notes}
+              disabled={props.sending}
+              failure={props.failure}
+              onRetry={() => props.onSubmit({ alternative: false })}
+              onRemove={(id) => change(Composer.withoutQuote(draft, id))}
+            />
+          </InputGroupAddon>
+        ) : null}
         {attachments ? (
           <InputGroupAddon align="block-start" className="px-3 pt-3">
             <ImageSet>
@@ -988,7 +1007,7 @@ export function PromptInput(props: {
                   onRemove={uploads.remove}
                 />
                 <QuoteChips
-                  quotes={Composer.quotes(draft)}
+                  quotes={quotes}
                   disabled={props.sending}
                   onRemove={(id) => change(Composer.withoutQuote(draft, id))}
                 />
@@ -1079,7 +1098,7 @@ export function PromptInput(props: {
             )
             if (action && act(action, event.currentTarget)) event.preventDefault()
           }}
-          placeholder={shell ? "e.g. git status" : "Ask anything, @ to mention"}
+          placeholder={placeholderOf({ shell, noted: notes.length > 0 })}
           aria-label={shell ? "Command" : "Message"}
           readOnly={state.sending}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the composer is the page’s one input, as in Ren

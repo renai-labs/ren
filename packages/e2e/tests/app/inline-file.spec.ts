@@ -17,7 +17,7 @@ test("Ren's reply shows an inline-code path as a chip when the file exists, and 
 
   await page.getByRole("button", { name: "Open panel", exact: true }).click()
   const panel = page.getByRole("complementary", { name: "Workspace" })
-  await panel.getByRole("button", { name: /^Terminal:/ }).click()
+  await panel.getByRole("button", { name: "Terminal", exact: true }).click()
   const command = panel.getByRole("textbox", { name: "Terminal" })
   await command.fill("printf '# Notes\\n' > README.md && echo created")
   await command.press("Enter")

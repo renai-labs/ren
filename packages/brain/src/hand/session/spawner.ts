@@ -4,6 +4,7 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Credential } from "@ren/schema/credential"
+import type { Session } from "@ren/schema/session"
 import {
   Cause,
   Clock,
@@ -93,6 +94,7 @@ export type KilledBySignal = (signal: Signal.Name) => unknown
 export interface SpawnOptions {
   readonly variables?: Readonly<Record<string, string>>
   readonly decryptList?: Credential.DecryptList
+  readonly sessionID?: Session.ID
   // oxlint-disable-next-line ren/no-comments -- The device went away while the command ran. OpenCode keeps only the text of it.
   readonly onLost?: (failure: HandError.Failed) => Effect.Effect<void>
 }
@@ -128,7 +130,7 @@ export const make = (
         variables: { ...options.variables, ...Record.filter(command.options.env ?? {}, Predicate.isString) },
         ...(command.options.cwd && { directory: command.options.cwd }),
         ...(Predicate.isNotUndefined(command.options.shell) && { shell: command.options.shell }),
-        ...Struct.pick(options, ["decryptList"]),
+        ...Struct.pick(options, ["decryptList", "sessionID"]),
       }).pipe(Effect.mapError(spawnError))
       const writeStdin = (bytes: Uint8Array, options: { readonly end: boolean }) =>
         executor["process.write"]({ id: remoteProcess.id, data: bytes, end: options.end }).pipe(

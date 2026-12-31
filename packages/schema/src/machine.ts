@@ -83,6 +83,7 @@ export const Ability = {
   setup: "setup",
   update: "update",
   awake: "awake",
+  preview: "preview",
 } as const
 
 export const Abilities = Schema.Array(Schema.String).annotate({
@@ -90,6 +91,15 @@ export const Abilities = Schema.Array(Schema.String).annotate({
   description: "What the executor can do. A program ignores a name that it does not know.",
 })
 export type Abilities = typeof Abilities.Type
+
+// oxlint-disable-next-line ren/no-comments -- What a machine that Ren runs can do. A person's own device says this itself.
+export const cloudAbilities = (options: { readonly canMount: boolean }): Abilities => [
+  Ability.shell,
+  Ability.files,
+  Ability.setup,
+  Ability.sessionFiles,
+  ...(options.canMount ? [Ability.drivesMount] : []),
+]
 
 // oxlint-disable-next-line ren/no-comments -- The form of a version in the old tables, in the applied hand of a brain and in every durable payload that Ren stored before the machine table.
 export interface OldVersion extends Schema.Schema.Type<typeof OldVersion> {}

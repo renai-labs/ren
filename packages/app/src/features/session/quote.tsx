@@ -9,6 +9,7 @@ import { Button } from "@ren/ui/button"
 import { Popover, PopoverContent } from "@ren/ui/popover"
 import { Textarea } from "@ren/ui/textarea"
 import { cn } from "cn"
+import { SentNote } from "./preview-notes.js"
 import { useTextSelection, type TextSelection } from "../../lib/use-text-selection.js"
 
 export interface QuoteDraft {
@@ -214,7 +215,11 @@ function QuoteCard(props: { quote: SessionMessage.Quote }) {
 }
 
 export function QuoteCards(props: { comments: ReadonlyArray<SessionMessage.Quote> }) {
-  return props.comments.map((quote) => (
-    <QuoteCard key={`${quote.source}:${quote.text}:${quote.comment}`} quote={quote} />
-  ))
+  return props.comments.map((quote) =>
+    quote.note ? (
+      <SentNote key={quote.note.id} quote={quote} note={quote.note} />
+    ) : (
+      <QuoteCard key={`${quote.source}:${quote.text}:${quote.comment}`} quote={quote} />
+    ),
+  )
 }

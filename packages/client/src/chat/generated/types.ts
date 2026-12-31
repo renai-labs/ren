@@ -26,7 +26,22 @@ export type SessionMessageTokenUsage = {
 
 export type SessionMessageID = string
 
-export type SessionMessageQuote = { type: "quote"; text: string; comment?: string; source?: string }
+export type PreviewNoteID = string
+
+export type PreviewID = string
+
+export type PreviewNoteTarget = {
+  route: string
+  role: string
+  label: string
+  stableId?: string
+  isRepeated?: boolean
+  parent?: { role: string; label: string; stableId?: string }
+  selector?: string
+  source?: { component?: string; file?: string; line?: number }
+}
+
+export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed"; current?: string }
 
 export type SessionMessageFileSource = { type: "inline" } | { type: "uri"; uri: string }
 
@@ -208,6 +223,14 @@ export type FileSystemContent = {
 export type SessionVcsInfo = { provider?: string; branch: { current?: string; default?: string } }
 
 export type SessionVcsProject = { path: string; branch?: string }
+
+export type PreviewKind = "web" | "artifact"
+
+export type PreviewState = "starting" | "live" | "sleeping" | "reconnecting" | "offline" | "failed" | "stopped"
+
+export type PreviewRunID = string
+
+export type PreviewGrantID = string
 
 export type SessionEventSessionAgentSelected = {
   id: string
@@ -513,7 +536,15 @@ export type SessionMessageCompactionCompleted = {
 
 export type ChatAccepted = { id: SessionMessageID }
 
-export type SessionMessagePresentation = { displayText: string; comments: Array<SessionMessageQuote> }
+export type PreviewNoteInfo = {
+  id: PreviewNoteID
+  number: number
+  previewID: PreviewID
+  preview: string
+  target: PreviewNoteTarget
+  edit?: { before: string; after: string }
+  issue?: PreviewNoteIssue
+}
 
 export type SessionMessageFileAttachment = {
   data: string
@@ -786,14 +817,35 @@ export type FileSystemEntry = {
   mime?: string
 }
 
-export type SessionInboxUserPayload = {
+export type PreviewInfo = {
+  id: PreviewID
+  sessionID: SessionID
+  kind: PreviewKind
+  name: string
+  address: string
+  path: string
+  state: PreviewState
+  detail: string | null
+  runID: PreviewRunID | null
+  viewers: number
+  createdAtMs: number
+  presentedAtMs: number
+}
+
+export type PreviewOpened = {
+  url: string
+  origin: string
+  grantID: PreviewGrantID
+  runID: PreviewRunID
+  expiresAtMs: number
+}
+
+export type SessionMessageQuote = {
+  type: "quote"
   text: string
-  presentation?: SessionMessagePresentation
-  files?: Array<SessionMessageFileAttachment>
-  uploads?: Array<SessionMessageDriveFile>
-  agents?: Array<SessionMessageAgentAttachment>
-  skills?: Array<SessionMessageSkillAttachment>
-  sender?: SessionMessageSender
+  comment?: string
+  source?: string
+  note?: PreviewNoteInfo
 }
 
 export type SessionEventSessionExecutionFailed = {
@@ -949,23 +1001,6 @@ export type SessionEventFormReplied = {
 
 export type SessionEventShellCreated = { id: string; created: number; type: "shell.created"; data: { info: ShellInfo } }
 
-export type SessionMessageUser = {
-  id: SessionMessageID
-  time: { created: number }
-  text: string
-  presentation?: SessionMessagePresentation
-  files?: Array<SessionMessageFileAttachment>
-  uploads?: Array<SessionMessageDriveFile>
-  agents?: Array<SessionMessageAgentAttachment>
-  skills?: Array<SessionMessageSkillAttachment>
-  type: "user"
-  sender?: SessionMessageSender
-  channel?: ChannelOriginInfo
-  schedule?: ScheduleOriginInfo
-  webhook?: WebhookOriginInfo
-  task?: TaskAssignmentInfo
-}
-
 export type SessionInboxSynthetic = {
   id: SessionMessageID
   sessionID: SessionID
@@ -983,19 +1018,7 @@ export type FileSystemPage = {
   actions: Array<FileSystemAction>
 }
 
-export type SessionInboxItem =
-  | { type: "user"; payload: SessionInboxUserPayload; delivery: SessionInboxDelivery }
-  | { type: "synthetic"; payload: SessionInboxSyntheticPayload; delivery: SessionInboxDelivery }
-  | { type: "compaction"; payload: {}; delivery: SessionInboxDelivery }
-
-export type SessionInboxUser = {
-  id: SessionMessageID
-  sessionID: SessionID
-  time: { created: number }
-  type: "user"
-  payload: SessionInboxUserPayload
-  delivery: SessionInboxDelivery
-}
+export type SessionMessagePresentation = { displayText: string; comments: Array<SessionMessageQuote> }
 
 export type SessionMessageCompaction =
   | SessionMessageCompactionRunning
@@ -1016,14 +1039,32 @@ export type FormInfo = {
   fields: [FormField, ...Array<FormField>]
 }
 
-export type SessionEventSessionInboxEnqueued = {
-  id: string
-  created: number
-  type: "session.inbox.enqueued"
-  data: { sessionID: SessionID; inboxID: SessionMessageID; item: SessionInboxItem }
+export type SessionInboxUserPayload = {
+  text: string
+  presentation?: SessionMessagePresentation
+  files?: Array<SessionMessageFileAttachment>
+  uploads?: Array<SessionMessageDriveFile>
+  agents?: Array<SessionMessageAgentAttachment>
+  skills?: Array<SessionMessageSkillAttachment>
+  sender?: SessionMessageSender
 }
 
-export type SessionInboxInfo = SessionInboxUser | SessionInboxSynthetic | SessionInboxCompaction
+export type SessionMessageUser = {
+  id: SessionMessageID
+  time: { created: number }
+  text: string
+  presentation?: SessionMessagePresentation
+  files?: Array<SessionMessageFileAttachment>
+  uploads?: Array<SessionMessageDriveFile>
+  agents?: Array<SessionMessageAgentAttachment>
+  skills?: Array<SessionMessageSkillAttachment>
+  type: "user"
+  sender?: SessionMessageSender
+  channel?: ChannelOriginInfo
+  schedule?: ScheduleOriginInfo
+  webhook?: WebhookOriginInfo
+  task?: TaskAssignmentInfo
+}
 
 export type SessionMessageTool = {
   type: "tool"
@@ -1036,7 +1077,45 @@ export type SessionMessageTool = {
 
 export type SessionEventFormCreated = { id: string; created: number; type: "form.created"; data: { form: FormInfo } }
 
+export type SessionInboxItem =
+  | { type: "user"; payload: SessionInboxUserPayload; delivery: SessionInboxDelivery }
+  | { type: "synthetic"; payload: SessionInboxSyntheticPayload; delivery: SessionInboxDelivery }
+  | { type: "compaction"; payload: {}; delivery: SessionInboxDelivery }
+
+export type SessionInboxUser = {
+  id: SessionMessageID
+  sessionID: SessionID
+  time: { created: number }
+  type: "user"
+  payload: SessionInboxUserPayload
+  delivery: SessionInboxDelivery
+}
+
 export type SessionMessageContent = SessionMessageText | SessionMessageReasoning | SessionMessageTool
+
+export type SessionEventSessionInboxEnqueued = {
+  id: string
+  created: number
+  type: "session.inbox.enqueued"
+  data: { sessionID: SessionID; inboxID: SessionMessageID; item: SessionInboxItem }
+}
+
+export type SessionInboxInfo = SessionInboxUser | SessionInboxSynthetic | SessionInboxCompaction
+
+export type SessionMessageAssistant = {
+  id: SessionMessageID
+  time: { created: number; streamed?: number; completed?: number }
+  type: "assistant"
+  agent: string
+  model: SessionModelRef
+  content: Array<SessionMessageContent>
+  snapshot?: { start?: string; end?: string; files?: Array<string> }
+  finish?: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown"
+  cost?: number
+  tokens?: SessionMessageTokenUsage
+  error?: SessionErrorInfo
+  retry?: SessionMessageRetry
+}
 
 export type SessionEventEvent =
   | SessionEventSessionCreated
@@ -1091,28 +1170,6 @@ export type SessionEventEvent =
   | SessionEventShellExited
   | SessionEventShellDeleted
 
-export type SessionMessageAssistant = {
-  id: SessionMessageID
-  time: { created: number; streamed?: number; completed?: number }
-  type: "assistant"
-  agent: string
-  model: SessionModelRef
-  content: Array<SessionMessageContent>
-  snapshot?: { start?: string; end?: string; files?: Array<string> }
-  finish?: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown"
-  cost?: number
-  tokens?: SessionMessageTokenUsage
-  error?: SessionErrorInfo
-  retry?: SessionMessageRetry
-}
-
-export type SessionEventFrame =
-  | SessionEventServerConnected
-  | SessionEventServerHeartbeat
-  | SessionEventStreamEnded
-  | SessionEventModelsChanged
-  | SessionEventEvent
-
 export type SessionMessageInfo =
   | SessionMessageAgentSwitched
   | SessionMessageModelSwitched
@@ -1124,6 +1181,13 @@ export type SessionMessageInfo =
   | SessionMessageAssistant
   | SessionMessageCompaction
   | SessionMessageIdle
+
+export type SessionEventFrame =
+  | SessionEventServerConnected
+  | SessionEventServerHeartbeat
+  | SessionEventStreamEnded
+  | SessionEventModelsChanged
+  | SessionEventEvent
 
 export type SessionMessagePage = { items: Array<SessionMessageInfo>; cursor: { previous?: string; next?: string } }
 
@@ -1225,6 +1289,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1249,6 +1331,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1273,6 +1373,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1297,6 +1415,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1321,6 +1457,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1345,6 +1499,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1369,6 +1541,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1393,6 +1583,24 @@ export type SessionPromptInput = {
         readonly text: string
         readonly comment?: string
         readonly source?: string
+        readonly note?: {
+          readonly id: string
+          readonly number: number
+          readonly previewID: string
+          readonly preview: string
+          readonly target: {
+            readonly route: string
+            readonly role: string
+            readonly label: string
+            readonly stableId?: string
+            readonly isRepeated?: boolean
+            readonly parent?: { readonly role: string; readonly label: string; readonly stableId?: string }
+            readonly selector?: string
+            readonly source?: { readonly component?: string; readonly file?: string; readonly line?: number }
+          }
+          readonly edit?: { readonly before: string; readonly after: string }
+          readonly issue?: { readonly status: "missing" | "ambiguous" | "changed"; readonly current?: string }
+        }
       }>
     } | null
     readonly agents?: ReadonlyArray<{
@@ -1705,3 +1913,47 @@ export type VcsDiffInput = {
 }
 
 export type VcsDiffOutput = Array<SessionInfoFileDiff>
+
+export type PreviewListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type PreviewListOutput = Array<PreviewInfo>
+
+export type PreviewOpenInput = {
+  readonly sessionID: { readonly sessionID: string; readonly previewID: string }["sessionID"]
+  readonly previewID: { readonly sessionID: string; readonly previewID: string }["previewID"]
+  readonly path?: { readonly path?: string | null; readonly isTab?: boolean | null }["path"]
+  readonly isTab?: { readonly path?: string | null; readonly isTab?: boolean | null }["isTab"]
+}
+
+export type PreviewOpenOutput = PreviewOpened
+
+export type PreviewRenewInput = {
+  readonly sessionID: { readonly sessionID: string; readonly previewID: string }["sessionID"]
+  readonly previewID: { readonly sessionID: string; readonly previewID: string }["previewID"]
+  readonly grantID: { readonly grantID: string; readonly isVisible: boolean }["grantID"]
+  readonly isVisible: { readonly grantID: string; readonly isVisible: boolean }["isVisible"]
+}
+
+export type PreviewRenewOutput = PreviewInfo
+
+export type PreviewCloseInput = {
+  readonly sessionID: { readonly sessionID: string; readonly previewID: string }["sessionID"]
+  readonly previewID: { readonly sessionID: string; readonly previewID: string }["previewID"]
+  readonly grantID: { readonly grantID: string }["grantID"]
+}
+
+export type PreviewCloseOutput = void
+
+export type PreviewCheckInput = {
+  readonly sessionID: { readonly sessionID: string; readonly previewID: string }["sessionID"]
+  readonly previewID: { readonly sessionID: string; readonly previewID: string }["previewID"]
+}
+
+export type PreviewCheckOutput = PreviewInfo
+
+export type PreviewStopInput = {
+  readonly sessionID: { readonly sessionID: string; readonly previewID: string }["sessionID"]
+  readonly previewID: { readonly sessionID: string; readonly previewID: string }["previewID"]
+}
+
+export type PreviewStopOutput = PreviewInfo

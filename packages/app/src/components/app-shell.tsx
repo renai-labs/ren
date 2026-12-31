@@ -18,10 +18,15 @@ import { Routing } from "../lib/routing.js"
 import { Keyboard } from "../platform/keyboard.js"
 import { Platform } from "../platform/platform.js"
 import { SidebarPreferences } from "../lib/sidebar-preferences.js"
+import { ChatWorkspace } from "../lib/chat-workspace.js"
 import { AppearancePreferences } from "../lib/appearance-preferences.js"
 import { cn } from "cn"
 
 const insetClass = "h-svh overflow-hidden md:h-[calc(100svh-1rem)] md:shadow-none md:inset-ring md:inset-ring-border"
+
+const withoutSidebar = "workspace:*:data-[slot=sidebar]:hidden"
+
+const withoutSidebarInset = "workspace:peer-data-[variant=inset]:ml-2"
 
 const tabbedClass = "md:h-[calc(100svh-(--spacing(12)))] md:peer-data-[variant=inset]:mt-10"
 
@@ -63,19 +68,21 @@ export function AppShell() {
   useSearchShortcut(() => setSearching((current) => !current))
   useNewTaskShortcut(() => setCreatingTask(true))
   const path = Routing.useRenderedPath()
+  const isExpanded = ChatWorkspace.useWorkspace(/^\/sessions\/([^/]+)/u.exec(path)?.[1] ?? "").isExpanded
   const tabs = Preference.usePreference(AppearancePreferences.layout) === "tabs"
   return (
     <RegistryContext key={chat.generation} value={chat.registry}>
       <ChatReact.Provider atoms={chat.atoms}>
         <SidebarProvider
+          className={cn(isExpanded && withoutSidebar)}
           open={sidebarOpen}
           onOpenChange={(next) => setPreference(SidebarPreferences.open, next)}
           width={sidebarWidth ?? undefined}
           onWidthChange={(next) => setPreference(SidebarPreferences.width, next ?? null)}
         >
-          {tabs ? <TabBar /> : null}
+          {tabs ? <TabBar wide={isExpanded} /> : null}
           <ShellSidebar path={path} onSearch={() => setSearching(true)} />
-          <SidebarInset className={cn(insetClass, tabs && tabbedClass)}>
+          <SidebarInset className={cn(insetClass, tabs && tabbedClass, isExpanded && withoutSidebarInset)}>
             <SidebarOpen />
             <div
               data-slot="page-scroll"

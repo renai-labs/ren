@@ -28338,6 +28338,146 @@
           "$ref": "#/components/schemas/Permission.Rule"
         }
       },
+      "Preview.ID": {
+        "type": "string",
+        "pattern": "^prv_"
+      },
+      "PreviewNote.ID": {
+        "type": "string",
+        "pattern": "^note_[a-z0-9]{8}$"
+      },
+      "PreviewNote.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PreviewNote.ID"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The number on the note’s pin. It is unique in the chat."
+          },
+          "previewID": {
+            "$ref": "#/components/schemas/Preview.ID"
+          },
+          "preview": {
+            "type": "string",
+            "description": "What people call the app."
+          },
+          "target": {
+            "$ref": "#/components/schemas/PreviewNote.Target"
+          },
+          "edit": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "after": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            },
+            "required": ["before", "after"],
+            "additionalProperties": false,
+            "description": "New words that the person proposes for the element."
+          },
+          "issue": {
+            "$ref": "#/components/schemas/PreviewNote.Issue"
+          }
+        },
+        "required": ["id", "number", "previewID", "preview", "target"],
+        "additionalProperties": false,
+        "description": "The quote is a note on an element of a preview, and `text` describes that element."
+      },
+      "PreviewNote.Issue": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["missing", "ambiguous", "changed"]
+          },
+          "current": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": ["status"],
+        "additionalProperties": false,
+        "description": "Why the note no longer fits the app. `current` is the text that the app shows now."
+      },
+      "PreviewNote.Target": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "The page or screen, without values that can be secret."
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "stableId": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "isRepeated": {
+            "type": "boolean"
+          },
+          "parent": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "stableId": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "required": ["role", "label"],
+            "additionalProperties": false
+          },
+          "selector": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "component": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "file": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "line": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["route", "role", "label"],
+        "additionalProperties": false,
+        "description": "The element of an app that a note is about."
+      },
       "Primitive.HttpsUrl": {
         "type": "string"
       },
@@ -32081,6 +32221,9 @@
           "source": {
             "type": "string",
             "description": "Where the quote came from, such as a reply or a message."
+          },
+          "note": {
+            "$ref": "#/components/schemas/PreviewNote.Info"
           }
         },
         "required": ["type", "text"],

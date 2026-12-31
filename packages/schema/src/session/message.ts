@@ -6,6 +6,7 @@ import { ScheduleOrigin } from "../schedule-origin.js"
 import { WebhookOrigin } from "../webhook-origin.js"
 import { TaskAssignment } from "../task-assignment.js"
 import { Identifier } from "../identifier.js"
+import { PreviewNote } from "../preview-note.js"
 import { SessionError } from "./error.js"
 import { SessionModel } from "./model.js"
 
@@ -91,6 +92,9 @@ export const Quote = Schema.Struct({
   source: Schema.optionalKey(
     Schema.String.annotate({ description: "Where the quote came from, such as a reply or a message." }),
   ),
+  note: Schema.optionalKey(PreviewNote.Info).annotate({
+    description: "The quote is a note on an element of a preview, and `text` describes that element.",
+  }),
 }).annotate({ identifier: "SessionMessage.Quote" })
 
 export interface Presentation extends Schema.Schema.Type<typeof Presentation> {}

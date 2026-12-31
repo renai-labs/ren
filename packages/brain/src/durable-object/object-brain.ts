@@ -19,6 +19,11 @@ import { Env } from "../env.js"
 import { RenClient } from "../ren-client.js"
 import { HotReload } from "../hot-reload.js"
 import { Jobs } from "../jobs.js"
+import { pageScript } from "@ren/annotations/page-script"
+import { ObjectSocket } from "./object-socket.js"
+import { PreviewAddress } from "../preview-address.js"
+import { PreviewDoor } from "../preview-door.js"
+import { Previews } from "../previews.js"
 import { Reconcile } from "../reconcile.js"
 import { Restore } from "../restore.js"
 import { Sync } from "../sync.js"
@@ -99,6 +104,7 @@ const runtimeOf = (context: DurableObjectState, storage: DurableObjectStorage, g
         ).pipe(Layer.provide(DurableObjectHarnessStorage.layer(storage))),
       ),
       Layer.provideMerge(claudeOf(context, generation)),
+      Layer.provideMerge(Previews.layer),
       Layer.provideMerge(RenClient.connections),
       Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
       Layer.provideMerge(base(storage, generation, context.id.name, env)),
@@ -133,6 +139,23 @@ export const make = async (context: DurableObjectState, env: unknown) => {
     ),
     { disableLogger: true },
   )
+  // oxlint-disable-next-line ren/no-comments -- The address names the app. The front door found this object by the same address.
+  const preview = async (request: Request) => {
+    // oxlint-disable-next-line ren/no-comments -- Anyone can ask for any address. An object without previews answers without the work to start its brain.
+    if (!(await own.storage.get(Previews.storageKey))) return new Response(null, { status: 404 })
+    const response = await runtime.runPromise(
+      Effect.gen(function* () {
+        const { vars, brainId } = yield* Brain.Info
+        const target = PreviewAddress.targetOf(vars.REN_PREVIEW_URL, new URL(request.url))
+        if (Option.isNone(target) || target.value.brain !== brainId) return new Response(null, { status: 404 })
+        return yield* PreviewDoor.fetch(request, target.value, {
+          accept: ObjectSocket.accept,
+          script: pageScript,
+        })
+      }),
+    )
+    return response ?? new Response(null, { status: 500 })
+  }
   return {
     runtime,
     modelRequest: (request: Request, generation: number) =>
@@ -141,6 +164,7 @@ export const make = async (context: DurableObjectState, env: unknown) => {
         : Promise.resolve(Entry.forbidden("The container is of another generation of this brain")),
     alarm: () => runtime.runPromise(DurableObjectScheduler.Alarm.use((alarm) => alarm.fired)),
     fetch: async (request: Request) => {
+      if (Caller.isPreview(request)) return preview(request)
       const caller = Caller.read(request)
       if (caller.isRen && new URL(request.url).pathname === erasePath) return object.handler(request)
       if (caller.isRen) await raise(caller.generation)

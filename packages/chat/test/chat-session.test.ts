@@ -49,6 +49,25 @@ const access = () =>
 const open = (brain: Brain) =>
   ChatSession.make({ sessionID: brain.id, access, sender: { userId: "user_1" } }).pipe(Effect.provide(http(brain)))
 
+const answering = (brain: Brain, answer: (url: URL) => Response | undefined) =>
+  FetchHttpClient.layer.pipe(
+    Layer.provide(
+      Layer.succeed(
+        FetchHttpClient.Fetch,
+        Object.assign(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const url = new URL(input instanceof Request ? input.url : String(input))
+            return (
+              answer(url) ??
+              (await brain.chatFetch(`${url.pathname}${url.search}`, input instanceof Request ? input : (init ?? {})))
+            )
+          },
+          { preconnect: fetch.preconnect },
+        ),
+      ),
+    ),
+  )
+
 const settled = (sessionID: string) => (state: ChatState.State) =>
   ChatState.activity(state, sessionID) === "idle" &&
   ChatState.messages(state, sessionID).some((message) => message.type === "assistant") &&
@@ -1401,3 +1420,37 @@ describe("timeline model", () => {
       expect(pages).toHaveLength(1)
     }).pipe(Effect.runPromise))
 })
+
+test("a brain without the preview routes has no previews, and one that has them gives its list", () =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const checkout = {
+        id: "prv_checkout",
+        sessionID: brain.id,
+        kind: "web",
+        name: "Checkout",
+        address: "localhost:3000",
+        path: "/",
+        state: "live",
+        detail: null,
+        runID: "run_1",
+        viewers: 0,
+        createdAtMs: 1,
+        presentedAtMs: 1,
+      }
+      const answers = [
+        new Response(null, { status: 404 }),
+        Response.json({ message: "Not found" }, { status: 404 }),
+        Response.json([checkout]),
+      ]
+      const chat = yield* ChatSession.make({ sessionID: brain.id, access, sender: { userId: "user_1" } }).pipe(
+        Effect.provide(answering(brain, (url) => (url.pathname.endsWith("/preview") ? answers.shift() : undefined))),
+      )
+      yield* chat.open(brain.id)
+      expect(yield* chat.previews).toEqual([])
+      expect(yield* chat.previews).toEqual([])
+      expect((yield* chat.previews).map((preview) => preview.name)).toEqual(["Checkout"])
+    }),
+  ))

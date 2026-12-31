@@ -2,6 +2,7 @@ export * as Server from "./server.js"
 
 import { HandToken } from "@ren/hand-api/hand-token"
 import { HandApi } from "@ren/hand-api/hand-api"
+import { PreviewFrames } from "@ren/hand-api/preview-frames"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import type { Machine } from "@ren/schema/machine"
@@ -86,8 +87,8 @@ const traceParent = HttpRouter.middleware()(
   ),
 ).layer
 
-export const withoutHttpSpans = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) =>
-  request.url.startsWith(HandClient.path),
+export const withoutHttpSpans = Layer.succeed(HttpMiddleware.TracerDisabledWhen)(
+  (request) => request.url.startsWith(HandClient.path) || request.url.startsWith(PreviewFrames.path),
 )
 
 const authorizationOf = (request: { readonly headers: Headers.Headers }) =>
@@ -178,10 +179,41 @@ export const operations = Effect.gen(function* () {
     "sessionFiles.prepare": (input) => executor.sessionFiles.prepare(input),
     "sessionFiles.pack": (input) => executor.sessionFiles.pack(input),
     "sessionFiles.unpack": (input) => executor.sessionFiles.unpack(input),
+    "preview.attach": (input) =>
+      Effect.flatMap(HandApi.Caller, (caller) => executor.previews.attach(caller.brain, input)),
+    "preview.lease": (input) =>
+      Effect.flatMap(HandApi.Caller, (caller) => executor.previews.lease(caller.brain, input)),
+    "preview.stop": (input) =>
+      Effect.flatMap(HandApi.Caller, (caller) => executor.previews.stop(caller.brain, input.runID)),
   })
 })
 
-export const layer = RpcServer.layerHttp({
+const previews = HttpRouter.addAll(
+  Effect.gen(function* () {
+    const check = yield* authenticationCheck
+    const executor = yield* Executor.Service
+    return [
+      HttpRouter.route(
+        "POST",
+        PreviewFrames.path,
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest
+          const claims = yield* check.brain(request.headers.authorization).pipe(Effect.orElseSucceed(Option.none))
+          if (Option.isNone(claims) || !(yield* executor.accepts(claims.value)))
+            return HttpServerResponse.jsonUnsafe(Schema.encodeSync(HandApi.UnauthorizedError)(unauthorized), {
+              status: 401,
+            })
+          return HttpServerResponse.stream(
+            executor.previews.open(claims.value.brain, request.stream.pipe(Stream.orDie)),
+            { contentType: PreviewFrames.contentType },
+          )
+        }),
+      ),
+    ]
+  }),
+)
+
+const rpcs = RpcServer.layerHttp({
   group: HandApi.Rpcs,
   path: HandClient.path,
   protocol: "http",
@@ -192,3 +224,5 @@ export const layer = RpcServer.layerHttp({
   Layer.provide(traceParent),
   Layer.provide(RpcSerialization.layerNdjson),
 )
+
+export const layer = Layer.merge(rpcs, previews)

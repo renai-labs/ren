@@ -6,6 +6,7 @@
   "ignorePatterns": [
     "**/*.toml",
     "repos/",
+    "packages/annotations/src/generated/",
     "packages/client/src/generated/",
     "packages/client/src/effect/generated/",
     "packages/db/migration/",

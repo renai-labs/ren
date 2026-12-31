@@ -99,6 +99,17 @@ const pdfjsAssets: Plugin = (() => {
   }
 })()
 
+const localFrames = "http://*.localhost:*"
+
+// oxlint-disable-next-line ren/no-comments -- An HTML file in a chat runs scripts, and the frame policy keeps it from carrying its content to another site. So the policy names the one domain of the apps that chats run.
+const previewFrames = (previewUrl: string | undefined): Plugin => ({
+  name: "ren:preview-frames",
+  transformIndexHtml(html) {
+    if (!html.includes(localFrames)) throw new Error(`index.html has no ${localFrames} in its frame policy`)
+    return previewUrl ? html.replace(localFrames, `${localFrames} ${new URL(previewUrl).origin}`) : html
+  },
+})
+
 const appVersion = (version: string | undefined): Plugin => ({
   name: "ren:app-version",
   apply: "build",
@@ -126,6 +137,7 @@ export default defineConfig((env) => ({
     tailwindcss(),
     preloadFonts,
     noSlowHas,
+    previewFrames(loadEnv(env.mode, process.cwd(), "VITE_").VITE_REN_PREVIEW_URL),
     appVersion(loadEnv(env.mode, process.cwd(), "VITE_").VITE_REN_VERSION),
   ],
   build: {

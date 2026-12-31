@@ -5,6 +5,7 @@ import type { FileSystem } from "@ren/schema/file-system"
 import type { Form } from "@ren/schema/form"
 import type { Permission } from "@ren/schema/permission"
 import type { MachineProvider } from "@ren/schema/machine-provider"
+import type { Preview } from "@ren/schema/preview"
 import { Session } from "@ren/schema/session"
 import { SessionEvent } from "@ren/schema/session/event"
 import type { SessionInbox } from "@ren/schema/session/inbox"
@@ -76,8 +77,12 @@ const httpErrorOf = (error: unknown) =>
     ? Option.some(error.cause)
     : Option.none()
 
-const isUnauthorized = (error: unknown) =>
-  Option.exists(httpErrorOf(error), (cause) => "response" in cause.reason && cause.reason.response.status === 401)
+const hasStatus = (error: unknown, status: number) =>
+  Option.exists(httpErrorOf(error), (cause) => "response" in cause.reason && cause.reason.response.status === status)
+
+const isUnauthorized = (error: unknown) => hasStatus(error, 401)
+
+const isMissing = (error: unknown) => hasStatus(error, 404)
 
 // oxlint-disable-next-line ren/no-comments -- The brain did not answer, its sandbox is gone, or it refused a token of an old generation: the message stays pending and is sent again with the same id after new access; the brain skips an id it has.
 const isUnreachable = (error: unknown) =>
@@ -88,6 +93,8 @@ const isUnreachable = (error: unknown) =>
       cause.reason._tag === "TransportError" ||
       ("response" in cause.reason && gateway.has(cause.reason.response.status)),
   )
+
+const noPreviews: ReadonlyArray<Preview.Info> = []
 
 // oxlint-disable-next-line ren/no-comments -- The answer to a question whose turn stopped, as a message that quotes each question.
 export const quote = (form: Form.Info, answer: Form.Answer) =>
@@ -1334,6 +1341,22 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       Effect.flatMap(client, (api) => api.shell.remove({ sessionID, shellID })).pipe(
         Effect.andThen(update((current) => Hydrate.stopShell(current, shellID))),
       ),
+    previews: Effect.flatMap(client, (api) => api.preview.list({ sessionID: root })).pipe(
+      Effect.catchTag("NotFoundError", () => Effect.succeed(noPreviews)),
+      Effect.catchIf(isMissing, () => Effect.succeed(noPreviews)),
+    ),
+    openPreview: (previewID: Preview.ID, path?: string, options: { readonly isTab?: boolean } = {}) =>
+      Effect.flatMap(client, (api) =>
+        api.preview.open({ sessionID: root, previewID, ...(path && { path }), ...(options.isTab && { isTab: true }) }),
+      ),
+    renewPreview: (previewID: Preview.ID, view: { readonly grantID: Preview.GrantID; readonly isVisible: boolean }) =>
+      Effect.flatMap(client, (api) => api.preview.renew({ sessionID: root, previewID, ...view })),
+    closePreview: (previewID: Preview.ID, grantID: Preview.GrantID) =>
+      Effect.flatMap(client, (api) => api.preview.close({ sessionID: root, previewID, grantID })),
+    checkPreview: (previewID: Preview.ID) =>
+      Effect.flatMap(client, (api) => api.preview.check({ sessionID: root, previewID })),
+    stopPreview: (previewID: Preview.ID) =>
+      Effect.flatMap(client, (api) => api.preview.stop({ sessionID: root, previewID })),
   }
 })
 

@@ -76,8 +76,18 @@ export const set = <V>(record: Readonly<Record<string, V>>, id: string, value: V
 export const drop = <V>(record: Readonly<Record<string, V>>, id: string): Readonly<Record<string, V>> =>
   Object.fromEntries(Object.entries(record).filter(([key]) => key !== id))
 
+const isEndedTool = (content: SessionMessage.Content) =>
+  content.type === "tool" && (content.state.status === "completed" || content.state.status === "error")
+
 export const messages = (state: State, sessionID: string): ReadonlyArray<SessionMessage.Info> =>
   state.messages[sessionID] ?? none
+
+export const endedTools = (state: State, sessionID: string) => {
+  const ended = messages(state, sessionID).findLast(
+    (message) => message.type === "assistant" && message.content.some(isEndedTool),
+  )
+  return ended?.type === "assistant" ? `${ended.id}:${ended.content.filter(isEndedTool).length}` : undefined
+}
 
 export const model = (state: State, sessionID: string) =>
   state.info[sessionID]?.model ??

@@ -8,6 +8,11 @@ const brainStart = 30_000
 
 test.describe.configure({ timeout: 120_000 })
 
+const highlight = 20_000
+
+const showStepsInChat = (page: Page) =>
+  page.addInitScript(() => localStorage.setItem("ren.chat.steps.v1", JSON.stringify("chat")))
+
 const run = async (page: Page, command: string) => {
   const input = page.getByRole("complementary", { name: "Workspace" }).getByRole("textbox", { name: "Terminal" })
   await input.fill(command)
@@ -16,11 +21,12 @@ const run = async (page: Page, command: string) => {
 
 const openTab = async (page: Page, label: string) => {
   const panel = page.getByRole("complementary", { name: "Workspace" })
-  await panel.getByRole("button", { name: "Open a tab" }).click()
-  await page.getByRole("option", { name: label, exact: true }).click()
+  await panel.getByRole("button", { name: "New tab", exact: true }).click()
+  await panel.getByRole("button", { name: label, exact: true }).click()
 }
 
 test("a shell row in the transcript opens to the full command, highlighted, above its output", async ({ page }) => {
+  await showStepsInChat(page)
   await createOrganization(page.request, { name: "Grace Hopper" })
   await page.goto("/")
   const message = page.getByRole("main").getByRole("textbox", { name: "Message" })
@@ -56,7 +62,7 @@ test("a member runs commands in the chat's terminal, browses and opens its files
 
   await page.getByRole("button", { name: "Open panel", exact: true }).click()
   const panel = page.getByRole("complementary", { name: "Workspace" })
-  await panel.getByRole("button", { name: /^Terminal:/ }).click()
+  await panel.getByRole("button", { name: "Terminal", exact: true }).click()
   await run(
     page,
     "mkdir -p src && printf 'export const answer = 42\\n' > src/answer.ts && printf 'export const question = 6 * 7 // wizard\\n' > question.ts && echo created",
@@ -69,7 +75,7 @@ test("a member runs commands in the chat's terminal, browses and opens its files
   await openTab(page, "Files")
   await panel.getByRole("treeitem", { name: "src", exact: true }).click()
   await panel.getByRole("treeitem", { name: "answer.ts", exact: true }).click()
-  await expect(panel.getByText("export const answer = 42")).toBeVisible()
+  await expect(panel.getByText("export const answer = 42")).toBeVisible({ timeout: highlight })
   await page.screenshot({ path: test.info().outputPath("files.png") })
 
   await panel.getByRole("treeitem", { name: "answer.ts", exact: true }).dblclick()
@@ -86,9 +92,7 @@ test("a member runs commands in the chat's terminal, browses and opens its files
   await panel.getByRole("button", { name: "Wrap lines" }).click()
   await expect(panel.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "true")
   await page.reload()
-  await page.getByRole("button", { name: "Open panel", exact: true }).click()
-  await panel.getByRole("button", { name: /^Files:/ }).click()
-  await panel.getByRole("treeitem", { name: "question.ts", exact: true }).click()
+  await expect(panel.getByRole("tab", { name: "question.ts", selected: true })).toBeVisible()
   await expect(panel.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "true")
 
   const repository = Session.ID.create()
@@ -120,15 +124,16 @@ test("a member runs commands in the chat's terminal, browses and opens its files
   await page.goto(`/sessions/${repository}`)
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
   await page.getByRole("button", { name: "Open panel", exact: true }).click()
-  await panel.getByRole("button", { name: /^Changes:/ }).click()
+  await panel.getByRole("button", { name: "Changes", exact: true }).click()
   await expect(panel.getByRole("button", { name: "Repository", exact: true })).toBeVisible()
-  await expect(panel.getByText("2 files")).toBeVisible()
+  await expect(panel.getByText("2 files", { exact: true })).toBeVisible()
   await expect(panel.getByText("main", { exact: true })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath("changes.png") })
 })
 
 test("a member opens a file from its chip in the chat, and copies its path from the chip's menu", async ({ page }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  await showStepsInChat(page)
   await createOrganization(page.request, { name: "Grace Hopper" })
   const marker = await script(page.request, {
     tools: [{ name: "write", input: { path: "src/answer.ts", content: "export const answer = 42\n" } }],
@@ -148,8 +153,8 @@ test("a member opens a file from its chip in the chat, and copies its path from 
   const chip = chat.getByRole("button", { name: "src/answer.ts", exact: true })
   const panel = page.getByRole("complementary", { name: "Workspace" })
   await chip.click()
-  await expect(panel.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true")
-  await expect(panel.getByText("export const answer = 42")).toBeVisible()
+  await expect(panel.getByRole("tab", { name: /^answer\.ts/ })).toHaveAttribute("aria-selected", "true")
+  await expect(panel.getByText("export const answer = 42")).toBeVisible({ timeout: highlight })
   await expect(panel.getByRole("treeitem", { name: "answer.ts", exact: true })).toHaveAttribute("aria-selected", "true")
 
   await page.mouse.move(0, 0)
@@ -178,7 +183,7 @@ test("a member opens a nested folder, finds a file that is not loaded yet and dr
 
   await page.getByRole("button", { name: "Open panel", exact: true }).click()
   const panel = page.getByRole("complementary", { name: "Workspace" })
-  await panel.getByRole("button", { name: /^Terminal:/ }).click()
+  await panel.getByRole("button", { name: "Terminal", exact: true }).click()
   await run(
     page,
     "mkdir -p packages/app/src packages/chat && printf 'one\\n' > packages/app/src/deep.ts && printf 'two\\n' > packages/chat/index.ts && printf 'hello\\n' > README.md && echo seeded",
@@ -227,4 +232,88 @@ test("a member opens a nested folder, finds a file that is not loaded yet and dr
   await expect(page.getByText("Drop files to attach")).toBeHidden()
   await page.screenshot({ path: test.info().outputPath("drop.png") })
   expect(uploads).toEqual([])
+})
+
+test("a member keeps, orders and reopens tabs, and expands the workspace without losing a draft", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  const names = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"]
+  const marker = await script(page.request, {
+    tools: names.map((name) => ({ name: "write", input: { path: name, content: `export const from = "${name}"\n` } })),
+  })
+  await page.goto("/")
+  const message = page.getByRole("main").getByRole("textbox", { name: "Message" })
+  await message.fill(`Write five files ${marker}`)
+  await message.press("Enter")
+  await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
+  await message.fill("An unsent draft")
+
+  const panel = page.getByRole("complementary", { name: "Workspace" })
+  const tabs = panel.getByRole("tablist", { name: "Workspace tabs" }).getByRole("tab")
+  const file = (name: string) => panel.getByRole("treeitem", { name, exact: true })
+  await page.getByRole("button", { name: "Open panel", exact: true }).click()
+  await panel.getByRole("button", { name: "Files", exact: true }).click()
+  for (const name of names) {
+    await file(name).click()
+    await expect(tabs).toHaveText([`${name}, temporary`])
+  }
+  await expect(panel.getByText('export const from = "e.ts"')).toBeVisible({ timeout: highlight })
+
+  await tabs.first().dblclick()
+  await expect(tabs).toHaveText(["e.ts"])
+  await file("a.ts").dblclick()
+  await file("b.ts").click()
+  await expect(tabs).toHaveText(["e.ts", "a.ts", "b.ts, temporary"])
+  await file("e.ts").click()
+  await expect(tabs).toHaveCount(3)
+  await expect(panel.getByRole("tab", { name: "e.ts", selected: true })).toBeVisible()
+
+  await panel.getByRole("tab", { name: "a.ts" }).click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Move left" }).click()
+  await expect(tabs).toHaveText(["a.ts", "e.ts", "b.ts, temporary"])
+  await tabs.nth(1).dragTo(tabs.nth(0))
+  await expect(tabs).toHaveText(["e.ts", "a.ts", "b.ts, temporary"])
+
+  await panel.getByRole("tab", { name: "a.ts" }).click({ button: "right" })
+  await page.screenshot({ path: test.info().outputPath("tab-menu.png") })
+  await page.getByRole("menuitem", { name: "Close others" }).click()
+  await expect(tabs).toHaveText(["a.ts"])
+  await tabs.first().press("Shift+F10")
+  await page.getByRole("menuitem", { name: "Reopen closed tab" }).click()
+  await tabs.first().press("Shift+F10")
+  await page.getByRole("menuitem", { name: "Reopen closed tab" }).click()
+  await expect(tabs).toHaveText(["e.ts", "a.ts", "b.ts"])
+
+  await panel.getByRole("tab", { name: "a.ts" }).click()
+  await page.reload()
+  await expect(tabs).toHaveText(["e.ts", "a.ts", "b.ts"])
+  await expect(panel.getByRole("tab", { name: "a.ts", selected: true })).toBeVisible()
+  await expect(panel.getByText('export const from = "a.ts"')).toBeVisible({ timeout: highlight })
+  await expect(message).toHaveValue("An unsent draft")
+
+  const sidebar = page.locator('[data-slot="sidebar"]')
+  const width = (await panel.boundingBox())?.width ?? 0
+  await panel.getByRole("button", { name: "Expand workspace" }).click()
+  await expect(message).toBeHidden()
+  await expect(sidebar).toBeHidden()
+  await expect.poll(async () => (await panel.boundingBox())?.width ?? 0).toBeGreaterThan(1300)
+  await page.screenshot({ path: test.info().outputPath("expanded.png") })
+
+  await panel.getByRole("button", { name: /^Chat/ }).click()
+  await expect(message).toBeVisible()
+  await expect(message).toHaveValue("An unsent draft")
+  expect((await message.boundingBox())?.x ?? 0).toBeLessThan((await panel.boundingBox())?.x ?? 0)
+  await message.fill("A longer unsent draft")
+  await page.screenshot({ path: test.info().outputPath("docked.png") })
+
+  await panel.getByRole("button", { name: "Restore layout" }).click()
+  await expect(sidebar).toBeVisible()
+  await expect(message).toHaveValue("A longer unsent draft")
+  await expect(panel.getByRole("tab", { name: "a.ts", selected: true })).toBeVisible()
+  await expect.poll(async () => (await panel.boundingBox())?.width ?? 0).toBeCloseTo(width, 0)
+
+  await panel.getByRole("button", { name: "Expand workspace" }).click()
+  await panel.getByRole("tab", { name: "a.ts" }).press("Escape")
+  await expect(sidebar).toBeVisible()
+  await expect(message).toHaveValue("A longer unsent draft")
 })

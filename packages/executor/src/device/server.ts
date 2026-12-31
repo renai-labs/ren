@@ -6,7 +6,7 @@ import { HandClient } from "@ren/hand-api/hand-client"
 import { HandToken } from "@ren/hand-api/hand-token"
 import type { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
-import { Clock, DateTime, Duration, Effect, Layer, Option, Struct } from "effect"
+import { Clock, DateTime, Duration, Effect, Layer, Option, Stream, Struct } from "effect"
 import { Headers, HttpServerRequest } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { DriveOperations } from "../drive/operations.js"
@@ -129,6 +129,8 @@ export const make = Effect.fn("DeviceServer.make")(function* (options: { readonl
       const claims = yield* verified(authorization)
       if (!(yield* executor.accepts(claims))) return yield* unauthorized("Authentication required")
     }),
+    preview: (body: Stream.Stream<Uint8Array>, authorization: string | undefined) =>
+      Stream.unwrap(Effect.map(verified(authorization), (claims) => executor.previews.open(claims.brain, body))),
     answer: (body: Uint8Array<ArrayBuffer>, headers: Readonly<Record<string, string>>) =>
       handler.pipe(
         Effect.provideService(

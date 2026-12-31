@@ -32,6 +32,22 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 - `sync.ts`, `restore.ts`: save chats to Ren and bring them back. A save sends the messages that changed (`@ren/opencode-transcript`), waits at most 30 seconds for each answer, and holds up neither the load of a chat nor a new message. During a turn, a chat is saved at most every five minutes, but a message of a person at once. Two sets of chats are on the brain's disk: `ren:restoring`, whose load has not ended, and `ren:not-whole`, of which this brain does not hold every message.
 - `code-update.ts`: installs newer bundles and restarts. A Durable Object cannot, so Cloudflare gives it new code.
 
+## Previews
+
+- `previews.ts`: `Previews`, the running apps that a chat shows. The hand's executor knows the processes and what may reach them (`packages/executor/src/previews.ts`); the brain keeps the list, and gives each viewer a grant that ends.
+- `preview-address.ts`: each app has an origin of its own, `<app>-<brain>`, so it shares no cookies, storage or scripts with Ren. `REN_PREVIEW_URL` names the domain, such as `https://*.example-previews.com`. Without it, only a brain on this computer shows previews, at `*.localhost`. The app is built with the same domain in `VITE_REN_PREVIEW_URL`, because its page allows frames of that domain only.
+- `preview-door.ts`: answers on those origins. A code that works once becomes a cookie, and every request and WebSocket is checked with it.
+- `preview-page.ts`: adds the script of `@ren/annotations` to the app's pages, only for a view inside Ren.
+
+Where each kind of brain gets the domain:
+
+| Brain            | Setup                                                                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| On Cloudflare    | Add `REN_PREVIEW_URL` to the worker's variables, and a wildcard DNS record, certificate and route (`*.example-previews.com/*`) that lead to the worker          |
+| Self-hosted      | Works at `*.localhost`. For a domain, see `REN_PREVIEW_URL` in the self-hosting guide                                                                           |
+| On E2B           | Not supported: a sandbox has one address, and apps that share it could read each other's data. A chat whose brain is on Cloudflare can show apps of an E2B hand |
+| On this computer | Nothing to set                                                                                                                                                  |
+
 ## Hands
 
 - `hand/access.ts`: `HandAccess`, how a brain gets a session's `Hand.Access` (`{ directory, url, token, expiresAt, generation }`). `open` and `renew` fail with `HandError.Failed`, whose code says why and whether the agent can try again. `RenClient` is the production one; `@ren/brain/testing` has fixed and in-memory ones.

@@ -5,6 +5,7 @@ import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } fr
 import { RpcClient, RpcClientError, RpcGroup, RpcMiddleware, RpcSerialization } from "effect/rpc"
 import { DriveApi } from "./drive-api.js"
 import { HandApi } from "./hand-api.js"
+import { PreviewApi } from "./preview-api.js"
 import { RelayFrames } from "./relay-frames.js"
 import { SessionFilesApi } from "./session-files-api.js"
 
@@ -38,6 +39,7 @@ const answerWithinFor: Readonly<Record<string, Duration.Duration>> = {
   // oxlint-disable-next-line ren/no-comments -- It reads the names of all files in all drives of the device.
   "drive.waiting": Duration.minutes(2),
   ...Record.map(SessionFilesApi.answerWithinMs, (ms) => Duration.millis(ms)),
+  ...Record.map(PreviewApi.answerWithinMs, (ms) => Duration.millis(ms)),
 } satisfies Partial<Record<RpcGroup.Rpcs<typeof Rpcs>["_tag"], Duration.Duration>>
 
 const unauthorizedResponse = (error: unknown) =>

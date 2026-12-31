@@ -3,6 +3,8 @@ export * as HandConnections from "./connections.js"
 import type { DriveCopy } from "@ren/hand-api/drive-copy"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
+import { PreviewClient } from "@ren/hand-api/preview-client"
+import type { PreviewFrames } from "@ren/hand-api/preview-frames"
 import type { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Credential } from "@ren/schema/credential"
 import type { Hand } from "@ren/schema/hand"
@@ -22,6 +24,7 @@ import {
   type Result,
   Schema,
   Scope,
+  Stream,
 } from "effect"
 import { HttpClient } from "effect/http"
 import { CurrentToken } from "../current-token.js"
@@ -63,8 +66,9 @@ export const failureOf = (value: unknown): HandError.Failed | undefined => {
   if (value instanceof HandApi.TokenExpiredError) return HandError.failed("clockWrong", "The device clock is wrong.")
   if (value instanceof HandApi.UnauthorizedError)
     return HandError.failed("tokenRefused", "The device refused the access token from Ren.")
-  const refusal = HandClient.refusalOf(value)
+  const refusal = value instanceof PreviewClient.Unreached ? value.refusal : HandClient.refusalOf(value)
   if (refusal) return refused(refusal)
+  if (value instanceof PreviewClient.Unreached) return HandError.failed("noAnswer", "The device did not answer.")
   if (HandClient.isNoAnswer(value)) return HandError.failed("lostDuringCall", "The device stopped answering.")
   return undefined
 }
@@ -88,6 +92,11 @@ const isSameHand = (held: Hand.Access, fresh: Hand.Access) =>
 export interface Connection {
   readonly hello: HandApi.Hello
   readonly client: HandClient.Client
+  readonly directory: Hand.Access["directory"]
+  readonly preview: (
+    request: PreviewFrames.Request,
+    body?: Uint8Array | Stream.Stream<Uint8Array>,
+  ) => Stream.Stream<PreviewFrames.Frame, PreviewClient.Unreached | Unavailable>
   readonly generation: Hand.Access["generation"]
   readonly egress: Hand.Access["egress"]
   readonly canGetKeys: boolean
@@ -390,6 +399,13 @@ export const layer = Layer.effect(
             connection: {
               hello,
               client,
+              directory: access.directory,
+              preview: (request: PreviewFrames.Request, body?: Uint8Array | Stream.Stream<Uint8Array>) =>
+                Stream.unwrap(
+                  Effect.map(freshAccess, (latest) =>
+                    PreviewClient.open({ url: access.url, token: Redacted.value(latest.token) }, request, body),
+                  ),
+                ).pipe(Stream.provideService(HttpClient.HttpClient, http)),
               generation: access.generation,
               egress: access.egress,
               canGetKeys: canGetKeys(access),

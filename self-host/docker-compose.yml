@@ -118,6 +118,8 @@ services:
       TRUSTED_ORIGINS: ${REN_PUBLIC_URL:-http://localhost:8080}
       APP_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
       SELF_HOST_BRAIN_PROXY_URL: ${REN_PUBLIC_URL:-http://localhost:8080}/brains
+      # Where people reach the apps that chats run, with * for the name of one app.
+      SELF_HOST_BRAIN_PREVIEW_URL: ${REN_PREVIEW_URL:-}
       # Google sign-in is off; the server needs a value.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-none}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-none}
@@ -177,6 +179,7 @@ services:
       - server
     environment:
       REN_ADDRESS: ${REN_ADDRESS:-:80}
+      REN_PREVIEW_URL: ${REN_PREVIEW_URL:-}
     ports:
       - "${REN_PORT:-8080}:80"
       - "${REN_HTTPS_PORT:-8443}:443"

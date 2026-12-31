@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react"
-import type { SessionLinksInfo, SessionLinksIssue } from "@ren/client"
+import type { SessionLinksIssue } from "@ren/client"
 import type { Session } from "@ren/schema/session"
-import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { IconArchive, IconDots, IconLink, IconPencil, IconSubtask } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
@@ -22,7 +21,7 @@ import { PullRequestIcon } from "../../components/pull-request-icon.js"
 import { GitHubMark, LinearMark } from "../../icons/brands.js"
 import { Channels } from "../../lib/channels.js"
 import { errorMessage } from "../../lib/errors.js"
-import { RouterContext } from "../../lib/router-context.js"
+import { useChatLinks } from "../../lib/use-chat-links.js"
 import { Platform } from "../../platform/platform.js"
 
 const repositoryOf = (url: string) => URL.parse(url)?.pathname.split("/").slice(1, 3).join("/") ?? url
@@ -44,8 +43,6 @@ const issueRow = (issue: SessionLinksIssue, open: (url: string) => void): LinkRo
     : { icon: <LinearMark className="text-foreground" />, label: linearKeyOf(issue.url), shortcut: "Linear" }),
 })
 
-const noLinks: SessionLinksInfo = { tasks: [], pullRequests: [], issues: [], threads: [] }
-
 type LinkRow = { key: string; icon: ReactNode; label: string; shortcut: string; onClick: () => void }
 
 function LinkGroup(props: { label: string; rows: ReadonlyArray<LinkRow> }) {
@@ -65,24 +62,6 @@ function LinkGroup(props: { label: string; rows: ReadonlyArray<LinkRow> }) {
       <DropdownMenuSeparator />
     </>
   )
-}
-
-function useChatLinks(sessionId: Session.ID) {
-  const { api } = RouterContext.useRouterContext()
-  const linked = useQuery(api.link.session.links.queryOptions({ id: sessionId }))
-  const links = linked.data ?? noLinks
-  const pulled = useQuery({
-    ...api.link.session.pullRequests.queryOptions({ id: sessionId }),
-    enabled: links.pullRequests.length > 0,
-  })
-  return {
-    links,
-    pulls: new Map(pulled.data?.map((pull) => [pull.url, pull])),
-    refresh: () => {
-      void linked.refetch()
-      if (links.pullRequests.length > 0) void pulled.refetch()
-    },
-  }
 }
 
 function ChatLinks(props: Pick<ReturnType<typeof useChatLinks>, "links" | "pulls">) {

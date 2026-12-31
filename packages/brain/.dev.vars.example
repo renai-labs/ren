@@ -2,3 +2,5 @@
 BRAIN_PUBLIC_KEYS=
 # Where the brain reaches Ren.
 REN_URL=http://127.0.0.1:4000
+# Where people reach the running apps of a chat, with * for the name of one app. Not needed at localhost.
+# REN_PREVIEW_URL=https://*.previews.example.com

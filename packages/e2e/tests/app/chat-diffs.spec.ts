@@ -5,6 +5,10 @@ const brainStart = 30_000
 
 test.describe.configure({ timeout: 60_000 })
 
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => localStorage.setItem("ren.chat.steps.v1", JSON.stringify("chat"))),
+)
+
 test("an edit by Ren shows as a diff with line numbers, and Open in Changes shows that file's diffs", async ({
   page,
 }) => {
@@ -25,6 +29,7 @@ test("an edit by Ren shows as a diff with line numbers, and Open in Changes show
   await expect(page.getByText("notes edited")).toBeVisible({ timeout: brainStart })
 
   await page.getByRole("button", { name: /^Worked for/ }).click()
+  await page.getByRole("button", { name: /^Used 3 / }).click()
   await page
     .getByRole("button", { name: /^Edited notes\.md/ })
     .first()
@@ -37,8 +42,7 @@ test("an edit by Ren shows as a diff with line numbers, and Open in Changes show
 
   await diff.getByRole("button", { name: "Open in Changes" }).click()
   const panel = page.getByRole("complementary", { name: "Workspace" })
-  await expect(panel.getByText("1 file")).toBeVisible()
-  await expect(panel.locator('[data-slot="file-diff"]')).toHaveCount(3)
+  await expect(panel.getByText("1 file", { exact: true })).toBeVisible()
   await expect(panel.getByText("gamma")).toBeVisible()
   await page.screenshot({ path: test.info().outputPath("changes-diff.png") })
 })

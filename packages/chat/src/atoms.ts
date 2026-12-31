@@ -1,6 +1,7 @@
 export * as ChatAtoms from "./atoms.js"
 
 import type { FileSystem } from "@ren/schema/file-system"
+import type { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionVcs } from "@ren/schema/session/vcs"
@@ -53,6 +54,11 @@ export interface ShellView extends View {
   readonly running: boolean
 }
 
+export interface PreviewWatch {
+  readonly root: Session.ID
+  readonly isSeen: boolean
+}
+
 export interface Options<R, ER> {
   readonly runtime: Atom.AtomRuntime<R | HttpClient.HttpClient, ER>
   readonly access: (
@@ -73,6 +79,10 @@ export interface Options<R, ER> {
 }
 
 export const handoffLimit = 40
+
+const changingPreviewsMs = 2_000
+
+const settledPreviewsMs = 10_000
 
 export const make = <R, ER>(options: Options<R, ER>) => {
   const handoffs = new Map<Session.ID, ChatSession.Handoff>()
@@ -361,6 +371,36 @@ export const make = <R, ER>(options: Options<R, ER>) => {
     }),
   )
 
+  const endedTools = Atom.family((root: Session.ID) =>
+    Atom.make((get) =>
+      Option.match(AsyncResult.value(get(state(root))), {
+        onNone: () => undefined,
+        onSome: (current) => ChatState.endedTools(current, root),
+      }),
+    ),
+  )
+
+  const previews = Atom.family((root: Session.ID) =>
+    Atom.make((get) => {
+      get(running(root))
+      get(endedTools(root))
+      return Effect.flatMap(get.result(session(root)), (opened) => opened.previews)
+    }),
+  )
+
+  const previewPolling = Atom.family((view: PreviewWatch) =>
+    Atom.make((get) => {
+      const list = AsyncResult.getOrElse(get(previews(view.root)), (): ReadonlyArray<Preview.Info> => [])
+      const isChanging = list.some((preview) => preview.state === "starting" || preview.state === "reconnecting")
+      if (!isChanging && !view.isSeen) return
+      const timer = setTimeout(
+        () => get.refresh(previews(view.root)),
+        isChanging ? changingPreviewsMs : settledPreviewsMs,
+      )
+      get.addFinalizer(() => clearTimeout(timer))
+    }),
+  )
+
   const shells = ShellOutput.make()
 
   const shellOutput = Atom.family((view: ShellView) =>
@@ -409,6 +449,8 @@ export const make = <R, ER>(options: Options<R, ER>) => {
     runningShells,
     shell,
     shellOutput,
+    previews,
+    previewPolling,
     run,
   }
 }

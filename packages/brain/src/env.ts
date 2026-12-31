@@ -46,6 +46,10 @@ export const Vars = Schema.Struct({
   REN_EGRESS: Schema.optional(Schema.Literal("1")).annotate({
     description: "The brain runs behind Ren’s egress: it holds no brain token and keeps REN_URL (C8, C49).",
   }),
+  REN_PREVIEW_URL: Schema.optional(Schema.String.check(Schema.isPattern(/^https?:\/\/[^/]*\*[^/]*$/u))).annotate({
+    description:
+      "Where people reach the running apps of a chat, with * for the name of one app, such as https://*.previews.example.com. Use a domain that serves nothing else. Without it, only a brain on this computer shows previews, at *.localhost.",
+  }),
   REN_BRAIN_VERSION: Schema.optional(Schema.String),
   REN_TOOLS_MEMORY_EVENTS: Schema.optional(Schema.String).annotate({
     description:

@@ -34,7 +34,86 @@ const kinds = (blocks: ReadonlyArray<TranscriptBlocks.Block>) =>
     block.kind === "steps" ? `steps(${block.steps.map((step) => step.kind).join(",")})` : block.kind,
   )
 
+const completedTool = (id: string, input: { name: string; output: unknown; calls?: ReadonlyArray<string> }) =>
+  ({
+    type: "tool",
+    id,
+    name: input.name,
+    time: { created: DateTime.makeUnsafe(2) },
+    state: {
+      status: "completed",
+      input: {},
+      metadata: { toolCalls: (input.calls ?? []).map((call) => ({ tool: call, status: "completed" })) },
+      content: [{ type: "text", text: JSON.stringify(input.output) }],
+    },
+  }) satisfies SessionMessage.Tool
+
+const turn = (number: number, content: ReadonlyArray<SessionMessage.Content>): ReadonlyArray<SessionMessage.Info> => [
+  {
+    type: "user",
+    id: SessionMessage.ID.make(`msg_${number}1`),
+    text: "Run the shop",
+    time: { created: DateTime.makeUnsafe(number * 10) },
+  },
+  {
+    type: "assistant",
+    id: SessionMessage.ID.make(`msg_${number}2`),
+    agent: "build",
+    model: { id: "model", providerID: "provider" },
+    time: { created: DateTime.makeUnsafe(number * 10 + 1), completed: DateTime.makeUnsafe(number * 10 + 2) },
+    content,
+  },
+]
+
+const foldedBlocks = (messages: ReadonlyArray<SessionMessage.Info>) =>
+  TranscriptBlocks.groupTurns(
+    TranscriptBlocks.blocksOf(
+      Projection.project({ messages, busy: false, detail: TimelineDetail.compact }).rows,
+      new Map(messages.map((message) => [message.id, message])),
+    ),
+    { live: () => false, fold: true },
+  )
+
 describe("transcript blocks", () => {
+  test("a preview that Ren shows gets one card in a turn, and a new card in the next turn", () => {
+    const checkout = {
+      id: "prv_checkout",
+      sessionID: "ses_1",
+      kind: "web",
+      name: "Checkout",
+      address: "localhost:3000",
+      path: "/",
+      state: "live",
+      detail: null,
+      runID: null,
+      viewers: 0,
+      createdAtMs: 1,
+      presentedAtMs: 1,
+    }
+    const admin = { ...checkout, id: "prv_admin", name: "Admin", address: "localhost:3001" }
+    const direct = (id: string, preview: unknown) =>
+      completedTool(id, { name: "ren_preview_show", output: { preview } })
+    const inCode = completedTool("call_code", {
+      name: "execute",
+      output: { preview: checkout },
+      calls: ["ren.preview_show"],
+    })
+    const cards = foldedBlocks([
+      ...turn(1, [
+        inCode,
+        direct("call_admin", admin),
+        { type: "text", text: "Both are running." },
+        direct("call_again", checkout),
+      ]),
+      ...turn(2, [direct("call_later", checkout)]),
+      ...turn(3, [
+        completedTool("call_other", { name: "execute", output: { preview: checkout }, calls: ["ren.webhook_list"] }),
+        direct("call_failed", { error: "No app listens on this port" }),
+      ]),
+    ]).flatMap((block) => (block.kind === "preview" ? [block.previews.map((preview) => preview.name)] : []))
+    expect(cards).toEqual([["Checkout", "Admin"], ["Checkout"]])
+  })
+
   test("webhook setup stays actionable in folded chats and exposes only the webhook and space IDs", () => {
     const hook = { id: "whk_123", spaceId: "spc_team" }
     const blocksFor = (name: string, output: unknown, toolCalls: string[] = [], ...more: unknown[]) => {

@@ -82,6 +82,7 @@ export const make = (
       Effect.flatMap((found) =>
         HandSpawner.make(found.connection, killedBySignal, {
           ...environmentOf(found.connection, found.env),
+          sessionID: sessionId,
           onLost: (failure) => connections.lost.note(sessionId, failure),
         }).spawn(command),
       ),

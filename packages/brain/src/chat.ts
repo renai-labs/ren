@@ -21,6 +21,7 @@ import { ClaudeState } from "./claude-state.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
+import { Previews } from "./previews.js"
 import { Restore } from "./restore.js"
 import { Scheduler } from "./scheduler.js"
 import { Sync } from "./sync.js"
@@ -30,6 +31,7 @@ type Services =
   | Brain.Activity
   | Harness.Service
   | HotReload.Service
+  | Previews.Service
   | Restore.Service
   | Scheduler.Service
   | Sync.Service
@@ -264,6 +266,16 @@ const rejected = <A, E, R>(effect: Effect.Effect<A, E | Harness.Rejected, R>) =>
   Effect.catchIf(effect, Schema.is(Harness.Rejected), (error) =>
     Effect.fail(new InvalidRequestError({ message: error.message })),
   )
+
+const noPreview = (error: Previews.NotFound) => Effect.fail(new NotFoundError({ message: error.message }))
+
+const viewer = Effect.map(Effect.all({ sender, scope: scopeOf }), (found): Previews.Viewer => {
+  const accessUntilMs = Option.getOrUndefined(Option.map(found.scope.exp, (seconds) => seconds * 1000))
+  return Option.match(found.sender, {
+    onNone: () => ({ userID: "server", accessUntilMs }),
+    onSome: (person) => ({ userID: person.userId, name: person.name, accessUntilMs }),
+  })
+})
 
 const harnessed = Effect.map(
   Effect.context<Services>(),
@@ -755,12 +767,81 @@ const handlers = Layer.mergeAll(
   ),
 )
 
+const previewHandlers = HttpApiBuilder.group(ChatApi, "preview", (group) =>
+  Effect.gen(function* () {
+    const previews = yield* Previews.Service
+    const touch = yield* touching
+    // oxlint-disable-next-line ren/no-comments -- A preview belongs to the root chat, also when a subagent's transcript shows it.
+    const rootOf = (target: Session.ID) =>
+      Effect.map(scopeOf, (scope) => Session.ID.make(Option.getOrElse(scope.sid, () => target)))
+    return group
+      .handle("preview.list", (request) => Effect.flatMap(rootOf(request.params.sessionID), previews.look))
+      .handle("preview.open", (request) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(request.params.sessionID)
+          const http = yield* HttpServerRequest.HttpServerRequest
+          yield* touch(root)
+          const url = http.source instanceof Request ? http.source.url : ""
+          if (!URL.canParse(url)) return yield* new InvalidRequestError({ message: "The request has no address" })
+          return yield* previews
+            .open(root, request.params.previewID, {
+              viewer: yield* viewer,
+              path: request.payload.path,
+              isTab: request.payload.isTab === true,
+              hostOrigin: http.headers.origin ?? null,
+              brainUrl: new URL(url),
+            })
+            .pipe(
+              Effect.catchTags({
+                "Previews.NotFound": noPreview,
+                "Previews.Refused": (error) => Effect.fail(new ConflictError({ message: error.message })),
+              }),
+            )
+        }),
+      )
+      .handle("preview.renew", (request) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(request.params.sessionID)
+          if (request.payload.isVisible) yield* touch(root)
+          return yield* previews
+            .renew(root, request.params.previewID, { ...request.payload, viewer: yield* viewer })
+            .pipe(Effect.catchTag("Previews.NotFound", noPreview))
+        }),
+      )
+      .handle("preview.close", (request) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(request.params.sessionID)
+          yield* previews
+            .close(root, request.params.previewID, { ...request.payload, viewer: yield* viewer })
+            .pipe(Effect.catchTag("Previews.NotFound", noPreview))
+        }),
+      )
+      .handle("preview.check", (request) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(request.params.sessionID)
+          yield* touch(root)
+          return yield* previews
+            .check(root, request.params.previewID)
+            .pipe(Effect.catchTag("Previews.NotFound", noPreview))
+        }),
+      )
+      .handle("preview.stop", (request) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(request.params.sessionID)
+          return yield* previews
+            .stop(root, request.params.previewID, yield* viewer)
+            .pipe(Effect.catchTag("Previews.NotFound", noPreview))
+        }),
+      )
+  }),
+)
+
 export const layer = Layer.effect(
   Brain.Chat,
   Effect.gen(function* () {
     const app = yield* HttpRouter.toHttpEffect(
       HttpApiBuilder.layer(ChatApi).pipe(
-        Layer.provide(handlers),
+        Layer.provide([handlers, previewHandlers]),
         Layer.provide(access),
         Layer.provide(HttpServer.layerServices),
       ),

@@ -33,6 +33,10 @@ import { Brain } from "../brain.js"
 import { Chat } from "../chat.js"
 import { CredentialEnv } from "../credential-env.js"
 import { ChatSettings } from "../chat-settings.js"
+import { pageScript } from "@ren/annotations/page-script"
+import { PreviewAddress } from "../preview-address.js"
+import { PreviewDoor } from "../preview-door.js"
+import { Previews } from "../previews.js"
 import { Restore } from "../restore.js"
 import { MachineHealth } from "./machine-health.js"
 import { Entry } from "../entry.js"
@@ -156,6 +160,7 @@ const runtime = ManagedRuntime.make(
     Layer.provideMerge(
       OpenCodeHarness.layerProcess(harnessDatabase, { home, workspace }).pipe(Layer.provide(harnessStorage)),
     ),
+    Layer.provideMerge(Previews.layer),
     Layer.provideMerge(RenClient.connections),
     Layer.provideMerge(
       Sync.layer(SqliteStore.make(harnessDatabase), { url: vars.REN_URL, generation: vars.REN_BRAIN_GENERATION }),
@@ -202,7 +207,22 @@ const boot = Effect.gen(function* () {
   )
 })
 
-const handle = (request: Request): Promise<Response> => {
+const accept: PreviewDoor.Accept = (request, protocol, handlers) => {
+  const isOpen = server.upgrade(request, {
+    data: handlers,
+    ...(protocol && { headers: { "sec-websocket-protocol": protocol } }),
+  })
+  if (!isOpen) handlers.closed(1006, "")
+}
+
+const handlePreview = (request: Request, target: PreviewAddress.Found) => {
+  if (!gate.open || target.brain !== brainId) return Promise.resolve(new Response(null, { status: 404 }))
+  return runtime.runPromise(PreviewDoor.fetch(request, target, { accept, script: pageScript }))
+}
+
+const handle = (request: Request): Promise<Response | undefined> => {
+  const target = PreviewAddress.targetOf(vars.REN_PREVIEW_URL, new URL(request.url))
+  if (Option.isSome(target)) return handlePreview(request, target.value)
   const pathname = new URL(request.url).pathname
   const isChat = Chat.owns(pathname)
   if (isChat && request.method === "OPTIONS")
@@ -231,7 +251,22 @@ const handle = (request: Request): Promise<Response> => {
     .then((response) => (isChat ? Entry.withCors(response) : response))
 }
 
-const server = Bun.serve({ port, hostname: "0.0.0.0", idleTimeout: 0, fetch: handle })
+const server = Bun.serve<PreviewDoor.Handlers>({
+  port,
+  hostname: "0.0.0.0",
+  idleTimeout: 0,
+  fetch: handle,
+  websocket: {
+    closeOnBackpressureLimit: true,
+    open: (socket) =>
+      socket.data.opened({
+        send: (data) => void socket.send(data),
+        close: (code, reason) => socket.close(code, reason),
+      }),
+    message: (socket, message) => socket.data.message(message),
+    close: (socket, code, reason) => socket.data.closed(code, reason),
+  },
+})
 
 process.once("SIGTERM", () => {
   gate.open = false

@@ -257,7 +257,7 @@ function useTabKeys(handlers: {
   })
 }
 
-export function TabBar() {
+export function TabBar(props: { wide: boolean }) {
   const router = useRouter()
   const { platform } = RouterContext.useRouterContext()
   const sidebar = useSidebar()
@@ -302,6 +302,7 @@ export function TabBar() {
         sidebar.state === "expanded"
           ? "left-(--sidebar-width)"
           : "left-[calc(var(--sidebar-width-icon)+(--spacing(6)))]",
+        props.wide && "workspace:left-2",
       )}
     >
       <div

@@ -61,6 +61,7 @@ import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import type { OpenCodeMcp } from "./mcp.js"
 import { RenPlugin } from "./plugin.js"
 import { LostJob } from "./lost-job.js"
+import { Previews } from "../../previews.js"
 import { OpenCodeServer } from "./server.js"
 import { ChatHand } from "../../chat-hand.js"
 import { OpenCodeConfinement } from "./confinement.js"
@@ -569,6 +570,7 @@ type Opener = (
     readonly beforeResume: Effect.Effect<void>
     readonly turns: CutOffTurns.Options
     readonly confinement: RenPlugin.ConfinementOf
+    readonly previews: Option.Option<Previews.Interface>
   },
 ) => Effect.Effect<OpenCodeServer.Instance, Error, Scope.Scope>
 
@@ -586,6 +588,7 @@ export const layerWith = (opener: Opener, machine: { readonly home?: string } = 
       const apps = yield* Effect.serviceOption(AppStore.Service)
       const channels = yield* Effect.serviceOption(ChannelStore.Service)
       const memory = yield* Effect.serviceOption(MemoryStore.Service)
+      const previews = yield* Effect.serviceOption(Previews.Service)
       const address = yield* Effect.serviceOption(RenAddress.Service)
       const brainToken = yield* Effect.serviceOption(CurrentToken.Service)
       const found = yield* Effect.serviceOption(GitSources.Service)
@@ -640,6 +643,7 @@ export const layerWith = (opener: Opener, machine: { readonly home?: string } = 
                     onSome: (found) => found.afterMigration,
                   }),
                   turns,
+                  previews,
                 },
               )
               const opened = yield* make(
@@ -672,6 +676,7 @@ export const layerProcess = (database: string, machine: { readonly home: string;
         channels,
         ren,
         egress: options.egress,
+        previews: options.previews,
         sources: options.sources,
         confinement: options.confinement,
         beforeResume: options.beforeResume,

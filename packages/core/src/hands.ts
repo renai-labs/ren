@@ -305,14 +305,6 @@ interface Target {
 
 const handDirectory = (hand: Hand, sessionId: Session.ID) => `${hand.workspace}/${sessionId}`
 
-const abilitiesOf = (canMount: boolean): Machine.Abilities => [
-  Machine.Ability.shell,
-  Machine.Ability.files,
-  Machine.Ability.setup,
-  Machine.Ability.sessionFiles,
-  ...(canMount ? [Machine.Ability.drivesMount] : []),
-]
-
 const ownHandOf = (
   own: Option.Option<Hand>,
   chat: { readonly sessionId: Session.ID; readonly chosenAt: Date },
@@ -1321,7 +1313,7 @@ export const layer = Layer.effect(
         sharedDirectory: `${hand.workspace}/.ren`,
         machineId: Machine.ofBrain(hand.brainId),
         canGetKeys: true,
-        abilities: abilitiesOf(hand.canMount),
+        abilities: Machine.cloudAbilities(hand),
       } satisfies Hand.Access
     })
 
@@ -1526,7 +1518,7 @@ export const layer = Layer.effect(
         sharedDirectory: `${assigned.provider.hand.root}/.ren`,
         machineId: assigned.machineId,
         canGetKeys: true,
-        abilities: abilitiesOf(assigned.provider.canMount),
+        abilities: Machine.cloudAbilities(assigned.provider),
       } satisfies Hand.Access
     })
 

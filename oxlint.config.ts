@@ -56,13 +56,22 @@ const packageBoundaries: ReadonlyArray<{
   {
     files: ["packages/brain/**"],
     group: [
-      ...only(["schema", "telemetry", "brain-api", "hand-api", "opencode-transcript", "executor", "protocol"]),
+      ...only([
+        "schema",
+        "telemetry",
+        "brain-api",
+        "hand-api",
+        "opencode-transcript",
+        "executor",
+        "protocol",
+        "annotations",
+      ]),
       "@ren/protocol/**",
       "!@ren/protocol/chat",
       "!@ren/protocol/errors",
     ],
     message:
-      "The brain depends only on schema, telemetry, brain-api, the Hand API, opencode-transcript and the Chat API; tests may start an executor.",
+      "The brain depends only on schema, telemetry, brain-api, the Hand API, opencode-transcript, annotations and the Chat API; tests may start an executor.",
   },
   {
     files: ["packages/brain/src/**"],
@@ -127,6 +136,16 @@ const packageBoundaries: ReadonlyArray<{
     files: ["packages/telemetry/**"],
     regex: "^@ren/",
     message: "Telemetry knows nothing about Ren. It depends on effect and posthog-node only.",
+  },
+  {
+    files: ["packages/annotations/**"],
+    regex: "^@ren/",
+    message: "Annotations selects and marks elements in any web page. It imports nothing from Ren.",
+  },
+  {
+    files: ["packages/annotations/src/**"],
+    regex: platformImports.regex,
+    message: platformImports.message,
   },
   {
     files: ["packages/util/src/**"],

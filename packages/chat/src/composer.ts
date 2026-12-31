@@ -2,6 +2,7 @@ export * as Composer from "./composer.js"
 
 // oxlint-disable typescript/no-misused-spread -- drafts are plain readonly structs; Struct.assign would widen the optional keys these updates keep
 
+import { PreviewNote } from "@ren/schema/preview-note"
 import { Session } from "@ren/schema/session"
 import type { SessionCatalog } from "@ren/schema/session/catalog"
 import type { SessionInbox } from "@ren/schema/session/inbox"
@@ -11,6 +12,7 @@ import { SessionHand } from "@ren/schema/session-hand"
 import { Option, Schema, Struct } from "effect"
 import { ClientCommand } from "./client-command.js"
 import { Mentions } from "./mentions.js"
+import { PreviewNotes } from "./preview-notes.js"
 
 export interface Pasted extends Schema.Schema.Type<typeof Pasted> {}
 export const Pasted = Schema.Struct({ id: Schema.String, text: Schema.String })
@@ -31,6 +33,7 @@ export const Quote = Schema.Struct({
   text: Schema.String,
   comment: Schema.optionalKey(Schema.String),
   source: Schema.optionalKey(Schema.String),
+  note: Schema.optionalKey(PreviewNote.Info),
 })
 
 export const quoteLimit = 20_000
@@ -71,6 +74,7 @@ export const isBlank = (draft: Pick<Draft, "text" | "pasted" | "quotes">) =>
   message(draft) === "" && quotes(draft).length === 0
 
 export const formatQuoteComment = (quote: SessionMessage.Quote) => {
+  if (quote.note) return PreviewNotes.format(quote.note, quote.comment)
   const quoted = `The user quoted the following from ${quote.source ?? "earlier in the conversation"}:\n${quote.text
     .split("\n")
     .map((line) => `> ${line}`)
@@ -87,6 +91,7 @@ export const quoteComment = (item: Quote): SessionMessage.Quote => {
     text: item.text,
     ...(comment && { comment }),
     ...(item.source && { source: item.source }),
+    ...(item.note && { note: item.note }),
   }
 }
 
@@ -95,13 +100,21 @@ export const commentContextItem = (comment: SessionMessage.Quote, id: string): Q
   text: comment.text,
   ...(comment.comment && { comment: comment.comment }),
   ...(comment.source && { source: comment.source }),
+  ...(comment.note && { note: comment.note }),
 })
+
+export const withComments = (words: string, comments: ReadonlyArray<SessionMessage.Quote>) =>
+  [
+    ...(words ? [words] : []),
+    ...comments.map(formatQuoteComment),
+    ...(comments.some((comment) => comment.note) ? [PreviewNotes.instruction] : []),
+  ].join("\n")
 
 export const request = (draft: Pick<Draft, "text" | "pasted" | "quotes">) => {
   const words = message(draft)
   const comments = quotes(draft).map(quoteComment)
   return {
-    text: [...(words ? [words] : []), ...comments.map(formatQuoteComment)].join("\n"),
+    text: withComments(words, comments),
     ...(comments.length > 0 && { presentation: { displayText: words, comments } }),
   }
 }
@@ -131,11 +144,21 @@ export const fromMessage = (message: {
   text: message.presentation?.displayText ?? message.text,
   pasted: [],
   ...(message.presentation && {
-    quotes: message.presentation.comments.map((comment) => commentContextItem(comment, crypto.randomUUID())),
+    quotes: message.presentation.comments.map((comment) =>
+      commentContextItem(comment, comment.note?.id ?? crypto.randomUUID()),
+    ),
   }),
 })
 
 export const withQuote = (draft: Draft, quote: Quote): Draft => ({ ...draft, quotes: [...quotes(draft), quote] })
+
+export const withQuoteChanged = (draft: Draft, id: string, change: (quote: Quote) => Quote): Draft => {
+  const found = quotes(draft).find((item) => item.id === id)
+  const next = found && change(found)
+  return !next || next === found
+    ? draft
+    : { ...draft, quotes: quotes(draft).map((item) => (item.id === id ? next : item)) }
+}
 
 export const withoutQuote = (draft: Draft, id: string): Draft => {
   const kept = quotes(draft).filter((item) => item.id !== id)

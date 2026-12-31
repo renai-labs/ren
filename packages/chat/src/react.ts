@@ -275,6 +275,12 @@ export const useRunningShells = (root: Session.ID) => useAtomValue(useAtoms().ru
 
 export const useShell = (view: Omit<ChatAtoms.ShellView, "running">) => useAtomValue(useAtoms().shell(view))
 
+export const usePreviews = (root: Session.ID, options: { readonly isSeen: boolean }) => {
+  const atoms = useAtoms()
+  useAtomMount(atoms.previewPolling({ root, isSeen: options.isSeen }))
+  return useRefreshable(atoms.previews(root))
+}
+
 export function useAttention(sessionId: string, options: { readonly busy: boolean }): Family.Attention {
   const atoms = useAtoms()
   const attention = useSyncExternalStore(

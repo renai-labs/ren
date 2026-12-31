@@ -16,6 +16,7 @@ export interface Call {
   readonly id: number
   readonly line: Lines.Line
   readonly claims: HandToken.Claims
+  readonly path: string | undefined
   readonly credit: Semaphore.Semaphore
   readonly answer: Deferred.Deferred<Answer, Refused>
   readonly output: Queue.Queue<Uint8Array, Refused | Cause.Done>
@@ -30,11 +31,13 @@ export const make = Effect.fnUntraced(function* (
   id: number,
   line: Lines.Line,
   claims: HandToken.Claims,
+  path: string | undefined,
 ): Effect.fn.Return<Call> {
   return {
     id,
     line,
     claims,
+    path,
     credit: yield* Semaphore.make(RelayFrames.limits.windowBytes),
     answer: yield* Deferred.make<Answer, Refused>(),
     output: yield* Queue.unbounded<Uint8Array, Refused | Cause.Done>(),
@@ -49,7 +52,7 @@ export const make = Effect.fnUntraced(function* (
 const send = (call: Call, frame: RelayFrames.FromRelay) => call.line.socket.send(JSON.stringify(frame))
 
 export const open = (call: Call, headers: Readonly<Record<string, string>>) =>
-  send(call, { type: "request", call: call.id, headers })
+  send(call, { type: "request", call: call.id, headers, ...(call.path && { path: call.path }) })
 
 export const fail = (call: Call, refused: Refused) =>
   Deferred.fail(call.answer, refused).pipe(Effect.andThen(Queue.fail(call.output, refused)), Effect.asVoid)
@@ -73,7 +76,7 @@ const parts = (bytes: Uint8Array) =>
 
 const sendPart = Effect.fnUntraced(function* (call: Call, part: Uint8Array) {
   call.requestBytes += part.length
-  if (call.requestBytes > RelayFrames.limits.requestBytes)
+  if (!call.path && call.requestBytes > RelayFrames.limits.requestBytes)
     return yield* new Refused({ reason: "tooLarge", wasSent: true })
   yield* call.credit.take(part.length).pipe(orNoAnswer)
   call.owedBytes += part.length

@@ -1,7 +1,7 @@
 export * as ChatPreferences from "./chat-preferences.js"
 
 import { ChatSettings, ComposerHistory } from "@ren/chat"
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 import { Preference } from "./preference.js"
 
 export const timelineDetail = Preference.from(ChatSettings.timelineDetail)
@@ -45,7 +45,11 @@ export const foldMessages = Preference.from(ChatSettings.foldMessages)
 
 export const homeSpace = Preference.make("chat.home-space.v1", Schema.NullOr(Schema.String), null)
 
-export const shellHistory = Preference.make("chat.shell-history.v1", Schema.Array(ComposerHistory.Entry), [])
+export const shellHistory = Preference.make(
+  "chat.shell-history.v1",
+  Schema.Array(ComposerHistory.Entry.mapFields(Struct.omit(["quotes"]))),
+  [],
+)
 
 export const modelRecent = Preference.make("chat.model-recent.v1", Schema.Array(Schema.String), [])
 

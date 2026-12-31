@@ -58,6 +58,7 @@ export interface Interface {
   readonly tick: (device: Device.ID) => Effect.Effect<void>
   readonly call: (
     device: Device.ID,
+    path?: string,
   ) => Effect.Effect<HttpServerResponse.HttpServerResponse, never, HttpServerRequest.HttpServerRequest | Scope.Scope>
   readonly disconnect: (device: Device.ID, authorization: string | undefined) => Effect.Effect<boolean>
   readonly refuse: (
@@ -510,7 +511,7 @@ export const layer = Layer.effect(
         )
       })
 
-    const call = Effect.fn("Relay.call")(function* (device: Device.ID) {
+    const call = Effect.fn("Relay.call")(function* (device: Device.ID, path?: string) {
       const request = yield* HttpServerRequest.HttpServerRequest
       const token = yield* verify(HandToken.Claims, bearer(request.headers.authorization))
       if (Option.isNone(token)) return unauthorized
@@ -519,7 +520,8 @@ export const layer = Layer.effect(
       const info = yield* read(device)
       if (info.machine && (info.machine.machineId !== claims.machine || info.machine.generation !== claims.generation))
         return unauthorized
-      const reason = reasonToRefuse(info, claims, { now, bytes: Number(request.headers["content-length"] ?? 0) })
+      const bytes = path ? 0 : Number(request.headers["content-length"] ?? 0)
+      const reason = reasonToRefuse(info, claims, { now, bytes })
       if (Option.isSome(reason)) return refusal(info, { reason: reason.value, wasSent: false })
       const line = yield* lineIn(device, info)
       if (Option.isNone(line)) {
@@ -528,7 +530,7 @@ export const layer = Layer.effect(
       }
       const id = yield* newCallId(device, line.value.connection)
       const opened = yield* Effect.acquireRelease(
-        Calls.make(id, line.value, claims).pipe(
+        Calls.make(id, line.value, claims, path).pipe(
           Effect.tap((made) => Effect.sync(() => liveOf(device).calls.set(keyOf(line.value.connection, id), made))),
         ),
         (made) => finish(device, made, now),

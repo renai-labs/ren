@@ -112,7 +112,7 @@ test("a member opens the model picker with its shortcut and undoes the last mess
   await createOrganization(page.request, { name: "Grace Hopper" })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill("Draft the memo")
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   const message = page.getByRole("textbox", { name: "Message" })
@@ -131,7 +131,7 @@ test.fixme("a member undoes the last message with a command", async ({ page }) =
   await createOrganization(page.request, { name: "Grace Hopper" })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill("Draft the memo")
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   const message = page.getByRole("textbox", { name: "Message" })
@@ -150,7 +150,7 @@ test("a member queues a message while Ren works, steers with the other key, reca
   await createOrganization(page.request, { name: "Grace Hopper" })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill("Plan the launch")
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   const held = await page.request.post(`${mailboxURL}/hold`)
@@ -215,7 +215,7 @@ test("a member opens the terminal and a file and renames the chat with slash com
   await message.fill("/open nope.ts")
   await message.press("Enter")
   await expect(message).toHaveValue("")
-  await expect(panel.getByRole("tab", { name: "Files", selected: true })).toBeVisible()
+  await expect(panel.getByRole("tab", { name: /^nope\.ts/, selected: true })).toBeVisible()
   await expect(panel.getByText("No file at nope.ts")).toBeVisible()
 
   await message.fill("/rename Board memo")
@@ -228,7 +228,7 @@ test("a member finds text in a chat and closes find with Escape", async ({ page 
   await createOrganization(page.request, { name: "Katherine Johnson" })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill("Plan the orbit")
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   await page.keyboard.press("ControlOrMeta+f")
@@ -246,7 +246,7 @@ test("a member edits a sent message, which replaces it and what came after", asy
   await page.goto("/")
   const start = page.getByRole("main")
   await start.getByRole("textbox", { name: "Message" }).fill("Plan the launch")
-  await start.getByRole("button", { name: "Send" }).click()
+  await start.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   const staged = Promise.withResolvers<void>()
@@ -288,7 +288,7 @@ test("a member sees the context in the chat header after a reply and compacts th
   await createOrganization(page.request, { name: "Grace Hopper" })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill("Summarise the plan")
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   const context = page.getByRole("button", { name: /^Context (\d+% used|[\d.]+k? tokens used)$/ })
@@ -306,7 +306,7 @@ test("a member quotes a reply with a comment, and the message shows the quote ca
   await createOrganization(page.request, { name: "Ada Lovelace" })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill("Plan the budget")
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   await page.getByRole("region", { name: "Messages" }).getByText("stub reply").click({ clickCount: 3 })
@@ -330,7 +330,7 @@ test("a member quotes a reply into the composer, removes a chip and sends the ot
   await createOrganization(page.request, { name: "Grace Hopper" })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Message" }).fill("Plan the launch")
-  await page.getByRole("button", { name: "Send" }).click()
+  await page.getByRole("button", { name: "Send", exact: true }).click()
   await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 
   const select = (text: string) =>
