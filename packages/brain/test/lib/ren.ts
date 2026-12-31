@@ -367,7 +367,7 @@ export const start = (
     ),
   )
   const synced = {
-    sessions: new Map<Session.ID, { readonly row: Sync.OpenCodeSessionRow; readonly seq: number }>(),
+    sessions: new Map<Session.ID, { readonly row: Sync.OpenCodeSessionRow; readonly seq: number | null }>(),
     messages: new Map<Session.ID, ReadonlyArray<Sync.OpenCodeMessageRow>>(),
     uploads: new Map<Session.ID, { readonly upload: number; readonly messages: Array<Sync.OpenCodeMessageRow> }>(),
     count: 0,
@@ -410,11 +410,14 @@ export const start = (
           }),
         )
         .handle("sync.restore", (request) =>
-          Effect.sync(() => ({
-            chats: [...synced.sessions.values()]
+          Effect.sync(() => {
+            const rows = [...synced.sessions.values()]
               .map((entry) => entry.row)
               .filter((row) => row.id === request.payload.sessionId || row.parent_id === request.payload.sessionId)
-              .map((row) => ({
+            // oxlint-disable-next-line ren/no-comments -- As Ren does: the restored copy counts its events anew, so the old number would make it look like an older copy.
+            for (const row of rows) synced.sessions.set(row.id, { row, seq: null })
+            return {
+              chats: rows.map((row) => ({
                 id: row.id,
                 harness: "opencode" as const,
                 harnessVersion: null,
@@ -423,7 +426,8 @@ export const start = (
                 session: row,
                 inbox: [],
               })),
-          })),
+            }
+          }),
         )
         .handle("sync.messages", (request) =>
           Effect.sync(() => {
