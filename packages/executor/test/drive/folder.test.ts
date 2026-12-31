@@ -15,7 +15,8 @@ import { testEffect } from "../lib/effect.js"
 
 const it = testEffect(Layer.empty)
 
-const { brain, ref, temporary, setup, open, listen, work, write, read, names, wantsOf } = TestDrive
+const { brain, ref, temporary, setup, open, listen, work, write, read, names, wantsOf, downloadOf, uploadOf } =
+  TestDrive
 
 describe("a drive folder", () => {
   it.live("copies the drive, small files first, and saves what changes here", () =>
@@ -64,12 +65,13 @@ describe("a drive folder", () => {
       drive.storage.put("plan.md", "theirs")
       yield* open(drive)
       const listener = yield* listen(drive.folder)
-      expect(wantsOf(yield* listener.seen)).toEqual(["wantsDownload plan.md"])
+      const offered = yield* listener.seen
+      expect(wantsOf(offered)).toEqual(["wantsDownload plan.md"])
       yield* write(drive.root, "plan.md", "mine, written while the download runs")
-      const refused = yield* Effect.flip(
-        drive.folder.transfer({ path: "plan.md", direction: "download", link: drive.storage.link("plan.md") }),
+      const [refused] = yield* Effect.forEach(offered, (event) =>
+        event.type === "wantsDownload" ? Effect.flip(drive.folder.transfer(downloadOf(drive, event))) : Effect.never,
       )
-      expect(refused.reason).toBe("changed")
+      expect(refused?.reason).toBe("changed")
       expect(yield* read(drive.root, "plan.md")).toBe("mine, written while the download runs")
       yield* listener.stop
       yield* work(drive)
@@ -110,10 +112,10 @@ describe("a drive folder", () => {
       yield* open(drive)
       drive.storage.faults.cutDownloads = true
       const listener = yield* listen(drive.folder)
-      for (const path of ["video.mp4", "other.mp4"]) {
-        const broken = yield* Effect.flip(
-          drive.folder.transfer({ path, direction: "download", link: drive.storage.link(path) }),
-        )
+      const offered = (yield* listener.seen).filter((event) => event.type === "wantsDownload")
+      expect(offered).toHaveLength(2)
+      for (const event of offered) {
+        const broken = yield* Effect.flip(drive.folder.transfer(downloadOf(drive, event)))
         expect(broken.reason).toBe("failed")
         expect(JSON.stringify(broken)).not.toContain("127.0.0.1")
       }
@@ -156,13 +158,7 @@ describe("a drive folder", () => {
       const wanted = (yield* listener.seen).find((event) => event.type === "wantsUpload")
       if (wanted?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
       yield* write(drive.root, "data.bin", `${"a".repeat(300_000)}${"b".repeat(300_000)}`)
-      const refused = yield* Effect.flip(
-        drive.folder.transfer({
-          path: "data.bin",
-          direction: "upload",
-          ...drive.storage.uploadLink("data.bin", wanted.basedOn),
-        }),
-      )
+      const refused = yield* Effect.flip(drive.folder.transfer(uploadOf(drive, wanted)))
       expect(refused.reason).toBe("changed")
       expect(drive.storage.text("data.bin")).toBe("old")
       yield* listener.stop
@@ -249,10 +245,10 @@ describe("a drive folder", () => {
       yield* write(drive.root, "report.pdf", "written before the lid closed")
       yield* drive.folder.check
       const again = { ...drive, folder: yield* drive.restart }
-      expect(yield* again.folder.waiting).toEqual(["report.pdf"])
+      expect(yield* again.folder.waiting).toMatchObject({ files: ["report.pdf"] })
       yield* work(again)
       expect(drive.storage.text("report.pdf")).toBe("written before the lid closed")
-      expect(yield* again.folder.waiting).toEqual([])
+      expect(yield* again.folder.waiting).toMatchObject({ files: [] })
     }),
   )
 
@@ -266,8 +262,8 @@ describe("a drive folder", () => {
       if (wanted?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
       drive.storage.put("report.pdf", "a report")
       const tag = drive.storage.tag("report.pdf") ?? ""
-      yield* drive.folder.answer("report.pdf", { type: "saved", sha256: wanted.sha256, tag })
-      expect(yield* listener.seen).toContainEqual({ type: "saved", path: "report.pdf" })
+      yield* drive.folder.answer("report.pdf", wanted.offer, { type: "saved", sha256: wanted.sha256, tag })
+      expect(yield* listener.seen).toContainEqual({ type: "saved", offer: wanted.offer, path: "report.pdf" })
       yield* listener.stop
       expect(wantsOf(yield* work(drive))).toEqual([])
       expect(drive.storage.paths()).toEqual(["report.pdf"])
@@ -361,7 +357,7 @@ describe("a drive folder", () => {
         yield* work(drive)
         yield* write(drive.root, "policy.md", "changed here")
         expect(wantsOf(yield* work(drive))).toEqual([])
-        expect(yield* drive.folder.waiting).toEqual([])
+        expect(yield* drive.folder.waiting).toMatchObject({ files: [] })
         drive.storage.put("policy.md", "second")
         yield* open(drive, { access: "read" })
         yield* work(drive)
@@ -382,7 +378,7 @@ describe("a drive folder", () => {
       const fetching = yield* drive.folder.fetch(brain, "b.txt").pipe(Effect.forkScoped({ startImmediately: true }))
       const event = yield* Queue.take(listener.events)
       expect(event).toMatchObject({ type: "wantsDownload", path: "b.txt", isWaitedFor: true })
-      yield* drive.folder.transfer({ path: "b.txt", direction: "download", link: drive.storage.link("b.txt") })
+      if (event.type === "wantsDownload") yield* drive.folder.transfer(downloadOf(drive, event))
       yield* Fiber.join(fetching)
       expect(yield* names(drive.root)).toEqual(["b.txt"])
       expect((yield* Effect.flip(drive.folder.fetch(brain, "c.txt")))._tag).toBe("FileNotFoundError")
@@ -410,11 +406,13 @@ describe("a drive folder", () => {
       const listener = yield* listen(drive.folder)
       yield* write(drive.root, "big.zip", "too much")
       yield* drive.folder.check
-      expect(wantsOf(yield* listener.seen)).toEqual(["wantsUpload big.zip"])
-      yield* drive.folder.answer("big.zip", { type: "refused", message: "The drive is full." })
+      const offered = yield* listener.seen
+      expect(wantsOf(offered)).toEqual(["wantsUpload big.zip"])
+      const offer = offered.flatMap((event) => (event.type === "wantsUpload" ? [event.offer] : [])).at(0) ?? ""
+      yield* drive.folder.answer("big.zip", offer, { type: "refused", message: "The drive is full." })
       expect(yield* listener.seen).toEqual([{ type: "failed", path: "big.zip", message: "The drive is full." }])
       expect(yield* read(drive.root, "big.zip")).toBe("too much")
-      expect(yield* drive.folder.waiting).toEqual(["big.zip"])
+      expect(yield* drive.folder.waiting).toEqual({ files: [], refused: ["big.zip"] })
     }),
   )
 
@@ -511,14 +509,14 @@ test.skipIf(!canMount)("a full disk keeps the old version of a file and says why
     yield* work(drive)
     storage.put("film.mov", "x".repeat(1024 * 1024))
     yield* open(drive)
-    yield* listen(folder)
-    const full = yield* Effect.flip(
-      folder.transfer({ path: "film.mov", direction: "download", link: storage.link("film.mov") }),
+    const listener = yield* listen(folder)
+    const [full] = yield* Effect.forEach(yield* listener.seen, (event) =>
+      event.type === "wantsDownload" ? Effect.flip(folder.transfer(downloadOf(drive, event))) : Effect.never,
     )
-    expect(full.reason).toBe("noSpace")
+    expect(full?.reason).toBe("noSpace")
     expect(yield* read(join(small, "drive"), "film.mov")).toBe("old")
     yield* write(join(small, "drive"), "note.txt", "still works")
     yield* folder.check
-    expect(yield* folder.waiting).toEqual(["note.txt"])
+    expect(yield* folder.waiting).toMatchObject({ files: ["note.txt"] })
   }).pipe(Effect.scoped, Effect.runPromise),
 )

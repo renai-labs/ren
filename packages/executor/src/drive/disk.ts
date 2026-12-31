@@ -20,7 +20,7 @@ export const own = ".ren"
 
 export const list = ".ren-files.txt"
 
-const isJunk = (name: string) => name === ".DS_Store" || name.startsWith("._")
+export const isJunk = (name: string) => name === ".DS_Store" || name.startsWith("._")
 
 const runsByItself = /^(?:HEAD|mise(?:\..+)?\.toml|opencode\.jsonc?)$/iu
 

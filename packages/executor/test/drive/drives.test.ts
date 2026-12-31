@@ -52,7 +52,13 @@ const copied = Effect.fnUntraced(function* (
     Stream.filter((event) => event.type === "wantsDownload"),
     Stream.take(storage.paths().length),
     Stream.runForEach((event) =>
-      drives.transfer({ ...ref, path: event.path, direction: "download", link: storage.link(event.path) }),
+      drives.transfer({
+        ...ref,
+        path: event.path,
+        offer: event.offer,
+        direction: "download",
+        link: storage.link(event.path),
+      }),
     ),
   )
 })
@@ -82,7 +88,7 @@ it.live("a file that a person saves in the folder is offered by itself, also aft
     )
     yield* running(root, (drives) =>
       Effect.gen(function* () {
-        expect(yield* drives.waiting).toEqual([{ spaceId, kind: "space", files: ["saved.txt"] }])
+        expect(yield* drives.waiting).toMatchObject([{ spaceId, kind: "space", files: ["saved.txt"] }])
         yield* open(drives, storage, folder, spaceId)
         expect(yield* offered(drives)).toEqual(Option.some("saved.txt"))
       }),
@@ -105,20 +111,23 @@ it.live("a change in a new folder is offered soon, and nobody hears before that 
     yield* open(drives, storage, folder, spaceId)
     const heard = (until: string) =>
       drives.work(brain, ref).pipe(
-        Stream.map((event) => event.type),
-        Stream.takeUntil((type) => type === until),
+        Stream.takeUntil((event) => event.type === until),
         Stream.runCollect,
         Effect.timeout("4 seconds"),
       )
-    expect(yield* heard("wantsUpload")).not.toContain("idle")
+    const events = yield* heard("wantsUpload")
+    expect(events.map((event) => event.type)).not.toContain("idle")
+    const wanted = events.at(-1)
+    if (wanted?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
     yield* drives.transfer({
       ...ref,
       path: "plans/one.md",
+      offer: wanted.offer,
       direction: "upload",
       ...storage.uploadLink("plans/one.md", storage.tag("plans/one.md") ?? null),
     })
     expect(storage.text("plans/one.md")).toBe("changed here")
-    expect(yield* heard("idle")).not.toContain("wantsUpload")
+    expect((yield* heard("idle")).map((event) => event.type)).not.toContain("wantsUpload")
   }),
 )
 
@@ -177,6 +186,24 @@ it.effect("the copy of a space that nobody used for 14 days goes when the execut
     yield* TestClock.adjust(Duration.days(2))
     yield* running(root, () => Effect.void)
     expect(yield* read(file)).toBeUndefined()
+  }),
+)
+
+it.effect("a file that was saved in such a folder while the executor was off still waits for the drive", () =>
+  Effect.gen(function* () {
+    const root = yield* temporary
+    const storage = yield* DriveStorage.make
+    storage.put("report.md", "in the drive")
+    const spaceId = Space.ID.create()
+    yield* running(root, (drives) => copied(drives, storage, join(root, spaceId), spaceId))
+    yield* write(join(root, spaceId, "mine.txt"), "not saved yet")
+    yield* TestClock.adjust(Duration.days(15))
+    yield* running(root, (drives) =>
+      Effect.gen(function* () {
+        expect(yield* drives.waiting).toMatchObject([{ spaceId, files: ["mine.txt"] }])
+      }),
+    )
+    expect(yield* read(join(root, spaceId, "report.md"))).toBeUndefined()
   }),
 )
 
