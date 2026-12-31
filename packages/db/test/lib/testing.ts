@@ -7,7 +7,7 @@ import { AuthDatabase } from "../../src/auth-database.js"
 import { Database } from "../../src/database.js"
 import { Template } from "./template.js"
 
-const url = Config.String("DATABASE_URL").pipe(Config.withDefault("postgres://ren:ren@localhost:54320/ren"))
+export const url = Config.String("DATABASE_URL").pipe(Config.withDefault("postgres://ren:ren@localhost:54320/ren"))
 
 const prefix = "ren_test_clone_"
 
