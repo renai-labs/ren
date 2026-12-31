@@ -20,10 +20,10 @@ export const temporary = Effect.acquireRelease(
   (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
 )
 
-export const setup = Effect.fnUntraced(function* (options: { readonly settleFor?: Duration.Duration } = {}) {
+export const setup = Effect.fnUntraced(function* (options: Partial<DriveFolder.Options> = {}) {
   const root = join(yield* temporary, "drive")
   const storage = yield* DriveStorage.make
-  const settings = { settleFor: options.settleFor ?? Duration.zero }
+  const settings = { settleFor: Duration.zero, ...options }
   const folder = yield* DriveFolder.make(root, ref, settings)
   // oxlint-disable-next-line ren/no-comments -- The executor stops at once, as in a crash, so it saves nothing of what it knows.
   return { root, storage, folder, restart: DriveFolder.make(root, ref, settings) }

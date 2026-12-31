@@ -27,6 +27,8 @@ import { DriveTransfer } from "./transfer.js"
 export interface Options {
   // oxlint-disable-next-line ren/no-comments -- A file is saved when nobody changed it for this long, so a file that a program still writes waits.
   readonly settleFor: Duration.Duration
+  // oxlint-disable-next-line ren/no-comments -- The most space that the old versions of replaced files take.
+  readonly replacedBytes?: number
 }
 
 const removedFor = Duration.days(14)
@@ -38,6 +40,9 @@ const answerWithin = Duration.seconds(60)
 
 // oxlint-disable-next-line ren/no-comments -- Nothing tells whether a program still has the old version of a file open, also one that was quiet for hours. This is the limit after which its late write is lost. It is longer than a weekend with a closed lid.
 const keepReplacedFor = Duration.days(3)
+
+// oxlint-disable-next-line ren/no-comments -- For each drive. Ten of the largest files fit, and a file that is replaced all day does not fill the disk.
+const replacedBytes = 1024 * 1024 * 1024
 
 // oxlint-disable-next-line ren/no-comments -- Most programs that write to an old version do it now, so a brain waits this long for them.
 const writesSoon = Duration.seconds(10)
@@ -597,6 +602,13 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     return Boolean(before && present && DriveDisk.isSame(before, present))
   }
 
+  const forgetReplaced = (id: string) => {
+    rmSync(own(`replaced/${id}`), { force: true })
+    rmSync(own(`replaced/${id}.json`), { force: true })
+    replaced.delete(id)
+    compared.delete(id)
+  }
+
   const rescueOne = async (each: Replaced, now: number) => {
     const file = own(`replaced/${each.id}`)
     const isOld = now - each.at >= Duration.toMillis(keepReplacedFor)
@@ -611,11 +623,24 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     } else if (digest) {
       compared.set(each.id, digest.signature)
       if (!isOld || !isAsCompared(each.id)) return
-      rmSync(file, { force: true })
     }
-    rmSync(own(`replaced/${each.id}.json`), { force: true })
-    replaced.delete(each.id)
-    compared.delete(each.id)
+    forgetReplaced(each.id)
+  }
+
+  // oxlint-disable-next-line ren/no-comments -- The oldest go first. One that changed after its replacement stays, because no other place has its bytes.
+  const freeReplaced = (now: number) => {
+    const all = [...replaced.values()].map((each) => ({
+      id: each.id,
+      at: each.at,
+      sizeBytes: DriveDisk.statOf(own(`replaced/${each.id}`))?.sizeBytes ?? 0,
+    }))
+    const kept = { bytes: all.reduce((sum, each) => sum + each.sizeBytes, 0) }
+    for (const each of all.toSorted((left, right) => left.at - right.at)) {
+      if (kept.bytes <= (options.replacedBytes ?? replacedBytes)) return
+      if (now - each.at < Duration.toMillis(writesSoon) || !isAsCompared(each.id)) continue
+      forgetReplaced(each.id)
+      kept.bytes -= each.sizeBytes
+    }
   }
 
   // oxlint-disable-next-line ren/no-comments -- Puts a new version in the place of a file. The old one stays for a moment, because a program can still write to it.
@@ -636,6 +661,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
         attempt(() => rescueOne(each, now)).pipe(Effect.catch((error) => problem(each.path, unreadable(error)))),
       { discard: true },
     )
+    yield* Effect.ignore(attempt(async () => freeReplaced(now)))
   })
 
   const forgetOld = Effect.gen(function* () {
