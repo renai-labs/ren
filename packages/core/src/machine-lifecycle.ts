@@ -320,6 +320,7 @@ type StepError<E> =
   | MachineProvider.Failed
   | MachineProvider.Capacity
   | MachineProvider.Gone
+  | MachineProvider.Paused
   | Unreachable
   | MachineEgress.ForwardUnavailable
   | CredentialCallers.Retired
@@ -509,9 +510,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   })
 
   const paused = (row: R) =>
-    transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at })).pipe(
-      Effect.asVoid,
-    )
+    transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at }))
 
   // oxlint-disable-next-line ren/no-comments -- A call that failed does not say whether the machine runs. True when its provider paused it: it has all its files, and only a resume wakes it. False also when the provider does not say, so never replace a machine for a false.
   const isPaused = (row: R) =>
@@ -554,7 +553,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* keepAlive(row, Duration.millis(windowMs)).pipe(
       Effect.catch((error) =>
         Effect.logWarning("keepAlive failed", error).pipe(
-          Effect.andThen(isPaused(row)),
+          Effect.andThen(Schema.is(MachineProvider.Paused)(error) ? Effect.succeed(true) : isPaused(row)),
           Effect.flatMap((found) => (found ? Effect.andThen(paused(row), start(row.id)) : Effect.void)),
         ),
       ),
@@ -594,15 +593,20 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       reason,
     })
 
-  // oxlint-disable-next-line ren/no-comments -- An error of the provider counts as one failure, so an outage ends in `failed` and its report. The next try waits a little longer each time.
+  // oxlint-disable-next-line ren/no-comments -- The next try after a failure waits a little longer each time.
+  const waitAfter = (row: R, changed: Option.Option<Committed<R>>) =>
+    Option.exists(changed, (found) => found.state.failures > 0 && found.state.phase !== "failed")
+      ? Effect.sleep(Duration.seconds(2 ** row.failures))
+      : Effect.void
+
+  // oxlint-disable-next-line ren/no-comments -- An error of the provider counts as one failure, so an outage ends in `failed` and its report.
   const providerFailed = Effect.fnUntraced(function* (row: R, error: MachineProvider.Failed) {
     yield* Effect.logWarning(
       `${noun} ${row.id} failed (${row.failures + 1}/${MachineState.limitsMs.tries}): ${error.message}`,
     )
-    if ((row.phase === "updating" || row.phase === "waking") && (yield* isPaused(row))) return yield* paused(row)
-    const changed = yield* failed(row, error.message)
-    if (Option.exists(changed, (found) => found.state.failures > 0 && found.state.phase !== "failed"))
-      yield* Effect.sleep(Duration.seconds(2 ** row.failures))
+    if ((row.phase === "updating" || row.phase === "waking") && (yield* isPaused(row)))
+      return yield* Effect.asVoid(paused(row))
+    yield* waitAfter(row, yield* failed(row, error.message))
   })
 
   // oxlint-disable-next-line ren/no-comments -- Capacity is not a failure: the machine shows it, and the step that hit it runs again after Retry-After.
@@ -694,15 +698,19 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       yield* provider.life.destroy(created.binding)
   })
 
-  // oxlint-disable-next-line ren/no-comments -- The machine works again. Its provider keeps it for the idle time before Ren calls it ready, so a machine that is already gone counts as a failed start.
+  // oxlint-disable-next-line ren/no-comments -- The machine works again. Its provider keeps it for the idle time before Ren calls it ready, so a machine that is already gone counts as a failed start, and one that paused resumes again. Without its answer, the machine keeps the time that it has.
   const answered = Effect.fnUntraced(function* (row: R, values: Partial<Row<Id>> = {}) {
     const provider = yield* providerOf(row)
-    if (row.binding && provider.keepAlive)
-      yield* provider
-        .keepAlive(row.binding, timing.idle)
-        .pipe(Effect.catchTag("MachineProvider.Failed", (error) => Effect.logWarning("keepAlive failed", error)))
+    const isKept = yield* row.binding && provider.keepAlive
+      ? provider.keepAlive(row.binding, timing.idle).pipe(
+          Effect.as(true),
+          Effect.catchTag("MachineProvider.Failed", (error) =>
+            Effect.logWarning("keepAlive failed", error).pipe(Effect.as(false)),
+          ),
+        )
+      : Effect.succeed(true)
     yield* transition(row, (state, at) => MachineState.next(state, { _tag: "Answered", ...resultOf(row), at }), {
-      values,
+      values: { ...values, ...(!isKept && { keep_alive_until: row.keep_alive_until }) },
     })
   })
 
@@ -711,7 +719,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       `${noun} ${row.id} did not answer (${row.failures + 1}/${MachineState.limitsMs.tries}): ${reason}`,
     )
     // oxlint-disable-next-line ren/no-comments -- A machine that booted has files, and a silent one is replaced. So its provider must say first that it runs: one that is paused only sleeps, and without a status nobody knows.
-    if (row.phase !== "booting" && (yield* statusOf(row)) === "paused") return yield* paused(row)
+    if (row.phase !== "booting" && (yield* statusOf(row)) === "paused") return yield* Effect.asVoid(paused(row))
     yield* transition(
       row,
       (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),
@@ -943,6 +951,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catchIf(Schema.is(MachineProvider.Failed), (error) => providerFailed(row, error)),
       Effect.catchIf(Schema.is(MachineProvider.Capacity), (error) => noRoom(row, error)),
       Effect.catchIf(Schema.is(MachineProvider.Gone), () => loseGone(row)),
+      Effect.catchIf(Schema.is(MachineProvider.Paused), (error) =>
+        Effect.logWarning(`${noun} ${row.id} paused at its provider`, error).pipe(
+          Effect.andThen(paused(row)),
+          Effect.flatMap((changed) => waitAfter(row, changed)),
+        ),
+      ),
       Effect.catchIf(Schema.is(MachineEgress.ForwardUnavailable), (error) => failed(row, error.message)),
       Effect.catchIf(Schema.is(CredentialCallers.Retired), () => Effect.void),
       Effect.asVoid,
@@ -1129,7 +1143,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catch((error) =>
         Effect.gen(function* () {
           yield* Effect.logWarning("keepAlive failed", error)
-          if (!(yield* isPaused(row))) return { _tag: "Ready", target } as const
+          if (!Schema.is(MachineProvider.Paused)(error) && !(yield* isPaused(row)))
+            return { _tag: "Ready", target } as const
           yield* paused(row)
           yield* start(row.id)
           return { _tag: "Starting", phase: "resuming", since: at } as const
