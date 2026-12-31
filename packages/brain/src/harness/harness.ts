@@ -198,6 +198,8 @@ interface Transcript {
   readonly addNote: (note: PullNote) => Effect.Effect<void, SyncUnavailableError>
   // oxlint-disable-next-line ren/no-comments -- A person stops a chat that is not here yet. It must come before the restore, which then starts no turn, also when another process ends the restore.
   readonly stopping: (chat: Session.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Whether a person stopped the chat and wrote nothing since. A note then starts no turn.
+  readonly isStopped: (chat: Session.ID) => Effect.Effect<boolean>
   readonly isWorking: (chat: Session.ID) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Ends every turn and every command of a chat and its subagents, and answers when no turn runs. It gives the number of commands.
   readonly stop: (chat: Session.ID) => Effect.Effect<number>

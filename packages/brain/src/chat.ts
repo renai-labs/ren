@@ -286,16 +286,34 @@ const notRestored = <A, R>(restored: Effect.Effect<A, Effect.Error<ReturnType<Re
       ),
   })
 
+const notSaved = new UnavailableError({
+  message: "The turn stopped, but Ren has not saved that yet. Ren tries again by itself.",
+  retryAfterMs: 2000,
+})
+
 // oxlint-disable-next-line ren/no-comments -- When this machine is lost, Ren continues each turn that it holds as running. So a stop succeeds only when Ren has the end of the turn.
 const stopSaved = Effect.fnUntraced(function* (turn: { readonly sessionId: Session.ID; readonly isEnded: boolean }) {
   const sync = yield* Sync.Service
   if (turn.isEnded && (yield* sync.saveTurn(turn.sessionId))) return
+  if (turn.isEnded) return yield* Effect.fail(notSaved)
   return yield* new UnavailableError({
-    message: turn.isEnded
-      ? "The turn stopped, but Ren has not saved that yet. Ren tries again by itself."
-      : "The turn is still ending. Press Stop again in a moment.",
+    message: "The turn is still ending. Press Stop again in a moment.",
     retryAfterMs: 2000,
   })
+})
+
+// oxlint-disable-next-line ren/no-comments -- A note that is only in Ren would continue the chat on the next brain, which knows nothing of the stop.
+const notesOfStopped = Effect.fnUntraced(function* (harness: Harness.Instance, sessionId: Session.ID) {
+  const restore = yield* Restore.Service
+  yield* restore
+    .addNotesOfStopped(harness, sessionId)
+    .pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("The notes of a stopped chat are not added yet", error).pipe(
+          Effect.andThen(Effect.fail(notSaved)),
+        ),
+      ),
+    )
 })
 
 // oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its reservation on its hand.
@@ -474,6 +492,7 @@ const handlers = Layer.mergeAll(
             (harness) =>
               harness.chat.interrupt(request.params.sessionID, { resume: request.query.resume === true }).pipe(
                 notFound,
+                Effect.tap(() => notesOfStopped(harness, request.params.sessionID)),
                 Effect.flatMap((isEnded) => stopSaved({ sessionId: request.params.sessionID, isEnded })),
               ),
             { isStopping: true },

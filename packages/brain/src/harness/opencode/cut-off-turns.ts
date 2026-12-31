@@ -38,6 +38,7 @@ const Stop = Schema.fromJsonString(
 const decodeStop = Schema.decodeUnknownOption(Stop)
 
 const encodeStop = Schema.encodeSync(Stop)
+
 // oxlint-disable-next-line ren/no-comments -- Whether a person stopped the turn that began at `claimed`. It needs no open harness. A turn that Ren itself ended goes on elsewhere.
 export const isStoppedTurn = (
   storage: BrainStorage.Service["Service"],
@@ -46,6 +47,16 @@ export const isStoppedTurn = (
   Effect.map(
     Effect.promise(() => storage.get(stopKey(turn.id))),
     (kept) => Option.exists(decodeStop(kept), (stop) => stop.claimed === turn.claimed),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- Whether the last stop of a person in this chat is not older than its turn. It needs no open harness, so it cannot see a newer message whose turn ended.
+export const hasStop = (
+  storage: BrainStorage.Service["Service"],
+  chat: { readonly id: string; readonly claimed: number | null },
+) =>
+  Effect.map(
+    Effect.promise(() => storage.get(stopKey(chat.id))),
+    (kept) => Option.exists(decodeStop(kept), (stop) => !chat.claimed || stop.claimed === chat.claimed),
   )
 
 const movedKey = "ren:cut-off-by-move"
@@ -417,6 +428,8 @@ export const make = Effect.fnUntraced(function* (
           return yield* work(Option.isNone(turn) || !(yield* isAnswered(id, turn.value)))
         }),
       ),
+    // oxlint-disable-next-line ren/no-comments -- Whether a person stopped the chat and wrote nothing since.
+    isStopped,
     // oxlint-disable-next-line ren/no-comments -- Brings a chat back, or the rest of it. A stop that came first covers what comes back, so it moves to the last event of the chat. The events of a chat that was not here begin again, so a stop from an earlier copy says nothing.
     restoring: <A, E>(
       id: string,

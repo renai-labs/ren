@@ -314,6 +314,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       ),
     end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
     stoppingAbsent: turns.stoppingAbsent,
+    isStopped: turns.isStopped,
     continuing: turns.continuing,
     restoring: turns.restoring,
     undo: (input) =>
@@ -511,6 +512,7 @@ export interface Instance {
   ) => Effect.Effect<boolean, Effect.Error<ReturnType<OpenCodeClient["session"]["interrupt"]>>>
   readonly end: (sessionID: SessionID) => ReturnType<OpenCodeClient["session"]["interrupt"]>
   readonly stoppingAbsent: Turns["stoppingAbsent"]
+  readonly isStopped: Turns["isStopped"]
   readonly continuing: Turns["continuing"]
   readonly restoring: Turns["restoring"]
   // oxlint-disable-next-line ren/no-comments -- Stops what the undo takes back, with its subagents, and stages it. `staged` is the snapshot of the same undo that is staged already, to undo now also the files that it left as they are. The client cannot do this: its call reaches the snapshot without what this gives it.

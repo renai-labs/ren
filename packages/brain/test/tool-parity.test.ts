@@ -74,6 +74,7 @@ const localHarness = Effect.gen(function* () {
         interrupt: (input) => client.session.interrupt(input).pipe(Effect.as(true)),
         end: (sessionID) => client.session.interrupt({ sessionID }),
         stoppingAbsent: () => Effect.void,
+        isStopped: () => Effect.succeed(false),
         continuing: (_id, _turn, work) => work(true),
         restoring: (_id, _options, work) => work(true),
         leaveMove: () => Effect.void,

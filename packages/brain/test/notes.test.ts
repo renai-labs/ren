@@ -138,6 +138,24 @@ it.live("a stop holds against a note that arrives after it, and the next message
   }),
 )
 
+it.live("a stop takes the note that waits for the chat, so the brain after a move does not continue the chat", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const script = Shared.stub().script()
+    const note = noteFor(brain, script.marker, { continues: true })
+    yield* brain.keepNotes([note])
+    yield* brain.chat.session["session.interrupt"]({ params: { sessionID: brain.id }, query: {} })
+    expect(yield* places(brain, note)).toEqual({ inbox: 1, history: 0 })
+    expect(yield* brain.waitingNotes).toEqual([])
+    // oxlint-disable-next-line ren/no-comments -- The same pull again, as when Ren did not get the save yet.
+    yield* brain.keepNotes([note])
+    const stopped = yield* brain.client.brain["brain.stop"]({ query: { reason: "move" } })
+    expect(stopped.interrupted).toEqual([])
+    expect(script.calls).toHaveLength(0)
+  }),
+)
+
 it.live("a stop of a subagent, and one that the token does not allow, leave the note of the chat to continue it", () =>
   Effect.gen(function* () {
     const brain = yield* BrainTest.make()

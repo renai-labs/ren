@@ -5,6 +5,7 @@ import { testEffect } from "@ren/executor/testing"
 import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Session } from "@ren/schema/session"
 import { SessionFiles } from "@ren/schema/session-files"
+import { SessionMessage } from "@ren/schema/session/message"
 import { Deferred, type Duration, Effect, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -772,15 +773,51 @@ it.live(
           yield* chat.brain.chat.session["session.interrupt"]({ params: { sessionID: chat.brain.id }, query: {} })
         const restarted = yield* chat.restart([], { cold: true, saves: true })
         if (options.isOpen) yield* restarted.opened.get
+        // oxlint-disable-next-line ren/no-comments -- A note that would continue the chat, and came after the stop.
+        if (options.isStopped)
+          yield* restarted.keepNotes([
+            {
+              sessionId: chat.brain.id,
+              id: SessionMessage.ID.create(),
+              text: "Check first.",
+              description: "Ren replaced the device",
+              note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true },
+              continues: true,
+            },
+          ])
+        const answer = yield* restarted.client.brain["brain.stop"]({ query: { reason: "move" } })
+        return answer.interrupted?.map((id) => (id === chat.brain.id ? "the chat" : id))
+      })
+      // oxlint-disable-next-line ren/no-comments -- Ren itself ends the turn for a move, and the brain dies before the turn ended. The list of the chats is gone too, as with a brain of an older version.
+      const endedByRen = Effect.fnUntraced(function* (options: { readonly isOpen: boolean }) {
+        const chat = yield* crashing
+        const script = Shared.stub().script({ hold: true })
+        yield* chat.brain.send(script.marker)
+        yield* Effect.promise(() => script.called())
+        yield* chat.crash()
+        yield* chat.brain.client.brain["brain.stop"]({ query: { reason: "move" } })
+        expect(chat.stored.has(`ren:stopped-turn:${chat.brain.id}`)).toBe(true)
+        chat.stored.delete("ren:cut-off-by-move")
+        const restarted = yield* chat.restart([], { cold: true, saves: true })
+        if (options.isOpen) yield* restarted.opened.get
         const answer = yield* restarted.client.brain["brain.stop"]({ query: { reason: "move" } })
         return answer.interrupted?.map((id) => (id === chat.brain.id ? "the chat" : id))
       })
       expect({
+        endedByRen: yield* endedByRen({ isOpen: false }),
+        endedByRenOpen: yield* endedByRen({ isOpen: true }),
         cold: yield* moved({ isStopped: false, isOpen: false }),
         coldStopped: yield* moved({ isStopped: true, isOpen: false }),
         open: yield* moved({ isStopped: false, isOpen: true }),
         openStopped: yield* moved({ isStopped: true, isOpen: true }),
-      }).toEqual({ cold: ["the chat"], coldStopped: [], open: ["the chat"], openStopped: [] })
+      }).toEqual({
+        endedByRen: ["the chat"],
+        endedByRenOpen: ["the chat"],
+        cold: ["the chat"],
+        coldStopped: [],
+        open: ["the chat"],
+        openStopped: [],
+      })
     }),
   limit,
 )
