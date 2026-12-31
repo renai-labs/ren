@@ -321,7 +321,8 @@ interface Committed<R> {
 }
 
 const waitingFor = (row: Pick<Row<string>, "phase" | "phase_since" | "retry_at">, at: Date): Machines.Access<never> => {
-  if (row.phase === "capacity" && row.retry_at) return { _tag: "Capacity", retryAt: row.retry_at }
+  if (row.phase === "capacity" && row.retry_at && row.retry_at.getTime() > at.getTime())
+    return { _tag: "Capacity", retryAt: row.retry_at }
   if (row.phase === "ready") return { _tag: "Starting", phase: "resuming", since: at }
   return { _tag: "Starting", phase: row.phase, since: row.phase_since }
 }

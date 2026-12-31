@@ -780,6 +780,24 @@ describe("MachineLifecycle", () => {
     }),
   )
 
+  it.effect(
+    "a caller that asks again when the wait for capacity is over gets Starting, not the time that has passed",
+    () =>
+      Effect.gen(function* () {
+        const memory = yield* kind
+        memory.switches.boots = true
+        const at = new Date(yield* Clock.currentTimeMillis)
+        const id = memory.add({
+          phase: "capacity",
+          phase_since: at,
+          retry_at: new Date(at.getTime() + Duration.toMillis(capacityFor)),
+        })
+        yield* TestClock.adjust(capacityFor)
+        expect(yield* memory.machines.access(id)).toEqual({ _tag: "Starting", phase: "capacity", since: at })
+        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1 })
+      }),
+  )
+
   it.effect("a retry of a failed machine moves its run epoch, so the start of its chat runs again", () =>
     Effect.gen(function* () {
       const memory = yield* kind
