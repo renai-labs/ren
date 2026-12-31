@@ -1132,7 +1132,7 @@ export const layer = Layer.effect(
             .filter((entry) => entry.verdict === "apply" || entry.verdict === "conflict")
             .map((entry) => ({
               change: Struct.omit(entry.step.change, ["consequences"]),
-              verdict: entry.verdict,
+              verdict: Infra.losesFiles([entry.step.change]) ? `${entry.verdict} and lose files` : entry.verdict,
               from: renVersions.get(entry.base) ?? null,
               to: folderVersions.get(entry.step.change.path) ?? null,
             })),
