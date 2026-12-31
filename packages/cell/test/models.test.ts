@@ -80,6 +80,20 @@ it.live(
     }),
 )
 
+it.live("reading the chats' states does not load an idle chat again after OpenCode unloads it", () =>
+  Effect.gen(function* () {
+    const opened = yield* SettingsHarness.open(TestSettings.layers())
+    yield* opened.turn(stub.script())
+    expect(yield* opened.server.isLoaded(opened.sessionId)).toBe(true)
+    yield* opened.unloadLocations
+    expect((yield* opened.harness.sessions).find((state) => String(state.id) === opened.sessionId)).toMatchObject({
+      active: false,
+      background: false,
+    })
+    expect(yield* opened.server.isLoaded(opened.sessionId)).toBe(false)
+  }),
+)
+
 const ada = Auth.MemberID.create()
 
 const grace = Auth.MemberID.create()

@@ -60,6 +60,7 @@ const localHarness = Effect.gen(function* () {
           Effect.map((page) => page.data),
         ),
         shells: () => Effect.die(new Error("The tool parity host has no shells")),
+        isLoaded: () => Effect.succeed(false),
         agents: () => Effect.die(new Error("The tool parity host has no agents")),
         skills: () => Effect.die(new Error("The tool parity host has no skills")),
         commands: () => Effect.die(new Error("The tool parity host has no commands")),
