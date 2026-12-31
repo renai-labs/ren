@@ -409,7 +409,7 @@ const turnEnded = Effect.fnUntraced(function* (
   turn: {
     readonly idle: number
     readonly outcome: "succeeded" | "failed"
-    readonly messages: ReadonlyArray<{ readonly id: string; readonly type: string; readonly data: object }>
+    readonly messages: ReadonlyArray<{ readonly id: string; readonly type: string; readonly data: object | string }>
   },
 ) {
   const turns = yield* ChannelTurns.Service
@@ -418,7 +418,10 @@ const turnEnded = Effect.fnUntraced(function* (
     SyncFixture.session(sessionId, { time_idle: turn.idle, idle_outcome: turn.outcome }),
     turn.messages.length,
     turn.messages.map((message, index) =>
-      SyncFixture.message(sessionId, message.id, index + 1, { type: message.type, data: JSON.stringify(message.data) }),
+      SyncFixture.message(sessionId, message.id, index + 1, {
+        type: message.type,
+        data: typeof message.data === "string" ? message.data : JSON.stringify(message.data),
+      }),
     ),
   )
   yield* turns.synced(sessionId)
@@ -450,11 +453,11 @@ describe("ChannelTurns", () => {
     Effect.gen(function* () {
       const subject = yield* ChannelFixture.routed
       const thread = yield* threadOf(subject)
-      const text = "the deploy failed \u0000 \ud83d"
+      const data = String.raw`{"text":"the deploy failed \u0000 \uD83D","metadata":{"channel":{}}}`
       yield* turnEnded(subject, thread.sessionId, {
         idle: 1,
         outcome: "succeeded",
-        messages: [{ ...fromChannel, data: { ...fromChannel.data, text } }, answered],
+        messages: [{ ...fromChannel, data }, answered],
       })
       expect((yield* ChannelFixture.accepted(2)).filter((delivered) => delivered.synthetic)).toHaveLength(1)
     }),
