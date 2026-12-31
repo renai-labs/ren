@@ -611,3 +611,18 @@ test("the migration runs while servers write, and no request fails or is lost", 
     }),
   )
 }, 20_000)
+
+test("one deploy of every machine migration keeps each machine and drops the old tables", async () => {
+  await Migration.before(["machine", "machine_only"], (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      const before = yield* sql`select 'mch_' || substr(id, 5) as id, generation, phase, binding, url from brain
+        union all select 'mch_' || substr(id, 5), generation, phase, binding, url from environment order by id`
+      expect(before.length).toBeGreaterThan(phases.length)
+      yield* run
+      expect(yield* sql`select id, generation, phase, binding, url from machine order by id`).toEqual(before)
+      expect(yield* sql`select to_regclass('environment') as old`).toEqual([{ old: null }])
+    }),
+  )
+}, 20_000)
