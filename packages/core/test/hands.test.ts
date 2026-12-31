@@ -230,6 +230,8 @@ const handIds = Effect.gen(function* () {
   return rows.map((row) => row.id)
 })
 
+const isHand = eq(Database.Schema.machine.kind, "hand")
+
 describe("Hands", () => {
   it.live("a frozen hand that must refuse a retired brain gives an answer in time, and its silence counts", () =>
     Effect.gen(function* () {
@@ -1177,6 +1179,85 @@ describe("Hands", () => {
           0,
         )?.bundles?.executor,
       ).toBe("a".repeat(16))
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+    }),
+  )
+
+  it.live("a hand that wakes on another release than Ren recorded keeps its machine, and Ren records the release", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const bucket = yield* TestBundles.bucket
+      yield* bucket.publish(Bundle.kinds.map((kind) => ({ kind, version: "2".repeat(16), sha256: "b".repeat(64) })))
+      const subject = yield* handsWith(bucket.config)
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      yield* subject.hands.access(session, { _tag: "Remote" })
+      const old = { executor: "1".repeat(16), dependencies: "1".repeat(16), starter: "1".repeat(16) }
+      yield* database.db.update(Database.Schema.machine).set({ phase: "waking", bundles: old }).where(isHand)
+      const row = yield* subject.hands.access(session, { _tag: "Remote" }).pipe(
+        Effect.ignore,
+        Effect.andThen(database.db.select().from(Database.Schema.machine).where(isHand)),
+        Effect.map((rows) => rows.at(0)),
+        Effect.repeat({ until: (found) => found?.phase === "ready", schedule: Schedule.spaced("50 millis") }),
+        Effect.timeout("10 seconds"),
+      )
+      expect(row).toMatchObject({ generation: 1, bundles: { executor: "2".repeat(16) } })
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+    }),
+  )
+
+  it.effect("a hand that is silent when its template adds steps stays while its provider says nothing", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const asked = yield* Deferred.make<void>()
+      const told = yield* Deferred.make<void>()
+      const subject = yield* handsWith(
+        {},
+        {
+          stepsBetween: () => Option.some([{ command: "apt-get install -y ffmpeg", user: "root" }]),
+          status: Deferred.succeed(told, undefined).pipe(
+            Effect.andThen(Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" }))),
+          ),
+        },
+        {
+          http: Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))),
+          ),
+        },
+      )
+      const owner = yield* Seed.owner()
+      const chat = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      yield* builds(template, { image: "image-2", label: "two" })
+      const id = yield* Seed.hand(owner.spaceId, template, {
+        phase: "ready",
+        url: "http://asleep.test",
+        keep_alive_until: new Date(0),
+      })
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({
+          binding: { machineId: id },
+          image: "image-1",
+          image_template: { machineTemplateId: template, config: { label: "one" }, system: null },
+        })
+        .where(isHand)
+      yield* subject.hands.bind(chat, Seed.version(template))
+      const access = yield* subject.hands.access(chat, { _tag: "Remote" }).pipe(Effect.ignore, Effect.forkScoped)
+      yield* Deferred.await(asked)
+      const rows = database.db.select().from(Database.Schema.machine).where(isHand)
+      yield* TestClock.adjust(Duration.seconds(1)).pipe(
+        Effect.andThen(rows),
+        Effect.repeat({ until: (found) => Deferred.isDoneUnsafe(told) || found.at(0)?.phase !== "resuming" }),
+      )
+      yield* Fiber.join(access)
+      expect((yield* rows).at(0)).toMatchObject({
+        phase: "resuming",
+        generation: 1,
+        binding: { machineId: id },
+      })
       expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
     }),
   )

@@ -73,6 +73,7 @@ export const make = (
     ) => Effect.Effect<{ readonly url: string }>
     readonly creating?: Effect.Effect<void, MachineProvider.Capacity>
     readonly destroying?: (machineId: Machine.ID) => Effect.Effect<void>
+    readonly status?: Effect.Effect<MachineProvider.Status, MachineProvider.Failed>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -169,7 +170,9 @@ export const make = (
           return (yield* Ref.get(made)).filter((each) => !ended.includes(each.binding.machineId))
         }),
         status: (binding) =>
-          Effect.map(isGone(binding.machineId), (isEnded) => (isEnded ? ("gone" as const) : ("running" as const))),
+          Effect.flatMap(isGone(binding.machineId), (isEnded) =>
+            isEnded ? Effect.succeed("gone" as const) : (options.status ?? Effect.succeed("running" as const)),
+          ),
       },
       keepAlive: (binding) =>
         Effect.flatMap(isGone(binding.machineId), (isEnded) =>
