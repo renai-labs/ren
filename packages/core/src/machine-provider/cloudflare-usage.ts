@@ -23,6 +23,9 @@ const readAgain = Duration.days(1)
 // oxlint-disable-next-line ren/no-comments -- One copy of Cloudflare's numbers can stay behind for some minutes and give the same low answer again and again.
 const unchangedFor = Duration.minutes(30)
 
+// oxlint-disable-next-line ren/no-comments -- An hour in which an object was awake without a request looks the same as one whose requests did not arrive yet. So such an hour waits this long after its end.
+const quietFor = Duration.days(1)
+
 // oxlint-disable-next-line ren/no-comments -- For a long time Cloudflare counts only a sample of the requests: over 31 days, one in ten, and an object with few requests is missing. So one query asks for a day at most.
 const longest = Duration.days(1)
 
@@ -92,7 +95,7 @@ const keyOf = (row: { readonly dimensions: typeof ObjectHour.Type }) =>
 
 const total = <A>(rows: ReadonlyArray<A>, of: (row: A) => number) => rows.reduce((sum, row) => sum + of(row), 0)
 
-// oxlint-disable-next-line ren/no-comments -- What tells whether two answers are the same. All are whole numbers. `duration` is not here: it is a sum of decimals, and its last digits differ between two answers with the same rows.
+// oxlint-disable-next-line ren/no-comments -- What tells whether two answers are the same. All are whole numbers: a sum of decimals can differ in its last digits between two answers with the same rows.
 type Numbers = Readonly<Record<string, number>>
 
 const highest = (one: Numbers, other: Numbers): Numbers =>
@@ -103,6 +106,7 @@ interface Hour {
   readonly hour: DateTime.Utc
   readonly numbers: Numbers
   readonly isWhole: boolean
+  readonly isQuiet: boolean
   readonly isEstimate: boolean
   readonly span: MachineProvider.MachineUsage
 }
@@ -315,7 +319,9 @@ const hourly = Effect.fnUntraced(function* <A>(dataset: Dataset<A>) {
       !before?.isStored &&
       answer.isWhole &&
       Equal.equals(answer.numbers, numbers) &&
-      Duration.isGreaterThanOrEqualTo(DateTime.distance(since, at.asked), unchangedFor)
+      Duration.isGreaterThanOrEqualTo(DateTime.distance(since, at.asked), unchangedFor) &&
+      (!answer.isQuiet ||
+        Duration.isGreaterThanOrEqualTo(DateTime.distance(answer.hour, at.asked), Duration.sum(shortest, quietFor)))
     )
   }
 
@@ -519,6 +525,7 @@ const objects = Effect.fnUntraced(function* (input: {
           messages: total(calls, (row) => (isMessage(row) ? row.sum.requests : 0)),
           rowsRead: total(rows, (row) => row.sum.rowsRead),
           rowsWritten: total(rows, (row) => row.sum.rowsWritten),
+          billedMs: Math.round(total(rows, (row) => row.sum.duration) * 1000),
         }
         const duration = total(rows, (row) => row.sum.duration)
         return [
@@ -528,6 +535,7 @@ const objects = Effect.fnUntraced(function* (input: {
             numbers,
             // oxlint-disable-next-line ren/no-comments -- Without its time or its requests, half of the answer is missing, and a later sweep reads both halves again.
             isWhole: rows.length > 0 && calls.length > 0,
+            isQuiet: numbers.requests + numbers.messages === 0,
             isEstimate: calls.some(isEstimate),
             span: {
               id,
@@ -613,6 +621,7 @@ const containers = Effect.fnUntraced(function* (ownersOf: OwnersOf) {
             hour: at.datetimeHour,
             numbers,
             isWhole: true,
+            isQuiet: false,
             isEstimate: parts.some(isSampled),
             span: {
               id,

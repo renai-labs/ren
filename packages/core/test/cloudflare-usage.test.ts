@@ -354,17 +354,31 @@ it.live("an hour without its time awake is not recorded, and requests that come 
   }),
 )
 
-it.live("a brain that stayed in memory for an hour without a request is recorded with none", () =>
+it.live("a brain that stayed in memory for an hour without a request is recorded with none, a day later", () =>
   Effect.gen(function* () {
     yield* reset
     const [quiet, busy] = [yield* brainOf, yield* brainOf]
     api.active.push(active(quiet.brainId, hoursAgo(5), 3600), active(busy.brainId, hoursAgo(5), 10))
     api.requests.push(requested(busy.brainId, hoursAgo(5), 2))
     yield* twoSweeps
+    expect((yield* stored).map((row) => row.brain)).toEqual([busy.brainId])
+    yield* sweepAfter(20 * 60)
     expect(yield* storedByBrain).toMatchObject({
       [quiet.brainId]: { duration_ms: 3_600_000, requests: 0 },
       [busy.brainId]: { duration_ms: 10_000, requests: 2 },
     })
+  }),
+)
+
+it.live("requests that arrive hours after the time awake are counted, and no zero is recorded before", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    api.active.push(active(brain.brainId, hoursAgo(5), 100))
+    yield* twoSweeps
+    api.requests.push(requested(brain.brainId, hoursAgo(5), 30))
+    yield* Effect.andThen(sweepAfter(35), sweepAfter(65))
+    expect(yield* stored).toMatchObject([{ cost_micro_usd: 193, data: { requests: 30 } }])
   }),
 )
 
