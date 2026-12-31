@@ -215,7 +215,6 @@ export function BrainChangeNotice(props: { space: SpaceInfo; titleOf: (provider:
       <AlertDescription>
         {last.isChanged ? "Ren couldn’t confirm everything about the old brain. " : ""}
         {last.problems.join(" ")}
-        {last.isChanged ? "" : " All chats work as before."}
       </AlertDescription>
     </Alert>
   )

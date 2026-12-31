@@ -45,6 +45,11 @@ const machines = Database.Schema.machine
 const hands = Database.Schema.session_hand
 const erases = Database.Schema.brain_erase
 
+const nothingChanged = "Nothing has changed, and all chats work as before."
+
+const endedLate =
+  "Ren had stopped the brains by then. Each one starts again at its next message, but the files that this change was allowed to delete can be gone."
+
 const checkEvery = Duration.seconds(1)
 
 // oxlint-disable-next-line ren/no-comments -- What becomes of a hand with the new brain, if it changes. What the new brain cannot use becomes Ren's standard machine.
@@ -332,23 +337,28 @@ export const layer = Layer.effect(
           const losing = yield* SpaceQueries.chatsThatLoseFiles(transaction, space.id, input)
           // oxlint-disable-next-line ren/no-comments -- Ren starts no move while the change runs. An older Ren next to this one can. People who cannot open the chats see the report, so it names none.
           const moving = yield* SpaceQueries.movingChats(transaction, space.id)
-          const problems = [
+          const hasStopped = space.brain_change_step !== "files"
+          const reasons = [
             ...(losing.length > 0 ? [SpaceQueries.fileLoss(losing)] : []),
             ...(moving.length > 0 ? [SpaceQueries.stillMoving(moving, { isNamed: false })] : []),
           ]
           yield* transaction
             .update(spaces)
             .set(
-              problems.length === 0
+              reasons.length === 0
                 ? { brain_change_step: "stop" }
                 : yield* finished(
                     space,
-                    { isChanged: false, chatsNotCopied: losing.length, problems },
-                    { hasStopped: space.brain_change_step !== "files" },
+                    {
+                      isChanged: false,
+                      chatsNotCopied: losing.length,
+                      problems: [...reasons, hasStopped ? endedLate : nothingChanged],
+                    },
+                    { hasStopped },
                   ),
             )
             .where(eq(spaces.id, space.id))
-          return problems.length === 0
+          return reasons.length === 0
         }),
       )
 
