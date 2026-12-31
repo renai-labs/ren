@@ -14,7 +14,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { posix } from "node:path"
 import { RenVcs } from "./vcs.js"
 
-// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
+// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. `changes` has each change that a step of the chat made, as git's raw diff. A restore writes a file only when it still has what the chat left there, and only back to a content since the last change that somebody else made. It answers with the other files, which it leaves as they are. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
 const script = `
 set -e
 trap '[ $? = 0 ] || printf "error\\0"' EXIT
@@ -46,19 +46,39 @@ tree() {
   *) printf %s "$1" ;;
   esac
 }
-case $1 in
-capture)
+current() {
   cp "$exclude" "$GIT_DIR/info/exclude" 2>/dev/null || true
   git --literal-pathspecs ls-files -z --others --exclude-standard -- "./$scope" |
     xargs -0 sh -c 'for file do [ -f "$file" ] && [ "$(wc -c < "$file")" -gt 2097152 ] && printf ":(exclude,literal)%s\\0" "$file"; done; true' sh > "$index.skip"
   { printf './%s\\0' "$scope"; cat "$index.skip"; } | git add --all --pathspec-from-file=- --pathspec-file-nul
   tree=$(git write-tree)
+}
+changes=$GIT_DIR/changes
+isOfChat() {
+  RAW=$1 awk -F '\t' '
+    function side(raw, mode, sha, part) { split(substr(raw, 2), part, " "); return part[mode] " " part[sha] }
+    BEGIN { split(ENVIRON["RAW"], asked, "\t"); target = side(asked[1], 1, 3); now = side(asked[1], 2, 4) }
+    $2 == asked[2] {
+      from = side($1, 1, 3)
+      if (from != left) split("", chain)
+      left = side($1, 2, 4)
+      chain[from]; chain[left]
+    }
+    END { exit !(left == now && target in chain) }
+  ' "$changes"
+}
+case $1 in
+capture)
+  current
   mv -f "$index" "$GIT_DIR/index"
   [ -z "$2" ] || git update-ref "$2" "$tree"
   printf 'git\\0%s\\0' "$tree"
   ;;
 files)
-  git diff --name-only --no-renames -z "$(tree "$2")" "$(tree "$3")" > "$index.out"
+  from=$(tree "$2") to=$(tree "$3")
+  git diff --raw --no-abbrev --no-renames "$from" "$to" > "$index.raw"
+  cat "$index.raw" >> "$changes"
+  git diff --name-only --no-renames -z "$from" "$to" > "$index.out"
   printf 'git\\0'
   cat "$index.out"
   ;;
@@ -72,16 +92,28 @@ diff)
   ;;
 restore)
   shift
+  current
+  : >> "$changes"
+  : > "$index.kept"
   while [ $# -gt 1 ]; do
     entry=$(git --literal-pathspecs ls-tree "$2" -- "$1")
-    if [ -n "$entry" ]; then
-      git --literal-pathspecs checkout "$2" -- "$1"
+    raw=$(git --literal-pathspecs diff --raw --no-abbrev --no-renames "$2" "$tree" -- "$1")
+    if [ -z "$raw" ]; then
+      [ -n "$entry" ] || [ ! -e "$1" ] || printf '%s\\0' "$1" >> "$index.kept"
+    elif { [ -d "$1" ] && [ ! -L "$1" ]; } || ! isOfChat "$raw"; then
+      printf '%s\\0' "$1" >> "$index.kept"
     else
-      rm -rf -- "$1"
+      if [ -n "$entry" ]; then
+        git --literal-pathspecs checkout "$2" -- "$1"
+      else
+        rm -f -- "$1"
+      fi
+      printf '%s\\n' "$raw" | awk -F '\t' '{ split(substr($1, 2), part, " "); print ":" part[2] " " part[1] " " part[4] " " part[3] " M\t" $2 }' >> "$changes"
     fi
     shift 2
   done
   printf 'git\\0'
+  cat "$index.kept"
   ;;
 esac
 `
@@ -149,6 +181,7 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
         )
       })
       const last: { name?: Snapshot.ID; isUsed: boolean } = { isUsed: false }
+      const restored: { kept: ReadonlyArray<string> } = { kept: [] }
       const nameNext = () => (last.name ??= Snapshot.ID.make(`refs/ren/${Identifier.ascending()}`))
       const run = (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) =>
         hand.spawner
@@ -210,7 +243,12 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
             String(VcsPatch.MAX_TOTAL_PATCH_BYTES + 1),
             ...(input.paths ?? []),
           ])
-          return RenVcs.diffsOf(fields.join("\u0000"))
+          // oxlint-disable-next-line ren/no-comments -- The end of a revert: OpenCode saves these files with it. One with an empty patch is a file that the restore left as it is, so the app can name it.
+          const kept = restored.kept.filter((file) => input.paths?.some((path) => path === file))
+          return [
+            ...RenVcs.diffsOf(fields.join("\u0000")).filter((diff) => !kept.includes(diff.file)),
+            ...kept.map((file) => ({ file, patch: "", additions: 0, deletions: 0, status: "modified" as const })),
+          ]
         }),
         restore: Effect.fn("RenSnapshot.restore")(function* (input) {
           if (!state.get().enabled)
@@ -220,9 +258,10 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           )
           if (escaped)
             return yield* new Snapshot.Error({ operation: "restore", message: `Path escapes the project: ${escaped}` })
+          restored.kept = []
           if (input.files.size === 0) return
           nameNext()
-          yield* answer("restore", [...input.files].flat())
+          restored.kept = (yield* answer("restore", [...input.files].flat())).filter((file) => file !== "")
           yield* use
         }),
       })

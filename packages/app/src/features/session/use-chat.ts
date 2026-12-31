@@ -308,6 +308,7 @@ export function useChat(
   const archive = useMutation(api.session.archive.mutationOptions())
   const backgroundWork = useBackgroundWork(root, child, view.activity)
   const reverted = ChatState.revertMessageID(state, root) !== undefined
+  const keptFiles = ChatState.keptFiles(state, root)
   const tasks = SessionTasks.latest(ChatState.messages(state, root))
 
   const foldMessages = Preference.usePreference(ChatPreferences.foldMessages)
@@ -375,6 +376,7 @@ export function useChat(
         toast.error("Could not send the message now", { description: errorMessage(error) }),
       ),
     reverted,
+    keptFiles,
     reverting,
     failed: AsyncResult.isFailure(view.session.state),
     boot,

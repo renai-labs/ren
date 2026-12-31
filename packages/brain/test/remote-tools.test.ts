@@ -939,6 +939,85 @@ it.live("a revert that grows after the brain restarted still restores the files,
   }),
 )
 
+// oxlint-disable-next-line ren/no-comments -- A chat in a repository, whose turns each write one text to notes.txt, or say something without a tool.
+const notebook = Effect.gen(function* () {
+  const opened = yield* open()
+  const session = yield* begin(opened, {
+    prepare: async (directory) => {
+      await Bun.write(join(directory, "notes.txt"), "first\n")
+      await git(directory, "init", "-q", "-b", "main")
+    },
+  })
+  const file = join(folder(session.sessionId), "notes.txt")
+  const sessionID = SessionID.make(session.sessionId)
+  const turn = Effect.fnUntraced(function* (options: Parameters<typeof stub.script>[0] = {}, calls = 1) {
+    const script = stub.script(options)
+    const sent = yield* session.send(script)
+    yield* Effect.promise(() => script.called(calls))
+    yield* opened.host.client.session.wait({ sessionID }).pipe(Effect.orDie)
+    return SessionMessage.ID.make(sent.messageId)
+  })
+  return {
+    say: turn(),
+    write: (content: string) => turn({ tool: { name: "write", input: { path: "notes.txt", content } } }, 2),
+    edit: (content: string) => Effect.promise(() => Bun.write(file, content)),
+    // oxlint-disable-next-line ren/no-comments -- The files of the undo: the text that it removed, or nothing for a file that it left as it is.
+    undo: (messageID: SessionMessage.ID) =>
+      opened.host.sessions.revert
+        .stage({ sessionID, messageID })
+        .pipe(Effect.map((staged) => staged.files?.map((diff) => [diff.file, /^-(?!--)(.*)$/m.exec(diff.patch)?.[1]]))),
+    redo: opened.host.client.session.revert.clear({ sessionID }).pipe(Effect.orDie),
+    content: text(file),
+  }
+})
+
+it.live("a revert brings back an edit that a person made before the chat wrote the file", () =>
+  Effect.gen(function* () {
+    const chat = yield* notebook
+    yield* chat.write("chat\n")
+    const said = yield* chat.say
+    yield* chat.edit("person\n")
+    yield* chat.write("chat again\n")
+    expect([yield* chat.undo(said), yield* chat.content]).toEqual([[["notes.txt", "chat again"]], "person\n"])
+  }),
+)
+
+it.live("a revert leaves a file that a person changed after the chat wrote it, and names it", () =>
+  Effect.gen(function* () {
+    const chat = yield* notebook
+    const wrote = yield* chat.write("chat\n")
+    yield* chat.edit("person\n")
+    expect([yield* chat.undo(wrote), yield* chat.content]).toEqual([[["notes.txt", undefined]], "person\n"])
+  }),
+)
+
+it.live("a revert leaves a file that a person changed between two writes of the chat, and names it", () =>
+  Effect.gen(function* () {
+    const chat = yield* notebook
+    const first = yield* chat.write("chat\n")
+    yield* chat.edit("person\n")
+    yield* chat.write("chat again\n")
+    expect([yield* chat.undo(first), yield* chat.content]).toEqual([[["notes.txt", undefined]], "chat again\n"])
+  }),
+)
+
+it.live(
+  "an undone revert brings back the text of the chat, but not over a later edit of a person",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* notebook
+      const undone = yield* chat.write("chat\n")
+      expect([yield* chat.undo(undone), yield* chat.content]).toEqual([[["notes.txt", "chat"]], "first\n"])
+      yield* chat.redo
+      expect(yield* chat.content).toBe("chat\n")
+      yield* chat.undo(undone)
+      yield* chat.edit("person\n")
+      yield* chat.redo
+      expect(yield* chat.content).toBe("person\n")
+    }),
+  20_000,
+)
+
 // oxlint-disable-next-line ren/no-comments -- A new hand machine starts with no snapshots, but the chat keeps the trees of the old one.
 hand.live("a revert on a remote hand that lost its snapshots fails and keeps the file", () =>
   Effect.gen(function* () {
