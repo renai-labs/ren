@@ -34,7 +34,7 @@ var (
 	errForwardRetired = errors.New("the login of the request was retired")
 	errForwardTarget  = errors.New("not an http or https URL of one plain host")
 	// The host that is checked and dialed is the text of the header, so it needs no decoding.
-	forwardHost = regexp.MustCompile(`^(?:[\w.-]+(?::\d+)?|\[[0-9A-Fa-f:.]+\]:\d+)$`)
+	forwardHost = regexp.MustCompile(`^(?:[\w.-]+(?::\d+)?|\[[0-9A-Fa-f:.]+\](?::\d+)?)$`)
 )
 
 // forwardStuckWrite is how long an ended request may still write to its client.
@@ -164,6 +164,8 @@ func (f *forwarded) roundTrip(transport *http.Transport, req *http.Request) (*ht
 		// From here on the target may have got a part of the request.
 		GotConn: func(httptrace.GotConnInfo) { f.sent.Store(true) },
 	}))
+	// The answer to a first try is thrown away when the proxy sends the request again.
+	f.answered = false
 	resp, err := transport.RoundTrip(req)
 	if err != nil {
 		return nil, f.reason(err)

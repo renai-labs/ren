@@ -338,6 +338,59 @@ func TestForwardEntry_RefusesBeforeAnyConnection(t *testing.T) {
 	require.NotContains(t, entry.logs.String(), "login-password")
 }
 
+func TestForwardTarget_TakesAnAddressWithAndWithoutAPort(t *testing.T) {
+	cases := []struct{ target, port string }{
+		{"https://api.example.com/v1", "443"},
+		{"http://api.example.com/v1", "80"},
+		{"https://api.example.com:8443/v1", "8443"},
+		{"https://[2001:db8::1]/v1", "443"},
+		{"http://[2001:db8::1]/v1", "80"},
+		{"https://[2001:db8::1]:8443/v1", "8443"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.target, func(t *testing.T) {
+			_, port, err := parseForwardTarget([]string{tc.target})
+			require.NoError(t, err)
+			require.Equal(t, tc.port, port)
+			// The host checks let it through, so the request gets to the connection, which the guard refuses.
+			guard, err := dnsguard.New([]string{"0.0.0.0/0", "::/0"})
+			require.NoError(t, err)
+			entry := startForwardEntry(t, nil, func(o *Options) { o.Guard = guard })
+			if strings.Contains(tc.target, "[") {
+				got := entry.send(t, entry.request(t, t.Context(), http.MethodGet, tc.target, nil))
+				require.Equal(t, "upstream_failed", got.header.Get("X-Ren-Egress"))
+			}
+		})
+	}
+}
+
+func TestForwardEntry_SaysThatASecondTryGotNoAnswer(t *testing.T) {
+	authorizer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/complete" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_, _ = io.WriteString(w, `{"retry":true,"attempt_id":"8ace71a1-4e12-47e5-9df4-f2f660db6a82","headers":{"X-Retry-Token":"retry-token"}}`) // the egress reports an authorizer that does not answer
+	}))
+	t.Cleanup(authorizer.Close)
+	var calls atomic.Int32
+	entry := startForwardEntry(t, func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusPaymentRequired)
+			return
+		}
+		panic(http.ErrAbortHandler)
+	}, func(o *Options) {
+		o.ResponseRetryHandler = newResponseRetryTestProxy(t, authorizer, http.StatusPaymentRequired, nil, 1<<20).responseRetryHandler
+		o.Pipeline = transform.NewPipelineHolder(transform.NewPipeline(nil, transform.BodyLimits{MaxRequestBodyBytes: 1 << 20, MaxResponseBodyBytes: 1 << 20}, testLogger()))
+	})
+	got := entry.send(t, entry.request(t, t.Context(), http.MethodGet, entry.target.URL, nil))
+	require.Equal(t, int32(2), calls.Load())
+	require.Equal(t, http.StatusBadGateway, got.status)
+	require.Equal(t, "upstream_failed", got.header.Get("X-Ren-Egress"))
+	require.Equal(t, "true", got.header.Get("X-Ren-Sent"))
+}
+
 func TestForwardEntry_SaysWhetherAFailedRequestWasSent(t *testing.T) {
 	hangUp := func(w http.ResponseWriter, _ *http.Request) { panic(http.ErrAbortHandler) }
 	closed, err := net.Listen("tcp", "127.0.0.1:0")

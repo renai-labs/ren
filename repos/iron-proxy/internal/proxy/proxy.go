@@ -25,6 +25,7 @@ import (
 	"github.com/ironsh/iron-proxy/internal/certcache"
 	"github.com/ironsh/iron-proxy/internal/config"
 	"github.com/ironsh/iron-proxy/internal/dnsguard"
+	"github.com/ironsh/iron-proxy/internal/hostmatch"
 	"github.com/ironsh/iron-proxy/internal/mcp"
 	"github.com/ironsh/iron-proxy/internal/mcpgateway"
 	"github.com/ironsh/iron-proxy/internal/ren"
@@ -365,11 +366,8 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 
 	// Validate SNI matches Host header on TLS connections
 	if r.TLS != nil {
-		hostOnly := r.Host
-		if h, _, err := net.SplitHostPort(hostOnly); err == nil {
-			hostOnly = h
-		}
-		if r.TLS.ServerName != hostOnly {
+		// Ren: an IPv6 address without a port has its brackets here too (fork change 15).
+		if r.TLS.ServerName != hostmatch.StripPort(r.Host) {
 			p.logger.Warn("SNI/Host mismatch",
 				slog.String("sni", r.TLS.ServerName),
 				slog.String("host", r.Host),
@@ -391,11 +389,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 		if err != nil {
 			targetHost = tunnelInfo.Target
 		}
-		requestHost := r.Host
-		if h, _, err := net.SplitHostPort(requestHost); err == nil {
-			requestHost = h
-		}
-		if !strings.EqualFold(targetHost, requestHost) {
+		if !strings.EqualFold(targetHost, hostmatch.StripPort(r.Host)) {
 			p.logger.Warn("tunnel target and Host differ",
 				slog.String("target", tunnelInfo.Target),
 				slog.String("host", r.Host),

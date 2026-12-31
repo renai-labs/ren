@@ -66,7 +66,7 @@ func (c *Client) Handle(ctx context.Context, req *http.Request, login string) (*
 	stripRenHeaders(req)
 	host, portText, err := net.SplitHostPort(req.Host)
 	if err != nil {
-		host = req.Host
+		host = strings.Trim(req.Host, "[]")
 		portText = "443"
 		if req.TLS == nil {
 			portText = "80"
