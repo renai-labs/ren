@@ -4,6 +4,7 @@ import { Effect, Option, Schema } from "effect"
 import { Chat } from "../chat.js"
 import { Entry } from "../entry.js"
 import { Env } from "../env.js"
+import { PreviewAddress } from "../preview-address.js"
 import type { BrainObject } from "./brain-object.js"
 import { Caller } from "./caller.js"
 import { Generations } from "./generations.js"
@@ -31,7 +32,12 @@ const forward = (request: Request, env: Bindings) =>
     }),
   )
 
+const previewUrlOf = Schema.decodeUnknownOption(Schema.Struct({ REN_PREVIEW_URL: Env.Vars.fields.REN_PREVIEW_URL }))
+
 export const fetch = async (request: Request, env: Bindings) => {
+  const pattern = Option.getOrUndefined(previewUrlOf(env))?.REN_PREVIEW_URL
+  const target = PreviewAddress.targetOf(pattern, new URL(request.url))
+  if (Option.isSome(target)) return env.BRAIN_OBJECT.getByName(target.value.brain).fetch(Caller.writePreview(request))
   const isChat = Chat.owns(new URL(request.url).pathname)
   if (isChat && request.method === "OPTIONS") return new Response(null, { status: 204, headers: Entry.cors })
   const response = await forward(request, env)

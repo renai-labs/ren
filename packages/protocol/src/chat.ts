@@ -1,6 +1,7 @@
 import { FileSystem } from "@ren/schema/file-system"
 import { Form } from "@ren/schema/form"
 import { Permission } from "@ren/schema/permission"
+import { Preview } from "@ren/schema/preview"
 import { Session } from "@ren/schema/session"
 import { SessionCatalog } from "@ren/schema/session/catalog"
 import { SessionEvent } from "@ren/schema/session/event"
@@ -759,6 +760,98 @@ export const VcsGroup = HttpApiGroup.make("vcs")
   .middleware(ChatAccess)
   .annotateMerge(OpenApi.annotations({ title: "vcs" }))
 
+const previewParams = { ...params, previewID: Preview.ID }
+
+export const PreviewGroup = HttpApiGroup.make("preview")
+  .add(
+    HttpApiEndpoint.get("preview.list", "/chat/session/:sessionID/preview", {
+      params,
+      success: Schema.Array(Preview.Info),
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.list",
+        summary: "List previews",
+        description:
+          "Return the running apps that the session’s chat can show, oldest first, also the ones that stopped. It answers from what the brain knows and never waits for the device.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("preview.open", "/chat/session/:sessionID/preview/:previewID/open", {
+      params: previewParams,
+      payload: Preview.OpenInput,
+      success: Preview.Opened,
+      error: [NotFoundError, ConflictError, InvalidRequestError],
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.open",
+        summary: "Open a preview",
+        description:
+          "Give this person access to the app of a preview, on the app’s own origin. Load `url` in a frame or a tab. The access ends unless `preview.renew` renews it. A preview that is not live is a conflict: ask `preview.check` first.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("preview.renew", "/chat/session/:sessionID/preview/:previewID/renew", {
+      params: previewParams,
+      payload: Preview.RenewInput,
+      success: Preview.Info,
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.renew",
+        summary: "Keep a preview open",
+        description:
+          "Renew the access of one open view, and say whether the person sees it. Ask every 30 seconds. Access that ended is not found: open the preview again.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("preview.close", "/chat/session/:sessionID/preview/:previewID/close", {
+      params: previewParams,
+      payload: Preview.CloseInput,
+      success: HttpApiSchema.NoContent,
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.close",
+        summary: "Close a view",
+        description: "End the access of one open view. The app goes on for everyone else.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("preview.check", "/chat/session/:sessionID/preview/:previewID/check", {
+      params: previewParams,
+      success: Preview.Info,
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.check",
+        summary: "Check a preview",
+        description:
+          "Check the connection, then the device, then the app, and attach the preview again when its app still runs. People who ask at the same time share one check. It starts no app.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("preview.stop", "/chat/session/:sessionID/preview/:previewID/stop", {
+      params: previewParams,
+      success: Preview.Info,
+      error: NotFoundError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "preview.stop",
+        summary: "Stop a preview",
+        description:
+          "Stop the app of a preview for everyone and end each open view. The preview stays in the list, and Ren does not start it again by itself.",
+      }),
+    ),
+  )
+  .middleware(ChatAccess)
+  .annotateMerge(OpenApi.annotations({ title: "preview" }))
+
 export const ChatApi = HttpApi.make("chat")
   .add(EventGroup)
   .add(ModelGroup)
@@ -769,6 +862,7 @@ export const ChatApi = HttpApi.make("chat")
   .add(CommandGroup)
   .add(FileGroup)
   .add(VcsGroup)
+  .add(PreviewGroup)
   .annotateMerge(
     OpenApi.annotations({
       title: "Ren Chat API",

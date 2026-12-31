@@ -32,6 +32,7 @@ import { Fence } from "../../src/fence.js"
 import { Holds } from "../../src/holds.js"
 import { CurrentToken } from "../../src/current-token.js"
 import { HotReload } from "../../src/hot-reload.js"
+import { Previews } from "../../src/previews.js"
 import { ModelCatalog } from "../../src/model-catalog.js"
 import { ModelRefresh } from "../../src/model-refresh.js"
 import { ModelStore } from "../../src/model-store.js"
@@ -91,42 +92,47 @@ export const make = Effect.fnUntraced(function* (
   const pulls = yield* SubscriptionRef.make(0)
   const onPull = yield* Ref.make(Effect.void)
   const services = yield* Layer.build(
-    Layer.mergeAll(
-      ModelRefresh.layer(issuer.url).pipe(
-        Layer.provideMerge(CurrentToken.layer(issuer.url)),
-        Layer.provideMerge(Fence.layer),
-        Layer.provide(FetchHttpClient.layer),
-      ),
-      Layer.succeed(
-        HotReload.Service,
-        HotReload.Service.of({
-          pull: SubscriptionRef.update(pulls, (count) => count + 1).pipe(
-            Effect.andThen(Effect.flatten(Ref.get(onPull))),
-            Effect.as(true),
+    Previews.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          ModelRefresh.layer(issuer.url).pipe(
+            Layer.provideMerge(CurrentToken.layer(issuer.url)),
+            Layer.provideMerge(Fence.layer),
+            Layer.provide(FetchHttpClient.layer),
           ),
-          ensureChat: () => Effect.succeed(true),
-        }),
+          Layer.succeed(
+            HotReload.Service,
+            HotReload.Service.of({
+              pull: SubscriptionRef.update(pulls, (count) => count + 1).pipe(
+                Effect.andThen(Effect.flatten(Ref.get(onPull))),
+                Effect.as(true),
+              ),
+              ensureChat: () => Effect.succeed(true),
+            }),
+          ),
+          Layer.succeed(
+            Brain.Info,
+            Brain.Info.of({
+              brainId: TestToken.brain,
+              generation: 1,
+              version: "test",
+              vars,
+              nextAlarm: Effect.sync(() => Option.fromNullishOr(alarm.at)),
+            }),
+          ),
+          Brain.activityLayer,
+          DurableObjectScheduler.layer({
+            getAlarm: () => Promise.resolve(alarm.at),
+            setAlarm: (at: number | Date) => Promise.resolve(void (alarm.at = Number(at))),
+            deleteAlarm: () => Promise.resolve(void (alarm.at = null)),
+          }),
+          ChatSettings.layer,
+          ModelCatalog.layer,
+          Holds.layer,
+        ),
       ),
-      Layer.succeed(
-        Brain.Info,
-        Brain.Info.of({
-          brainId: TestToken.brain,
-          generation: 1,
-          version: "test",
-          vars,
-          nextAlarm: Effect.sync(() => Option.fromNullishOr(alarm.at)),
-        }),
-      ),
-      Brain.activityLayer,
-      DurableObjectScheduler.layer({
-        getAlarm: () => Promise.resolve(alarm.at),
-        setAlarm: (at: number | Date) => Promise.resolve(void (alarm.at = Number(at))),
-        deleteAlarm: () => Promise.resolve(void (alarm.at = null)),
-      }),
-      ChatSettings.layer,
-      ModelCatalog.layer,
-      Holds.layer,
-    ).pipe(Layer.provideMerge(ModelsTest.storage(options.stored))),
+      Layer.provideMerge(ModelsTest.storage(options.stored)),
+    ),
   )
   const settings = Context.get(services, ChatSettings.Service)
   if (options.archived)

@@ -78,6 +78,18 @@ import type {
   VcsProjectsOutput,
   VcsDiffInput,
   VcsDiffOutput,
+  PreviewListInput,
+  PreviewListOutput,
+  PreviewOpenInput,
+  PreviewOpenOutput,
+  PreviewRenewInput,
+  PreviewRenewOutput,
+  PreviewCloseInput,
+  PreviewCloseOutput,
+  PreviewCheckInput,
+  PreviewCheckOutput,
+  PreviewStopInput,
+  PreviewStopOutput,
 } from "./types.js"
 import { ClientError } from "./client-error.js"
 
@@ -711,6 +723,77 @@ export function make(options: ClientOptions) {
             query: { path: input["path"], mode: input["mode"], context: input["context"] },
             successStatus: 200,
             declaredStatuses: [400, 403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    preview: {
+      list: (input: PreviewListInput, requestOptions?: RequestOptions) =>
+        request<PreviewListOutput>(
+          {
+            method: "GET",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview`,
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      open: (input: PreviewOpenInput, requestOptions?: RequestOptions) =>
+        request<PreviewOpenOutput>(
+          {
+            method: "POST",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview/${encodeURIComponent(input.previewID)}/open`,
+            body: { path: input["path"], isTab: input["isTab"] },
+            successStatus: 200,
+            declaredStatuses: [400, 403, 404, 409, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      renew: (input: PreviewRenewInput, requestOptions?: RequestOptions) =>
+        request<PreviewRenewOutput>(
+          {
+            method: "POST",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview/${encodeURIComponent(input.previewID)}/renew`,
+            body: { grantID: input["grantID"], isVisible: input["isVisible"] },
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      close: (input: PreviewCloseInput, requestOptions?: RequestOptions) =>
+        request<PreviewCloseOutput>(
+          {
+            method: "POST",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview/${encodeURIComponent(input.previewID)}/close`,
+            body: { grantID: input["grantID"] },
+            successStatus: 204,
+            declaredStatuses: [403, 404, 503],
+            empty: true,
+          },
+          requestOptions,
+        ),
+      check: (input: PreviewCheckInput, requestOptions?: RequestOptions) =>
+        request<PreviewCheckOutput>(
+          {
+            method: "POST",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview/${encodeURIComponent(input.previewID)}/check`,
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      stop: (input: PreviewStopInput, requestOptions?: RequestOptions) =>
+        request<PreviewStopOutput>(
+          {
+            method: "POST",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/preview/${encodeURIComponent(input.previewID)}/stop`,
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
             empty: false,
           },
           requestOptions,

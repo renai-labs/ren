@@ -203,7 +203,22 @@ export type SessionMessageID = string
 
 export type SessionModelRef = { id: string; providerID: string; variant?: string }
 
-export type SessionMessageQuote = { type: "quote"; text: string; comment?: string; source?: string }
+export type PreviewNoteID = string
+
+export type PreviewID = string
+
+export type PreviewNoteTarget = {
+  route: string
+  role: string
+  label: string
+  stableId?: string
+  isRepeated?: boolean
+  parent?: { role: string; label: string; stableId?: string }
+  selector?: string
+  source?: { component?: string; file?: string; line?: number }
+}
+
+export type PreviewNoteIssue = { status: "missing" | "ambiguous" | "changed"; current?: string }
 
 export type SessionMessageFileSource = { type: "inline" } | { type: "uri"; uri: string }
 
@@ -1017,7 +1032,15 @@ export type SessionMessageModelSwitched = {
   previous?: SessionModelRef
 }
 
-export type SessionMessagePresentation = { displayText: string; comments: Array<SessionMessageQuote> }
+export type PreviewNoteInfo = {
+  id: PreviewNoteID
+  number: number
+  previewID: PreviewID
+  preview: string
+  target: PreviewNoteTarget
+  edit?: { before: string; after: string }
+  issue?: PreviewNoteIssue
+}
 
 export type SessionMessageFileAttachment = {
   data: string
@@ -1760,21 +1783,12 @@ export type SessionClientAccess =
   | SessionFailedAccess
   | SessionStoppedAccess
 
-export type SessionMessageUser = {
-  id: SessionMessageID
-  time: { created: number }
+export type SessionMessageQuote = {
+  type: "quote"
   text: string
-  presentation?: SessionMessagePresentation
-  files?: Array<SessionMessageFileAttachment>
-  uploads?: Array<SessionMessageDriveFile>
-  agents?: Array<SessionMessageAgentAttachment>
-  skills?: Array<SessionMessageSkillAttachment>
-  type: "user"
-  sender?: SessionMessageSender
-  channel?: ChannelOriginInfo
-  schedule?: ScheduleOriginInfo
-  webhook?: WebhookOriginInfo
-  task?: TaskAssignmentInfo
+  comment?: string
+  source?: string
+  note?: PreviewNoteInfo
 }
 
 export type SessionMessageToolCompleted = {
@@ -2157,6 +2171,8 @@ export type CredentialInfo = {
   updatedAt: string
 }
 
+export type SessionMessagePresentation = { displayText: string; comments: Array<SessionMessageQuote> }
+
 export type SessionMessageToolState =
   | SessionMessageToolStreaming
   | SessionMessageToolRunning
@@ -2321,6 +2337,23 @@ export type WebhookPage = { items: Array<WebhookInfo>; page: number; pageSize: n
 export type WebhookSecret = { record: WebhookInfo; secret: string }
 
 export type CredentialPage = { items: Array<CredentialInfo>; page: number; pageSize: number; total: number }
+
+export type SessionMessageUser = {
+  id: SessionMessageID
+  time: { created: number }
+  text: string
+  presentation?: SessionMessagePresentation
+  files?: Array<SessionMessageFileAttachment>
+  uploads?: Array<SessionMessageDriveFile>
+  agents?: Array<SessionMessageAgentAttachment>
+  skills?: Array<SessionMessageSkillAttachment>
+  type: "user"
+  sender?: SessionMessageSender
+  channel?: ChannelOriginInfo
+  schedule?: ScheduleOriginInfo
+  webhook?: WebhookOriginInfo
+  task?: TaskAssignmentInfo
+}
 
 export type SessionMessageTool = {
   type: "tool"

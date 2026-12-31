@@ -55,6 +55,8 @@ import { RenPlugin } from "./plugin.js"
 import { ClaudeAgent } from "./claude-agent.js"
 import { CutOffTurns } from "./cut-off-turns.js"
 import { OpenCodeArtifacts } from "./artifacts.js"
+import { OpenCodePreviews } from "./previews.js"
+import type { Previews } from "../../previews.js"
 import { GitSources } from "../../git-sources.js"
 import { RenSnapshot } from "./snapshot.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
@@ -71,6 +73,7 @@ export interface Options {
   readonly channels?: ReadonlyArray<Channel.Provider>
   readonly sources?: GitSources.Interface
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
+  readonly previews?: Option.Option<Previews.Interface>
   readonly egress?: boolean
   // oxlint-disable-next-line ren/no-comments -- What the agent must know about this host, in every system prompt.
   readonly notes?: ReadonlyArray<string>
@@ -112,6 +115,11 @@ export const openProcess = Effect.fn("OpenCodeServer.openProcess")(function* (
     options,
   )
 })
+
+const registerPreviews = (plugins: Context.Service.Shape<typeof SdkPlugins.Service>, options: Options) =>
+  Effect.forEach(Option.toArray(options.previews ?? Option.none()), (previews) =>
+    plugins.register(OpenCodePreviews.make({ previews, directoryOf: options.directoryOf })),
+  )
 
 export const make = Effect.fn("OpenCodeServer.make")(function* (
   routes: (
@@ -266,6 +274,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   yield* Effect.forEach(Option.toArray(ren), (access) =>
     plugins.register(OpenCodeArtifacts.make({ ren: access, connections, directoryOf: options.directoryOf })),
   )
+  yield* registerPreviews(plugins, options)
   // oxlint-disable-next-line ren/no-comments -- The first request boots OpenCode's location, and the Ren plugin loads after it; a start before that sees an incomplete agent list.
   yield* Effect.promise(() => fetch(new Request("http://opencode/api/agent")))
   yield* Deferred.await(loaded)

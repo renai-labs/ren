@@ -19,6 +19,7 @@ import { ModelAccess } from "./model-access.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { ModelRefresh } from "./model-refresh.js"
 import { ModelStore } from "./model-store.js"
+import { Previews } from "./previews.js"
 import { Restore } from "./restore.js"
 import { Scheduler } from "./scheduler.js"
 import { Stop } from "./stop.js"
@@ -55,6 +56,8 @@ const admitted = Effect.gen(function* () {
 
 // oxlint-disable-next-line ren/no-comments -- The chat asks Ren for access again at its next tool call.
 const dropHand = Effect.fnUntraced(function* (chat: Session.ID) {
+  const previews = yield* Effect.serviceOption(Previews.Service)
+  if (Option.isSome(previews)) yield* previews.value.leave(chat)
   const connections = yield* Effect.serviceOption(HandConnections.Service)
   if (Option.isSome(connections)) yield* connections.value.drop(chat)
 })

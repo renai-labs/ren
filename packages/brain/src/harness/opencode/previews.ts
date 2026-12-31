@@ -1,0 +1,78 @@
+export * as OpenCodePreviews from "./previews.js"
+
+import { Plugin } from "@opencode/plugin/effect"
+import { Tool } from "@opencode/schema/tool"
+import type { BrainMcp } from "@ren/brain-api/brain-mcp"
+import { Preview } from "@ren/schema/preview"
+import { PreviewNote } from "@ren/schema/preview-note"
+import { Session } from "@ren/schema/session"
+import { Effect, Schema } from "effect"
+import type { Previews } from "../../previews.js"
+import { OpenCodeMcp } from "./mcp.js"
+import { RenPlugin } from "./plugin.js"
+
+const description = [
+  "Show the person a web app that runs on the chat’s device, live in Ren: they use it, comment on its elements and see your edits at once.",
+  "Start its development server first, as a background command in the chat’s folder, on a port that is free. Leave its address at localhost, and keep hot reload on.",
+  "Then call this with the port. It checks that the app belongs to this chat and answers, and puts a card with an Open button in the chat. If it fails, it says why.",
+  "Call it again after you restarted the app, and for each other app that the person should see, such as an admin page on another port. Do not call it for a database or an API that no page needs.",
+  "Never give the person a localhost link: it does not open on their computer.",
+].join(" ")
+
+const addressedDescription = [
+  "Tell the person which of their notes on a preview are done. A message gives the ID of each note.",
+  "Call it after you changed the source and checked the change in the running app, with one short sentence for each note on what changed.",
+  "Leave out a note that you did not do or could not check, and say so in your answer.",
+].join(" ")
+
+const Addressed = Schema.Struct({
+  id: PreviewNote.ID,
+  change: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(300)).annotate({
+    description: "What changed, for the person, such as: Remove is next to the quantity now.",
+  }),
+})
+
+export const make = (input: {
+  readonly previews: Previews.Interface
+  readonly directoryOf: (sessionId: string) => string
+}) =>
+  Plugin.define({
+    id: "ren.preview",
+    effect: (context) => {
+      const session = RenPlugin.sessionOf(context.location, input.directoryOf)
+      if (!session.isSession || !context.location.workspaceID) return Effect.void
+      return context.tool.transform((editor) => {
+        editor.add({
+          name: "preview_addressed" satisfies BrainMcp.BrainTool,
+          description: addressedDescription,
+          input: Schema.Struct({ notes: Schema.Array(Addressed).check(Schema.isMinLength(1)) }),
+          output: Schema.Struct({ addressed: Schema.Array(Addressed) }),
+          options: { namespace: OpenCodeMcp.renServer, codemode: true },
+          execute: (args) => Effect.succeed({ output: { addressed: args.notes } }),
+        })
+        editor.add({
+          name: "preview_show" satisfies BrainMcp.BrainTool,
+          description,
+          input: Schema.Struct({
+            port: Preview.Port.annotate({ description: "The port that the app listens on." }),
+            name: Preview.Name.annotate({ description: "What a person calls the app, such as Checkout." }),
+            path: Schema.optional(Preview.Path).annotate({ description: "The page to show first. Defaults to /." }),
+          }),
+          output: Schema.Struct({ preview: Preview.Info }),
+          options: { namespace: OpenCodeMcp.renServer, codemode: true },
+          execute: (args) =>
+            input.previews
+              .show(Session.ID.make(session.sessionId), {
+                kind: "web",
+                name: args.name,
+                port: args.port,
+                path: args.path ?? "/",
+              })
+              .pipe(
+                Effect.map((preview) => ({ output: { preview } })),
+                Effect.mapError((error) => new Tool.Error({ message: error.message, error })),
+              ),
+        })
+      })
+    },
+  })

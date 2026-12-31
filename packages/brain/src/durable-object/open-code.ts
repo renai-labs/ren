@@ -60,6 +60,7 @@ const layerWith = (
         beforeResume: options.beforeResume,
         turns: options.turns,
         confinement: options.confinement,
+        previews: options.previews,
         directoryOf: (sessionId) => `/workspace/${sessionId}`,
         ...(Option.isSome(claude) && { claude: claude.value.host }),
       },
