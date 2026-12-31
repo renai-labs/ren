@@ -94,9 +94,10 @@ export const layer = Layer.effect(
         if (!space) return yield* new NotFound({ message: "Space not found." })
         const start = { ...input, hand: SpaceQueries.hand(space) }
         const startInput = yield* Schema.encodeEffect(Session.StartInput)(start).pipe(Effect.orDie)
-        const brainId = yield* registry.assign({ ...owner, sessionId: input.sessionId })
-        const created = yield* database.transaction((transaction) =>
+        // oxlint-disable-next-line ren/no-comments -- One transaction, so a chat that is not created leaves no brain and no machine.
+        const brainId = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
+            const assigned = yield* registry.assign({ ...owner, sessionId: input.sessionId })
             if (
               options.agentId &&
               (yield* transaction
@@ -114,7 +115,7 @@ export const layer = Layer.effect(
                 .for("share")).length === 0
             )
               return yield* new AgentNotFound({ message: "Agent not found." })
-            return yield* transaction
+            const created = yield* transaction
               .insert(Database.Schema.agent_session)
               .values({
                 id: input.sessionId,
@@ -123,7 +124,7 @@ export const layer = Layer.effect(
                 created_by: owner.createdBy,
                 origin: owner.origin,
                 root_id: input.sessionId,
-                brain_id: brainId,
+                brain_id: assigned,
                 harness: input.harness,
                 agent_id: options.agentId,
                 start_input: startInput,
@@ -131,9 +132,10 @@ export const layer = Layer.effect(
               })
               .onConflictDoNothing()
               .returning({ id: Database.Schema.agent_session.id })
+            if (created.length === 0) return yield* alreadyExists
+            return assigned
           }),
         )
-        if (created.length === 0) return yield* alreadyExists
         yield* brain.start(start, { ...owner, brainId })
       }),
       send: Effect.fn("SessionRunner.send")(function* (input: Session.SendInput) {
