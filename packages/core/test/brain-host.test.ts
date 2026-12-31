@@ -23,6 +23,7 @@ import type { Space } from "@ren/schema/space"
 import { Signature } from "@ren/schema/signature"
 import { eq, sql } from "drizzle-orm"
 import {
+  Cause,
   Clock,
   ConfigProvider,
   Context,
@@ -32,6 +33,7 @@ import {
   Fiber,
   Latch,
   Layer,
+  Logger,
   Option,
   Queue,
   Redacted,
@@ -1828,7 +1830,7 @@ describe("BrainHost hands", () => {
     }),
   )
 
-  it.live("a shutdown that meets an error in Ren ends, and its report says so", () =>
+  it.live("a shutdown that meets an error in Ren at a brain ends, and its report names the brain", () =>
     Effect.gen(function* () {
       const context = yield* hostWith((yield* recordingBrain()).url)
       const subject = yield* seeded
@@ -1841,7 +1843,7 @@ describe("BrainHost hands", () => {
         SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(Context.add(context, BrainHost.Service, host)))),
       )
       expect(yield* shutdownProblems(subject.owner.spaceId)).toEqual([
-        "Ren failed while it shut the space down. Machines can still run. Shut the space down again.",
+        `Brain ${Brain.ofSession(subject.sessionId)} was not shut down. Shut the space down again.`,
       ])
     }),
   )
@@ -1856,6 +1858,48 @@ describe("BrainHost hands", () => {
       yield* markShutdown(subject.owner.spaceId)
       yield* Context.get(services, SpaceShutdown.Service).start(subject.owner.spaceId)
       expect(yield* shutdownProblems(subject.owner.spaceId)).toEqual([])
+    }),
+  )
+
+  it.live("a shutdown whose database fails while it stops a brain goes on when the database is back", () =>
+    Effect.gen(function* () {
+      const recording = yield* recordingBrain()
+      const context = yield* hostWith(recording.url)
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const sql = yield* SqlClient.SqlClient
+      const spaces = Database.Schema.space
+      yield* sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'the database is gone'; end $$`
+      yield* sql`create trigger refuse before insert on brain_erase for each row execute function refuse()`
+      yield* database.db
+        .update(spaces)
+        .set({ shutdown_state: "running", shutdown_epoch: 1 })
+        .where(eq(spaces.id, subject.owner.spaceId))
+      const refused = yield* Latch.make()
+      const logger = Logger.make((entry) => {
+        if (Cause.pretty(entry.cause).includes("the database is gone") || String(entry.message).includes("brain_erase"))
+          refused.openUnsafe()
+      })
+      yield* Layer.build(SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(context)))).pipe(
+        Effect.provide(Logger.layer([logger])),
+      )
+      yield* refused.await
+      yield* sql`drop trigger refuse on brain_erase`
+      const space = yield* database.db
+        .select({ state: spaces.shutdown_state, report: spaces.shutdown_report })
+        .from(spaces)
+        .where(eq(spaces.id, subject.owner.spaceId))
+        .pipe(
+          Effect.map((rows) => rows.at(0)),
+          Effect.repeat({ until: (row) => row?.state === null, schedule: Schedule.spaced("20 millis") }),
+          Effect.timeout("20 seconds"),
+        )
+      expect(space?.report?.problems).toEqual([])
+      const machine = (yield* database.db
+        .select({ phase: Database.Schema.machine.phase })
+        .from(Database.Schema.machine)
+        .where(eq(Database.Schema.machine.id, Machine.ofBrain(Brain.ofSession(subject.sessionId))))).at(0)
+      expect(machine).toEqual({ phase: "stopped" })
     }),
   )
 })
