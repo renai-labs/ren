@@ -153,17 +153,21 @@ export const make = Effect.fnUntraced(function* (
     where time_suspended is not null
   `.pipe(Effect.orDie)
 
-  const release = (sessionID: SessionID, options?: { readonly keepsSteers: boolean }) =>
+  // oxlint-disable-next-line ren/no-comments -- What still runs after a stopped turn: the messages that waited to steer it when `keepsSteers`, and each message that a person wrote after the stop at the event `seq`.
+  const release = (sessionID: SessionID, options?: { readonly keepsSteers: boolean; readonly seq?: number | null }) =>
     services.sql`
       update session_v2 set time_suspended = null, resume_attempts = 0,
-        doorbell = ${options?.keepsSteers ? 1 : 0} and exists (
-          select 1 from session_inbox where session_id = ${sessionID} and delivery = 'steer'
+        doorbell = exists (
+          select 1 from session_inbox where session_id = ${sessionID} and (
+            (${options?.keepsSteers ? 1 : 0} and delivery = 'steer')
+            or (type = 'user' and enqueued_seq > ${options?.seq ?? Number.MAX_SAFE_INTEGER})
+          )
         )
       where id = ${sessionID}
     `.pipe(Effect.orDie, Effect.asVoid)
 
   const endOf = Effect.fnUntraced(function* (claim: { readonly id: string; readonly claimed: number }) {
-    if (!options) return Option.none<{ readonly keepsSteers: boolean }>()
+    if (!options) return Option.none<{ readonly keepsSteers: boolean; readonly seq?: number | null }>()
     const stop = yield* stopOf(claim.id)
     if (Option.isSome(stop) && stop.value.claimed === claim.claimed) return stop
     const ending = yield* Effect.promise(() => options.storage.get(endKey(claim.id)))
@@ -190,13 +194,21 @@ export const make = Effect.fnUntraced(function* (
     })
   })
 
-  const stop = Effect.fnUntraced(function* (sessionID: SessionID, options?: { readonly keepsSteers: boolean }) {
+  const stop = Effect.fnUntraced(function* (sessionID: SessionID, options?: Parameters<typeof release>[1]) {
     yield* settle(sessionID)
     yield* services.bus.publish(
       SessionEvent.Execution.Interrupted,
       { sessionID, reason: "user" },
       { commit: () => release(sessionID, options) },
     )
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- The recovery and a stop can both find the same cut-off turn. The first one ends it.
+  const stopClaim = Effect.fnUntraced(function* (
+    claim: { readonly id: string; readonly claimed: number },
+    options: Parameters<typeof release>[1],
+  ) {
+    if ((yield* positionOf(claim.id)).claimed === claim.claimed) yield* stop(SessionID.make(claim.id), options)
   })
 
   // oxlint-disable-next-line ren/no-comments -- The note and the end of the turn are one write, so a brain that dies here adds no second note.
@@ -239,21 +251,28 @@ export const make = Effect.fnUntraced(function* (
       const claimed = (yield* positionOf(id)).claimed
       if (options && claimed) yield* Effect.promise(() => options.storage.put(endKey(id), String(claimed)))
     }),
-    // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop is kept before `interrupt` runs, for the same reason.
+    // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop is kept before `interrupt` runs, for the same reason. OpenCode can answer before the turn ended: the result tells whether it did, and a command that does not end holds that back only for a short time.
     stopping: <A, E>(id: string, stopOptions: { readonly keepsSteers: boolean }, interrupt: Effect.Effect<A, E>) =>
       Effect.gen(function* () {
-        const position = yield* positionOf(id)
-        const done = yield* alone(id, Effect.andThen(keepStop(id, { ...position, ...stopOptions }), interrupt))
-        // oxlint-disable-next-line ren/no-comments -- OpenCode can answer before the turn ended. A command that does not end holds this back only for a short time.
-        if (position.claimed)
+        const claimed = yield* alone(
+          id,
+          Effect.gen(function* () {
+            const position = yield* positionOf(id)
+            yield* keepStop(id, { ...position, ...stopOptions })
+            // oxlint-disable-next-line ren/no-comments -- A turn that an earlier process left does not run here, so nothing else ends it before the recovery. It ends before `interrupt`, because OpenCode would start the messages that waited to steer it as this same turn.
+            if (position.claimed && !(yield* services.sessions.active).has(SessionID.make(id)))
+              yield* stopClaim({ id, claimed: position.claimed }, { ...position, ...stopOptions })
+            yield* interrupt
+            return position.claimed
+          }),
+        )
+        if (!claimed) return true
+        return Option.isSome(
           yield* positionOf(id).pipe(
-            Effect.repeat({
-              while: (now) => now.claimed === position.claimed,
-              schedule: Schedule.spaced("50 millis"),
-            }),
+            Effect.repeat({ while: (now) => now.claimed === claimed, schedule: Schedule.spaced("50 millis") }),
             Effect.timeoutOption("5 seconds"),
-          )
-        return done
+          ),
+        )
       }).pipe(Effect.withSpan("CutOffTurns.stopping")),
     // oxlint-disable-next-line ren/no-comments -- A person stops a chat that this disk does not have yet, before its restore starts.
     stoppingAbsent: (id: string) => alone(id, keepStop(id, { claimed: null, seq: null, keepsSteers: false })),
@@ -324,7 +343,7 @@ export const make = Effect.fnUntraced(function* (
             return yield* stop(sessionID)
           }
           const end = yield* endOf(claim)
-          if (Option.isSome(end)) return yield* stop(sessionID, end.value)
+          if (Option.isSome(end)) return yield* alone(claim.id, stopClaim(claim, end.value))
           if (claim.tries >= maxTries && root === sessionID) return yield* giveUp(sessionID)
           yield* tellCalls(sessionID)
         }),

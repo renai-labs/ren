@@ -276,10 +276,16 @@ const notRestored = <A, R>(restored: Effect.Effect<A, Effect.Error<ReturnType<Re
       ),
   })
 
-// oxlint-disable-next-line ren/no-comments -- When this machine is lost, Ren continues each turn that it holds as running. So the answer to a stop waits until Ren has the end of the turn, or for a short time when Ren cannot be reached.
-const stopSaved = Effect.gen(function* () {
+// oxlint-disable-next-line ren/no-comments -- When this machine is lost, Ren continues each turn that it holds as running. So a stop succeeds only when Ren has the end of the turn.
+const stopSaved = Effect.fnUntraced(function* (turn: { readonly sessionId: Session.ID; readonly isEnded: boolean }) {
   const sync = yield* Sync.Service
-  yield* sync.flush.pipe(Effect.timeoutOption("5 seconds"))
+  if (turn.isEnded && (yield* sync.saveTurn(turn.sessionId))) return
+  return yield* new UnavailableError({
+    message: turn.isEnded
+      ? "The turn stopped, but Ren has not saved that yet. Ren tries again by itself."
+      : "The turn is still ending. Press Stop again in a moment.",
+    retryAfterMs: 2000,
+  })
 })
 
 // oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its reservation on its hand.
@@ -456,9 +462,10 @@ const handlers = Layer.mergeAll(
         .handle("session.interrupt", (request) =>
           run(
             (harness) =>
-              harness.chat
-                .interrupt(request.params.sessionID, { resume: request.query.resume === true })
-                .pipe(notFound, Effect.tap(stopSaved)),
+              harness.chat.interrupt(request.params.sessionID, { resume: request.query.resume === true }).pipe(
+                notFound,
+                Effect.flatMap((isEnded) => stopSaved({ sessionId: request.params.sessionID, isEnded })),
+              ),
             { isStopping: true },
           ),
         )

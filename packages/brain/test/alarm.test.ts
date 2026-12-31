@@ -133,6 +133,7 @@ const restart = Effect.fnUntraced(function* (
                 step: () => Effect.suspend(() => current.steps.shift() ?? Effect.succeed({ drained: true })),
                 check: Effect.suspend(() => current.check),
                 hasAside: Effect.succeed(false),
+                isTurnSaved: () => Effect.succeed(true),
                 restore: () => Effect.void,
                 beforeMigration: Effect.void,
                 afterMigration: Effect.void,
