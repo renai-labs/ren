@@ -8,6 +8,7 @@ import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Session } from "@ren/schema/session"
+import { SessionFiles } from "@ren/schema/session-files"
 import { SpaceChanges } from "@ren/schema/space-changes"
 import { and, eq, inArray } from "drizzle-orm"
 import {
@@ -726,6 +727,55 @@ describe("a change of a space's brain", () => {
         ).toBe(1)
       }),
     )
+
+  it.live("a chat that moves to another device keeps its move: the change is refused and names the chat", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* send(ren, chat)
+      yield* suspended(chat, { isBusy: false })
+      yield* database.db.update(tables.opencode_session).set({ title: "Plot the sales" })
+      yield* database.db.update(tables.session_hand).set({ placement: "colocated" })
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      const move = Effect.gen(function* () {
+        const from = (yield* database.db
+          .select()
+          .from(tables.session_hand)
+          .where(eq(tables.session_hand.session_id, chat))).at(0)
+        if (!from) return yield* Effect.die(new Error("The chat has no hand"))
+        yield* database.db.insert(tables.session_move).values({
+          id: SessionFiles.MoveID.create(),
+          session_id: chat,
+          from_hand_id: from.id,
+          to_hand: { placement: "remote", machineTemplateId },
+          files: "move",
+          asker: { type: "person", userId: subject.owner.createdBy },
+        })
+      })
+      yield* move
+      const agreed = to(beta, { leaveFilesOf: subject.chats })
+      const refused = yield* Effect.flip(change(ren, subject, agreed))
+      expect(refused).toMatchObject({
+        _tag: "Primitive.Conflict",
+        message: expect.stringContaining("“Plot the sales” is moving"),
+      })
+      yield* database.db.delete(tables.session_move)
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, agreed)
+      // oxlint-disable-next-line ren/no-comments -- As an older Ren does, which knows nothing of the change.
+      yield* move
+      yield* ren.changes.start(subject.owner.spaceId)
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({
+        isChanged: false,
+        chatsNotCopied: 0,
+        problems: [expect.stringContaining("1 chat is moving")],
+      })
+      expect(yield* database.db.$count(tables.session_move)).toBe(1)
+      expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
+    }),
+  )
 
   it.live("a template that a running change names cannot be archived", () =>
     Effect.gen(function* () {

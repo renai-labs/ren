@@ -328,7 +328,12 @@ export const layer = Layer.effect(
           const { space } = yield* lock(transaction, payload)
           if (!space) return false
           const losing = yield* SpaceQueries.chatsThatLoseFiles(transaction, space.id, input)
-          const problems = losing.length > 0 ? [SpaceQueries.fileLoss(losing)] : []
+          // oxlint-disable-next-line ren/no-comments -- Ren starts no move while the change runs. An older Ren next to this one can. People who cannot open the chats see the report, so it names none.
+          const moving = yield* SpaceQueries.movingChats(transaction, space.id)
+          const problems = [
+            ...(losing.length > 0 ? [SpaceQueries.fileLoss(losing)] : []),
+            ...(moving.length > 0 ? [SpaceQueries.stillMoving(moving, { isNamed: false })] : []),
+          ]
           yield* transaction
             .update(spaces)
             .set(

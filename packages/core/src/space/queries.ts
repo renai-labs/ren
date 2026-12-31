@@ -165,6 +165,28 @@ export const fileLoss = (chats: ReadonlyArray<WithFiles>) => {
   return `The change would delete the files that ${counted} ${chats.length === 1 ? "has" : "have"} on the brain’s machine. Look at the change again and agree to it first.`
 }
 
+// oxlint-disable-next-line ren/no-comments -- The chats that go to another device now. A change of the brain replaces hands, and a move that loses the hand that it started from would end without a result.
+export const movingChats = (transaction: Database.Transaction, spaceId: Space.ID) =>
+  transaction
+    .select({ id: Database.Schema.agent_session.id, title: OpenCodeStore.chat.title })
+    .from(Database.Schema.session_move)
+    .innerJoin(
+      Database.Schema.agent_session,
+      eq(Database.Schema.agent_session.id, Database.Schema.session_move.session_id),
+    )
+    .leftJoin(OpenCodeStore.chat, OpenCodeStore.join)
+    .where(and(eq(Database.Schema.agent_session.space_id, spaceId), isNull(Database.Schema.session_move.failed_at)))
+    .orderBy(Database.Schema.agent_session.id)
+
+export const stillMoving = (
+  chats: ReadonlyArray<{ readonly title: string | null }>,
+  options: { readonly isNamed: boolean },
+) => {
+  const names = chats.map((chat) => `“${chat.title ?? "New chat"}”`).join(", ")
+  const who = options.isNamed ? names : plural(chats.length)
+  return `${who} ${chats.length === 1 ? "is" : "are"} moving to another device. Wait until the move has finished, or cancel it, and then change the brain.`
+}
+
 // oxlint-disable-next-line ren/no-comments -- What a change of the brain does to the chats of each space: the counts are of the ones that people can open, `withFiles` also has the archived ones.
 export const brainChangePreviews = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
