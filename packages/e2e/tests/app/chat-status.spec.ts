@@ -81,7 +81,7 @@ test("a chat whose space was shut down says so, and Retry starts it again", asyn
   await expect(line).toBeHidden({ timeout: brainStart })
 })
 
-test("a chat whose Claude did not start says when Ren tries again, opens the models, and Retry ends the line", async ({
+test("a chat whose Claude did not start says when Ren tries again, changes the model of the turn, and Retry ends the line", async ({
   page,
 }) => {
   await createOrganization(page.request, { name: "Grace Hopper" })
@@ -105,8 +105,9 @@ test("a chat whose Claude did not start says when Ren tries again, opens the mod
   await expect(line).toBeVisible()
   await page.screenshot({ path: test.info().outputPath("claude-failed.png") })
   await line.getByRole("button", { name: "Change model" }).click()
-  await expect(page.getByRole("dialog")).toBeVisible()
-  await page.keyboard.press("Escape")
+  const switched = page.waitForRequest((request) => /\/chat\/session\/[^/]+\/model$/u.test(request.url()))
+  await page.getByRole("dialog").locator("[data-row]").last().click()
+  expect((await switched).method()).toBe("POST")
   await line.getByRole("button", { name: "Retry" }).click()
   await expect(line).toBeHidden()
 })

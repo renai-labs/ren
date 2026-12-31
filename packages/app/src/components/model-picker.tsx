@@ -10,6 +10,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@ren/ui/dropdown-menu"
+import { Button } from "@ren/ui/button"
 import { InputGroupButton } from "@ren/ui/input-group"
 import { Popover, PopoverContent } from "@ren/ui/popover"
 import { Separator } from "@ren/ui/separator"
@@ -574,6 +575,27 @@ function ModelDialog(props: {
         />
       ) : null}
     </PaletteDialog>
+  )
+}
+
+// oxlint-disable-next-line ren/no-comments -- For a place that offers another model outside of a composer.
+export function ModelButton(props: {
+  models: ReadonlyArray<Choice>
+  value: SessionModel.Ref | undefined
+  disabled?: boolean | undefined
+  onChange: (model: SessionModel.Ref) => void
+  children: ReactNode
+}) {
+  const picker = usePicker(props.models, props.value, props.onChange)
+  const [open, setOpen] = useState(false)
+  if (!picker) return null
+  return (
+    <>
+      <Button variant="ghost" size="sm" disabled={props.disabled} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {props.children}
+      </Button>
+      <ModelDialog models={props.models} picker={picker} open={open} onOpenChange={setOpen} />
+    </>
   )
 }
 
