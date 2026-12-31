@@ -115,6 +115,7 @@ test("a brain on Cloudflare calls an app with a sign-in through the egress and a
 
         expect(shared.ren.pulls.at(-1)?.features).toEqual(["delivered", "notes", "egress"])
         expect(first.calls.at(0)?.system).toContain("cannot use a key that starts with `ren:`")
+        expect(first.calls.at(0)?.system).toContain("A command in the background ends soon after your reply")
 
         egress.state.username = "new"
         const refused = McpPeer.execute("mail__acme.marker")
