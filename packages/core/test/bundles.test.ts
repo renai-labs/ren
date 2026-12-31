@@ -83,6 +83,15 @@ describe("Bundles", () => {
     }),
   )
 
+  it.live("a deployment that never had the old list gives the current parts to a machine on an older image too", () =>
+    Effect.gen(function* () {
+      const bucket = yield* TestBundles.bucket
+      const parts = Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "1".repeat(64) }))
+      yield* bucket.publish(parts)
+      expect(yield* (yield* bundlesWith(bucket.config)).legacy).toEqual(Option.some(parts))
+    }),
+  )
+
   it.live("a malformed, partial or duplicate parts list never falls back to the frozen release", () =>
     Effect.gen(function* () {
       const bucket = yield* TestBundles.bucket

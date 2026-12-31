@@ -130,7 +130,11 @@ export const layer = Layer.effect(
         Effect.flatMap((manifest) => {
           // oxlint-disable-next-line ren/no-comments -- The repaired server can run before publication finishes. Only a newer publication lifts a rollback.
           const rolledBack = (manifest.legacyRun ?? 0) > (manifest.partsRun ?? 0)
-          const parts = format === "legacy" || rolledBack ? manifest.bundles : (manifest.parts ?? manifest.bundles)
+          // oxlint-disable-next-line ren/no-comments -- Without the old list this deployment never ran an older release, so each of its images takes the current parts.
+          const parts =
+            format === "legacy" || rolledBack
+              ? (manifest.bundles ?? manifest.parts)
+              : (manifest.parts ?? manifest.bundles)
           return parts
             ? Effect.succeedSome(parts)
             : Effect.fail(new Error(`No ${format} machine parts in current.json`))
