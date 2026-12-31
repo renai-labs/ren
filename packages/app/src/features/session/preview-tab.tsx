@@ -28,7 +28,7 @@ const notices: Readonly<
   sleeping: {
     icon: <IconPlayerPause />,
     title: (name) => `${name} is sleeping`,
-    detail: "Its device paused because nobody was using it.",
+    detail: "Its device pauses when nobody uses it.",
   },
   offline: {
     icon: <IconBan />,

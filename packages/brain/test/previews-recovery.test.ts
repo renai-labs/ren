@@ -1,5 +1,6 @@
 import { expect, setDefaultTimeout } from "bun:test"
 import { TestApp, TestHand, testEffect } from "@ren/executor/testing"
+import { DeviceExecutor } from "@ren/executor/device/device"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { Machine } from "@ren/schema/machine"
 import type { Preview } from "@ren/schema/preview"
@@ -58,11 +59,18 @@ const startApp = (directory: string) =>
     }
   }).pipe((started) => Effect.acquireRelease(started, (app) => app.stop))
 
+const cloud = { canGetKeys: true, abilities: Machine.cloudAbilities({ canMount: true }) }
+
+// oxlint-disable-next-line ren/no-comments -- What Ren says of each kind of machine when a brain connects to it.
+const machines = { laptop: { canGetKeys: false, abilities: DeviceExecutor.abilities }, cloud, own: cloud }
+
 // oxlint-disable-next-line ren/no-comments -- The previews of a brain on a real device whose app really runs. The test decides whether the device can be reached, and what time it is for the brain.
-const setup = Effect.fnUntraced(function* (options: { readonly abilities?: Machine.Abilities } = {}) {
+const setup = Effect.fnUntraced(function* (
+  options: { readonly machine: keyof typeof machines } = { machine: "laptop" },
+) {
   const directory = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-recovery-"))))
-  const machineId = Machine.ID.create()
   const brainId = Brain.ID.create()
+  const machineId = options.machine === "own" ? Machine.ofBrain(brainId) : Machine.ID.create()
   const url = yield* TestHand.url.pipe(
     Effect.provide(yield* Layer.build(TestHand.layer({ machineId, workspace: directory }))),
     TestClock.withLive,
@@ -87,8 +95,7 @@ const setup = Effect.fnUntraced(function* (options: { readonly abilities?: Machi
           },
           generation: 1,
           egress: false,
-          canGetKeys: true,
-          abilities: options.abilities,
+          ...machines[options.machine],
         })
       }),
     answers: () => Effect.succeed(true),
@@ -240,7 +247,7 @@ it.effect(
   "a look at an old chat does not start its paused machine, but one that a person still watches comes back",
   () =>
     Effect.gen(function* () {
-      const { previews, device, shown, open, startBrain } = yield* setup({ abilities: ["shell", "files", "awake"] })
+      const { previews, device, shown, open, startBrain } = yield* setup({ machine: "cloud" })
       const nobody = yield* startBrain
       const before = device.asked
       expect(yield* look(nobody)).toMatchObject({ state: "sleeping" })
@@ -254,3 +261,13 @@ it.effect(
       yield* sees(watched, "live")
     }),
 )
+
+for (const machine of ["laptop", "own"] as const)
+  it.effect(`a look at an old chat finds the app on a machine that Ren does not pause: ${machine}`, () =>
+    Effect.gen(function* () {
+      const { shown, startBrain } = yield* setup({ machine })
+      const nobody = yield* startBrain
+      expect(yield* look(nobody)).toMatchObject({ state: "reconnecting", viewers: 0 })
+      expect(yield* sees(nobody, "live")).toMatchObject({ runID: shown.runID })
+    }),
+  )

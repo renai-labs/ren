@@ -29,7 +29,7 @@ export interface Options {
   readonly onCanSleep: Effect.Effect<void>
 }
 
-const abilities: Machine.Abilities = [
+export const abilities: Machine.Abilities = [
   Machine.Ability.shell,
   Machine.Ability.files,
   Machine.Ability.sessionFiles,

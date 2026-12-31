@@ -314,6 +314,10 @@ export const layer = Layer.effect(
       (granted) => leasing.withPermit(granted),
     )
 
+    // oxlint-disable-next-line ren/no-comments -- Ren pauses the machines that it runs, and a call starts them again. It never pauses a person's own device, and the brain's own machine is on while the brain is.
+    const canSleep = (connection: HandConnections.Connection) =>
+      connection.canGetKeys && connection.hello.machineId !== Machine.ofBrain(info.brainId)
+
     const attach = Effect.fnUntraced(function* (saved: Saved, waitMs: number) {
       const connection = yield* connect(saved.sessionID)
       if (!connection.hello.abilities?.includes(Machine.Ability.preview))
@@ -328,7 +332,7 @@ export const layer = Layer.effect(
         path: saved.path,
         waitMs,
       })
-      return { runID: attached.runID, canSleep: connection.abilities?.includes(Machine.Ability.awake) ?? false }
+      return { runID: attached.runID, canSleep: canSleep(connection) }
     }, Effect.scoped)
 
     const stopRun = (sessionID: Session.ID, runID: Preview.RunID) =>
