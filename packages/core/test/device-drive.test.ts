@@ -212,9 +212,11 @@ describe("DeviceDrive", () => {
       })
       const first = yield* save("one", null)
       const second = yield* save("two", first)
-      const remove = (basedOn: string) =>
+      const remove = (basedOn: string | null) =>
         drive.remove(chat.caller, chat.sessionId, { kind: "space", path: "a.txt", basedOn })
       expect(yield* reasonOf(remove(first))).toBe("changed")
+      expect((yield* drive.list(chat.caller, chat.sessionId, { kind: "space" })).files).toHaveLength(1)
+      expect(yield* reasonOf(remove(null))).toBe("changed")
       expect((yield* drive.list(chat.caller, chat.sessionId, { kind: "space" })).files).toHaveLength(1)
       yield* remove(second)
       expect((yield* drive.list(chat.caller, chat.sessionId, { kind: "space" })).files).toEqual([])

@@ -353,10 +353,15 @@ export const layer = Layer.effect(
           reason: "changed",
           message: `Somebody else changed ${input.path} in the drive, so it was not deleted.`,
         })
-        if (input.basedOn && found.value.tag !== input.basedOn) return yield* changed
+        if (!input.basedOn)
+          return yield* new Refused({
+            reason: "changed",
+            message: `This device does not know the version of ${input.path} that is in the drive, so it was not deleted.`,
+          })
+        if (found.value.tag !== input.basedOn) return yield* changed
         // oxlint-disable-next-line ren/no-comments -- The version that Ren just saw. A storage that does not know this condition deletes without it.
         yield* send((signal) =>
-          storage.s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, IfMatch: `"${found.value.tag}"` }), {
+          storage.s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, IfMatch: `"${input.basedOn}"` }), {
             abortSignal: signal,
           }),
         ).pipe(
