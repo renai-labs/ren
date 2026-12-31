@@ -119,7 +119,7 @@ const toInfo = (row: typeof table.$inferSelect): MachineTemplate.Info => ({
   archivedAt: row.archived_at && DateTime.fromDateUnsafe(row.archived_at),
 })
 
-// oxlint-disable-next-line ren/no-comments -- The live spaces whose settings name the template, or whose brains or chats still run on it.
+// oxlint-disable-next-line ren/no-comments -- The live spaces whose settings, or a change of them that runs now, name the template, or whose brains or chats still run on it.
 const spacesOf = (transaction: Database.Transaction, id: MachineTemplate.ID) =>
   transaction
     .select({ id: Database.Schema.space.id, name: Database.Schema.space.name })
@@ -129,6 +129,7 @@ const spacesOf = (transaction: Database.Transaction, id: MachineTemplate.ID) =>
         or(
           eq(Database.Schema.space.brain_template_id, id),
           eq(Database.Schema.space.hand_template_id, id),
+          sql`(${Database.Schema.space.brain_change_state} is not null and position(${id} in ${Database.Schema.space.brain_change_input}::text) > 0)`,
           sql`exists (select 1 from ${machines} where ${machines.kind} = 'brain' and ${machines.space_id} = ${Database.Schema.space.id} and ${machines.image_template}->>'machineTemplateId' = ${id})`,
           sql`exists (select 1 from ${hands} join ${chats} on ${chats.id} = ${hands.session_id} where ${chats.space_id} = ${Database.Schema.space.id} and ${hands.template_id} = ${id} and ${HandChoices.needsTemplate})`,
         ),
