@@ -344,7 +344,9 @@ interface Committed<R> {
 }
 
 const waitingFor = (row: Pick<Row<string>, "phase" | "phase_since" | "retry_at">, at: Date): Machines.Access<never> => {
-  if (row.phase === "capacity" && row.retry_at) return { _tag: "Capacity", retryAt: row.retry_at }
+  // oxlint-disable-next-line ren/no-comments -- When the wait is over, the run tries again, but the row keeps this phase until the run writes the next one.
+  if (row.phase === "capacity" && row.retry_at && row.retry_at.getTime() > at.getTime())
+    return { _tag: "Capacity", retryAt: row.retry_at }
   // oxlint-disable-next-line ren/no-comments -- A ready machine past its keep-alive may be paused, so the access that finds it starts its wake.
   if (row.phase === "ready") return { _tag: "Starting", phase: "resuming", since: at }
   return { _tag: "Starting", phase: row.phase, since: row.phase_since }
