@@ -29,6 +29,9 @@ export const pathOf = (program: Pick<Installed, "version">) => join(bin(), `${pr
 
 const failure = (message: string) => new Output.Failure({ message })
 
+// oxlint-disable-next-line ren/no-comments -- Only the way to the file failed, so the same download can work later.
+export class CutOff extends Schema.TaggedError<CutOff>()("DeviceProgramFile.CutOff", { message: Schema.String }) {}
+
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 // oxlint-disable-next-line ren/no-comments -- Somebody else who can write in one of these folders could put another program there, or read the device token.
@@ -98,15 +101,15 @@ export const stored = Effect.tryPromise(() => Bun.file(stateFile()).text()).pipe
   Effect.option,
 )
 
-// oxlint-disable-next-line ren/no-comments -- Called when a program proved that it works. The other versions go, but not one that waits for its turn.
+// oxlint-disable-next-line ren/no-comments -- Called when a program proved that it works. The other versions go, but not one that waits for its turn or that still downloads. `coming` is asked after the list of files, because a download can end meanwhile.
 export const keep = Effect.fn("DeviceProgramFile.keep")(
-  function* (program: Installed, next: Option.Option<Installed>) {
+  function* (program: Installed, coming: () => ReadonlyArray<string>) {
     const text = yield* Schema.encodeEffect(State)({ current: { version: program.version, sha256: program.sha256 } })
-    const kept = new Set([program, ...Option.toArray(next)].map((each) => `${prefix}${each.version}`))
     yield* Effect.tryPromise(async () => {
       await replace(stateFile(), text)
-      for (const name of await readdir(bin()))
-        if (name.startsWith(prefix) && !kept.has(name)) await rm(join(bin(), name), { force: true })
+      const names = (await readdir(bin())).filter((name) => name.startsWith(prefix) && !name.endsWith(partial))
+      const kept = new Set([program.version, ...coming()].map((version) => `${prefix}${version}`))
+      for (const name of names) if (!kept.has(name)) await rm(join(bin(), name), { force: true })
     })
   },
   Effect.ignore({ log: "Warn" }),
@@ -166,6 +169,8 @@ export const download = Effect.fn("DeviceProgramFile.download")(function* (progr
     Effect.ensuring(Effect.promise(() => rm(temporary, { force: true }))),
     Effect.mapError((error) => {
       if (error instanceof Output.Failure) return error
+      if (error._tag === "HttpClientError" || error._tag === "TimeoutError")
+        return new CutOff({ message: "The program for this computer could not be downloaded." })
       const text = "cause" in error ? messageOf(error.cause) : error.message
       return failure(
         text.includes("ENOSPC")

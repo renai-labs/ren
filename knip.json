@@ -35,6 +35,9 @@
       "entry": ["test/**/*.test.{ts,tsx}", "script/**/*.ts"],
       "ignoreDependencies": ["@ren/protocol"]
     },
+    "packages/cli": {
+      "entry": ["test/**/*.test.ts", "test/lib/device-run.ts", "test/lib/fake-program.ts", "script/**/*.ts"]
+    },
     "packages/core": {
       "entry": ["test/**/*.test.ts", "test/lib/preload.ts", "test/fixtures/artifacts/**/_worker.js", "script/**/*.ts"],
       "ignoreDependencies": ["cloudflare"]

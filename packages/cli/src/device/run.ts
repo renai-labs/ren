@@ -2,7 +2,7 @@ export * as DeviceRun from "./run.js"
 
 import type { Device } from "@ren/schema/device"
 import { DeviceProcess } from "@ren/schema/device-process"
-import { Clock, Deferred, Duration, Effect, Option, Queue, Schedule, Schema, type Scope } from "effect"
+import { Clock, Deferred, Duration, Effect, FiberHandle, Option, Queue, Schedule, Schema, type Scope } from "effect"
 import { join } from "node:path"
 import type { Connection } from "../services/connection.js"
 import { Output } from "../services/output.js"
@@ -12,12 +12,14 @@ const askEvery = Duration.hours(1)
 
 const onlineWithin = Duration.minutes(1)
 
-// oxlint-disable-next-line ren/no-comments -- A version that connects and crashes soon after is no better than one that does not start.
+// oxlint-disable-next-line ren/no-comments -- The time that a version must stay connected without a break. One that connects and crashes or loses its line soon after is no better than one that does not start.
 const provenAfter = Duration.minutes(1)
 
 const triesOfAnUpdate = 3
 
 const stopWithin = Duration.seconds(10)
+
+const saysWhyWithin = Duration.seconds(5)
 
 const firstWaitMs = 1000
 
@@ -68,7 +70,9 @@ const runOnce = Effect.fn("DeviceRun.runOnce")(function* (
 ): Effect.fn.Return<Ended, never, Scope.Scope> {
   const messages = yield* Queue.unbounded<DeviceProcess.FromExecutor>()
   const exited = yield* Deferred.make<number>()
-  const seen = { pids: [] as ReadonlyArray<number>, line: "", final: Option.none<string>() }
+  const final = yield* Deferred.make<string>()
+  const proving = yield* FiberHandle.make()
+  const seen = { pids: [] as ReadonlyArray<number>, line: "" }
   const spawned = yield* Effect.acquireRelease(
     Effect.try(() =>
       Bun.spawn([DeviceProgramFile.pathOf(program)], {
@@ -110,15 +114,19 @@ const runOnce = Effect.fn("DeviceRun.runOnce")(function* (
   }
 
   const received = Effect.fnUntraced(function* (message: DeviceProcess.FromExecutor) {
-    const final = finalMessage(message, root)
-    if (Option.isSome(final)) seen.final = final
+    const last = finalMessage(message, root)
+    if (Option.isSome(last)) yield* Deferred.succeed(final, last.value)
     if (message.type === "removed") yield* DeviceProgramFile.forget
     if (message.type === "commands") seen.pids = message.pids
-    if (message.type === "offline") yield* change(`○ Connection lost: ${printable(message.reason)}. Trying again…`)
+    if (message.type === "offline") {
+      yield* FiberHandle.clear(proving)
+      yield* change(`○ Connection lost: ${printable(message.reason)}. Trying again…`)
+    }
     if (message.type === "canSleep" && seen.line.startsWith("●")) yield* watch.say(`  ${printable(message.message)}`)
     if (message.type !== "online") return
     yield* watch.onOnline
     yield* Deferred.succeed(online, undefined)
+    yield* FiberHandle.run(proving, Effect.andThen(Effect.sleep(provenAfter), watch.onProven), { onlyIfMissing: true })
     yield* change("● Connected. Chats can run commands on this computer. Press Ctrl+C to disconnect.")
   })
 
@@ -127,19 +135,16 @@ const runOnce = Effect.fn("DeviceRun.runOnce")(function* (
     Effect.flatMap((version) => tell(child, { type: "updateReady", version })),
     Effect.forkScoped,
   )
-  yield* Deferred.await(online).pipe(
-    Effect.andThen(Effect.sleep(provenAfter)),
-    Effect.andThen(watch.onProven),
-    Effect.forkScoped,
-  )
   const tooSlow = Deferred.await(online).pipe(
     Effect.timeoutOption(onlineWithin),
     Effect.flatMap(Option.match({ onNone: () => Effect.succeedNone, onSome: () => Effect.never })),
   )
   const code = yield* Effect.raceFirst(Effect.asSome(Deferred.await(exited)), watch.isTrial ? tooSlow : Effect.never)
-  // oxlint-disable-next-line ren/no-comments -- The program says why it ends just before it ends, and the two arrive on different ways.
-  yield* Effect.sleep("50 millis")
-  if (Option.isSome(seen.final)) return { type: "final", message: seen.final.value }
+  // oxlint-disable-next-line ren/no-comments -- The program says why it ends just before it ends, and the two arrive on different ways. Nobody asked it to stop here, so an end without an error always has a reason.
+  const why = yield* Deferred.await(final).pipe(
+    Effect.timeoutOption(Option.contains(code, 0) ? saysWhyWithin : "50 millis"),
+  )
+  if (Option.isSome(why)) return { type: "final", message: why.value }
   if (Option.isNone(code)) return { type: "failed", reason: "It did not connect within a minute" }
   if (code.value === DeviceProcess.updateExitCode) return { type: "update" }
   const said = printable((yield* Effect.promise(() => errors)).trim().split("\n").at(-1) ?? "")
@@ -181,7 +186,11 @@ export const run = Effect.fn("DeviceRun.run")(function* (options: {
     Effect.tapError((error) => {
       if (error instanceof Output.Failure || told.isLost) return Effect.void
       told.isLost = true
-      return say("○ Ren can’t be reached. Trying again…")
+      return say(
+        error instanceof DeviceProgramFile.CutOff
+          ? `○ ${error.message} Trying again…`
+          : "○ Ren can’t be reached. Trying again…",
+      )
     }),
     Effect.retry({ schedule: Schedule.spaced("5 seconds"), while: (error) => !(error instanceof Output.Failure) }),
   )
@@ -193,12 +202,14 @@ export const run = Effect.fn("DeviceRun.run")(function* (options: {
     // oxlint-disable-next-line ren/no-comments -- The version to go back to, until the new one has proved itself.
     before: Option.Option<DeviceProgramFile.Installed>
     next: Option.Option<DeviceProgramFile.Installed>
+    downloading: Option.Option<string>
     tries: number
     waitMs: number
   } = {
     program: Option.isSome(usable) ? usable.value : yield* fetched,
     before: Option.none(),
     next: Option.none(),
+    downloading: Option.none(),
     tries: 0,
     waitMs: firstWaitMs,
   }
@@ -210,9 +221,26 @@ export const run = Effect.fn("DeviceRun.run")(function* (options: {
   // oxlint-disable-next-line ren/no-comments -- At each connection, after each crash and once an hour. It does not belong to a run of the program, so a program that crashes cannot stop the download of the version that repairs it.
   const update = Effect.gen(function* () {
     const found = yield* newest
-    const isKnown = [Option.some(state.program), state.next].some((each) => DeviceProgramFile.isSame(each, found))
-    if (isKnown || (refused.get(found.version) ?? 0) > (yield* Clock.currentTimeMillis)) return
-    state.next = Option.some(yield* DeviceProgramFile.download(found))
+    // oxlint-disable-next-line ren/no-comments -- Ren went back to the version that runs, so the one that waits must not start.
+    if (DeviceProgramFile.isSame(Option.some(state.program), found)) {
+      state.next = Option.none()
+      return
+    }
+    if (
+      DeviceProgramFile.isSame(state.next, found) ||
+      (refused.get(found.version) ?? 0) > (yield* Clock.currentTimeMillis)
+    )
+      return
+    state.downloading = Option.some(found.version)
+    state.next = Option.some(
+      yield* DeviceProgramFile.download(found).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            state.downloading = Option.none()
+          }),
+        ),
+      ),
+    )
     yield* Queue.offer(arrived, found.version)
   }).pipe(Effect.catch((error) => say(`  The update waits: ${printable(error.message)}`)))
   if (Option.isSome(usable)) yield* update
@@ -220,6 +248,17 @@ export const run = Effect.fn("DeviceRun.run")(function* (options: {
     Effect.andThen(update),
     Effect.forever,
     Effect.forkScoped,
+  )
+
+  // oxlint-disable-next-line ren/no-comments -- The program can wait a day until no command runs, and Ren can have taken the version back meanwhile. Without an answer, the last one counts.
+  const dropWithdrawn = newest.pipe(
+    Effect.timeout("5 seconds"),
+    Effect.tap((found) =>
+      Effect.sync(() => {
+        if (DeviceProgramFile.isSame(Option.some(state.program), found)) state.next = Option.none()
+      }),
+    ),
+    Effect.ignore,
   )
 
   const switchToNext = Effect.gen(function* () {
@@ -267,14 +306,20 @@ export const run = Effect.fn("DeviceRun.run")(function* (options: {
         state.before = Option.none()
         state.tries = 0
         state.waitMs = firstWaitMs
-        return DeviceProgramFile.keep(program, state.next)
+        return DeviceProgramFile.keep(program, () => [
+          ...Option.toArray(Option.map(state.next, (next) => next.version)),
+          ...Option.toArray(state.downloading),
+        ])
       }),
       // oxlint-disable-next-line ren/no-comments -- Not a version that runs already.
       updated: Queue.take(arrived).pipe(Effect.repeat({ until: () => Option.isSome(state.next) })),
       say,
     })
     if (ended.type === "final") return Option.some(ended.message)
-    if (ended.type === "update") return Option.none<string>()
+    if (ended.type === "update") {
+      yield* dropWithdrawn
+      return Option.none<string>()
+    }
     state.tries += 1
     if (Option.isSome(state.before) && state.tries >= triesOfAnUpdate) {
       yield* giveUp(state.before.value, ended.reason)
