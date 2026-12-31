@@ -770,7 +770,7 @@ describe("a change of a space's brain", () => {
       expect((yield* settled(subject)).brain_change_report).toMatchObject({
         isChanged: false,
         chatsNotCopied: 0,
-        problems: [expect.stringContaining("1 chat is moving")],
+        problems: [expect.stringContaining("1 chat is moving"), "Nothing has changed, and all chats work as before."],
       })
       expect(yield* database.db.$count(tables.session_move)).toBe(1)
       expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
@@ -973,9 +973,38 @@ describe("a change of a space's brain", () => {
       const space = yield* settled(subject)
       expect([space.brain_provider, space.brain_change_report]).toMatchObject([
         alpha,
-        { isChanged: false, chatsNotCopied: 2, problems: [expect.stringContaining("2 chats have")] },
+        {
+          isChanged: false,
+          chatsNotCopied: 2,
+          problems: [expect.stringContaining("2 chats have"), "Nothing has changed, and all chats work as before."],
+        },
       ])
       expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
+    }),
+  )
+
+  it.live("a change that ends after the brains stopped does not say that nothing happened", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* send(ren, subject.chats[0])
+      yield* database.db.update(tables.session_hand).set({ placement: "colocated" })
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta, { leaveFilesOf: subject.chats }))
+      // oxlint-disable-next-line ren/no-comments -- Ren stopped in this step, and an older Ren started a chat before the next one came.
+      yield* database.db.update(tables.space).set({ brain_change_step: "stop" })
+      const later = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+      yield* database.transaction((transaction) => HandChoices.give(transaction, [later], { placement: "colocated" }))
+      yield* ren.changes.start(subject.owner.spaceId)
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({
+        isChanged: false,
+        chatsNotCopied: 1,
+        problems: [
+          expect.stringContaining("1 chat has"),
+          "Ren had stopped the brains by then. Each one starts again at its next message, but the files that this change was allowed to delete can be gone.",
+        ],
+      })
     }),
   )
 
