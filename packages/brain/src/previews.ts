@@ -236,6 +236,8 @@ const infoOf = (saved: Saved, now: number): Preview.Info => ({
   viewers: new Set(saved.grants.filter(isLive(now)).map((grant) => grant.userID)).size,
 })
 
+type Look = Pick<PreviewApi.AttachInput, "waitMs" | "onlyRunning">
+
 const liveAs = (saved: Saved, found: PreviewApi.Attached & { readonly canSleep: boolean }): Partial<Saved> => ({
   state: "live",
   detail: null,
@@ -411,7 +413,7 @@ export const layer = Layer.effect(
     const canSleep = (connection: HandConnections.Connection) =>
       connection.canGetKeys && connection.hello.machineId !== Machine.ofBrain(info.brainId)
 
-    const attach = Effect.fnUntraced(function* (saved: Saved, waitMs: number) {
+    const attach = Effect.fnUntraced(function* (saved: Saved, look: Look) {
       const connection = yield* connect(saved.sessionID)
       const blamed = (error: PreviewApi.AttachError) => {
         const readiness = error.readiness && withTemplate([error.readiness], connection.template).at(0)
@@ -429,7 +431,7 @@ export const layer = Layer.effect(
         port: saved.port,
         directory: connection.directory,
         path: saved.path,
-        waitMs,
+        ...look,
         ...Struct.pick(saved, ["device", "mayUseRunningDevice"]),
       }).pipe(Effect.catchTag("PreviewAttachError", (error) => Effect.fail(blamed(error))))
       return { ...attached, canSleep: canSleep(connection) }
@@ -441,8 +443,8 @@ export const layer = Layer.effect(
         Effect.scoped,
       )
 
-    const recover = Effect.fnUntraced(function* (saved: Saved, waitMs: number) {
-      const attached = yield* attach(saved, waitMs).pipe(Effect.result)
+    const recover = Effect.fnUntraced(function* (saved: Saved, look: Look) {
+      const attached = yield* attach(saved, look).pipe(Effect.result)
       if (previews.get(saved.id)?.state === "stopped") {
         if (attached._tag === "Success") yield* stopRun(saved.sessionID, attached.success.runID).pipe(Effect.ignore)
         return Option.some("A person stopped this preview.")
@@ -466,12 +468,12 @@ export const layer = Layer.effect(
     })
 
     // oxlint-disable-next-line ren/no-comments -- One look at the app for everybody who asks meanwhile.
-    const checkOnce = Effect.fnUntraced(function* (saved: Saved, within: Duration.Duration) {
+    const checkOnce = Effect.fnUntraced(function* (saved: Saved, look: Look) {
       const running = checks.get(saved.id)
       if (running) return yield* Deferred.await(running)
       const done = Deferred.makeUnsafe<void>()
       checks.set(saved.id, done)
-      yield* recover(saved, Duration.toMillis(within)).pipe(
+      yield* recover(saved, look).pipe(
         Effect.ensuring(
           Effect.flatMap(Clock.currentTimeMillis, (now) => {
             checks.delete(saved.id)
@@ -496,7 +498,11 @@ export const layer = Layer.effect(
         now - (checkedAtMs.get(saved.id) ?? 0) >= Duration.toMillis(lookAgainAfter)
       yield* Effect.forEach(
         [...previews.values()].filter(isDue),
-        (saved) => checkOnce(saved, comesBackWithin).pipe(Effect.withErrorReporting, Effect.forkIn(scope)),
+        (saved) =>
+          checkOnce(saved, { waitMs: Duration.toMillis(comesBackWithin), onlyRunning: true }).pipe(
+            Effect.withErrorReporting,
+            Effect.forkIn(scope),
+          ),
         { discard: true },
       )
     })
@@ -576,7 +582,7 @@ export const layer = Layer.effect(
         }
         previews.set(saved.id, saved)
         yield* save
-        const failed = yield* recover(saved, PreviewApi.maxWaitMs).pipe(
+        const failed = yield* recover(saved, { waitMs: PreviewApi.maxWaitMs }).pipe(
           // oxlint-disable-next-line ren/no-comments -- A turn that a person stops ends this wait. Whoever looks next finds out whether the app started.
           Effect.onInterrupt(() => learn(saved.id, { state: "reconnecting" })),
         )
@@ -656,7 +662,7 @@ export const layer = Layer.effect(
         const saved = yield* find(sessionID, id)
         if (saved.state === "stopped") return yield* shown(id)
         if (saved.state !== "live" && !checks.has(id)) yield* change(id, { state: "reconnecting" })
-        yield* checkOnce(saved, restartWithin)
+        yield* checkOnce(saved, { waitMs: Duration.toMillis(restartWithin) })
         return yield* shown(id)
       }),
       stop: Effect.fn("Previews.stop")(function* (sessionID, id, viewer) {

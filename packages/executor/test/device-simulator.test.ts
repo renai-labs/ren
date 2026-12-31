@@ -21,8 +21,24 @@ const simctl = (command: string) => `/usr/bin/xcrun simctl ${command}`
 
 const link = "shop://cart?a=1&b=$(id)"
 
+const listOf = (time: string | undefined) => ({
+  [simctl("list -j devices")]: JSON.stringify({
+    devices: {
+      "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
+        { udid: "another", state: "Booted", lastBootedAt: "2026-12-31T07:00:00Z" },
+        { udid: simulatorID, state: time ? "Booted" : "Shutdown", lastBootedAt: time ?? "2026-12-30T07:00:00Z" },
+      ],
+    },
+  }),
+})
+
+const morning = "2026-12-31T08:00:00Z"
+
+const noon = "2026-12-31T12:00:00Z"
+
 const ready = having(mac, {
   commands: {
+    ...listOf(morning),
     [simctl(`ui ${simulatorID} appearance`)]: "light\n",
     [simctl(`ui ${simulatorID} appearance dark`)]: "",
     [simctl(`launch --terminate-running-process ${simulatorID} com.example.shop`)]: "com.example.shop: 4242\n",
@@ -30,25 +46,12 @@ const ready = having(mac, {
   },
 })
 
-const bootedAt = (time: string | undefined) =>
-  having(ready, {
-    commands: {
-      [simctl("list -j devices")]: JSON.stringify({
-        devices: {
-          "com.apple.CoreSimulator.SimRuntime.iOS-27-0": [
-            { udid: "another", state: "Booted", lastBootedAt: "2026-12-31T07:00:00Z" },
-            { udid: simulatorID, state: time ? "Booted" : "Shutdown", lastBootedAt: time ?? "2026-12-30T07:00:00Z" },
-          ],
-        },
-      }),
-    },
-  })
+const bootedAt = (time: string | undefined) => having(ready, { commands: listOf(time) })
 
-const morning = "2026-12-31T08:00:00Z"
-
-const noon = "2026-12-31T12:00:00Z"
-
-const tell = (port: number, state: { readonly isBroken?: boolean; readonly isBooted?: boolean }) =>
+const tell = (
+  port: number,
+  state: { readonly isBroken?: boolean; readonly isBooted?: boolean; readonly isHeld?: boolean },
+) =>
   Effect.promise(() =>
     fetch(`http://127.0.0.1:${port}/test/simulator`, { method: "POST", body: JSON.stringify(state) }),
   )
@@ -155,9 +158,91 @@ it.live("keeps its own simulator when Ren itself turns it off and on", () =>
     fake.become(bootedAt(morning))
     const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
     const run = yield* attach(hub, { device })
+    yield* Effect.repeat(hub.next, { until: (entry) => entry.booted === simulatorID })
+    yield* tell(hub.port, { isHeld: true })
+    const restarting = yield* hub.client["preview.act"]({
+      runID: run.runID,
+      action: { type: "restartDevice" },
+    }).pipe(Effect.forkChild)
+    expect(yield* hub.next).toEqual({ shutdown: simulatorID })
     fake.become(bootedAt(noon))
-    yield* hub.client["preview.act"]({ runID: run.runID, action: { type: "restartDevice" } })
+    yield* tell(hub.port, { isHeld: false })
+    yield* Fiber.join(restarting)
     expect((yield* attach(hub, { device })).runID).toBe(run.runID)
+    expect(yield* hub.client["preview.stop"]({ runID: run.runID })).toMatchObject({ hasStoppedDevice: true })
+  }),
+)
+
+// oxlint-disable-next-line ren/no-comments -- A simulator that the chat started and that a person watches. `takeOver` is a person who turns it off and on.
+const watched = Effect.fnUntraced(function* () {
+  fake.become(bootedAt(morning))
+  const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
+  const run = yield* attach(hub, { device })
+  const grant = { id: Preview.GrantID.create(), forMs: 60_000 }
+  yield* hub.client["preview.lease"]({ runID: run.runID, grants: [grant] })
+  const viewer = yield* watch({ hand: yield* hand, runID: run.runID }, grant.id)
+  yield* viewer.nextFrame
+  yield* hub.logged
+  return { ...hub, run, grant, viewer, takeOver: Effect.sync(() => fake.become(bootedAt(noon))) }
+})
+
+it.live("ends every view of a simulator that a person turned off and on, and asks again", () =>
+  Effect.gen(function* () {
+    const hub = yield* watched()
+    expect(hub.run.isOwnDevice).toBe(true)
+    yield* hub.takeOver
+    expect((yield* hub.viewer.ended.pipe(Effect.timeout("4 seconds"))).type).toBe("failed")
+    yield* hub.viewer.input(0, touch("down", 0.3), touch("up", 0.3))
+    const lease = hub.client["preview.lease"]({ runID: hub.run.runID, grants: [hub.grant] })
+    expect(yield* Effect.flip(lease)).toMatchObject({ _tag: "PreviewRunGoneError" })
+    expect(yield* Effect.flip(attach(hub, { device }))).toMatchObject({ reason: "notOwned" })
+    expect(yield* hub.logged).toEqual([])
+  }),
+)
+
+it.live("never acts on or turns off a simulator that a person turned on a moment ago", () =>
+  Effect.gen(function* () {
+    const driven = yield* watched()
+    yield* driven.takeOver
+    const act = driven.client["preview.act"]({
+      runID: driven.run.runID,
+      action: { type: "tap", at: { x: 0.2, y: 0.5 } },
+    })
+    expect(yield* Effect.flip(act)).toMatchObject({ _tag: "PreviewRunGoneError" })
+    expect(yield* driven.logged).toEqual([])
+    const stopped = yield* watched()
+    yield* stopped.takeOver
+    expect(yield* stopped.client["preview.stop"]({ runID: stopped.run.runID })).toMatchObject({
+      hasStoppedDevice: false,
+    })
+    expect(yield* stopped.logged).toEqual([])
+  }),
+)
+
+it.live("leaves a simulator off that a person turned off, until somebody asks for it", () =>
+  Effect.gen(function* () {
+    const hub = yield* watched()
+    yield* tell(hub.port, { isBooted: false })
+    fake.become(bootedAt(undefined))
+    expect((yield* hub.viewer.ended.pipe(Effect.timeout("4 seconds"))).type).toBe("failed")
+    expect(yield* Effect.flip(attach(hub, { device, onlyRunning: true }))).toMatchObject({
+      reason: "notRunning",
+      message: "iPhone 17 is turned off.",
+    })
+    expect(yield* hub.logged).toEqual([])
+    fake.become(bootedAt(noon))
+    expect(yield* attach(hub, { device })).toMatchObject({ isOwnDevice: true })
+    expect(yield* hub.next).toEqual({ booted: simulatorID })
+  }),
+)
+
+it.live("never turns off a simulator whose boot this Xcode does not name", () =>
+  Effect.gen(function* () {
+    fake.become(having(ready, { commands: { [simctl("list -j devices")]: JSON.stringify({ devices: {} }) } }))
+    const hub = yield* startHub({ HUB_SIMULATOR: simulatorID }, Session.ID.create())
+    const run = yield* attach(hub, { device })
+    expect(run.isOwnDevice).toBe(false)
+    expect(yield* hub.client["preview.stop"]({ runID: run.runID })).toMatchObject({ hasStoppedDevice: false })
   }),
 )
 

@@ -150,6 +150,7 @@ export const make = Effect.fnUntraced(function* (
 ) {
   const runs = new Map<Preview.RunID, Run>()
   const simulatorBoots = new Map<string, Chat & { readonly boot: string }>()
+  const restartingSimulators = new Set<string>()
   const attachingDevice = yield* Semaphore.make(1)
   const ownScope = yield* Effect.scope
 
@@ -203,7 +204,9 @@ export const make = Effect.fnUntraced(function* (
 
   // oxlint-disable-next-line ren/no-comments -- A person can turn off the device that this chat started, and start one of their own that has the same name.
   const isStillOwn = (run: Run, device: RunDevice) =>
-    device.isOwn ? isOwnDevice(run, device.reference, { isRunning: true }) : Effect.succeed(true)
+    device.isOwn && !restartingSimulators.has(device.reference.id)
+      ? isOwnDevice(run, device.reference, { isRunning: true })
+      : Effect.succeed(true)
 
   const stillServes = Effect.fnUntraced(function* (run: Run) {
     const beganAtMs = yield* Clock.currentTimeMillis
@@ -294,14 +297,23 @@ export const make = Effect.fnUntraced(function* (
       ),
     )
 
-  // oxlint-disable-next-line ren/no-comments -- Called only after a start that worked. A simulator that a person turns on later has another boot, and needs their consent.
+  // oxlint-disable-next-line ren/no-comments -- Called only after a start that worked. A simulator that a person turns on later has another boot, and needs their consent. False: this boot has no name, so Ren could not tell it from a later one and never turns it off.
   const rememberBoot = Effect.fnUntraced(function* (chat: Chat, reference: PreviewDevice.Reference) {
-    if (reference.platform !== "ios") return
+    if (reference.platform !== "ios") return true
     const boot = yield* DeviceSimulator.bootOf(platforms, reference.id)
     if (Option.isSome(boot))
       simulatorBoots.set(reference.id, { ...Struct.pick(chat, ["brain", "sessionID"]), boot: boot.value })
     else simulatorBoots.delete(reference.id)
+    return Option.isSome(boot)
   })
+
+  // oxlint-disable-next-line ren/no-comments -- Ren turns the simulator off and on itself, so nobody takes the new boot for one of a person.
+  const restartOwn = (chat: Chat, reference: PreviewDevice.Reference, restart: DeviceHub.Device["restart"]) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => restartingSimulators.add(reference.id)),
+      () => restart.pipe(Effect.andThen(rememberBoot(chat, reference)), Effect.asVoid),
+      () => Effect.sync(() => restartingSimulators.delete(reference.id)),
+    )
 
   const hubFailed = (error: DeviceHub.Failed) =>
     new PreviewApi.AttachError({ reason: "noAnswer", message: error.message })
@@ -333,8 +345,10 @@ export const make = Effect.fnUntraced(function* (
         reason: "notRunning",
         message: `Expo Device Hub on port ${input.port} shows no ${noun} ${reference.id}. Check that the ${noun} exists and that Expo Device Hub runs for it.`,
       })
-    const isOwn = yield* isOwnDevice(chat, reference, { isRunning: listed.value.booted })
-    if (!isOwn && !input.mayUseRunningDevice)
+    if (!listed.value.booted && input.onlyRunning)
+      return yield* new PreviewApi.AttachError({ reason: "notRunning", message: `${listed.value.name} is turned off.` })
+    const mayStart = yield* isOwnDevice(chat, reference, { isRunning: listed.value.booted })
+    if (!mayStart && !input.mayUseRunningDevice)
       return yield* new PreviewApi.AttachError({
         reason: "notOwned",
         message: `This chat did not start ${listed.value.name}. Start another ${noun} from this chat, or ask the person whether Ren may show this one to everyone in the chat.`,
@@ -345,11 +359,9 @@ export const make = Effect.fnUntraced(function* (
       reference.id,
       platforms,
     )
-    const hub = isOwn
-      ? { ...opened, restart: opened.restart.pipe(Effect.andThen(rememberBoot(chat, reference))) }
-      : opened
+    const hub = mayStart ? { ...opened, restart: restartOwn(chat, reference, opened.restart) } : opened
     yield* hub.start.pipe(Effect.mapError(hubFailed))
-    if (isOwn) yield* rememberBoot(chat, reference)
+    const isOwn = mayStart && (listed.value.booted || (yield* rememberBoot(chat, reference)))
     yield* hub.video.pipe(
       Stream.filter((frame) => frame.kind === "key"),
       Stream.runHead,

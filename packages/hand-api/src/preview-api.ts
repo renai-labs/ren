@@ -30,6 +30,9 @@ export const AttachInput = Schema.Struct({
   mayUseRunningDevice: Schema.optionalKey(Schema.Boolean).annotate({
     description: "The person agreed to show a device that this chat did not start.",
   }),
+  onlyRunning: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Nobody asked for this look, so a device that is off stays off.",
+  }),
 }).annotate({ identifier: "Executor.PreviewAttachInput" })
 
 export interface Attached extends Schema.Schema.Type<typeof Attached> {}
