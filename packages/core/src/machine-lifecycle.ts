@@ -449,7 +449,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
             ? {}
             : {
                 ...valuesOf(row, next.state, definition.kind),
-                ...(isRetried && { run_epoch: row.run_epoch + 1 }),
+                ...((isRetried || options.endsWait) && { run_epoch: row.run_epoch + 1 }),
                 ...options.values,
               },
           chats: next.actions.filter(
@@ -1230,8 +1230,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       const row = yield* read(id)
       if (row.phase === "stopped") yield* workArrived(row)
       if (row.phase === "failed" || row.phase === "capacity")
-        yield* transition(row, (state, at) =>
-          MachineState.next(state, { _tag: "RetryAsked", generation: state.generation, at }),
+        yield* transition(
+          row,
+          (state, at) => MachineState.next(state, { _tag: "RetryAsked", generation: state.generation, at }),
+          { endsWait: true },
         )
       yield* ensure(id)
     }),
