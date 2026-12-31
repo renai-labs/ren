@@ -13,6 +13,7 @@ import { SpaceChanges } from "@ren/schema/space-changes"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import {
   Context,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -85,6 +86,7 @@ const fakeHost = Effect.fnUntraced(function* (
   const state = {
     isFull: false,
     isDrained: true,
+    isDestroying: true,
     onCreate: (): Promise<void> => Promise.resolve(),
     onStop: (): Promise<void> => Promise.resolve(),
     destroyed: [] as Array<string>,
@@ -163,7 +165,10 @@ const fakeHost = Effect.fnUntraced(function* (
               }),
             ),
       resume: (binding) => Effect.succeed({ url: `${server.url.origin}/${binding.brain}/${binding.generation}` }),
-      destroy: (binding) => Effect.sync(() => void state.destroyed.push(`${binding.brain}/${binding.generation}`)),
+      destroy: (binding) =>
+        state.isDestroying
+          ? Effect.sync(() => void state.destroyed.push(`${binding.brain}/${binding.generation}`))
+          : Effect.fail(new MachineProvider.Failed({ message: "the provider does not answer" })),
       list: Effect.succeed([]),
       status: () => Effect.succeed("running" as const),
     },
@@ -223,13 +228,22 @@ type Hosts = Effect.Success<typeof hosts>
 // oxlint-disable-next-line ren/no-comments -- One Ren on the test's database. Closing its scope is a stop of Ren: what it stored is all that the next one has.
 const startRen = Effect.fnUntraced(function* (
   world: Hosts,
-  options: { readonly hasStandardMachine?: boolean; readonly objects?: string } = {},
+  options: {
+    readonly hasStandardMachine?: boolean
+    readonly objects?: string
+    readonly earlierMachines?: Duration.Input
+  } = {},
 ) {
   const scope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
   const context = yield* Layer.build(
     Layer.fresh(
-      Layer.merge(SpaceBrain.layer, SessionRunner.layer).pipe(
+      Layer.merge(
+        options.earlierMachines
+          ? SpaceBrain.layerWith({ earlierMachines: Duration.fromInputUnsafe(options.earlierMachines) })
+          : SpaceBrain.layer,
+        SessionRunner.layer,
+      ).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             BrainRegistry.layer,
@@ -1021,6 +1035,52 @@ describe("a change of a space's brain", () => {
       expect((yield* settled(subject)).brain_provider).toBe(beta)
     }),
   )
+
+  for (const isAnswering of [true, false])
+    it.live(
+      `a change ${isAnswering ? "waits until the earlier machines of its brains are gone" : "names an earlier machine that its provider did not destroy, and goes on"}`,
+      () =>
+        Effect.gen(function* () {
+          const world = yield* hosts
+          const ren = yield* startRen(world, { hasStandardMachine: true, earlierMachines: "3 seconds" })
+          const subject = yield* seeded
+          const database = yield* Database.Service
+          yield* change(ren, subject, to(beta))
+          yield* settled(subject)
+          const [chat] = subject.chats
+          const brain = Brain.ofSession(chat)
+          yield* send(ren, chat)
+          yield* suspended(chat, { isBusy: true })
+          const kept = Struct.assign(keptMachine(subject, { held: [chat] }), {
+            provider: beta,
+            binding: { brain: "kept", generation: 1 },
+          })
+          const { generation } = (yield* brainOf(chat)).machine
+          yield* Seed.updateMachine(brain, { generation: generation + 1, kept: [kept] })
+          world.beta.state.isDestroying = isAnswering
+          const starting = held()
+          world.alpha.state.onCreate = starting.wait
+          yield* change(ren, subject, to(alpha, { brainScope: "session", leaveFilesOf: [chat] }))
+          const { brain_change_report: report } = yield* settled(subject)
+          const after = (yield* brainOf(chat)).machine
+          expect(after).toMatchObject({ id: Machine.ofBrain(brain), provider: alpha })
+          expect(report?.problems.filter((each) => each.includes(`${after.id}/1`))).toHaveLength(isAnswering ? 0 : 1)
+          if (isAnswering) {
+            expect(world.beta.state.destroyed.filter((each) => each === "kept/1")).toHaveLength(1)
+            expect(after.kept).toEqual([])
+          }
+          const told = yield* database.db
+            .select({ note: tables.session_note.note })
+            .from(tables.session_note)
+            .where(eq(tables.session_note.session_id, chat))
+          expect(told.filter((each) => each.note.type === "handReplaced")).toHaveLength(1)
+          yield* starting.release
+          yield* until(
+            Effect.sync(() => sendsOf(world, chat).filter((each) => each.host === alpha)),
+            (sent) => sent.length > 0,
+          )
+        }),
+    )
 
   it.live("work that arrived on a machine that is gone since counts as files that a change would delete", () =>
     Effect.gen(function* () {
