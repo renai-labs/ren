@@ -615,7 +615,7 @@ test("the migration runs while servers write, and no request fails or is lost", 
 }, 20_000)
 
 test("one deploy of every machine migration keeps each machine and drops the old tables", async () => {
-  await Migration.before(["machine", "machine_only"], (run) =>
+  await Migration.before(["machine", "machine_retirement"], (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)
