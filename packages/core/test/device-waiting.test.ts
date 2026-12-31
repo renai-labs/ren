@@ -1,5 +1,4 @@
-import { expect } from "bun:test"
-import { Database } from "@ren/db/database"
+import { afterAll, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { TestDevice } from "@ren/executor/testing"
 import { DriveApi } from "@ren/hand-api/drive-api"
@@ -7,7 +6,6 @@ import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Signature } from "@ren/schema/signature"
 import type { Space } from "@ren/schema/space"
-import { eq } from "drizzle-orm"
 import { ConfigProvider, DateTime, Duration, Effect, Layer, Redacted, Schedule, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -23,6 +21,29 @@ import { Signer } from "../src/signer.js"
 import { TestDrives } from "./lib/drives.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
+
+// oxlint-disable-next-line ren/no-comments -- Stands in for the relay. Like the real one it refuses calls until it knows that Ren took its report, which can be after Ren began to call.
+const relay = { target: "", refusals: 0 }
+
+const server = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: async (request) => {
+    if (relay.refusals > 0) {
+      relay.refusals -= 1
+      const refused = { _tag: "RelayRefusal", reason: "deviceOffline", wasSent: false, offlineSince: null }
+      return Response.json(refused, { status: 503 })
+    }
+    const path = new URL(request.url).pathname.replace(/^\/relay\/devices\/[^/]+/u, "")
+    return fetch(`${relay.target}${path}`, {
+      method: request.method,
+      headers: request.headers,
+      body: await request.arrayBuffer(),
+    })
+  },
+})
+
+afterAll(() => server.stop(true))
 
 const key = await Effect.runPromise(Signature.generate("hands"))
 
@@ -40,7 +61,7 @@ const it = testEffect(
       ConfigProvider.layerAdd(
         ConfigProvider.fromUnknown({
           DEVICE_RELAY: "server",
-          REN_URL: "http://127.0.0.1:1/",
+          REN_URL: `http://127.0.0.1:${server.port}/`,
           BETTER_AUTH_URL: "https://ren.example",
           APP_URL: "https://ren.example/",
           HAND_KEYS: Schema.encodeSync(Signature.PrivateKeys)([key.privateKey]),
@@ -51,9 +72,8 @@ const it = testEffect(
   ),
 )
 
-it.live("a space whose file changes all the time does not keep the files of another space on the device", () =>
+it.live("files that wait on a device are saved, also when the relay is not ready yet and another space never is", () =>
   Effect.gen(function* () {
-    const database = yield* Database.Service
     const line = yield* DeviceLine.Service
     const drives = yield* Drives.Service
     const organizationId = yield* Seed.organization()
@@ -101,10 +121,7 @@ it.live("a space whose file changes all the time does not keep the files of anot
       abilities: [Machine.Ability.driveCopy],
       browsers: [],
     })
-    yield* database.db
-      .update(Database.Schema.machine)
-      .set({ url: device.url })
-      .where(eq(Database.Schema.machine.id, connection.machineId))
+    Object.assign(relay, { target: device.url.replace(/\/$/u, ""), refusals: 1 })
     yield* line.report(Redacted.value(connection.reportToken), { isOnline: true, at: yield* DateTime.now })
 
     const saved = drives.read({ ...owner, spaceId: other }, "report.txt").pipe(

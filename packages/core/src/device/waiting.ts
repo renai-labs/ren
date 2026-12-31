@@ -10,7 +10,7 @@ import type { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
 import type { Space } from "@ren/schema/space"
 import { and, eq, isNull } from "drizzle-orm"
-import { Clock, Duration, Effect, FiberMap, Layer, Stream } from "effect"
+import { Clock, Duration, Effect, FiberMap, Layer, Schedule, Stream } from "effect"
 import { HttpClient } from "effect/http"
 import type { Drives } from "../drives.js"
 import { Signer } from "../signer.js"
@@ -93,7 +93,11 @@ export const layer = Layer.effectDiscard(
           )
         }),
       }).pipe(Effect.provideService(HttpClient.HttpClient, http))
-      const waiting = yield* client["drive.waiting"]().pipe(Effect.timeout(answersWithin))
+      // oxlint-disable-next-line ren/no-comments -- The relay lets calls through only after it heard that Ren took its report, and this can be earlier.
+      const waiting = yield* client["drive.waiting"]().pipe(
+        Effect.timeout(answersWithin),
+        Effect.retry({ schedule: Schedule.spaced("1 second"), times: 10 }),
+      )
       yield* Effect.forEach(
         waiting,
         (each) =>
