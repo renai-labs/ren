@@ -67,8 +67,12 @@ export const layer = Layer.effect(
         onSome: (row) => DateTime.max(DateTime.subtractDuration(DateTime.fromDateUnsafe(row.time), overlap), kept),
       })
       const spans = yield* meter.read(Option.some(since))
+      // oxlint-disable-next-line ren/no-comments -- The oldest first: the next sweep starts at the newest row, so a write that fails must leave nothing older behind it.
       yield* Effect.forEach(
-        Array.chunksOf(spans, 500),
+        Array.chunksOf(
+          Array.sortWith(spans, (span) => span.endedAt, DateTime.Order),
+          500,
+        ),
         (batch) =>
           usage.record(
             batch.map((span) => ({
