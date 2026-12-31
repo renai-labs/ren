@@ -67,6 +67,30 @@ function RetryDevice(props: { root: Session.ID }) {
   )
 }
 
+function CancelMove(props: { root: Session.ID; moveId: NonNullable<SessionHandInfo["move"]>["id"] }) {
+  const { api, queryClient } = RouterContext.useRouterContext()
+  const cancel = useMutation({
+    ...api.chat.cancelMove.mutationOptions(),
+    // ast-grep-ignore: no-manual-invalidation -- a chat mutation refreshes nothing by itself, because it would also read the models again; chat.cancelMove changes only the state. Also after an error: the chat can have moved already
+    onSettled: () => queryClient.refetchQueries(api.chat.state.queryOptions({ id: props.root })),
+  })
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={cancel.isPending}
+      onClick={() =>
+        cancel.mutate(
+          { id: props.root, moveId: props.moveId },
+          { onError: (error) => toast.error("Couldn’t cancel the move", { description: errorMessage(error) }) },
+        )
+      }
+    >
+      Cancel move
+    </Button>
+  )
+}
+
 interface Actions {
   readonly onNew: (() => void) | undefined
   readonly onRetry: () => void
@@ -138,6 +162,7 @@ export function StatusLine(
             onRetry={props.onRetry}
             onRetryNow={props.onRetryNow}
           />
+          {props.hand?.move?.canCancel ? <CancelMove root={props.root} moveId={props.hand.move.id} /> : null}
         </div>
       </div>
     </Alert>
