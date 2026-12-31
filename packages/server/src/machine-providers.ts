@@ -10,6 +10,7 @@ const IDs = Schema.NonEmptyArray(Schema.Literals(["local", "docker", "e2b", "sel
       !ids.some((id) => id === "local" || id === "e2b" || id === "self-host-docker") ||
       "cloudflare cannot run beside another provider for brains",
   ),
+  Schema.makeFilter((ids) => ids.some((id) => id !== "docker") || "docker runs only hands; add a provider for brains"),
 )
 
 type ID = (typeof IDs.Type)[number]
@@ -32,8 +33,9 @@ export const selected: Effect.Effect<ReadonlyArray<ID>, Config.ConfigError> = Ef
 })
 
 export const warnOfOld = Effect.gen(function* () {
+  if (Option.isSome(yield* Config.option(Config.String("MACHINE_PROVIDERS")))) return
   const found = yield* old
-  if (Option.isSome(found) && Option.isNone(yield* Config.option(Config.String("MACHINE_PROVIDERS"))))
+  if (Option.isSome(found))
     yield* Effect.logWarning(
       `Set MACHINE_PROVIDERS=${ofOld[found.value].join(",")}: SANDBOX_PROVIDER is its old name. Keep SANDBOX_PROVIDER and ENVIRONMENT_KEYS too while you may go back to an older Ren, which reads only those.`,
     )

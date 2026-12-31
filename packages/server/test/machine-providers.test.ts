@@ -15,7 +15,16 @@ test("a deployment names its machine providers in order, and keeps its old setti
   expect(await Effect.runPromise(selected({}))).toEqual(["local", "docker"])
 })
 
-test.each(["e2b,unknown", "e2b,e2b", "e2b,cloudflare"])(
+test("with a list, a wrong old setting that nothing reads does not stop the start", async () => {
+  const settings = { MACHINE_PROVIDERS: "docker,e2b", SANDBOX_PROVIDER: "gone" }
+  expect(await Effect.runPromise(selected(settings))).toEqual(["docker", "e2b"])
+  await Effect.runPromise(
+    MachineProviders.warnOfOld.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(settings)))),
+  )
+  expect((await Effect.runPromise(selected({ SANDBOX_PROVIDER: "gone" }).pipe(Effect.flip)))._tag).toBe("ConfigError")
+})
+
+test.each(["e2b,unknown", "e2b,e2b", "e2b,cloudflare", "docker"])(
   "a list that Ren cannot run stops the start: %p",
   async (listed) => {
     const error = await Effect.runPromise(

@@ -123,14 +123,15 @@ const machineProviders = Layer.unwrap<
     const executor = yield* Config.String("LOCAL_EXECUTOR_ENTRY").pipe(
       Config.withDefault(join(import.meta.dir, "../../executor/src/main.ts")),
     )
-    const owner = yield* Config.option(Config.Int("LOCAL_BRAIN_OWNER"))
     const known = {
-      local: Local.provider({
-        entry,
-        executor,
-        root,
-        ...Option.match(owner, { onNone: () => ({}), onSome: (pid) => ({ owner: pid }) }),
-      }),
+      local: Effect.flatMap(Config.option(Config.Int("LOCAL_BRAIN_OWNER")), (owner) =>
+        Local.provider({
+          entry,
+          executor,
+          root,
+          ...Option.match(owner, { onNone: () => ({}), onSome: (pid) => ({ owner: pid }) }),
+        }),
+      ),
       docker: Docker.provider,
       e2b: E2BSandbox.provider,
       "self-host-docker": SelfHostDocker.provider,
