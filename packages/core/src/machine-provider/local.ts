@@ -32,15 +32,15 @@ const BindingFile = Schema.fromJsonString(Binding)
 const workloadOf = (binding: Binding) =>
   Schema.decodeUnknownOption(Workload.Info)({ kind: "brain", id: binding.brainId, generation: binding.generation })
 
-// oxlint-disable-next-line ren/no-comments -- What the process is doing, from the system, so it is right after Ren restarts.
-const processOf = (pid: number) =>
-  Effect.promise(() => Bun.$`ps -o stat= -p ${pid}`.nothrow().quiet().text()).pipe(
-    Effect.map((stat) => {
-      const code = stat.trim()
-      if (code === "" || code.startsWith("Z")) return "gone" as const
-      return code.startsWith("T") ? ("stopped" as const) : ("running" as const)
-    }),
-  )
+// oxlint-disable-next-line ren/no-comments -- What the process is doing, from the system, so it is right after Ren restarts. For a process that does not exist, ps prints nothing at all; with an error, nobody knows.
+const processOf = Effect.fnUntraced(function* (pid: number) {
+  const found = yield* Effect.promise(() => Bun.$`ps -o stat= -p ${pid}`.nothrow().quiet())
+  const error = found.stderr.toString().trim()
+  if (error) return yield* new MachineProvider.Failed({ message: `ps for process ${pid}: ${error}` })
+  const code = found.stdout.toString().trim()
+  if (code === "" || code.startsWith("Z")) return "gone" as const
+  return code.startsWith("T") ? ("stopped" as const) : ("running" as const)
+})
 
 const signal = (pid: number, name: NodeJS.Signals) => Effect.try(() => process.kill(-pid, name)).pipe(Effect.ignore)
 
@@ -217,8 +217,9 @@ export const provider = (options: {
           timers,
           binding.pid,
           Effect.sleep(duration).pipe(
-            Effect.andThen(signal(binding.pid, "SIGSTOP")),
+            // oxlint-disable-next-line ren/no-comments -- The file first: without it, a stopped brain counts as frozen, and Ren replaces it.
             Effect.andThen(Effect.promise(() => Bun.write(pausedFile(binding), ""))),
+            Effect.andThen(signal(binding.pid, "SIGSTOP")),
             Effect.andThen(Effect.logInfo(`Paused local brain ${binding.brainId} (pid ${binding.pid})`)),
             Effect.withErrorReporting,
           ),
@@ -244,7 +245,7 @@ export const provider = (options: {
       lost: Stream.tick(options.lostEvery ?? "2 seconds").pipe(
         Stream.mapEffect(() =>
           Effect.flatMap(bindings, (all) =>
-            Effect.filter(all, (binding) => Effect.map(processOf(binding.pid), (state) => state === "gone")),
+            Effect.filter(all, (binding) => Effect.map(Effect.option(processOf(binding.pid)), Option.contains("gone"))),
           ),
         ),
         Stream.flatMap((dead) => Stream.fromIterable(dead.flatMap((binding) => Option.toArray(workloadOf(binding))))),
