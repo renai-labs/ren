@@ -1,7 +1,11 @@
+CREATE FUNCTION ren_retirement_after(last timestamp) RETURNS timestamp LANGUAGE sql VOLATILE AS $$
+  SELECT greatest(clock_timestamp() AT TIME ZONE 'UTC', date_trunc('second', last - interval '1 microsecond') + interval '2 seconds')
+$$;
+--> statement-breakpoint
 CREATE FUNCTION ren_retire_machine() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.generation < OLD.generation THEN RAISE EXCEPTION 'The generation of a machine cannot go down'; END IF;
-  NEW.retired_at := clock_timestamp() AT TIME ZONE 'UTC';
+  NEW.retired_at := ren_retirement_after(OLD.retired_at);
   NEW.stopping := NULL;
   NEW.stopping_since := NULL;
   NEW.keeps_work := false;
@@ -14,7 +18,7 @@ CREATE TRIGGER ren_retire_machine BEFORE UPDATE OF generation ON machine
 --> statement-breakpoint
 CREATE FUNCTION ren_refuse_brain() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-  retired timestamp := CASE WHEN TG_OP = 'DELETE' THEN clock_timestamp() AT TIME ZONE 'UTC' ELSE NEW.retired_at END;
+  retired timestamp := CASE WHEN TG_OP = 'DELETE' THEN ren_retirement_after(OLD.retired_at) ELSE NEW.retired_at END;
   refused text := 'brn_' || substr(OLD.id, 5);
   hand_id text;
 BEGIN

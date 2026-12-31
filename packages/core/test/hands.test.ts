@@ -262,6 +262,40 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("a hand refuses each token of a brain generation that retires in the second after it began", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const accessAt = (generation: number) =>
+        subject.hands.access({ ...session, generation }, { _tag: "Remote" }).pipe(
+          Effect.flatMap((access) => HandToken.verify([keys[0].publicKey], Redacted.value(access.token))),
+          Effect.map((claims) => Option.getOrThrow(claims).iat ?? 0),
+        )
+      yield* accessAt(1)
+      const retire = client`update machine set generation = generation + 1 where id = ${Machine.ofBrain(session.brainId)}`
+      const id = (yield* bindingOf(session)).machineId
+      const refused = client<{ readonly before: number }>`
+        select (refusals -> 0 ->> 'before')::int as before from machine where id = ${id}`.pipe(
+        Effect.map((rows) => rows.at(0)?.before ?? 0),
+      )
+      yield* retire
+      const first = yield* refused
+      yield* client`update machine set refusals = '[]' where id = ${id}`
+      const issued = yield* accessAt(2)
+      expect(issued).toBeGreaterThan(first)
+      yield* retire
+      expect(yield* refused).toBeGreaterThanOrEqual(issued)
+      yield* client`update machine set refusals = '[]' where id = ${id}`
+      const last = yield* accessAt(3)
+      yield* client`update brain set machine_id = null where id = ${session.brainId}`
+      yield* client`delete from machine where id = ${Machine.ofBrain(session.brainId)}`
+      expect(yield* refused).toBeGreaterThanOrEqual(last)
+    }),
+  )
+
   it.live("a colocated hand holds the authenticated generation through signing and rejects a retired caller", () =>
     Effect.gen(function* () {
       const subject = yield* handsWith()
