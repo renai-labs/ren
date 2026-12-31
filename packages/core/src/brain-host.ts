@@ -1,7 +1,7 @@
 export * as BrainHost from "./brain-host.js"
 
 import { Database } from "@ren/db/database"
-import type { PullRequest } from "@ren/brain-api/ren-api"
+import type { CallingBrain, PullRequest } from "@ren/brain-api/ren-api"
 import type { Brain } from "@ren/schema/brain"
 import { Config, Context, Duration, Effect, Layer, Option, Schema } from "effect"
 import { MachineRows } from "./machine-rows.js"
@@ -21,7 +21,7 @@ export interface Interface {
   readonly target: (brainId: Brain.ID) => Effect.Effect<BrainClient.Target, BrainUnavailable | BrainFailed>
   readonly access: (brainId: Brain.ID) => Effect.Effect<BrainLifecycle.Access>
   readonly ensure: (brainId: Brain.ID) => Effect.Effect<void>
-  readonly observe: (brainId: Brain.ID, sessions: PullRequest["sessions"]) => Effect.Effect<void>
+  readonly observe: (caller: CallingBrain["Service"], sessions: PullRequest["sessions"]) => Effect.Effect<boolean>
   readonly hand: (brainId: Brain.ID) => Effect.Effect<Option.Option<Hands.Hand>>
   // oxlint-disable-next-line ren/no-comments -- Sends an awake brain's machine its new host list. A Cloudflare brain has none.
   readonly refreshNetwork: (brainId: Brain.ID) => Effect.Effect<void>
@@ -83,7 +83,7 @@ export const layerCloudflare = Layer.effect(
       target,
       access: (brainId) => Effect.map(target(brainId), (found) => ({ _tag: "Ready", target: found }) as const),
       ensure: () => Effect.void,
-      observe: () => Effect.void,
+      observe: () => Effect.succeed(true),
       hand: () => Effect.succeedNone,
       refreshNetwork: () => Effect.void,
       unavailable: () => Effect.void,

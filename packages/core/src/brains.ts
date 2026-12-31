@@ -108,7 +108,7 @@ export interface Interface {
   readonly pull: (
     caller: CallingBrain["Service"],
     request: PullRequest,
-  ) => Effect.Effect<PullReply, ForbiddenError | MachineRows.Contended>
+  ) => Effect.Effect<PullReply, ForbiddenError | GenerationRetiredError | MachineRows.Contended>
   readonly refreshModels: (caller: CallingBrain["Service"]) => Effect.Effect<Brain.ModelGrant, ModelsUnavailableError>
   readonly refreshBrainToken: (caller: CallingBrain["Service"]) => Effect.Effect<BrainToken.Refreshed>
   readonly accessHand: (
@@ -741,12 +741,20 @@ export const layer = Layer.effect(
               Effect.fail(new ForbiddenError({ message: error.message })),
             ),
           )
-        yield* database.db
-          .update(Database.Schema.brain)
-          .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
-          .where(eq(Database.Schema.brain.id, caller.brainId))
-          .pipe(Effect.orDie)
-        yield* brainHost.observe(caller.brainId, request.sessions)
+        const isRecorded = yield* MachineRows.change(database, (transaction) =>
+          Effect.gen(function* () {
+            if (!(yield* MachineRows.lockBrain(transaction, caller)).length) return false
+            yield* transaction
+              .update(Database.Schema.brain)
+              .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
+              .where(eq(Database.Schema.brain.id, caller.brainId))
+            return true
+          }),
+        )
+        if (!isRecorded || !(yield* brainHost.observe(caller, request.sessions)))
+          return yield* new GenerationRetiredError({
+            message: `Generation ${caller.generation} of brain ${caller.brainId} is retired`,
+          })
         yield* SessionSync.recordHeld(
           database,
           caller,

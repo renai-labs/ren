@@ -2,7 +2,7 @@ export * as BrainLifecycle from "./brain-lifecycle.js"
 
 import { Observability } from "@ren/schema/observability"
 import { Database } from "@ren/db/database"
-import type { PullSession } from "@ren/brain-api/ren-api"
+import type { CallingBrain, PullSession } from "@ren/brain-api/ren-api"
 import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
@@ -52,7 +52,7 @@ export interface Interface extends Machines.Interface<Brain.ID, BrainClient.Targ
     brainId: Brain.ID,
   ) => Effect.Effect<BrainClient.Target, MachineLifecycle.Unavailable | MachineLifecycle.Starting>
   readonly awake: (brainId: Brain.ID) => Effect.Effect<Option.Option<BrainClient.Target>>
-  readonly observe: (brainId: Brain.ID, sessions: ReadonlyArray<PullSession>) => Effect.Effect<void>
+  readonly observe: (caller: CallingBrain["Service"], sessions: ReadonlyArray<PullSession>) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- The brain's own machine as its chats' hand. It is behind the egress when its brain is.
   readonly hand: (brainId: Brain.ID) => Effect.Effect<Option.Option<Hands.Hand>>
   readonly refreshNetwork: (brainId: Brain.ID) => Effect.Effect<void>
@@ -151,11 +151,12 @@ export const layer = Layer.effect(
         ),
       ).pipe(Effect.orDie, Effect.asVoid)
 
-    const pulled = Effect.fnUntraced(function* (brainId: Brain.ID) {
+    const pulled = Effect.fnUntraced(function* (target: BrainClient.Target) {
       yield* database.db
         .update(brains)
         .set({ last_pulled_at: yield* now })
-        .where(eq(brains.id, brainId))
+        .from(table)
+        .where(and(eq(brains.id, target.brainId), ownMachine, eq(table.generation, target.generation)))
         .pipe(Effect.orDie)
     })
 
@@ -460,7 +461,7 @@ export const layer = Layer.effect(
           Effect.result,
         )
         if (Result.isFailure(booted)) return Option.some(booted.failure)
-        return yield* pulled(target.brainId).pipe(Effect.as(Option.none()))
+        return yield* pulled(target).pipe(Effect.as(Option.none()))
       }),
       wake: Effect.fnUntraced(function* (target, within) {
         const api = yield* client.brain(target)
@@ -468,7 +469,7 @@ export const layer = Layer.effect(
           Effect.retry({ schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
           Effect.timeoutOption(within),
         )
-        if (Option.isSome(woke)) return yield* pulled(target.brainId).pipe(Effect.as(true))
+        if (Option.isSome(woke)) return yield* pulled(target).pipe(Effect.as(true))
         // oxlint-disable-next-line ren/no-comments -- A slow wake is not a dead brain: Ren replaces it only when /ren/state does not answer either.
         const answers = yield* api.brain["brain.state"]().pipe(Effect.timeoutOption("10 seconds"), Effect.option)
         if (Option.isNone(answers) || Option.isNone(answers.value)) {
@@ -480,7 +481,7 @@ export const layer = Layer.effect(
         yield* Effect.logWarning(
           `Brain ${target.brainId} answers but did not confirm its wake within ${Duration.format(within)}`,
         )
-        return yield* pulled(target.brainId).pipe(Effect.as(true))
+        return yield* pulled(target).pipe(Effect.as(true))
       }),
       changeAtWake: Effect.fnUntraced(function* (row, format) {
         const plan = yield* compute.check(row.id)
@@ -778,37 +779,36 @@ export const layer = Layer.effect(
       awake: machines.awake,
       ready: machines.ready,
       refreshNetwork: machines.refreshNetwork,
-      observe: Effect.fn("BrainLifecycle.observe")(function* (brainId: Brain.ID, sessions: ReadonlyArray<PullSession>) {
-        const row = yield* read(brainId)
+      observe: Effect.fn("BrainLifecycle.observe")(function* (
+        caller: CallingBrain["Service"],
+        sessions: ReadonlyArray<PullSession>,
+      ) {
         const at = yield* now
-        const previous = row.progress ?? {}
         const busy = sessions.filter((session) => session.busy)
-        const progressed = busy.some((session) => previous[session.id] !== session.progress)
-        const lastProgress = progressed ? at : row.last_progress_at
-        yield* database.transaction((transaction) =>
+        const observed = yield* MachineRows.change(database, (transaction) =>
           Effect.gen(function* () {
+            const found = (yield* MachineRows.lockBrain(transaction, caller)).at(0)
+            if (!found) return Option.none<Row>()
+            const row = rowOf(found)
+            const progressed = busy.some((session) => row.progress?.[session.id] !== session.progress)
             yield* transaction
               .update(brains)
               .set({
                 progress: Object.fromEntries(sessions.map((session) => [session.id, session.progress])),
                 last_pulled_at: at,
               })
-              .where(eq(brains.id, brainId))
-            if (progressed)
-              yield* MachineRows.update(
-                transaction,
-                Machine.ofBrain(brainId),
-                { last_progress_at: at },
-                MachineRows.isOf("brain", row),
-              )
+              .where(eq(brains.id, row.id))
+            if (!progressed) return Option.some(row)
+            yield* MachineRows.update(transaction, found.machine.id, { last_progress_at: at })
+            return Option.some({ ...row, last_progress_at: at })
           }),
         )
+        if (Option.isNone(observed)) return false
+        const row = observed.value
         const background = sessions.filter((session) => session.background === true).map((session) => session.id)
-        yield* machines.keepAwake(
-          { ...row, last_progress_at: lastProgress },
-          { isBusy: busy.length > 0, hasBackground: background.length > 0 },
-        )
-        if (lastProgress) yield* hands.keepAwake(background, lastProgress)
+        yield* machines.keepAwake(row, { isBusy: busy.length > 0, hasBackground: background.length > 0 })
+        if (row.last_progress_at) yield* hands.keepAwake(background, row.last_progress_at)
+        return true
       }),
       cleanup,
       stop: machines.stop,

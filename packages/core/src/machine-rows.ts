@@ -7,7 +7,7 @@ import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
-import { and, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm"
+import { and, eq, inArray, lt, ne, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Cause, DateTime, Duration, Effect, Option, Schedule, Schema } from "effect"
@@ -89,6 +89,30 @@ export const isOf = (
   kind: Machine.Kind,
   row: { readonly organization_id: Auth.OrganizationID; readonly space_id: Space.ID },
 ) => and(eq(table.kind, kind), eq(table.organization_id, row.organization_id), eq(table.space_id, row.space_id))
+
+export const lockBrain = (
+  transaction: Database.Transaction,
+  caller: {
+    readonly brainId: Brain.ID
+    readonly organizationId: Auth.OrganizationID
+    readonly generation: number
+  },
+) => {
+  const brains = Database.Schema.brain
+  return transaction
+    .select({ brain: brains, machine: table })
+    .from(brains)
+    .innerJoin(table, ownedByBrain)
+    .where(
+      and(
+        eq(brains.id, caller.brainId),
+        eq(brains.organization_id, caller.organizationId),
+        eq(table.generation, caller.generation),
+        ne(table.phase, "replacing"),
+      ),
+    )
+    .for("no key update")
+}
 
 const isDeadlock = (error: unknown): boolean => {
   if (SqlError.isSqlError(error)) return error.reason._tag === "DeadlockError"
