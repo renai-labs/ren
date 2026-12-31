@@ -37,8 +37,8 @@ it.live("retrying a partial restore repairs only a missing first message without
       params: { sessionID: brain.id },
       payload: { id: local, text: "unsaved", delivery: "queue", resume: false },
     })
-    yield* brain.transcript.start(start, {})
-    yield* brain.transcript.start(start, {})
+    yield* brain.transcript.start(start)
+    yield* brain.transcript.start(start)
     expect((yield* brain.opencode.session.get({ sessionID })).title).toBe("Local")
     expect((yield* brain.opencode.session.inbox.list({ sessionID })).map((entry) => String(entry.id))).toEqual([
       String(local),

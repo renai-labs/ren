@@ -1,15 +1,24 @@
 export * as SessionNote from "./session-note.js"
 
-import { DateTime, Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 import { SessionMessage } from "./session/message.js"
 
 export const source = "ren.note"
+
+// oxlint-disable-next-line ren/no-comments -- For each note that continues a turn.
+const Turn = Schema.Struct({
+  turn: Schema.optionalKey(SessionMessage.ID).annotate({
+    description:
+      "The last message of a person that the interrupted turn had. The note continues only this turn: a newer message of a person ends it.",
+  }),
+})
 
 export const Info = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("brainReplaced"),
     stoppedSubagents: Schema.Array(Schema.String),
     isFilesLost: Schema.Boolean,
+    ...Turn.fields,
   }),
   Schema.Struct({ type: Schema.Literal("messagesLost"), after: Schema.DateTimeUtcFromString }),
   Schema.Struct({
@@ -21,6 +30,12 @@ export const Info = Schema.Union([
   description: "The agent reads a text made from it. The app shows it as a marker.",
 })
 export type Info = typeof Info.Type
+
+const decodeTurn = Schema.decodeUnknownOption(Turn)
+
+// oxlint-disable-next-line ren/no-comments -- Of a stored note, also one whose type this code does not know.
+export const turnOf = (note: Schema.Json) =>
+  Option.flatMap(decodeTurn(note), (found) => Option.fromUndefinedOr(found.turn))
 
 const cutOff = "The command that was running may not have finished, and its output is lost."
 

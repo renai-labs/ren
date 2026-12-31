@@ -271,7 +271,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   yield* synced
   const bus = Context.get(services, Bus.Service)
   const sql = Context.get(services, Database.Service).db.$client
-  const turns = CutOffTurns.make({ sql, bus, sessions }, options.turns)
+  const turns = yield* CutOffTurns.make({ sql, bus, sessions }, options.turns)
   const pending = yield* sql`
     select 1 where exists (select 1 from session_v2 where time_suspended is not null or doorbell = 1)
        or exists (select 1 from job) or exists (select 1 from session_inbox where wake_on_restart = 1)
@@ -279,7 +279,12 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   return {
     fetch,
     client: api,
-    interrupt: (input) => Effect.andThen(turns.stopping(input.sessionID), api.session.interrupt(input)),
+    interrupt: (input) =>
+      turns.stopping(input.sessionID, { keepsSteers: input.resume === true }, api.session.interrupt(input)),
+    end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
+    stoppingAbsent: turns.stoppingAbsent,
+    continuing: turns.continuing,
+    restoring: turns.restoring,
     // oxlint-disable-next-line ren/no-comments -- OpenCode keeps `time_suspended` from the start of a turn to its end, and rings the doorbell for work that no turn took yet. A staged revert mutes the doorbell.
     unfinished: sql<{ readonly id: string; readonly claimed: number }>`
       select id, time_suspended is not null as claimed from session_v2
@@ -382,6 +387,8 @@ export const client = (fetch: (request: Request) => Promise<Response>): Effect.E
     Effect.provideService(FetchHttpClient.Fetch, (input, init) => fetch(new Request(input, init))),
   )
 
+type Turns = Effect.Success<ReturnType<typeof CutOffTurns.make>>
+
 interface Hand {
   readonly files: FileSystem.Interface
   readonly vcs: Vcs.Interface
@@ -391,7 +398,12 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
+  // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop wins over the notes, retries and restores that come later, until a person writes again. `end` is for Ren itself: it ends only the turn that runs.
   readonly interrupt: OpenCodeClient["session"]["interrupt"]
+  readonly end: (sessionID: SessionID) => ReturnType<OpenCodeClient["session"]["interrupt"]>
+  readonly stoppingAbsent: Turns["stoppingAbsent"]
+  readonly continuing: Turns["continuing"]
+  readonly restoring: Turns["restoring"]
   readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
   readonly lastEvents: Effect.Effect<ReadonlyMap<string, number>>
   readonly changes: Stream.Stream<unknown>

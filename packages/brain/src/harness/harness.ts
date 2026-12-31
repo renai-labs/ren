@@ -178,18 +178,16 @@ interface Transcript {
   readonly has: (chat: Session.ID) => Effect.Effect<boolean>
   readonly start: (
     input: Omit<Session.StartInput, "hand"> & { readonly directory?: string },
-    options?: { readonly isStopping?: boolean },
   ) => Effect.Effect<void, BrainRejectedError | SyncUnavailableError>
   readonly restore: (data: {
     readonly chat: Sync.RestoredChat
     readonly session: Sync.OpenCodeSessionRow
     readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
   }) => Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- Adds a note of Ren once: the harness looks for its id among the messages and the queued ones first.
-  readonly addNote: (
-    note: PullNote,
-    options: { readonly keepQueued: boolean },
-  ) => Effect.Effect<void, SyncUnavailableError>
+  // oxlint-disable-next-line ren/no-comments -- Adds a note of Ren once: the harness looks for its id among the messages and the queued ones first. A note that continues a turn starts none when a person stopped the chat or wrote again after that turn.
+  readonly addNote: (note: PullNote) => Effect.Effect<void, SyncUnavailableError>
+  // oxlint-disable-next-line ren/no-comments -- A person stops a chat that is not here yet. It must come before the restore, which then starts no turn, also when another process ends the restore.
+  readonly stopping: (chat: Session.ID) => Effect.Effect<void>
   readonly drop: (chat: Session.ID) => Effect.Effect<void>
   readonly removeFolder: (chat: Session.ID) => Effect.Effect<void>
 }

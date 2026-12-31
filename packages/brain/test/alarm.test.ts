@@ -88,6 +88,7 @@ const restart = Effect.fnUntraced(function* (
       start: () => refused("start sessions"),
       restore: () => refused("restore"),
       addNote: () => refused("add notes"),
+      stopping: () => refused("stop chats"),
       drop: () => refused("drop chats"),
       removeFolder: () => refused("remove folders"),
     },

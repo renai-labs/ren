@@ -23,6 +23,13 @@ const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID
 // oxlint-disable-next-line ren/no-comments -- The chats of a brain that runs its own hand have their files on the machine that is replaced.
 const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'colocated') = 'colocated'`
 
+const messages = Database.Schema.opencode_message
+
+// oxlint-disable-next-line ren/no-comments -- The turn that a note continues. When a person writes again before the note arrives, the note must not start a second turn.
+const turn = sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
+  where ${messages.session_id} = ${chats.id} and ${messages.type} = 'user' and ${messages.removed_at} is null
+  order by ${messages.seq} desc, ${messages.id} desc limit 1)`
+
 const encode = Schema.encodeSync(SessionNote.Info)
 
 interface Written {
@@ -59,6 +66,7 @@ const busyOf = (transaction: Database.Transaction, brainId: Brain.ID) =>
       createdBy: chats.created_by,
       title: OpenCodeStore.state.title,
       losesFiles,
+      turn,
     })
     .from(chats)
     .innerJoin(OpenCodeStore.chat, OpenCodeStore.join)
@@ -87,6 +95,7 @@ export const noteBusyChats = Effect.fn("SessionNotes.noteBusyChats")(function* (
                   each.rootId === chat.id && !each.isRoot ? [each.title ?? "Untitled"] : [],
                 ),
                 isFilesLost: chat.losesFiles,
+                ...(chat.turn && { turn: chat.turn }),
               },
             },
           ]
@@ -216,7 +225,6 @@ export const remove = (db: Pick<Database.Interface["db"], "delete">, ids: Readon
 
 // oxlint-disable-next-line ren/no-comments -- Call it in the transaction of a save, after its messages and its inbox are written. A brain that dies before the save gets the note again.
 export const acknowledge = (transaction: Database.Transaction, sessionId: Session.ID) => {
-  const messages = Database.Schema.opencode_message
   const inbox = Database.Schema.opencode_inbox
   return transaction
     .delete(notes)
