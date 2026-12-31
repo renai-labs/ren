@@ -1,9 +1,11 @@
 export * as CloudflareUsage from "./cloudflare-usage.js"
 
 import { Database } from "@ren/db/database"
+import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
+import type { Space } from "@ren/schema/space"
 import { and, eq, inArray } from "drizzle-orm"
 import { Array, Config, DateTime, Duration, Effect, Equal, Option, Schema, Struct } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -115,7 +117,13 @@ type Owner = Pick<MachineProvider.MachineUsage, "workload" | "organizationId" | 
   readonly machineId: Machine.ID
 }
 
-type OwnersOf = (names: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, Owner>>
+// oxlint-disable-next-line ren/no-comments -- Who had each name in one hour. A name can have an owner today and none that is sure for an earlier hour: then nobody is charged.
+interface Owners {
+  readonly has: (name: string) => boolean
+  readonly at: (name: string, hour: DateTime.Utc) => Owner | undefined
+}
+
+type OwnersOf = (names: ReadonlyArray<string>) => Effect.Effect<Owners>
 
 class Refused extends Schema.TaggedError<Refused>()("CloudflareUsage.Refused", { message: Schema.String }) {}
 
@@ -451,10 +459,26 @@ const hourly = Effect.fnUntraced(function* <A>(dataset: Dataset<A>) {
   return metered
 })
 
-const logUnknown = (count: number) =>
-  count > 0
-    ? Effect.logInfo(`Cloudflare’s analytics have ${count} rows of things that are not of this Ren`)
-    : Effect.void
+// oxlint-disable-next-line ren/no-comments -- Says in the log what is not recorded: rows of things that Ren does not know, and one time each hour of a brain that can be of several owners.
+const reporter = () => {
+  const told = new Set<string>()
+  return Effect.fnUntraced(function* (
+    owners: Owners,
+    found: ReadonlyArray<{ readonly name: string; readonly hour: DateTime.Utc }>,
+  ) {
+    const unknown = found.filter((row) => !owners.has(row.name)).length
+    if (unknown > 0)
+      yield* Effect.logInfo(
+        `Cloudflare’s analytics have ${unknown} rows without a name that this Ren knows. It records no cost for them`,
+      )
+    for (const row of found) {
+      const what = `${row.name} in the hour from ${DateTime.formatIso(row.hour)}`
+      if (told.has(what) || !owners.has(row.name) || owners.at(row.name, row.hour)) continue
+      told.add(what)
+      yield* Effect.logWarning(`The usage of ${what} is not recorded: Ren cannot tell which organization had it then`)
+    }
+  })
+}
 
 // oxlint-disable-next-line ren/no-comments -- What the objects of one worker used: one span for each object and hour. An object has the name of its owner.
 const objects = Effect.fnUntraced(function* (input: {
@@ -465,6 +489,7 @@ const objects = Effect.fnUntraced(function* (input: {
 }) {
   const rates = yield* Config.all(objectRates)
   const read = yield* connect
+  const report = reporter()
   const filter = { namespaceId: input.namespace }
   const idOf = (row: { readonly dimensions: typeof ObjectHour.Type }) => row.dimensions.objectId
   return yield* hourly<Objects>({
@@ -512,10 +537,14 @@ const objects = Effect.fnUntraced(function* (input: {
       const awake = Map.groupBy(active, keyOf)
       const asked = Map.groupBy(requested, keyOf)
       const found = [...new Map([...active, ...requested].map((row) => [keyOf(row), row.dimensions]))].map(
-        ([id, at]) => ({ id, at, owner: owners.get(named.get(at.objectId) ?? "") }),
+        ([id, at]) => ({ id, at, name: named.get(at.objectId) ?? "" }),
       )
-      yield* logUnknown(found.filter((object) => !object.owner).length)
-      return found.flatMap(({ id, at, owner }): ReadonlyArray<Hour> => {
+      yield* report(
+        owners,
+        found.map((object) => ({ name: object.name, hour: object.at.datetimeHour })),
+      )
+      return found.flatMap(({ id, at, name }): ReadonlyArray<Hour> => {
+        const owner = owners.at(name, at.datetimeHour)
         if (!owner) return []
         const rows = awake.get(id) ?? []
         const calls = asked.get(id) ?? []
@@ -575,6 +604,7 @@ const isSampled = (row: typeof Contained.Type) =>
 const containers = Effect.fnUntraced(function* (ownersOf: OwnersOf) {
   const rates = yield* Config.all(containerRates)
   const read = yield* connect
+  const report = reporter()
   return yield* hourly<ReadonlyArray<typeof Contained.Type>>({
     source: "cloudflare-claude",
     read: (from, until) =>
@@ -597,9 +627,12 @@ const containers = Effect.fnUntraced(function* (ownersOf: OwnersOf) {
     hoursOf: Effect.fnUntraced(function* (answers) {
       const rows = answers.flat()
       const owners = yield* ownersOf([...new Set(rows.map((row) => row.dimensions.brain))])
-      yield* logUnknown(rows.filter((row) => !owners.has(row.dimensions.brain)).length)
+      yield* report(
+        owners,
+        rows.map((row) => ({ name: row.dimensions.brain, hour: row.dimensions.datetimeHour })),
+      )
       const known = rows.flatMap((row) => {
-        const owner = owners.get(row.dimensions.brain)
+        const owner = owners.at(row.dimensions.brain, row.dimensions.datetimeHour)
         const size = Schema.decodeUnknownOption(MemorySize)(row.dimensions.memoryMib)
         return owner && Option.isSome(size) ? [{ ...row, owner, size: size.value }] : []
       })
@@ -651,32 +684,76 @@ const containers = Effect.fnUntraced(function* (ownersOf: OwnersOf) {
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- The owner of each brain, also of one that was stopped and erased. The analytics do not know the generation of an object.
+interface Holder {
+  readonly id: Brain.ID
+  readonly organizationId: Auth.OrganizationID
+  readonly spaceId?: Space.ID
+}
+
+// oxlint-disable-next-line ren/no-comments -- Who had a brain ID in one hour. An object has the ID of its brain, and after a brain is deleted another space or organization can have a new one with the same ID. `brain_erase` keeps the organization of a deleted brain, but only of one: after more than one generation it can be any of them, so then only a brain that had the whole hour is sure.
+const holderAt = (
+  current: (Holder & { readonly since: Date }) | undefined,
+  last: (Holder & { readonly until: Date; readonly nextGeneration: number }) | undefined,
+  hour: DateTime.Utc,
+): Holder | undefined => {
+  const from = DateTime.toDateUtc(hour)
+  if (current && current.since <= from) return current
+  if (last && last.nextGeneration > 2) return undefined
+  // oxlint-disable-next-line ren/no-comments -- A brain that was only stopped has such a row too, from after its start.
+  const before = last && current && last.until > current.since ? undefined : last
+  if (!current || current.since >= DateTime.toDateUtc(DateTime.addDuration(hour, shortest))) return before
+  return before && before.until > from ? undefined : current
+}
+
 const brainOwners = Effect.map(Database.Service, (database): OwnersOf => {
   const brain = Database.Schema.brain
+  const erased = Database.Schema.brain_erase
   return Effect.fnUntraced(function* (names) {
-    const found = yield* Effect.forEach(Array.chunksOf(names.filter(Schema.is(Brain.ID)), 1000), (ids) =>
+    const chunks = Array.chunksOf(names.filter(Schema.is(Brain.ID)), 1000)
+    const brains = yield* Effect.forEach(chunks, (ids) =>
       database.db
-        .select({ id: brain.id, organizationId: brain.organization_id, spaceId: brain.space_id })
+        .select({
+          id: brain.id,
+          organizationId: brain.organization_id,
+          spaceId: brain.space_id,
+          since: brain.created_at,
+        })
         .from(brain)
         .where(inArray(brain.id, ids))
         .pipe(Effect.orDie),
     )
-    return new Map(
-      found.flat().map((row) => [
-        String(row.id),
-        {
-          workload: { kind: "brain", id: row.id },
-          organizationId: row.organizationId,
-          spaceId: row.spaceId,
-          machineId: Machine.ofBrain(row.id),
-        },
-      ]),
+    const ended = yield* Effect.forEach(chunks, (ids) =>
+      database.db
+        .select({
+          id: erased.brain_id,
+          organizationId: erased.organization_id,
+          until: erased.created_at,
+          nextGeneration: erased.next_generation,
+        })
+        .from(erased)
+        .where(inArray(erased.brain_id, ids))
+        .pipe(Effect.orDie),
     )
+    const today = new Map(brains.flat().map((row) => [String(row.id), row]))
+    const gone = new Map(ended.flat().map((row) => [String(row.id), row]))
+    return {
+      has: (name) => today.has(name) || gone.has(name),
+      at: (name, hour) => {
+        const holder = holderAt(today.get(name), gone.get(name), hour)
+        return (
+          holder && {
+            workload: { kind: "brain", id: holder.id },
+            organizationId: holder.organizationId,
+            ...(holder.spaceId && { spaceId: holder.spaceId }),
+            machineId: Machine.ofBrain(holder.id),
+          }
+        )
+      },
+    }
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- The owner of each computer, also of a removed one. A computer serves many spaces, so its relay belongs to none.
+// oxlint-disable-next-line ren/no-comments -- The owner of each computer, also of a removed one. Ren gives each computer a new ID, so it has one owner for ever. A computer serves many spaces, so its relay belongs to none.
 const deviceOwners = Effect.map(Database.Service, (database): OwnersOf => {
   const device = Database.Schema.device
   return Effect.fnUntraced(function* (names) {
@@ -687,7 +764,7 @@ const deviceOwners = Effect.map(Database.Service, (database): OwnersOf => {
         .where(inArray(device.id, ids))
         .pipe(Effect.orDie),
     )
-    return new Map(
+    const owners = new Map<string, Owner>(
       found.flat().map((row) => [
         String(row.id),
         {
@@ -697,6 +774,7 @@ const deviceOwners = Effect.map(Database.Service, (database): OwnersOf => {
         },
       ]),
     )
+    return { has: (name) => owners.has(name), at: (name) => owners.get(name) }
   })
 })
 
