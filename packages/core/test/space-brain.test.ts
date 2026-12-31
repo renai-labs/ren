@@ -27,6 +27,7 @@ import {
 import { SqlClient } from "effect/sql"
 import { Access } from "../src/access.js"
 import { BrainClient } from "../src/brain-client.js"
+import { BrainErase } from "../src/brain-erase.js"
 import { BrainHost } from "../src/brain-host.js"
 import { Machines } from "../src/machines.js"
 import { BrainRegistry } from "../src/brain-registry.js"
@@ -486,7 +487,7 @@ describe("a change of a space's brain", () => {
       yield* database.db.delete(tables.brain).where(eq(tables.brain.id, unstarted))
       yield* database.db.delete(tables.machine).where(eq(tables.machine.id, Machine.ofBrain(unstarted)))
       yield* ren.host.cleanup
-      yield* until(database.db.$count(tables.brain_erase), (left) => left === 0)
+      yield* until(database.db.$count(tables.brain_erase, BrainErase.isWaiting), (left) => left === 0)
       yield* until(
         Effect.sync(() => world.alpha.state.destroyed),
         (all) => all.includes(`${unused}/1`),
@@ -506,7 +507,7 @@ describe("a change of a space's brain", () => {
         world.calls.filter((each) => each.host === cloudflare && each.brain === brain && each.call !== "erase"),
       ).toEqual([{ host: cloudflare, brain, generation: 1, call: "stop" }])
       expect(erased).toMatchObject({ brain, generation: 2 })
-      expect(yield* database.db.select().from(tables.brain_erase)).toEqual([])
+      expect(yield* database.db.select().from(tables.brain_erase).where(BrainErase.isWaiting)).toEqual([])
       yield* until(
         Effect.sync(() => sendsOf(world, chat)),
         (sent) => sent.length > 0,
@@ -612,7 +613,7 @@ describe("a change of a space's brain", () => {
       yield* ren.host.cleanup
       expect(yield* database.db.$count(tables.brain, eq(tables.brain.id, brain))).toBe(0)
       // oxlint-disable-next-line ren/no-comments -- The sweep of each minute can take the brain first, and then makes the call.
-      yield* until(database.db.$count(tables.brain_erase), (left) => left === 0)
+      yield* until(database.db.$count(tables.brain_erase, BrainErase.isWaiting), (left) => left === 0)
       expect(world.calls).toMatchObject([{ host: cloudflare, brain, call: "erase" }])
     }),
   )

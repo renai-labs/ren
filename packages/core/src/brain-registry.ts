@@ -26,6 +26,12 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainRegistry") {}
 
+const erases = Database.Schema.brain_erase
+
+// oxlint-disable-next-line ren/no-comments -- A deleted brain with this ID can still have the messages of another space at its platform. A brain of the first generation would read them; one of the next generation makes the platform erase them first.
+export const firstGeneration = (id: Brain.ID) =>
+  sql`coalesce((select ${erases.next_generation} from ${erases} where ${eq(erases.brain_id, id)}), 1)`
+
 const unavailable = "This session ID is unavailable."
 
 export const layer = Layer.effect(
@@ -55,7 +61,6 @@ export const layer = Layer.effect(
         const scope = Machines.scopeOf(registry, space)
         const brain = Database.Schema.brain
         const machine = Database.Schema.machine
-        const erases = Database.Schema.brain_erase
         const id = scope === "session" ? Brain.ofSession(placement.sessionId) : Brain.ID.create()
         const owner = { organization_id: placement.organizationId, space_id: placement.spaceId }
         const insert = transaction.insert(brain).values({ id, ...owner, scope })
@@ -74,8 +79,7 @@ export const layer = Layer.effect(
               ...owner,
               // oxlint-disable-next-line ren/no-comments -- Named from the start, because Ren never makes a machine that would name it. An erase needs it, also when the deployment has another first provider by then.
               provider: Option.getOrNull(onDemandOf(space.provider)),
-              // oxlint-disable-next-line ren/no-comments -- A deleted brain with this ID can still have the messages of another space at its platform. A brain of the first generation would read them; one of the next generation makes the platform erase them first.
-              generation: sql`coalesce((select ${erases.next_generation} from ${erases} where ${eq(erases.brain_id, id)}), 1)`,
+              generation: firstGeneration(id),
             })
             .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
           yield* transaction.update(brain).set({ machine_id: machineId }).where(eq(brain.id, id))

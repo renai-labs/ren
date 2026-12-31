@@ -45,6 +45,7 @@ import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
 import { Billing } from "../src/billing.js"
 import { BrainClient } from "../src/brain-client.js"
+import { BrainErase } from "../src/brain-erase.js"
 import { BrainHost } from "../src/brain-host.js"
 import { BrainRegistry } from "../src/brain-registry.js"
 import { Brains } from "../src/brains.js"
@@ -1183,6 +1184,41 @@ describe("BrainHost on Cloudflare", () => {
     }),
   )
 
+  it.live("a chat with the ID of a deleted one starts after the generation that its platform erased", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const machines = Database.Schema.machine
+      const brainId = Brain.ofSession(subject.sessionId)
+      yield* Seed.updateMachine(brainId, { generation: 3 })
+      yield* database.db
+        .delete(Database.Schema.organization)
+        .where(eq(Database.Schema.organization.id, subject.owner.organizationId))
+      const next = yield* Seed.owner()
+      const brain = yield* answering({})
+      yield* Effect.gen(function* () {
+        const registry = yield* BrainRegistry.Service
+        // oxlint-disable-next-line ren/no-comments -- The host looks for brains to erase as soon as it starts.
+        yield* database.db
+          .$count(Database.Schema.brain_erase, BrainErase.isWaiting)
+          .pipe(
+            Effect.repeat({ until: (left) => left === 0, schedule: Schedule.spaced("20 millis") }),
+            Effect.timeout("10 seconds"),
+          )
+        expect(brain.paths).toContain("/ren/erase")
+        yield* database.transaction((transaction) =>
+          registry.assign(transaction, { ...next, sessionId: subject.sessionId }),
+        )
+      }).pipe(Effect.provide(BrainRegistry.layer.pipe(Layer.provideMerge(cloudflareBrain(brain.url)))))
+      expect(
+        yield* database.db
+          .select({ generation: machines.generation })
+          .from(machines)
+          .where(eq(machines.id, Machine.ofBrain(brainId))),
+      ).toEqual([{ generation: 4 }])
+    }),
+  )
+
   it.live("a late pull of a deleted brain does not take the egress from a brain of another space with its ID", () =>
     Effect.gen(function* () {
       const subject = yield* seeded
@@ -1288,7 +1324,9 @@ describe("BrainHost on Cloudflare", () => {
       const brain = yield* answering({
         "/ren/erase": () => new Response(null, { status: state.isUp ? 204 : 500 }),
       })
-      const left = Effect.map(database.db.select().from(waiting), (rows) => rows.map((row) => row.brain_id))
+      const left = Effect.map(database.db.select().from(waiting).where(BrainErase.isWaiting), (rows) =>
+        rows.map((row) => row.brain_id),
+      )
       yield* Effect.gen(function* () {
         const host = yield* BrainHost.Service
         yield* host.cleanup

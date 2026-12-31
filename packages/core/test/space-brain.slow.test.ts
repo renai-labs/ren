@@ -10,6 +10,7 @@ import { Access } from "../src/access.js"
 import { Brains } from "../src/brains.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { Machines } from "../src/machines.js"
+import { BrainErase } from "../src/brain-erase.js"
 import { BrainRegistry } from "../src/brain-registry.js"
 import { EgressControl } from "../src/egress-control.js"
 import { Models } from "../src/models.js"
@@ -202,7 +203,7 @@ testEffect(
       expect(turns).toHaveLength(1)
       for (const marker of markers) expect(JSON.stringify(turns[0]?.body.messages)).toContain(marker)
       expect(yield* running).toBe(provider === local ? 1 : 0)
-      expect(yield* database.db.select().from(Database.Schema.brain_erase)).toEqual([])
+      expect(yield* database.db.select().from(Database.Schema.brain_erase).where(BrainErase.isWaiting)).toEqual([])
 
       const next = stub.script({ hold: true })
       yield* Effect.addFinalizer(() => Effect.sync(next.release))

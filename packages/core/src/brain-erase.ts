@@ -17,6 +17,9 @@ const batch = 64
 
 const atOnce = 8
 
+// oxlint-disable-next-line ren/no-comments -- A row whose erase the platform confirmed is never due again. It stays, because the object keeps its number too: another brain with this ID must start at the next one.
+export const isWaiting = sql<boolean>`isfinite(${table.next_try_at})`
+
 const firstTry = Duration.minutes(5)
 
 export interface Retired {
@@ -31,26 +34,32 @@ export const make = Effect.gen(function* () {
   const database = yield* Database.Service
   const registry = yield* Machines.Registry
 
+  // oxlint-disable-next-line ren/no-comments -- An older Ren named no provider for a brain on a platform. The first provider of the deployment can be another one by now, so such a brain is erased at the platform. It answers also when it never had the brain.
   const lifeOf = (provider: string | null) =>
-    (provider ? Machines.brain(registry, provider) : registry.defaultBrain).pipe(
-      Option.flatMap((found) => (found.life._tag === "OnDemand" ? Option.some(found.life) : Option.none())),
+    Option.fromUndefinedOr(
+      Machines.brains(registry)
+        .flatMap((found) =>
+          found.life._tag === "OnDemand" && (!provider || found.id === provider) ? [found.life] : [],
+        )
+        .at(0),
     )
 
-  // oxlint-disable-next-line ren/no-comments -- A later generation can have been recorded during the call, and is not erased yet.
-  const forget = (row: Pick<Row, "brain_id" | "next_generation">) =>
+  // oxlint-disable-next-line ren/no-comments -- A later generation can have been recorded during the call, and is not erased yet. When this write fails, the brain stays due: the next try erases it again, which changes nothing.
+  const finish = (row: Pick<Row, "brain_id" | "next_generation">) =>
     database.db
-      .delete(table)
+      .update(table)
+      .set({ next_try_at: sql`'infinity'`, attempts: 0 })
       .where(and(eq(table.brain_id, row.brain_id), lte(table.next_generation, row.next_generation)))
-      .pipe(Effect.orDie, Effect.asVoid)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(`Brain ${row.brain_id} was erased, but Ren could not write it down. It tries again`, error),
+        ),
+        Effect.asVoid,
+      )
 
   const erase = Effect.fn("BrainErase.erase")(function* (
     row: Pick<Row, "brain_id" | "organization_id" | "provider" | "next_generation">,
   ) {
-    // oxlint-disable-next-line ren/no-comments -- A brain that names no provider never ran on Cloudflare if the deployment's first provider makes machines: nothing of it is left at a platform.
-    if (!row.provider && Option.exists(registry.defaultBrain, (first) => !Machines.isOnDemand(first))) {
-      yield* forget(row)
-      return
-    }
     const life = lifeOf(row.provider)
     if (Option.isNone(life))
       return yield* new MachineProvider.Failed({
@@ -60,7 +69,7 @@ export const make = Effect.gen(function* () {
       { brainId: row.brain_id, organizationId: row.organization_id },
       { nextGeneration: row.next_generation },
     )
-    yield* forget(row)
+    yield* finish(row)
   })
 
   // oxlint-disable-next-line ren/no-comments -- The next try is set before the call, so a server that dies during it only delays the brain, and two servers do not take the same one.
@@ -92,6 +101,7 @@ export const make = Effect.gen(function* () {
     const left = (yield* database.db
       .select({ brains: count(), organizations: countDistinct(table.organization_id), since: min(table.created_at) })
       .from(table)
+      .where(isWaiting)
       .pipe(Effect.orDie)).at(0)
     if (!left?.since) return
     const message = `The platform still holds the messages of ${left.brains} deleted or stopped brains of ${left.organizations} organizations, the oldest since ${left.since.toISOString()}. Ren tries again`
@@ -145,7 +155,13 @@ export const make = Effect.gen(function* () {
         })
         .onConflictDoUpdate({
           target: table.brain_id,
-          set: { provider, next_generation: brain.nextGeneration, next_try_at: nextTry },
+          set: {
+            provider,
+            organization_id: brain.organizationId,
+            next_generation: brain.nextGeneration,
+            next_try_at: nextTry,
+            created_at: sql`case when ${isWaiting} then ${table.created_at} else excluded.created_at end`,
+          },
         })
     }),
     sweep: sweepFrom(false).pipe(Effect.withSpan("BrainErase.sweep")),

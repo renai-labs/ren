@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Auth } from "@ren/schema/auth"
@@ -11,12 +11,15 @@ import { BrainErase } from "../src/brain-erase.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { Machines } from "../src/machines.js"
 import { testEffect } from "./lib/effect.js"
+import { TestProvider } from "./lib/hand-provider.js"
 import { Seed } from "./lib/seed.js"
+
+setDefaultTimeout(60_000)
 
 const it = testEffect(Testing.layer)
 
 // oxlint-disable-next-line ren/no-comments -- A platform that starts brains by itself and holds what they store until an erase reaches it.
-const platform = Effect.gen(function* () {
+const platformWith = Effect.fnUntraced(function* (others: ReadonlyArray<MachineProvider.Provider> = []) {
   const erased: Array<{ readonly brainId: string; readonly nextGeneration: number }> = []
   const state = { isUp: true, calls: 0, running: 0, most: 0 }
   const provider = MachineProvider.make({
@@ -43,13 +46,17 @@ const platform = Effect.gen(function* () {
     egress: [],
     canMount: false,
   })
-  const objects = yield* BrainErase.make.pipe(Effect.provide(Machines.layer([Effect.succeed(provider)])))
+  const objects = yield* BrainErase.make.pipe(
+    Effect.provide(Machines.layer([...others, provider].map((each) => Effect.succeed(each)))),
+  )
   return { state, erased, objects }
 })
 
+const platform = platformWith()
+
 const left = Effect.gen(function* () {
   const database = yield* Database.Service
-  return yield* database.db.select().from(Database.Schema.brain_erase)
+  return yield* database.db.select().from(Database.Schema.brain_erase).where(BrainErase.isWaiting)
 })
 
 const deleteOrganization = Effect.fnUntraced(function* (organizationId: Auth.OrganizationID) {
@@ -160,6 +167,48 @@ describe("BrainErase", () => {
       yield* objects.erase(brain)
       expect(yield* left).toMatchObject([{ brain_id: brain.brainId, provider: "cloudflare", next_generation: 3 }])
       yield* objects.erase({ ...brain, nextGeneration: 3 })
+      expect([yield* left, erased.length]).toEqual([[], 2])
+    }),
+  )
+
+  it.live("a brain without a provider is erased at the platform, also when the first provider makes machines now", () =>
+    Effect.gen(function* () {
+      const owner = yield* Seed.owner()
+      const brainId = Brain.ofSession(yield* Seed.session(owner))
+      yield* deleteOrganization(owner.organizationId)
+      expect(yield* left).toMatchObject([{ brain_id: brainId, provider: null }])
+      const { objects, erased, state } = yield* platformWith([
+        (yield* TestProvider.make({ canColocate: true })).provider,
+      ])
+      state.isUp = false
+      yield* objects.sweep
+      expect(yield* left).toHaveLength(1)
+      state.isUp = true
+      yield* testTime
+      yield* objects.sweep
+      expect([erased, yield* left]).toEqual([[{ brainId, nextGeneration: 2 }], []])
+    }),
+  )
+
+  it.live("an erase that Ren cannot write down stays waiting, and is asked again", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const sql = yield* SqlClient.SqlClient
+      const { objects, erased } = yield* platform
+      const brain = {
+        brainId: Brain.ID.create(),
+        organizationId: Auth.OrganizationID.create(),
+        provider: null,
+        nextGeneration: 2,
+      }
+      yield* database.transaction((transaction) => objects.record(transaction, brain))
+      yield* sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'the database is gone'; end $$`
+      yield* sql`create trigger refuse before update or delete on brain_erase for each row execute function refuse()`
+      yield* objects.erase(brain)
+      expect([yield* left, erased.length]).toMatchObject([[{ brain_id: brain.brainId }], 1])
+      yield* sql`drop trigger refuse on brain_erase`
+      yield* testTime
+      yield* objects.sweep
       expect([yield* left, erased.length]).toEqual([[], 2])
     }),
   )
