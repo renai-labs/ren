@@ -79,20 +79,26 @@ if (!(await Bun.file(packages + "/.ready").exists())) {
   await fs.cp(${JSON.stringify(built.packages)}, packages, {recursive:true, verbatimSymlinks:true, mode:fs.constants.COPYFILE_FICLONE})
   await Bun.write(packages + "/.ready", "")
 }
-const machine = Bun.spawn(["bun", ${JSON.stringify(start)}], {
-  env: {
-    ...process.env,
-    HOME: home,
-    BRAIN_PORT: process.env.PORT,
-    EXECUTOR_PORT: String(handPort),
-    REN_BUNDLES: ${JSON.stringify(Schema.encodeSync(Bundle.Downloads)(downloads))},
-  },
-  stdout: "inherit",
-  stderr: "inherit",
-})
-process.exit(await machine.exited)
+while (true) {
+  const starter = Bun.file(home + "/.ren/starter.version")
+  const current = (await starter.exists()) ? (await starter.text()).trim() : ""
+  const machine = Bun.spawn(["bun", current ? home + "/.ren/code/starter/" + current + "/start.js" : ${JSON.stringify(start)}], {
+    env: {
+      ...process.env,
+      HOME: home,
+      BRAIN_PORT: process.env.PORT,
+      EXECUTOR_PORT: String(handPort),
+      REN_BUNDLES: current ? "[]" : ${JSON.stringify(Schema.encodeSync(Bundle.Downloads)(downloads))},
+    },
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  const code = await machine.exited
+  if (code !== 0 || !(await starter.exists())) process.exit(code)
+}
 `,
   )
   await Bun.write(hand, "setInterval(() => {}, 60_000)\n")
-  return { brain, hand }
+  const starter = downloads.find((part) => part.kind === "starter")
+  return { programs: { brain, hand }, runs: starter ? `/code/starter/${starter.tree}/start.js` : start }
 }
