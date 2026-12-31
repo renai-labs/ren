@@ -24,7 +24,7 @@ const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID
 const hands = Database.Schema.session_hand
 
 // oxlint-disable-next-line ren/no-comments -- Its unpushed work is still on the way from the old machine.
-const isWorkPending = sql`exists (select 1 from ${hands}
+export const isWorkPending = sql`exists (select 1 from ${hands}
   where ${hands.session_id} = ${chats.id} and ${hands.state} = 'current' and ${hands.is_work_pending})`
 
 // oxlint-disable-next-line ren/no-comments -- The chats that work on the brain's own machine have their files on the machine that is replaced. When their work moves, a note of its own says so. A chat that an older Ren started has no hand of its own yet: it uses the one that its brain applied.
