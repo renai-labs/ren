@@ -6,6 +6,7 @@ import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import type { Drive } from "@ren/schema/drive"
 import type { Reference } from "@ren/schema/reference"
+import { Session } from "@ren/schema/session"
 import { Sync } from "@ren/schema/sync"
 import { Effect, Fiber, Schema } from "effect"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
@@ -80,6 +81,75 @@ it.live(
     }),
 )
 
+const saved = (
+  database: string,
+  source: { readonly sessionId: Session.ID; readonly directory?: string; readonly parentId?: Session.ID },
+): NonNullable<NonNullable<Parameters<typeof ReferenceChat.open>[4]>["restore"]> => {
+  const rows = (sql: string) => {
+    const db = new Database(database, { readonly: true })
+    const found = db.query(sql).all(source.sessionId)
+    db.close()
+    return found
+  }
+  const session = Schema.decodeUnknownSync(Sync.OpenCodeSessionRow)(rows("select * from session_v2 where id = ?").at(0))
+  return {
+    chat: {
+      id: source.sessionId,
+      harness: "opencode",
+      harnessVersion: null,
+      parentId: source.parentId ?? null,
+      revertMessageId: null,
+      session,
+      inbox: [],
+      ...(source.directory && { directory: source.directory }),
+    },
+    session,
+    messages: Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeMessageRow))(
+      rows("select id, session_id, type, seq, data from session_message where session_id = ? order by seq, id"),
+    ),
+  }
+}
+
+// oxlint-disable-next-line ren/no-comments -- The result of a command that a subagent of the chat runs: a new one, or one that the chat had before.
+const delegate = Effect.fnUntraced(function* (
+  chat: Pick<Effect.Success<ReturnType<typeof open>>, "tool" | "wait">,
+  command: string,
+  sessionID?: string,
+) {
+  const script = stub.script({ tool: { name: "shell", input: { command } } })
+  yield* chat.tool("subagent", {
+    agent: "general",
+    description: "Run a command",
+    prompt: `${script.marker} run it`,
+    ...(sessionID && { sessionID }),
+  })
+  const call = yield* Effect.promise(() => script.called(2))
+  yield* chat.wait
+  return result(call)
+})
+
+it.live("a subagent of a restored chat works on the chat's hand, in the chat's folder", () =>
+  Effect.gen(function* () {
+    const folder = yield* Effect.acquireRelease(
+      Effect.promise(() => mkdtemp(join(tmpdir(), "ren-restore-"))),
+      (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+    )
+    const database = join(folder, "opencode.db")
+    const github = yield* fresh()
+    const source = yield* open(github, [], undefined, { database })
+    yield* delegate(source, "pwd")
+    const child = Session.ID.make(yield* Effect.fromNullishOr((yield* source.subagents).at(0)))
+    const target = yield* open(github, [], undefined, {
+      restore: saved(database, source),
+    })
+    yield* target.restore(saved(database, { sessionId: child, parentId: source.sessionId }))
+    yield* target.tool("shell", { command: "echo marker > here.txt" })
+    const seen = yield* delegate(target, "pwd; cat here.txt", child)
+    expect(seen).toContain(source.directory)
+    expect(seen).toContain("marker")
+  }),
+)
+
 it.live(
   "a chat that had a turn without a hand, restored onto a new machine with a hand, is told last that its tools are back",
   () =>
@@ -94,34 +164,7 @@ it.live(
       yield* source.turn(stub.script(), 1)
       yield* source.pull([], { hasHand: false })
       yield* source.turn(stub.script(), 1)
-      const rows = (sql: string) => {
-        const db = new Database(database, { readonly: true })
-        const found = db.query(sql).all(source.sessionId)
-        db.close()
-        return found
-      }
-      const session = Schema.decodeUnknownSync(Sync.OpenCodeSessionRow)(
-        rows("select * from session_v2 where id = ?").at(0),
-      )
-      const messages = Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeMessageRow))(
-        rows("select id, session_id, type, seq, data from session_message where session_id = ? order by seq, id"),
-      )
-      const target = yield* open(github, [], undefined, {
-        restore: {
-          chat: {
-            id: source.sessionId,
-            harness: "opencode",
-            harnessVersion: null,
-            parentId: null,
-            revertMessageId: null,
-            session,
-            inbox: [],
-            directory: source.directory,
-          },
-          session,
-          messages,
-        },
-      })
+      const target = yield* open(github, [], undefined, { restore: saved(database, source) })
       yield* target.pull([], { hasHand: true, directory: Hand.Directory.make(source.directory) })
       const call = yield* target.turn(stub.script(), 1)
       const request = JSON.stringify(call.body)

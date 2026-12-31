@@ -909,19 +909,19 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             if (isLost) yield* server.makeDirectory(directory)
             const isImported = Option.isSome(yield* findSession(client, info.id))
             if (!isImported) {
-              const workspaceID = directory
-                ? yield* server.workspaces.create({
-                    id: RenWorkspaceDriver.workspaceId(data.chat.id),
-                    provider: RenWorkspaceDriver.provider,
+              // oxlint-disable-next-line ren/no-comments -- A subagent works where its parent works now. Ren knows no hand for the subagent itself.
+              const location = data.chat.parentId
+                ? (yield* server.sessions.get(Session.ID.make(data.chat.parentId))).location
+                : Location.Ref.make({
+                    directory: directory ? AbsolutePath.make(directory) : info.location.directory,
+                    ...(directory && {
+                      workspaceID: yield* server.workspaces.create({
+                        id: RenWorkspaceDriver.workspaceId(data.chat.id),
+                        provider: RenWorkspaceDriver.provider,
+                      }),
+                    }),
                   })
-                : undefined
-              yield* server.transfer.import({
-                data: { info, messages },
-                location: Location.Ref.make({
-                  directory: directory ? AbsolutePath.make(directory) : info.location.directory,
-                  workspaceID,
-                }),
-              })
+              yield* server.transfer.import({ data: { info, messages }, location })
             }
             if (data.messages.some((row) => row.type === "system" && row.data.includes(handInstructionKey)))
               restate.add(data.chat.id)
