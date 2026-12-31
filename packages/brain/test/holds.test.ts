@@ -4,7 +4,9 @@ import { testEffect } from "@ren/executor/testing"
 import { Session } from "@ren/schema/session"
 import { SessionFiles } from "@ren/schema/session-files"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Effect, Layer } from "effect"
+import { Effect, Fiber, Layer } from "effect"
+import { BrainStorage } from "../src/brain-storage.js"
+import { Holds } from "../src/holds.js"
 import { BrainTest } from "./lib/brain.js"
 import { Shared } from "./lib/shared.js"
 
@@ -100,6 +102,53 @@ it.live("the end of a move that another one replaced does not give the chat back
     yield* chat.release(null, old)
     expect(yield* Effect.flip(chat.brain.send("Are you there?"))).toMatchObject({ _tag: "SyncUnavailableError" })
   }),
+)
+
+it.live(
+  "a hold that a chat gets while its last one ends stays, also after a restart, and knows that the chat worked",
+  () =>
+    Effect.gen(function* () {
+      const saved = new Map<string, string>()
+      const [writing, goOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+      const gate = { isClosed: false }
+      const layer = Holds.layer.pipe(
+        Layer.provide(
+          Layer.succeed(BrainStorage.Service, {
+            get: async (key) => saved.get(key),
+            put: async (key, value) => {
+              if (gate.isClosed) {
+                gate.isClosed = false
+                writing.resolve()
+                await goOn.promise
+              }
+              saved.set(key, value)
+            },
+            delete: async (key) => saved.delete(key),
+          }),
+        ),
+      )
+      const [first, second] = [SessionFiles.MoveID.create(), SessionFiles.MoveID.create()]
+      const holdOf = (isLater: boolean) =>
+        Effect.gen(function* () {
+          const holds = yield* Holds.Service
+          if (isLater) return yield* holds.find("ses_a")
+          yield* holds.take("ses_a", { moveId: first, forMs: 600_000, isWorking: true })
+          gate.isClosed = true
+          const ending = yield* holds.startEnding("ses_a", first).pipe(Effect.forkChild)
+          yield* Effect.promise(() => writing.promise)
+          const taking = yield* holds
+            .take("ses_a", { moveId: second, forMs: 600_000, isWorking: false })
+            .pipe(Effect.forkChild({ startImmediately: true }))
+          goOn.resolve()
+          yield* Fiber.join(ending)
+          yield* Fiber.join(taking)
+          expect(yield* holds.end("ses_a", first)).toBe(false)
+          return yield* holds.find("ses_a")
+        }).pipe(Effect.provide(layer))
+      const expected = { value: { moveId: second, wasRunning: true, isEnding: false } }
+      expect(yield* holdOf(false)).toMatchObject(expected)
+      expect(yield* holdOf(true)).toMatchObject(expected)
+    }),
 )
 
 it.live("a chat that Ren never gives back goes on by itself, and a later hold has a new start", () =>
