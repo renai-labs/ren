@@ -59,7 +59,7 @@ import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
-import type { MachineRows } from "./machine-rows.js"
+import { MachineRows } from "./machine-rows.js"
 import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
@@ -109,7 +109,7 @@ export interface Interface {
   readonly pull: (
     caller: CallingBrain["Service"],
     request: PullRequest,
-  ) => Effect.Effect<PullReply, ForbiddenError | MachineRows.Contended>
+  ) => Effect.Effect<PullReply, ForbiddenError | GenerationRetiredError | MachineRows.Contended>
   readonly refreshModels: (caller: CallingBrain["Service"]) => Effect.Effect<Brain.ModelGrant, ModelsUnavailableError>
   readonly refreshBrainToken: (caller: CallingBrain["Service"]) => Effect.Effect<BrainToken.Refreshed>
   readonly accessHand: (
@@ -767,12 +767,21 @@ export const layer = Layer.effect(
               Effect.fail(new ForbiddenError({ message: error.message })),
             ),
           )
-        yield* database.db
-          .update(Database.Schema.brain)
-          .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
-          .where(eq(Database.Schema.brain.id, caller.brainId))
-          .pipe(Effect.orDie)
-        yield* brainHost.observe(caller.brainId, request.sessions)
+        const isRecorded = yield* MachineRows.change(database, (transaction) =>
+          Effect.gen(function* () {
+            if (!(yield* MachineRows.lockBrain(transaction, caller)).length) return false
+            yield* transaction
+              .update(Database.Schema.brain)
+              .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
+              .where(eq(Database.Schema.brain.id, caller.brainId))
+            return true
+          }),
+        )
+        // oxlint-disable-next-line ren/no-comments -- Ren can retire the calling machine after it checked the token. Its report is then not about the machine that the brain has now.
+        if (!isRecorded || !(yield* brainHost.observe(caller, request.sessions)))
+          return yield* new GenerationRetiredError({
+            message: `Generation ${caller.generation} of brain ${caller.brainId} is retired`,
+          })
         // oxlint-disable-next-line ren/no-comments -- Refused means that Ren retired this machine during the pull. What it holds no longer counts.
         yield* SessionSync.recordHeld(
           database,

@@ -4,12 +4,15 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
+import type { Session } from "@ren/schema/session"
+import { SessionHand } from "@ren/schema/session-hand"
 import { eq } from "drizzle-orm"
 import { Deferred, Effect, Fiber, Layer, Option, Schedule, Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BrainLifecycle } from "../src/brain-lifecycle.js"
+import { Brains } from "../src/brains.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { Machines } from "../src/machines.js"
 import { Models } from "../src/models.js"
@@ -94,6 +97,26 @@ const awake = Effect.fnUntraced(function* (fetch: (request: Request) => Response
   return subject
 })
 
+const stateOf = Effect.fnUntraced(function* (subject: Effect.Success<ReturnType<typeof awake>>) {
+  const database = yield* Database.Service
+  const schema = Database.Schema
+  return (yield* database.db
+    .select({
+      generation: schema.machine.generation,
+      keepAliveUntil: schema.machine.keep_alive_until,
+      lastProgressAt: schema.machine.last_progress_at,
+      progress: schema.brain.progress,
+      pulledAt: schema.brain.last_pulled_at,
+      keyIds: schema.brain.key_ids,
+      features: schema.brain.features,
+      reservedUntil: schema.session_hand.reserved_until,
+    })
+    .from(schema.brain)
+    .innerJoin(schema.machine, eq(schema.machine.id, schema.brain.machine_id))
+    .innerJoin(schema.session_hand, eq(schema.session_hand.session_id, subject.sessionId))
+    .where(eq(schema.brain.id, subject.brainId))).at(0)
+})
+
 const continuing = Effect.gen(function* () {
   const database = yield* Database.Service
   const notes = Database.Schema.session_note
@@ -155,4 +178,55 @@ describe("a brain that lost an answer", () => {
       expect(Option.isSome(since)).toBe(true)
     }).pipe(Effect.provide(stackWith({ BRAIN_PULL_TIMEOUT: "300 millis" }))),
   )
+})
+
+describe("a pull of a brain", () => {
+  const report = (sessionId: Session.ID, progress: string, options: { readonly seq?: number } = {}) => ({
+    version: "test",
+    keyIds: [`key-${progress}`],
+    features: [`feature-${progress}`],
+    sessions: [{ id: sessionId, busy: true, background: true, progress, ...options }],
+  })
+
+  for (const seq of [undefined, 7])
+    it.live(
+      `that Ren admitted before it replaced the machine changes nothing of the next one, ${seq ? "with" : "without"} a changed save`,
+      () =>
+        Effect.gen(function* () {
+          const subject = yield* awake(() => new Response(null, { status: 404 }))
+          const database = yield* Database.Service
+          const template = yield* Seed.machineTemplate(subject.organizationId)
+          yield* database.db.insert(Database.Schema.session_hand).values({
+            id: SessionHand.ID.create(),
+            session_id: subject.sessionId,
+            template_id: template,
+            target: Machine.versionOf(Seed.version(template)),
+            machine_id: yield* Seed.hand(subject.spaceId, template),
+            reserved_until: new Date(Date.now() + 3_600_000),
+          })
+          yield* database.db
+            .update(Database.Schema.brain)
+            .set({ hand: { placement: "remote", version: Seed.version(template) } })
+            .where(eq(Database.Schema.brain.id, subject.brainId))
+          yield* Seed.updateMachine(subject.brainId, {
+            generation: 2,
+            keep_alive_until: new Date(Date.now() + 60_000),
+          })
+          const brains = yield* Brains.Service
+          const current = yield* stateOf(subject)
+          expect(current).toMatchObject({ generation: 2, pulledAt: null, progress: null })
+          const late = yield* brains
+            .pull(subject, report(subject.sessionId, "old", seq ? { seq } : {}))
+            .pipe(Effect.flip)
+          expect(late._tag).toBe("GenerationRetiredError")
+          expect(yield* stateOf(subject)).toEqual(current)
+          yield* brains.pull({ ...subject, generation: 2 }, report(subject.sessionId, "new"))
+          expect(yield* stateOf(subject)).toMatchObject({
+            generation: 2,
+            progress: { [subject.sessionId]: "new" },
+            keyIds: ["key-new"],
+            features: ["feature-new"],
+          })
+        }).pipe(Effect.provide(stack)),
+    )
 })
