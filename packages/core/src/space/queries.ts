@@ -147,6 +147,7 @@ export const noChats: SpaceChanges.BrainChangePreview = {
   keepHand: 0,
   onOwnHand: 0,
   withoutHand: 0,
+  archivedOnOwnHand: 0,
   withFiles: [],
   archivedWithFiles: 0,
 }
@@ -194,30 +195,31 @@ export const stillMoving = (
   return `${who} ${chats.length === 1 ? "is" : "are"} moving to another device. Wait until the move has finished, or cancel it, and then change the brain.`
 }
 
-// oxlint-disable-next-line ren/no-comments -- What a change of the brain does to the chats of each space: the counts are of the ones that people can open, `withFiles` also has the archived ones.
+// oxlint-disable-next-line ren/no-comments -- What a change of the brain does to the chats of each space: the counts are of the ones that people can open, but `withFiles` has the archived ones too.
 export const brainChangePreviews = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   spaceIds: ReadonlyArray<Space.ID>,
 ) {
   const chats = Database.Schema.agent_session
   const on = (...wanted: ReadonlyArray<MachineProvider.Placement>) =>
-    sql<number>`count(*) filter (where ${inArray(placementOf, wanted)})::int`
+    sql<number>`count(*) filter (where ${chats.archived_at} is null and ${inArray(placementOf, wanted)})::int`
   const rows =
     spaceIds.length === 0
       ? []
       : yield* transaction
           .select({
             spaceId: chats.space_id,
-            working: sql<number>`count(*) filter (where ${OpenCodeStore.isBusy(chats.id)})::int`,
+            working: sql<number>`count(*) filter (where ${chats.archived_at} is null and ${OpenCodeStore.isBusy(chats.id)})::int`,
             keepHand: on("remote", "standard", "device"),
             onOwnHand: on("colocated"),
             withoutHand: on("none"),
+            archivedOnOwnHand: sql<number>`count(*) filter (where ${chats.archived_at} is not null and ${placementOf} = 'colocated')::int`,
           })
           .from(chats)
           .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
           .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
           .leftJoin(Database.Schema.session_hand, handOfChat)
-          .where(and(isChatOf(spaceIds), isNull(chats.archived_at)))
+          .where(isChatOf(spaceIds))
           .groupBy(chats.space_id)
   const found = new Map(rows.map((row) => [row.spaceId, Struct.omit(row, ["spaceId"])]))
   const withFiles = yield* chatsWithOwnFiles(transaction, spaceIds)
