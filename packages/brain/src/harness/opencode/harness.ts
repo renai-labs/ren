@@ -693,7 +693,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         const session = openCodeChats.get(Session.ID.make(chat.id))
         if (!session) return false
         if (chat.archived) {
-          yield* server.interrupt({ sessionID: session.id }).pipe(Effect.orDie)
+          yield* server.end(session.id).pipe(Effect.orDie)
           return false
         }
         const saved = Option.getOrUndefined(SessionSettings.savedOf(session))
@@ -803,7 +803,8 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         ),
       ),
     transcript: {
-      addNote: (note, options) =>
+      stopping: (chat) => server.stoppingAbsent(chat),
+      addNote: (note) =>
         mutations.withPermit(
           Effect.gen(function* () {
             const sessionID = Session.ID.make(note.sessionId)
@@ -812,18 +813,20 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             yield* admit(
               note.sessionId,
               (mode) =>
-                client.session
-                  .synthetic({
-                    sessionID,
-                    id,
-                    text: note.text,
-                    description: note.description,
-                    metadata: { source: SessionNote.source, note: note.note },
-                    delivery: "steer",
-                    resume: note.continues && mode.resume,
-                  })
-                  .pipe(Effect.orDie),
-              { restoring: false, parksArchived: true, keepQueued: options.keepQueued },
+                server.continuing(sessionID, SessionNote.turnOf(note.note), (mayStart) =>
+                  client.session
+                    .synthetic({
+                      sessionID,
+                      id,
+                      text: note.text,
+                      description: note.description,
+                      metadata: { source: SessionNote.source, note: note.note },
+                      delivery: "steer",
+                      resume: note.continues && mode.resume && mayStart,
+                    })
+                    .pipe(Effect.orDie),
+                ),
+              { restoring: false, parksArchived: true },
             )
           }),
         ),
@@ -840,31 +843,37 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           ? Effect.promise(() => rm(server.directoryOf(chat), { recursive: true, force: true }))
           : Effect.void,
       has: (chat) => findSession(client, Session.ID.make(chat)).pipe(Effect.map(Option.isSome)),
-      start: (input, options) =>
+      // oxlint-disable-next-line ren/no-comments -- A chat that is here already is one whose restore was cut off: only its first message can be missing. That message has not run, so it runs now, unless a person stopped the chat.
+      start: (input) =>
         mutations.withPermit(
           Effect.gen(function* () {
             const sessionID = Session.ID.make(input.sessionId)
-            if (Option.isSome(yield* findSession(client, sessionID))) {
-              if (!input.initialMessage) return
-              if (yield* hasInput(server, sessionID, SessionMessage.ID.make(input.initialMessage.messageId))) return
-              lastApplied.chats.delete(input.sessionId)
-              yield* configure({})
-              // oxlint-disable-next-line ren/no-comments -- A stop may have started the incomplete restore. Repair the inbox without starting a turn or resetting local session settings.
-              return yield* sendInitial(server, { ...input.initialMessage, sessionId: input.sessionId }, admit, {
-                restoring: true,
-                keepQueued: true,
-              })
-            }
-            yield* start(
-              client,
-              server,
-              settings,
-              {
-                ...Struct.omit(input, ["directory"]),
-                ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
-              },
-              admit,
-              { restoring: true, keepQueued: options?.isStopping ?? false },
+            const isHere = Option.isSome(yield* findSession(client, sessionID))
+            const initial = input.initialMessage
+            yield* server.restoring(sessionID, { isHere }, (mayStart) =>
+              Effect.gen(function* () {
+                if (!isHere) {
+                  yield* start(
+                    client,
+                    server,
+                    settings,
+                    {
+                      ...Struct.omit(input, ["directory"]),
+                      ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
+                    },
+                    admit,
+                    { restoring: true, keepQueued: !mayStart },
+                  )
+                  return
+                }
+                if (!initial || (yield* hasInput(server, sessionID, SessionMessage.ID.make(initial.messageId)))) return
+                lastApplied.chats.delete(input.sessionId)
+                yield* configure({})
+                yield* sendInitial(server, { ...initial, sessionId: input.sessionId }, admit, {
+                  restoring: true,
+                  keepQueued: !mayStart,
+                })
+              }),
             )
           }),
         ),
@@ -964,7 +973,13 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                 sessionID: info.id,
                 messageID: SessionMessage.ID.make(data.chat.revertMessageId),
               })
-          }).pipe(Effect.orDie),
+          }).pipe(
+            (restored) =>
+              Effect.flatMap(findSession(client, Session.ID.make(data.chat.id)), (found) =>
+                server.restoring(data.chat.id, { isHere: Option.isSome(found) }, () => restored),
+              ),
+            Effect.orDie,
+          ),
         ),
     },
     setModel: (sessionId: string, model: Option.Option<Model>) =>
@@ -1061,7 +1076,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               .prompt({ sessionID: item.sessionID, id: item.id, delivery: item.delivery, text: item.payload.text })
               .pipe(Effect.orDie)
           }),
-          interrupt: server.interrupt({ sessionID: session.id }).pipe(Effect.orDie, Effect.asVoid),
+          interrupt: server.end(session.id).pipe(Effect.orDie, Effect.asVoid),
         }
       })
     }),
