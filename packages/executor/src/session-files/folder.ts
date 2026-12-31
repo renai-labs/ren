@@ -2,7 +2,7 @@ export * as Folder from "./folder.js"
 
 import { SessionFiles } from "@ren/schema/session-files"
 import { Effect, Option, Schema } from "effect"
-import { existsSync } from "node:fs"
+import { type BigIntStats, existsSync } from "node:fs"
 import { lstat, mkdir, readdir, readFile, readlink, realpath } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { Failure } from "./failure.js"
@@ -14,12 +14,15 @@ const staysBehind = /^(?:node_modules|\.env(?!\.(?:example|sample|template)$)(?:
 
 const unreadableName = String.fromCodePoint(0xfffd)
 
+// oxlint-disable-next-line ren/no-comments -- Its name is not UTF-8, so no program finds the file by the name that git gives.
+export const isUnreadable = (path: string) => path.includes(unreadableName)
+
 // oxlint-disable-next-line ren/no-comments -- The part of the path that stays, such as `app/node_modules` for a file in it.
 export const leftBehindPart = (path: string) => {
   const names = path.split("/")
   const index = names.findIndex((name) => staysBehind.test(name))
   if (index >= 0) return names.slice(0, index + 1).join("/")
-  return path.includes(unreadableName) ? path : undefined
+  return isUnreadable(path) ? path : undefined
 }
 
 export interface Entry {
@@ -29,7 +32,11 @@ export interface Entry {
   readonly size: number
   readonly target?: string
   readonly version: string
+  // oxlint-disable-next-line ren/no-comments -- The later one of when the file was made and when its bytes last changed. A new name does not change it.
+  readonly changedAt: number
 }
+
+export const versionOf = (stats: BigIntStats) => `${stats.mtimeNs}-${stats.ctimeNs}-${stats.ino}`
 
 const found = (path: string) =>
   Failure.attempt(() => lstat(path, { bigint: true })).pipe(
@@ -83,7 +90,8 @@ export const examine = Effect.fnUntraced(function* (folder: string, source: stri
     source,
     mode: Number(stats.value.mode & 0o777n),
     size: Number(stats.value.size),
-    version: `${stats.value.mtimeNs}-${stats.value.ctimeNs}-${stats.value.ino}`,
+    version: versionOf(stats.value),
+    changedAt: Math.max(Number(stats.value.mtimeMs), Number(stats.value.birthtimeMs)),
   }
   if (stats.value.isFile())
     return (yield* isPrivateToGit(source)) ? { status: "leftBehind" as const } : { status: "found" as const, entry }
@@ -125,11 +133,11 @@ export const olderBeside = (folder: string) =>
     Effect.orElseSucceed((): ReadonlyArray<string> => []),
   )
 
-// oxlint-disable-next-line ren/no-comments -- The folders that earlier moves renamed here, whether or not Ren ended them.
+// oxlint-disable-next-line ren/no-comments -- The folders that earlier moves renamed here, whether or not Ren ended them. A move that stopped between its two renames leaves no mark in the folder, so the names count too.
 export const olderThan = Effect.fnUntraced(function* (folder: string) {
   const named = Option.getOrUndefined(yield* markIn(folder))?.olderFolders ?? []
   const isThere = yield* Effect.forEach(named, exists)
-  return named.filter((_, index) => isThere.at(index))
+  return [...new Set([...named.filter((_, index) => isThere.at(index)), ...(yield* olderBeside(folder))])].toSorted()
 })
 
 // oxlint-disable-next-line ren/no-comments -- The mark says that the folder has all files of a move. It is written before the folder gets its name.

@@ -83,14 +83,14 @@ const sameName = (paths: ReadonlyArray<string>) =>
     paths,
   })
 
-// oxlint-disable-next-line ren/no-comments -- Two different names that this file system keeps as one, such as Readme.md and README.md on a Mac.
+// oxlint-disable-next-line ren/no-comments -- Two different names that this file system keeps as one, such as Readme.md and README.md on a Mac. Also of folders: the files of Reports and reports would come together in one.
 const makeNames = Effect.fnUntraced(function* (folder: string) {
   const probe = join(folder, ".ren-Name")
   yield* Failure.attempt(() => writeFile(probe, ""))
   const isFolding = yield* Folder.exists(join(folder, ".ren-nAME"))
   yield* Failure.attempt(() => rm(probe))
   const names = new Map<string, string>()
-  return (path: string) =>
+  const claimName = (path: string) =>
     Effect.suspend(() => {
       const name = isFolding ? path.normalize("NFC").toLowerCase() : path
       const other = names.get(name)
@@ -98,6 +98,14 @@ const makeNames = Effect.fnUntraced(function* (folder: string) {
       names.set(name, path)
       return Effect.void
     })
+  const claim = (path: string): ReturnType<typeof claimName> =>
+    Effect.suspend(() => {
+      const above = dirname(path)
+      return above === "." || names.get(above) === above
+        ? claimName(path)
+        : Effect.andThen(claim(above), claimName(path))
+    })
+  return { claim, claimName }
 })
 
 // oxlint-disable-next-line ren/no-comments -- A try that stopped in the middle leaves files. All go but the repositories that were downloaded: git cleans those.
@@ -121,7 +129,7 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
     incoming: string,
     repository: SessionFiles.Repository,
     packed: string,
-    claim: Effect.Success<ReturnType<typeof makeNames>>,
+    { claim, claimName }: Effect.Success<ReturnType<typeof makeNames>>,
   ) {
     const directory = join(incoming, repository.path)
     const inChat = (path: string) => (repository.path === "." ? path : `${repository.path}/${path}`)
@@ -144,7 +152,7 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
     yield* takeCommits(at, repository, packed, references)
     yield* Effect.forEach(
       references.filter((each) => each.name.startsWith("refs/heads/")),
-      (each) => claim(inChat(`.git/${each.name}`)),
+      (each) => claimName(inChat(`.git/${each.name}`)),
       { discard: true },
     )
     const index = references.find((each) => each.name === indexName)?.object ?? ""
@@ -246,7 +254,7 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
       await mkdir(packed, { recursive: true })
       await mkdir(incoming, { recursive: true })
     })
-    const claim = yield* makeNames(packed)
+    const names = yield* makeNames(packed)
     const files: Array<string> = []
     const manifest = yield* Effect.cached(
       Failure.attempt(() => readFile(join(packed, "manifest.json"), "utf8")).pipe(
@@ -272,7 +280,7 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
         if (path !== "manifest.json") yield* manifest
         if (!path.startsWith("files/")) return
         const inChat = path.slice("files/".length)
-        yield* claim(inChat)
+        yield* names.claim(inChat)
         files.push(inChat)
       }),
     )
@@ -282,9 +290,9 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
     const paths = repositories.map((each) => each.repository.path)
     const nested = paths.filter((path) => path !== ".")
     yield* Effect.forEach(nested, Folder.check, { discard: true })
-    yield* Effect.forEach(nested, claim, { discard: true })
+    yield* Effect.forEach(nested, names.claim, { discard: true })
     yield* keepRepositories(incoming, new Set(paths.map((path) => join(incoming, path))))
-    yield* Effect.forEach(repositories, (each) => restore(incoming, each.repository, each.packed, claim), {
+    yield* Effect.forEach(repositories, (each) => restore(incoming, each.repository, each.packed, names), {
       discard: true,
     })
     yield* Effect.forEach(
@@ -299,9 +307,25 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
     yield* Effect.forEach(
       (yield* manifest).emptyFolders ?? [],
       (path) =>
-        Folder.check(path).pipe(Effect.andThen(claim(path)), Effect.andThen(Folder.makeParents(incoming, `${path}/.`))),
+        Folder.check(path).pipe(
+          Effect.andThen(names.claim(path)),
+          Effect.andThen(Folder.makeParents(incoming, `${path}/.`)),
+        ),
       { discard: true },
     )
+  })
+
+  const writeMark = Effect.fnUntraced(function* (incoming: string, mark: Folder.Mark) {
+    yield* Folder.makeParents(incoming, Folder.markPath)
+    yield* Failure.attempt(async () => {
+      if (await Bun.file(join(incoming, ".git/HEAD")).exists()) {
+        await mkdir(join(incoming, ".git/info"), { recursive: true })
+        await writeFile(join(incoming, ".git/info/exclude"), `/${Folder.markPath}\n`)
+      }
+      const path = join(incoming, Folder.markPath)
+      await writeFile(`${path}.new`, Schema.encodeSync(Schema.fromJsonString(Folder.Mark))(mark))
+      await rename(`${path}.new`, path)
+    })
   })
 
   // oxlint-disable-next-line ren/no-comments -- The mark names the older folder before that folder gets its new name, so a call after a crash gives the same answer.
@@ -323,15 +347,8 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
       renamedFolder,
       olderFolders: [...before, ...(renamedFolder ? [renamedFolder] : [])],
     }
-    yield* Folder.makeParents(incoming, Folder.markPath)
+    yield* writeMark(incoming, mark)
     yield* Failure.attempt(async () => {
-      if (await Bun.file(join(incoming, ".git/HEAD")).exists()) {
-        await mkdir(join(incoming, ".git/info"), { recursive: true })
-        await writeFile(join(incoming, ".git/info/exclude"), `/${Folder.markPath}\n`)
-      }
-      const path = join(incoming, Folder.markPath)
-      await writeFile(`${path}.new`, Schema.encodeSync(Schema.fromJsonString(Folder.Mark))(mark))
-      await rename(`${path}.new`, path)
       if (renamedFolder) await rename(folder, renamedFolder)
       await rename(incoming, folder)
     })
@@ -352,7 +369,13 @@ export const make = (git: Git.Run, limits: { readonly maxUnpackedBytes: number }
               ? Effect.ignore(Failure.attempt(() => rm(incoming, { recursive: true, force: true })))
               : Effect.void,
           ),
+          Effect.andThen(Folder.olderThan(folder)),
+          Effect.flatMap((olderFolders) =>
+            writeMark(incoming, { moveId: input.moveId, renamedFolder: null, olderFolders }),
+          ),
         )
+      const isReady = yield* Folder.readMark(incoming, input.moveId)
+      if (input.staysAside && Option.isSome(isReady)) return isReady.value
       return yield* finish(folder, incoming, input.moveId)
     }).pipe(Effect.ensuring(removePacked))
   })
