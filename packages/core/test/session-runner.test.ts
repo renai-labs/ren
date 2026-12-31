@@ -5,6 +5,7 @@ import { Hand } from "@ren/schema/hand"
 import { Identifier } from "@ren/schema/identifier"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
 import { Session } from "../src/session.js"
 import { SessionRunner } from "../src/session/runner.js"
 import { Configured } from "./lib/configured.js"
@@ -60,9 +61,11 @@ describe("SessionRunner", () => {
   it.live("create with the ID of a session that exists fails with AlreadyExists and keeps the session", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionRunner.Service
+      const sql = yield* SqlClient.SqlClient
       const owner = yield* Seed.owner()
-      const sessionId = yield* Seed.session(owner, { title: "First" })
+      const sessionId = yield* Seed.session({ ...owner, brainId: Brain.ID.create() }, { title: "First" })
       const other = yield* Seed.owner()
+      yield* sql`update space set brain_scope = 'session' where id = ${other.spaceId}`
       expect(
         yield* Effect.flip(sessions.create(other, { sessionId, harness: "opencode", interactive: true })),
       ).toBeInstanceOf(SessionRunner.AlreadyExists)
@@ -71,6 +74,8 @@ describe("SessionRunner", () => {
         spaceId: owner.spaceId,
         createdBy: owner.createdBy,
       })
+      expect(yield* sql`select id from brain where space_id = ${other.spaceId}`).toEqual([])
+      expect(yield* sql`select id from machine where space_id = ${other.spaceId}`).toEqual([])
     }),
   )
 
@@ -141,6 +146,8 @@ describe("SessionRunner", () => {
           ).toBeInstanceOf(SessionRunner.AgentNotFound)
           expect(yield* Effect.flip(sessions.get(sessionId))).toBeInstanceOf(SessionRunner.NotFound)
         }
+        const brain = Database.Schema.brain
+        expect(yield* database.db.select().from(brain).where(eq(brain.space_id, owner.spaceId))).toEqual([])
       }),
   )
 
