@@ -452,7 +452,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     return false
   })
 
-  // oxlint-disable-next-line ren/no-comments -- Three failed updates replace the machine; its failures count from zero again on the new one.
+  // oxlint-disable-next-line ren/no-comments -- Three failed updates replace a machine that runs; its failures count from zero again on the new one. One that its provider paused, or does not know the state of, keeps its files.
   const updating = Effect.fnUntraced(function* (row: R) {
     const target = Option.getOrUndefined(definition.target(row))
     const provider = yield* definition.providerOf(row)
@@ -462,16 +462,22 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     const failure = yield* definition.updateInPlace(row, target, steps.value)
     if (Option.isNone(failure))
-      return yield* update(row.id, {
-        phase: "waking",
-        failures: 0,
-        failure: null,
-        image: desiredImage(desired, provider),
-        image_template: Option.match(desired.image, {
-          onNone: () => row.image_template,
-          onSome: (image) => image.template,
-        }),
-      }).pipe(Effect.as(false))
+      return yield* update(
+        row.id,
+        {
+          phase: "waking",
+          failures: 0,
+          failure: null,
+          image: desiredImage(desired, provider),
+          image_template: Option.match(desired.image, {
+            onNone: () => row.image_template,
+            onSome: (image) => image.template,
+          }),
+        },
+        row,
+      ).pipe(Effect.as(false))
+    if (row.binding && (yield* provider.status(row.binding)) === "paused")
+      return yield* fail(row, `its provider paused it during its update: ${failure.value}`, "resuming")
     const failures = row.failures + 1
     yield* Effect.logWarning(`${noun} ${row.id} did not update (${failures}/${timing.failures}): ${failure.value}`)
     yield* update(
@@ -479,6 +485,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       failures >= timing.failures
         ? { phase: "replacing", failures: 0, failure: failure.value }
         : { phase: "updating", failures, failure: failure.value },
+      row,
     )
     return false
   })

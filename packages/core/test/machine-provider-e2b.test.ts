@@ -57,6 +57,9 @@ const runs = Array.from({ length: 250 }, (_, index) => ({
 // oxlint-disable-next-line ren/no-comments -- Fixed answers by path: a resume, a network update, and the template build API (tags, a build request, its steps and its status).
 const answers: Readonly<Record<string, () => Response>> = {
   "/sandboxes/sbx_asleep": () => Response.json({ sandboxID: "sbx_asleep", state: "paused" }),
+  "/sandboxes/sbx_running": () => Response.json({ sandboxID: "sbx_running", state: "running" }),
+  "/sandboxes/sbx_odd": () => Response.json({ sandboxID: "sbx_odd", state: "snapshotting" }),
+  "/sandboxes/sbx_plain": () => Response.json({ sandboxID: "sbx_plain" }),
   "/sandboxes/sbx_1/connect": () => Response.json({ sandboxID: "sbx_1" }),
   "/sandboxes/sbx_1/network": () => new Response(null, { status: 204 }),
   "/v3/templates": () => {
@@ -202,6 +205,36 @@ describe("E2BSandbox that does not run", () => {
       }
       expect(yield* failures("sbx_asleep")).toEqual(["MachineProvider.Failed", "MachineProvider.Failed"])
       expect(yield* failures("sbx_killed")).toEqual(["MachineProvider.Gone", "MachineProvider.Gone"])
+    }),
+  )
+
+  it.live("a connect that E2B answers 404 loses the sandbox only when E2B does not know it", () =>
+    Effect.gen(function* () {
+      const provider = yield* BrainProvider.first
+      const connect = (sandboxId: string) =>
+        provider
+          .connect(
+            { sandboxId, domain: "e2b.test", port: 4800 },
+            { egressTraffic: MachineProvider.noEgressTraffic, hosts: Option.none() },
+          )
+          .pipe(
+            Effect.flip,
+            Effect.map((error) => error._tag),
+          )
+      expect(yield* connect("sbx_asleep")).toBe("MachineProvider.Failed")
+      expect(yield* connect("sbx_killed")).toBe("MachineProvider.Gone")
+    }),
+  )
+
+  it.live("a state that Ren does not know is no answer, never a machine that runs", () =>
+    Effect.gen(function* () {
+      const provider = yield* BrainProvider.first
+      const status = (sandboxId: string) => provider.status({ sandboxId, domain: "e2b.test", port: 4800 })
+      expect(yield* status("sbx_running")).toBe("running")
+      expect(yield* status("sbx_asleep")).toBe("paused")
+      expect(yield* status("sbx_killed")).toBe("gone")
+      for (const unknown of ["sbx_odd", "sbx_plain"])
+        expect((yield* status(unknown).pipe(Effect.flip))._tag).toBe("MachineProvider.Failed")
     }),
   )
 })
