@@ -58,6 +58,11 @@ export const layer = Layer.effect(
           )
           .for("share")).at(0)
         if (!space) return yield* Effect.die(new Error(`Space ${placement.spaceId} does not exist`))
+        // oxlint-disable-next-line ren/no-comments -- During a deploy, this server can lack the new provider of the space. It would give the chat a brain of the wrong scope, which stays wrong on the other servers.
+        if (space.provider && Option.isNone(Machines.brain(registry, space.provider)))
+          return yield* new Primitive.Conflict({
+            message: "Ren is changing where the brain of this space runs. Try again in a moment.",
+          })
         const scope = Machines.scopeOf(registry, space)
         const brain = Database.Schema.brain
         const machine = Database.Schema.machine
