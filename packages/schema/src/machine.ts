@@ -62,6 +62,12 @@ export const Previous = Schema.Struct({
   held: Schema.Array(Schema.String).annotate({
     description: "The chats whose work could not move and is still there.",
   }),
+  arrived: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ sessionId: Schema.String, generation: Schema.Int })),
+  ).annotate({
+    description:
+      "The chats whose work arrived, and on which generation. When that machine is lost, this one still has the work.",
+  }),
   until: Schema.NullOr(Schema.String).annotate({ description: "Until when Ren keeps the machine, as an ISO date." }),
 }).annotate({
   identifier: "Machine.Previous",

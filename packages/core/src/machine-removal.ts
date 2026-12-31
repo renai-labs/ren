@@ -71,13 +71,23 @@ const isHeld = (client: Client, held: ReadonlyArray<string>) =>
 
 const stays = (reason: Reason) => Option.some(reason)
 
+// oxlint-disable-next-line ren/no-comments -- The chats that still need an earlier machine: their work has to move, could not move, or arrived on a machine that is not the one of today. Only one that owes nothing may go.
+export const owedBy = (earlier: Machine.Previous, generation: number) => [
+  ...new Set([
+    ...earlier.moving,
+    ...earlier.held,
+    ...(earlier.arrived ?? []).flatMap((each) => (each.generation === generation ? [] : [each.sessionId])),
+  ]),
+]
+
 const whyKept = Effect.fnUntraced(function* (
   client: Client,
   kept: Machine.Previous,
+  generation: number,
   now: number,
 ): Effect.fn.Return<Option.Option<Reason>, EffectDrizzleQueryError> {
   if (kept.moving.length > 0 || kept.beatAt) return stays({ text: "its work moves again" })
-  if (!(yield* isHeld(client, kept.held))) return Option.none()
+  if (!(yield* isHeld(client, owedBy(kept, generation)))) return Option.none()
   if (!kept.until) return stays({ text: "it is kept without a date", isUnknown: true })
   if (Date.parse(kept.until) > now) return stays({ text: `it keeps the work of chats until ${kept.until}` })
   return Option.none()
@@ -129,10 +139,10 @@ export const whyNot = Effect.fn("MachineRemoval.whyNot")(function* (
       ? yield* whyUsed(client, row, now).pipe(Effect.orDie)
       : stays({ text: "it is the machine that Ren uses now" })
   const kept = row.kept.find((each) => each.generation === labelled.generation)
-  if (kept) return yield* whyKept(client, kept, now).pipe(Effect.orDie)
+  if (kept) return yield* whyKept(client, kept, row.generation, now).pipe(Effect.orDie)
   if (row.previous?.generation !== labelled.generation) return Option.none()
   if (yield* isWaitedFor(client, id).pipe(Effect.orDie)) return stays({ text: "chats wait for the files on it" })
-  if (yield* isHeld(client, row.previous.held).pipe(Effect.orDie))
+  if (yield* isHeld(client, owedBy(row.previous, row.generation)).pipe(Effect.orDie))
     return stays({ text: "it has work that could not move" })
   return Option.none()
 })

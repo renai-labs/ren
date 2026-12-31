@@ -40,6 +40,12 @@ export const Info = Schema.Union([
     from: Schema.optionalKey(Schema.String).annotate({
       description: "The device that the chat had left before, with files on it. Without it: the chat’s own device.",
     }),
+    leftBehind: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: "Of `moved`: the work that Ren cannot carry. The old device has it for 7 more days.",
+    }),
+    hasEnded: Schema.optionalKey(Schema.Literal(true)).annotate({
+      description: "Of `lost`: the days in which the old device kept the work are over.",
+    }),
   }),
   Schema.Struct({
     type: Schema.Literal("handChanged"),
@@ -99,11 +105,18 @@ const reasons = {
 } as const
 
 const replacedHandText = (note: Extract<Info, { readonly type: "handReplaced" }>) => {
+  if (note.work === "lost" && note.hasEnded)
+    return "The old device of this chat is gone, with the work that it still kept."
   if (note.work === "lost") return "This chat has a new device. Files from the old one are gone."
   if (note.work === "kept")
     return `This chat has a new device. Your unpushed work did not move, because ${reasons[note.because ?? "failed"]}. The old device keeps it for 7 days, and a person can try again while this chat is idle.`
   return [
     "This chat has a new device. Your unpushed work moved with it. Ignored files, installed packages and running commands did not.",
+    ...(note.leftBehind?.length
+      ? [
+          `Ren could not move these: ${listed(note.leftBehind)}. Only the old device has them, and it keeps them for 7 days.`,
+        ]
+      : []),
     ...(note.renamedFolder
       ? [`The folder that this chat had there is now ${JSON.stringify(note.renamedFolder)}.`]
       : []),

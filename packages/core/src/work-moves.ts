@@ -11,13 +11,12 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import type { SessionFilesApi } from "@ren/hand-api/session-files-api"
 import { Database } from "@ren/db/database"
 import type { Brain } from "@ren/schema/brain"
-import { Identifier } from "@ren/schema/identifier"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import { SessionFiles } from "@ren/schema/session-files"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm"
-import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Struct } from "effect"
+import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Ref, Schedule, Schema, Struct } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainHost } from "./brain-host.js"
 import { CredentialEnv } from "./credential-env.js"
@@ -97,16 +96,21 @@ const outside = (error: { readonly message: string }, because: Trouble["because"
 const unclear = (error: { readonly message: string }, because: Trouble["because"] = "noAnswer") =>
   new Trouble({ because, isOutside: false, message: error.message })
 
+// oxlint-disable-next-line ren/no-comments -- A link that expired says only that the call was slow or late: the next one gets a new link.
+const isOfStorage = (error: { readonly reason: string; readonly isStorageAway?: boolean }) =>
+  error.reason === "linkExpired" || Boolean(error.isStorageAway)
+
 const packFailure = (error: SessionFilesApi.PackFailedError) => {
   if (error.reason === "tooLarge") return new Stays({ because: "tooLarge", message: error.message })
   if (error.reason === "tooSlow") return new Stays({ because: "failed", message: error.message })
-  return unclear(error, "failed")
+  return isOfStorage(error) ? outside(error, "failed") : unclear(error, "failed")
 }
 
 const finalUnpack = { sameName: "sameName", noSpace: "noSpace", newerFormat: "failed", tooSlow: "failed" } as const
 
 const unpackFailure = (error: SessionFilesApi.UnpackFailedError) => {
   const reason = error.reason
+  if (isOfStorage(error)) return outside(error, "failed")
   return reason === "failed" || reason === "linkExpired"
     ? unclear(error, "failed")
     : new Stays({ because: finalUnpack[reason], message: error.message })
@@ -135,18 +139,14 @@ const isStill = (owned: Owned) =>
 interface Row extends MachineRow {
   readonly brainId: Brain.ID | null
   readonly from: Machine.Previous
+  // oxlint-disable-next-line ren/no-comments -- The last trouble of this run, for the chats that wait when its time is over.
+  readonly trouble: Ref.Ref<Because>
 }
 
 interface Chat {
   readonly handId: SessionHand.ID
   readonly sessionId: Session.ID
   readonly brainId: Brain.ID
-}
-
-export interface Limits {
-  readonly all: Duration.Duration
-  // oxlint-disable-next-line ren/no-comments -- As for every machine: one that gives no answer for this long is given up.
-  readonly silent: Duration.Duration
 }
 
 // oxlint-disable-next-line ren/no-comments -- Whether a run works on this kept machine, or should.
@@ -382,7 +382,10 @@ export const layerWith = (limits: Limits) =>
         const side = yield* reachOld(old, chat)
         const folder = `${old.place.root}/${name}`
         const inspected = yield* breaking(side.client["sessionFiles.inspect"]({ folder }))
-        if (inspected.repositories.length + inspected.otherFiles + inspected.leftBehind.length === 0)
+        if (
+          inspected.isEmpty ??
+          inspected.repositories.length + inspected.otherFiles + inspected.leftBehind.length === 0
+        )
           return Option.none()
         const packed = yield* breaking(
           side.client["sessionFiles.pack"]({
@@ -394,21 +397,16 @@ export const layerWith = (limits: Limits) =>
             withinMs: Duration.toMillis(timing.files) - 10_000,
           }),
         )
-        return Option.some(packed.repositories)
+        return Option.some(packed)
       }, Effect.scoped)
 
-      const unpack = Effect.fnUntraced(function* (
-        row: Row,
-        chat: Chat,
-        name: string,
-        repositories: ReadonlyArray<SessionFiles.Repository>,
-      ) {
+      const unpack = Effect.fnUntraced(function* (row: Row, chat: Chat, name: string, packed: SessionFilesApi.Packed) {
         const side = yield* reachNew(row, chat)
         const folder = `${side.folder}${name.slice(chat.sessionId.length)}`
-        const id = Identifier.suffix(name).replaceAll(/\W/gu, "_")
-        // oxlint-disable-next-line ren/no-comments -- An older folder is the same one on each machine, so it has one id for ever: a second arrival changes nothing, and never gives the first another name.
+        // oxlint-disable-next-line ren/no-comments -- Named by where the files come from and what they are. So a second arrival of the same files changes nothing, and two old machines never pass for one.
+        const content = [row.id, row.from.generation, name, packed.fingerprint].join("\n")
         const moveId = SessionFiles.MoveID.make(
-          name === chat.sessionId ? `smv_${id}_${row.generation}_${row.from.epoch}` : `smv_${id}`,
+          `smv_${new Bun.CryptoHasher("sha256").update(content).digest("hex").slice(0, 32)}`,
         )
         const generation = (yield* database.db
           .select({ generation: machines.generation })
@@ -421,7 +419,7 @@ export const layerWith = (limits: Limits) =>
           side.client["sessionFiles.prepare"]({
             folder,
             moveId,
-            repositories,
+            repositories: packed.repositories,
             // oxlint-disable-next-line ren/no-comments -- Only the egress puts a key in the place of a placeholder.
             variables: { ...env.variables, ...(row.egress && env.placeholders) },
           }),
@@ -442,14 +440,7 @@ export const layerWith = (limits: Limits) =>
         change(row, PendingWork.payloadOf(row, row.from), (transaction, machine, from) =>
           PendingWork.settle(transaction, machine.id, [chat.handId], outcome).pipe(
             Effect.as({
-              next: withSource(
-                machine,
-                from,
-                Struct.assign(from, {
-                  moving: from.moving.filter((id) => id !== chat.sessionId),
-                  held: outcome.work === "kept" ? [...from.held, chat.sessionId] : from.held,
-                }),
-              ),
+              next: PendingWork.settledIn(machine, chat.sessionId, from.generation, outcome),
               result: undefined,
             }),
           ),
@@ -461,15 +452,15 @@ export const layerWith = (limits: Limits) =>
         chat: Chat,
         name: string,
       ): Effect.fn.Return<PendingWork.Outcome, Gone | Stays | Trouble | Superseded> {
-        const repositories = yield* pack(row, old, chat, name).pipe(
+        const packed = yield* pack(row, old, chat, name).pipe(
           Effect.catchTag("PackFailedError", (error) => Effect.fail(packFailure(error))),
           Effect.catchIf(
             (error) => !isOwn(error),
             (error) => Effect.fail(unclear(error)),
           ),
         )
-        if (Option.isNone(repositories)) return { work: "nothing" }
-        const unpacked = yield* unpack(row, chat, name, repositories.value).pipe(
+        if (Option.isNone(packed)) return { work: "nothing" }
+        const unpacked = yield* unpack(row, chat, name, packed.value).pipe(
           Effect.catchTag("UnpackFailedError", (error) => Effect.fail(unpackFailure(error))),
           Effect.catchTag("RepositoryFailedError", (error) => Effect.fail(outside(error, "repository"))),
           Effect.catchTag("SessionFilesError", (error) => Effect.fail(unclear(error, "failed"))),
@@ -478,23 +469,31 @@ export const layerWith = (limits: Limits) =>
             (error) => Effect.fail(outside(error)),
           ),
         )
-        return { work: "moved", ...(unpacked.renamedFolder && { renamedFolder: unpacked.renamedFolder }) }
+        const onlyThere = packed.value.onlyHere ?? []
+        return {
+          work: "moved",
+          ...(unpacked.renamedFolder && { renamedFolder: unpacked.renamedFolder }),
+          ...(onlyThere.length > 0 && { leftBehind: onlyThere }),
+        }
       })
 
       const once = Effect.fnUntraced(function* (row: Row, old: Old, chat: Chat) {
         const names = yield* foldersOf(old, chat).pipe(Effect.mapError((error) => unclear(error)))
         const outcomes = yield* Effect.forEach(names, (name) => moveFolder(row, old, chat, name))
-        const own = outcomes.at(-1) ?? { work: "nothing" }
-        return own.work === "nothing" ? (outcomes.find((outcome) => outcome.work !== "nothing") ?? own) : own
+        const own = outcomes.findLast((outcome) => outcome.work !== "nothing")
+        if (own?.work !== "moved") return own ?? ({ work: "nothing" } as const)
+        const leftBehind = outcomes.flatMap((outcome) => (outcome.work === "moved" ? (outcome.leftBehind ?? []) : []))
+        return { ...own, ...(leftBehind.length > 0 && { leftBehind }) }
       })
 
       // oxlint-disable-next-line ren/no-comments -- Tries again. What is only away has the time of the whole move, and what looks broken has `silent` from the first try on without one that went further.
-      const patiently = <A>(what: string, attempt: Effect.Effect<A, Gone | Stays | Trouble | Superseded>) => {
+      const patiently = <A>(row: Row, what: string, attempt: Effect.Effect<A, Gone | Stays | Trouble | Superseded>) => {
         const unclearSince = { at: null as number | null }
         return attempt.pipe(
           Effect.catchTag("WorkMoves.Trouble", (error) =>
             Effect.gen(function* () {
               yield* Effect.logWarning(`${what} did not work yet: ${error.message}`)
+              yield* Ref.set(row.trouble, error.because)
               const now = yield* Clock.currentTimeMillis
               unclearSince.at = error.isOutside ? null : (unclearSince.at ?? now)
               if (unclearSince.at && now - unclearSince.at >= Duration.toMillis(limits.silent))
@@ -509,7 +508,11 @@ export const layerWith = (limits: Limits) =>
       }
 
       const moveChat = Effect.fn("WorkMoves.moveChat")(function* (row: Row, old: Old, chat: Chat) {
-        const outcome = yield* patiently(`The move of the work of chat ${chat.sessionId}`, once(row, old, chat)).pipe(
+        const outcome = yield* patiently(
+          row,
+          `The move of the work of chat ${chat.sessionId}`,
+          once(row, old, chat),
+        ).pipe(
           Effect.catchTag("WorkMoves.Stays", (error) =>
             Effect.logWarning(`The work of chat ${chat.sessionId} stays on its old machine: ${error.message}`).pipe(
               Effect.as({ work: "kept", because: error.because } as const),
@@ -525,7 +528,7 @@ export const layerWith = (limits: Limits) =>
       })
 
       const moveAll = Effect.fnUntraced(function* (row: Row) {
-        const old = yield* patiently(`The wake of the old machine of ${row.id}`, wakeOld(row))
+        const old = yield* patiently(row, `The wake of the old machine of ${row.id}`, wakeOld(row))
         const taken = new Set<SessionHand.ID>()
         const worker: Effect.Effect<void, Superseded> = Effect.gen(function* () {
           // oxlint-disable-next-line ren/no-comments -- Read again each time: a chat that is asked for meanwhile is the next one. Another worker can have taken it while this one read.
@@ -563,13 +566,19 @@ export const layerWith = (limits: Limits) =>
             if (rest === "lost") {
               yield* PendingWork.settle(transaction, machine.id, waiting, { work: "lost" })
               yield* PendingWork.loseHeld(transaction, machine.id, [...from.held, ...unsettled])
-              return { next: emptied(machine, from), result: false }
+              const known = Struct.assign(machine, PendingWork.lostWith(machine, from.generation))
+              return {
+                next: { previous: known.previous, kept: known.kept, ...emptied(known, from) },
+                result: false,
+              }
             }
             yield* PendingWork.settle(transaction, machine.id, waiting, { work: "kept", because })
-            const held = [...from.held, ...unsettled, ...chats.map((chat) => chat.sessionId)]
-            if (held.length === 0) return { next: emptied(machine, from), result: false }
+            const held = [...new Set([...from.held, ...unsettled, ...chats.map((chat) => chat.sessionId)])]
+            // oxlint-disable-next-line ren/no-comments -- From now, also after a retry: that is what the chat is told.
             const until = DateTime.formatIso(DateTime.addDuration(yield* DateTime.now, keptFor))
-            const kept = Struct.assign(from, { moving: [], held, until: from.until ?? until, beatAt: null })
+            const kept = Struct.assign(from, { moving: [], held, until, beatAt: null })
+            if (MachineRemoval.owedBy(kept, machine.generation).length === 0)
+              return { next: emptied(machine, from), result: false }
             return {
               next: {
                 ...(machine.previous?.generation === from.generation && { previous: null }),
@@ -628,13 +637,18 @@ export const layerWith = (limits: Limits) =>
           const found = yield* machineOf(payload.machineId)
           const from = found && sourceOf(found.machine, payload)
           if (!found || !from) return
-          const row: Row = { ...found.machine, brainId: found.brainId, from }
+          const row: Row = {
+            ...found.machine,
+            brainId: found.brainId,
+            from,
+            trouble: yield* Ref.make<Because>("noAnswer"),
+          }
           const left = Math.max(Duration.toMillis(limits.all) - from.triedMs, Duration.toMillis(limits.least))
           const ended = yield* moveAll(row).pipe(
             Effect.as({ rest: "kept", because: "noAnswer" } as const),
             Effect.timeoutOrElse({
               duration: Duration.millis(left),
-              orElse: () => Effect.succeed({ rest: "kept", because: "noAnswer" } as const),
+              orElse: () => Effect.map(Ref.get(row.trouble), (because) => ({ rest: "kept", because }) as const),
             }),
             Effect.catchTag("WorkMoves.Gone", () => Effect.succeed({ rest: "lost", because: "noAnswer" } as const)),
             Effect.catchTag("WorkMoves.Stays", (error) =>
@@ -688,11 +702,12 @@ export const layerWith = (limits: Limits) =>
                   .update(machines)
                   .set({ kept: now.kept.flatMap((each) => (each === kept ? change(each) : [each])) })
                   .where(eq(machines.id, machine.id))
+                yield* PendingWork.loseHeld(transaction, now.id, kept.held, { hasEnded: true })
                 return kept
               }),
             )
             .pipe(Effect.orDie)
-        const ended = yield* changeKept((kept) => [Struct.assign(kept, { held: [] })])
+        const ended = yield* changeKept((kept) => [Struct.assign(kept, { held: [], arrived: [] })])
         if (!ended || !(yield* destroyOld(machine, ended, { isShutdown }))) return
         yield* changeKept(() => [])
         yield* Effect.logWarning(

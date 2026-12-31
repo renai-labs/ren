@@ -273,7 +273,7 @@ export const layer = Layer.effect(
           yield* PendingWork.follow(
             transaction,
             { machineId: Machine.ofBrain(owned.id), brainId: owned.id },
-            row.previous,
+            row,
             decided.values,
           )
           return Option.some({
