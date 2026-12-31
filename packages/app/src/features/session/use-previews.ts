@@ -22,20 +22,28 @@ type Named = Pick<Preview.Info, "id" | "name" | "address"> & { readonly detail?:
 
 const sentence = (text: string) => (/[.!?]$/u.test(text) ? text : `${text}.`)
 
+export function useAsk(root: Session.ID) {
+  const prompt = ChatReact.usePrompt(root)
+  const [isBusy, start] = useTransition()
+  return {
+    isBusy,
+    ask: (text: string) =>
+      start(async () => {
+        await prompt({ id: SessionMessage.ID.create(), text, delivery: "steer" }).catch((error: unknown) =>
+          toast.error("Could not send your message", { description: errorMessage(error) }),
+        )
+      }),
+  }
+}
+
 export function usePreviewActions(root: Session.ID) {
   const refresh = ChatReact.usePreviews(root, { isSeen: false }).refresh
   const checkPreview = ChatReact.useAction(root, (opened, id: Preview.ID) => opened.checkPreview(id))
   const stopPreview = ChatReact.useAction(root, (opened, id: Preview.ID) => opened.stopPreview(id))
-  const prompt = ChatReact.usePrompt(root)
-  const [isBusy, start] = useTransition()
-  const ask = (text: string) =>
-    start(async () => {
-      await prompt({ id: SessionMessage.ID.create(), text, delivery: "steer" }).catch((error: unknown) =>
-        toast.error("Could not send your message", { description: errorMessage(error) }),
-      )
-    })
+  const { ask, isBusy: isAsking } = useAsk(root)
+  const [isWorking, start] = useTransition()
   return {
-    isBusy,
+    isBusy: isAsking || isWorking,
     checkAgain: (preview: Named, onChecked?: () => void) =>
       start(async () => {
         await checkPreview(preview.id).then(onChecked, (error: unknown) =>

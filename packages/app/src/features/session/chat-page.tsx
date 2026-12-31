@@ -516,6 +516,7 @@ function PanelPane(props: { chat: Chat; view: ChatLayout; request: PanelRequest 
         <WorkspacePanel
           key={chat.root}
           root={chat.root}
+          hand={chat.hand.info}
           saved={view.saved}
           messages={chat.messages}
           request={props.request}

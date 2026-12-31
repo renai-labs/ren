@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { WorkspaceTabs } from "@ren/chat"
+import type { SessionHandInfo } from "@ren/client"
 import type { Preview } from "@ren/schema/preview"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
@@ -170,6 +171,7 @@ function PanelControls(props: { expanded: boolean; onExpand: (isExpanded: boolea
 
 export function WorkspacePanel(props: {
   root: Session.ID
+  hand: SessionHandInfo | undefined
   saved: ChatWorkspace.Panel
   request: PanelRequest | undefined
   messages: ReadonlyArray<SessionMessage.Info>
@@ -307,6 +309,7 @@ export function WorkspacePanel(props: {
             {tab.kind === "new" ? (
               <NewTabBody
                 root={props.root}
+                hand={props.hand}
                 messages={props.messages}
                 projects={projects}
                 previews={read.previews}
