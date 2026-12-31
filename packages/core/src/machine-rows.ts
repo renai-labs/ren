@@ -85,14 +85,27 @@ const isDeadlock = (error: unknown): boolean => {
   return Option.exists(Cause.findErrorOption(error.cause), isDeadlock)
 }
 
-// oxlint-disable-next-line ren/no-comments -- A machine's change also writes the hands and the chats of a brain, which other requests lock in their own order. Postgres then ends one of them with a deadlock, and that one runs again.
+// oxlint-disable-next-line ren/no-comments -- Requests lock the chats, the hands, the template and the machine in their own orders: a delete of a machine also writes the hands that point at it. Postgres then ends one of them with a deadlock, and that one runs again.
+export const transaction = <A, E>(
+  database: Database.Interface,
+  body: (transaction: Database.Transaction) => Effect.Effect<A, E>,
+): Effect.Effect<A, Exclude<E, SqlError.SqlError | EffectDrizzleQueryError>> => {
+  const written: Effect.Effect<A, E | SqlError.SqlError | EffectDrizzleQueryError> = database.db
+    .transaction(body)
+    .pipe(Effect.retry({ times: 8, schedule: Schedule.exponential("10 millis"), while: isDeadlock }))
+  return Effect.catchIf(
+    written,
+    (error): error is SqlError.SqlError | EffectDrizzleQueryError =>
+      error instanceof SqlError.SqlError || error instanceof EffectDrizzleQueryError,
+    Effect.die,
+    Effect.fail,
+  )
+}
+
 export const change = <A, E>(
   database: Database.Interface,
   body: (transaction: Database.Transaction) => Effect.Effect<A, E>,
-) =>
-  database.db
-    .transaction(body)
-    .pipe(Effect.retry({ times: 8, schedule: Schedule.exponential("10 millis"), while: isDeadlock }), Effect.orDie)
+) => Effect.orDie(transaction(database, body))
 
 // oxlint-disable-next-line ren/no-comments -- Whether a machine is on its way for longer than any step takes. Its run can be lost, so it starts again. A machine in `creating` may never have had work, so it does not count.
 export const isOverdue = (at: Date) => {
