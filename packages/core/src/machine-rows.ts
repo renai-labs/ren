@@ -97,13 +97,26 @@ const isDeadlock = (error: unknown): boolean => {
   return Option.exists(Cause.findErrorOption(error.cause), isDeadlock)
 }
 
+export const transaction = <A, E>(
+  database: Database.Interface,
+  body: (transaction: Database.Transaction) => Effect.Effect<A, E>,
+): Effect.Effect<A, Exclude<E, SqlError.SqlError | EffectDrizzleQueryError>> => {
+  const written: Effect.Effect<A, E | SqlError.SqlError | EffectDrizzleQueryError> = database.db
+    .transaction(body)
+    .pipe(Effect.retry({ times: 8, schedule: Schedule.exponential("10 millis"), while: isDeadlock }))
+  return Effect.catchIf(
+    written,
+    (error): error is SqlError.SqlError | EffectDrizzleQueryError =>
+      error instanceof SqlError.SqlError || error instanceof EffectDrizzleQueryError,
+    Effect.die,
+    Effect.fail,
+  )
+}
+
 export const change = <A, E>(
   database: Database.Interface,
   body: (transaction: Database.Transaction) => Effect.Effect<A, E>,
-) =>
-  database.db
-    .transaction(body)
-    .pipe(Effect.retry({ times: 8, schedule: Schedule.exponential("10 millis"), while: isDeadlock }), Effect.orDie)
+) => Effect.orDie(transaction(database, body))
 
 export const isOverdue = (at: Date) => {
   const before = (ms: number) =>

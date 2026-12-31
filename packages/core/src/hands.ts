@@ -344,7 +344,7 @@ export const layer = Layer.effect(
         "ren.organization.id": subject.organizationId,
       })
       const at = new Date(yield* Clock.currentTimeMillis)
-      return yield* database.transaction((transaction) =>
+      return yield* MachineRows.transaction(database, (transaction) =>
         Effect.gen(function* () {
           yield* MachineRows.lockHands(transaction, [subject.sessionId], { noWait: false })
           const sessionRows = yield* transaction
@@ -735,27 +735,25 @@ export const layer = Layer.effect(
         .where(and(isHand, where))
         .pipe(Effect.orDie)
       const removed = yield* Effect.forEach(found, (machine) =>
-        database
-          .transaction((transaction) =>
-            Effect.gen(function* () {
-              yield* transaction
-                .select({ id: templates.id })
-                .from(templates)
-                .where(eq(templates.id, machine.templateId))
-                .for("update")
-              return yield* transaction
-                .delete(table)
-                .where(and(eq(table.id, machine.id), isHand, where))
-                .returning({
-                  id: table.id,
-                  old_id: table.old_id,
-                  provider: table.provider,
-                  binding: table.binding,
-                  generation: table.generation,
-                })
-            }),
-          )
-          .pipe(Effect.orDie),
+        MachineRows.transaction(database, (transaction) =>
+          Effect.gen(function* () {
+            yield* transaction
+              .select({ id: templates.id })
+              .from(templates)
+              .where(eq(templates.id, machine.templateId))
+              .for("update")
+            return yield* transaction
+              .delete(table)
+              .where(and(eq(table.id, machine.id), isHand, where))
+              .returning({
+                id: table.id,
+                old_id: table.old_id,
+                provider: table.provider,
+                binding: table.binding,
+                generation: table.generation,
+              })
+          }),
+        ),
       )
       return yield* Effect.forEach(
         removed.flat(),

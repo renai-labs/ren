@@ -308,6 +308,39 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("a chat gets its hand again when the cleanup deletes its expired one at the same moment", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId)
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(template))
+      const access = subject.hands.access(session, { _tag: "Remote" })
+      yield* access
+      yield* sql`update session_hand set reserved_until = now() - interval '1 day'`
+      yield* sql`update machine set keep_alive_until = null`
+      const waits = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      const cleaning = yield* subject.hands.cleanup.pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          statement.compile()[0].startsWith('delete from "machine"')
+            ? Deferred.succeed(waits, undefined).pipe(Effect.andThen(Deferred.await(resume)), Effect.as(statement))
+            : Effect.succeed(statement),
+        ),
+        Effect.forkChild,
+      )
+      yield* Deferred.await(waits)
+      const taking = yield* access.pipe(Effect.forkChild)
+      yield* contended
+      yield* Deferred.succeed(resume, undefined)
+      yield* Fiber.join(cleaning)
+      yield* Fiber.join(taking)
+      expect((yield* bindingOf(session)).machineId).not.toBeNull()
+      expect((yield* handsOf(template)).map((hand) => hand.sessions)).toEqual([1])
+    }).pipe(Effect.timeout("4.5 seconds")),
+  )
+
   it.live("a late request to bind a chat in its former space cannot change the new chat", () =>
     Effect.gen(function* () {
       const subject = yield* handsWith()
