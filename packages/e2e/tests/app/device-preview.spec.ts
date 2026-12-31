@@ -41,7 +41,8 @@ const whiteScreenDecoder = `globalThis.VideoDecoder = class extends EventTarget 
 
 interface Shown {
   readonly name: string
-  readonly device: { readonly platform: "android"; readonly id: string; readonly app: string }
+  readonly device: { readonly platform: "android" | "ios"; readonly id: string; readonly app: string }
+  readonly mayUseRunningDevice?: boolean
 }
 
 const run = (port: number, variables: string, shown: Shown) => {
@@ -59,12 +60,12 @@ const run = (port: number, variables: string, shown: Shown) => {
   ]
 }
 
-const partsOf = (page: Page) => {
+const partsOf = (page: Page, name = "Pixel 9") => {
   const panel = page.getByRole("complementary", { name: "Workspace" })
   return {
     panel,
-    toolbar: panel.getByRole("toolbar", { name: "Pixel 9 preview" }),
-    screen: panel.getByRole("application", { name: "Pixel 9 screen" }),
+    toolbar: panel.getByRole("toolbar", { name: `${name} preview` }),
+    screen: panel.getByRole("application", { name: `${name} screen` }),
   }
 }
 
@@ -138,4 +139,30 @@ test("a person uses the emulator that Ren runs, comments on its screen and takes
   await expect(first.panel.getByRole("option", { name: /^Pixel 9.*Live/u })).toBeVisible()
   await page.keyboard.press("Enter")
   await expect(first.screen).toBeVisible()
+})
+
+test("a person sees the simulator that Ren shows, with the actions of an iPhone", async ({ page, context }) => {
+  await context.addInitScript({ content: whiteScreenDecoder })
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  const id = "0A1B2C3D-0000-4000-8000-0123456789AB"
+  const marker = await script(page.request, {
+    tools: run(await freePort(), `HUB_SIMULATOR=${id} HUB_IS_BOOTED=1`, {
+      name: "iPhone 17",
+      device: { platform: "ios", id, app: "com.example.shop" },
+      mayUseRunningDevice: true,
+    }),
+    reply: "iPhone 17 is running.",
+  })
+  await page.goto("/")
+  const message = page.getByRole("main").getByRole("textbox", { name: "Message" })
+  await message.fill(`${marker} Open the shop on iOS`)
+  await message.press("Enter")
+  const card = page.getByRole("listitem", { name: "iPhone 17" })
+  await expect(card.getByText("iOS simulator")).toBeVisible(start)
+
+  const { screen, toolbar } = partsOf(page, "iPhone 17")
+  await expect(toolbar.getByText("Ready for input")).toBeVisible(start)
+  await expect(toolbar.getByRole("button", { name: "Back" })).toBeHidden()
+  await screen.click()
+  await expect(toolbar.getByText("You have control")).toBeVisible()
 })
