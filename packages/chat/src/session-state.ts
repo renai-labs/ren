@@ -153,7 +153,11 @@ export const describe = (
       deviceRemoved: (each) => ({ tone: "error", text: `This chat can no longer use ${each.name}.` }),
       handFailed: (each) => ({
         tone: "error",
-        text: `The device didn’t start: ${each.reason}.${again(each.retryAt)}`,
+        text: `The device didn’t start: ${each.reason}.${
+          each.retryAt && each.retryAt.getTime() > options.now
+            ? ` The next command after ${time(each.retryAt)} tries again.`
+            : ""
+        }`,
       }),
       noCapacity: (each) => ({ tone: "warn", text: `No devices free.${again(each.retryAt)}` }),
       handStartingLong: () => ({ tone: "busy", text: "Starting the device is taking longer than usual…" }),
