@@ -479,7 +479,7 @@ export const cloudflareLayer = onBrain(
       Layer.provide(TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } })),
     ),
   ),
-  DurableRunner.layerMemory,
+  Host.runner,
 ).pipe(Layer.provideMerge(Testing.layer))
 
 export const unstoredLayer = onBrain(intakeOf(channelOrigins, unstored), DurableRunner.layerMemory).pipe(

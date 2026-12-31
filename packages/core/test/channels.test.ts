@@ -14,12 +14,12 @@ import { ChannelInstalls } from "../src/channel-installs.js"
 import { ChannelMappings } from "../src/channel-mappings.js"
 import { ChannelNotice } from "../src/channel-notice.js"
 import { ChannelRoute } from "../src/channel-route.js"
-import { ChannelTurns } from "../src/channel-turns.js"
 import { ChannelEventRun } from "../src/channel-event-run.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { Intake } from "../src/intake.js"
 import { Drives } from "../src/drives.js"
 import { Task } from "../src/task.js"
+import { TurnEnd } from "../src/turn-end.js"
 import { ChannelFixture } from "./lib/channel-fixture.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
@@ -412,7 +412,6 @@ const turnEnded = Effect.fnUntraced(function* (
     readonly messages: ReadonlyArray<{ readonly id: string; readonly type: string; readonly data: object | string }>
   },
 ) {
-  const turns = yield* ChannelTurns.Service
   yield* SyncFixture.pass(
     SyncFixture.caller(subject.owner.organizationId, sessionId),
     SyncFixture.session(sessionId, { time_idle: turn.idle, idle_outcome: turn.outcome }),
@@ -424,9 +423,8 @@ const turnEnded = Effect.fnUntraced(function* (
       }),
     ),
   )
-  yield* turns.synced(sessionId)
-  const executionId = yield* ChannelTurns.TurnRun.executionId({ sessionId, idle: turn.idle })
-  yield* ChannelTurns.TurnRun.poll(executionId).pipe(
+  const executionId = yield* TurnEnd.ChannelRun.executionId({ sessionId, idle: turn.idle })
+  yield* TurnEnd.ChannelRun.poll(executionId).pipe(
     Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("20 millis") }),
     Effect.timeoutOrElse({
       duration: "20 seconds",

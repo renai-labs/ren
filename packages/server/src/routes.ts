@@ -53,6 +53,7 @@ import { ReferenceCheck } from "@ren/core/reference-check"
 import { RepositoryHosts } from "@ren/core/repository-hosts"
 import { SpaceSettings } from "@ren/core/space/settings"
 import { Task } from "@ren/core/task"
+import { TaskTurns } from "@ren/core/task-turns"
 import { TaskActivity } from "@ren/core/task/activity"
 import { TaskComment } from "@ren/core/task/comment"
 import { Usage } from "@ren/core/usage"
@@ -366,7 +367,11 @@ export const layer = Layer.mergeAll(
       bodyLimit(Sync.maxBodyBytes, { inFlightBytes: 2 * Sync.maxBodyBytes }),
       SessionSync.layer,
       ChannelTurns.layer.pipe(Layer.provide(SessionRunner.layer), Layer.provide(BrainRegistry.layer)),
-      Task.layer.pipe(Layer.provide(SessionRunner.layer), Layer.provide(BrainRegistry.layer)),
+      TaskTurns.layer.pipe(
+        Layer.provide(Task.layer),
+        Layer.provide(SessionRunner.layer),
+        Layer.provide(BrainRegistry.layer),
+      ),
     ]),
   ),
   Cors,

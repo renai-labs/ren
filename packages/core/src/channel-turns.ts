@@ -2,11 +2,10 @@ export * as ChannelTurns from "./channel-turns.js"
 
 import { Database } from "@ren/db/database"
 import { Channel } from "@ren/schema/channel"
-import { Session } from "@ren/schema/session"
+import type { Session } from "@ren/schema/session"
 import type { SessionError } from "@ren/schema/session/error"
-import { and, eq, sql } from "drizzle-orm"
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect"
-import { WorkflowEngine } from "effect/workflow"
+import { eq } from "drizzle-orm"
+import { DateTime, Effect, Layer, Option } from "effect"
 import { Brains } from "./brains.js"
 import { ChannelNotice } from "./channel-notice.js"
 import { ChannelProvider } from "./channel-provider.js"
@@ -15,17 +14,7 @@ import { DurableRunner } from "./durable-runner.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionRunner } from "./session/runner.js"
 import { TranscriptCodec } from "./transcript-codec.js"
-
-export interface Interface {
-  readonly synced: (sessionId: Session.ID) => Effect.Effect<void>
-}
-
-export class Service extends Context.Service<Service, Interface>()("@ren/core/ChannelTurns") {}
-
-export const TurnRun = DurableRunner.make("ChannelTurn", {
-  payload: { sessionId: Session.ID, idle: Schema.Number },
-  idempotencyKey: (payload) => `${payload.sessionId}:${payload.idle}`,
-})
+import { TurnEnd } from "./turn-end.js"
 
 const reminder = {
   description: "Reminder: reply in the thread",
@@ -58,19 +47,22 @@ const reasons: Partial<Record<SessionError.Code, Channel.FailureReason>> = {
   model_unavailable: "model_unavailable",
 }
 
-export const layer = Layer.effect(
-  Service,
+export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const database = yield* Database.Service
     const registry = yield* ChannelProvider.Registry
     const notices = yield* ChannelNotice.Service
     const runner = yield* SessionRunner.Service
     const brains = yield* Brains.Service
-    const engine = yield* WorkflowEngine.WorkflowEngine
     const codecs = yield* TranscriptCodec.Registry
-    const thread = Database.Schema.intake_thread
     const session = Database.Schema.agent_session
-    const reminded = new Map<Session.ID, string>()
+    const reminded = new Map<Session.ID, { readonly latest: string; readonly idle: number }>()
+
+    // oxlint-disable-next-line ren/no-comments -- The same turn can come here again, after its reminder could not be sent.
+    const isReminded = (turn: typeof TurnEnd.ChannelRun.payloadSchema.Type, latest: string) => {
+      const last = reminded.get(turn.sessionId)
+      return last?.latest === latest && last.idle !== turn.idle
+    }
 
     const lastErrorCode = Effect.fnUntraced(function* (sessionId: Session.ID) {
       const last = yield* OpenCodeStore.latestReply(database.db, sessionId)
@@ -82,7 +74,7 @@ export const layer = Layer.effect(
     })
 
     const end = Effect.fnUntraced(function* (
-      payload: typeof TurnRun.payloadSchema.Type,
+      payload: typeof TurnEnd.ChannelRun.payloadSchema.Type,
       found: {
         readonly outcome: string | null
         readonly createdBy: Session.Sender["userId"]
@@ -112,12 +104,12 @@ export const layer = Layer.effect(
         tool &&
         found.outcome === "succeeded" &&
         !(sent && asked && DateTime.isGreaterThanOrEqualTo(sent, asked)) &&
-        reminded.get(payload.sessionId) !== found.latest
+        !isReminded(payload, found.latest)
       ) {
-        reminded.set(payload.sessionId, found.latest)
+        reminded.set(payload.sessionId, { latest: found.latest, idle: payload.idle })
         yield* runner.send({
           sessionId: payload.sessionId,
-          messageId: Session.MessageID.create(),
+          messageId: TurnEnd.reminderId("channel", payload),
           prompt: { text: reminder.text(found.provider.id, tool) },
           delivery: "queue",
           sender: { userId: found.createdBy },
@@ -126,7 +118,7 @@ export const layer = Layer.effect(
       }
     })
 
-    const run = Effect.fnUntraced(function* (payload: typeof TurnRun.payloadSchema.Type) {
+    const run = Effect.fnUntraced(function* (payload: typeof TurnEnd.ChannelRun.payloadSchema.Type) {
       const sessionId = payload.sessionId
       const row = (yield* database.db
         .select({ outcome: OpenCodeStore.state.outcome, createdBy: session.created_by })
@@ -160,33 +152,8 @@ export const layer = Layer.effect(
       }),
     )
 
-    yield* DurableRunner.register(TurnRun, (payload) =>
+    yield* DurableRunner.register(TurnEnd.ChannelRun, (payload) =>
       DurableRunner.supervise(`channel-turn:${payload.sessionId}:${payload.idle}`, run(payload)),
     )
-
-    return Service.of({
-      synced: Effect.fn("ChannelTurns.synced")(function* (sessionId: Session.ID) {
-        const found = (yield* database.db
-          .select({
-            idle: OpenCodeStore.state.timeIdle,
-            suspended: OpenCodeStore.state.timeSuspended,
-            parentId: session.parent_id,
-          })
-          .from(session)
-          .innerJoin(OpenCodeStore.chat, OpenCodeStore.join)
-          .where(
-            and(
-              eq(session.id, sessionId),
-              sql`exists (select 1 from ${thread} where ${thread.current_session_id} = ${session.id})`,
-            ),
-          )
-          .pipe(Effect.orDie)).at(0)
-        if (!found || found.parentId || found.suspended || !found.idle) return
-        yield* DurableRunner.ensure(TurnRun, { sessionId, idle: found.idle }).pipe(
-          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
-          Effect.catchCause((cause) => Effect.logError(`The channel turn of ${sessionId} could not be stored`, cause)),
-        )
-      }),
-    })
   }),
 )

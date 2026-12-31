@@ -28,6 +28,7 @@ import { TaskFactory } from "./task/factory.js"
 import { TaskQueries } from "./task/queries.js"
 import { TaskStart } from "./task/start.js"
 import { TaskTrail } from "./task/trail.js"
+import { TurnEnd } from "./turn-end.js"
 
 export interface HandOff {
   readonly task: Task.Info
@@ -252,7 +253,7 @@ export const layer = Layer.effect(
     const cards = yield* TaskCard.Service
     const files = yield* TaskFiles.Service
     const pulls = yield* PullRequest.Service
-    const reminded = new Map<Session.ID, TaskEvent.ID>()
+    const reminded = new Map<Session.ID, { readonly run: TaskEvent.ID; readonly idle: number | null }>()
 
     const reread = Effect.fnUntraced(function* (transaction: Database.Transaction, actor: Actor.Info, id: Task.ID) {
       const rows = yield* TaskQueries.select(transaction, actor).where(eq(Database.Schema.task.id, id))
@@ -848,9 +849,10 @@ export const layer = Layer.effect(
                     .limit(1)
                   const run = quiet.at(0)
                   if (!run) return []
-                  if (row.outcome === "succeeded" && reminded.get(sessionId) !== run.id) {
-                    reminded.set(sessionId, run.id)
-                    return [{ _tag: "remind" as const, sessionId, createdBy: row.createdBy }]
+                  const last = reminded.get(sessionId)
+                  if (row.outcome === "succeeded" && (last?.run !== run.id || last.idle === row.idle)) {
+                    reminded.set(sessionId, { run: run.id, idle: row.idle })
+                    return [{ _tag: "remind" as const, sessionId, createdBy: row.createdBy, idle: row.idle ?? 0 }]
                   }
                   const reason =
                     row.outcome === "failed"
@@ -880,7 +882,7 @@ export const layer = Layer.effect(
                     ? runner
                         .send({
                           sessionId: outcome.sessionId,
-                          messageId: Session.MessageID.create(),
+                          messageId: TurnEnd.reminderId("task", outcome),
                           prompt: { text: reminder.text },
                           delivery: "queue",
                           sender: { userId: outcome.createdBy },

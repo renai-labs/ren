@@ -7,8 +7,10 @@ import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
 import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm"
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { WorkflowEngine } from "effect/workflow"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
+import { TurnEnd } from "./turn-end.js"
 
 export { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
 
@@ -162,6 +164,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
+    const engine = yield* WorkflowEngine.WorkflowEngine
 
     return Service.of({
       checkpoints: Effect.fn("SessionSync.checkpoints")(function* (caller: Caller) {
@@ -259,12 +262,15 @@ export const layer = Layer.effect(
           readonly isAnnounced?: boolean
         },
       ) {
-        yield* database.transaction((transaction) =>
+        const owed = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const row = yield* open(transaction, caller, sessionId, upload)
             if (input.session.id !== sessionId) return yield* forbidden
             // oxlint-disable-next-line ren/no-comments -- A brain whose disk is older than Ren's copy does not know the newer messages, so its list must not remove them.
             if (input.seq < (row.sync_seq ?? 0)) return yield* stale
+            const owed = yield* TurnEnd.record(transaction, row, input.session).pipe(
+              Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+            )
             yield* OpenCodeStore.writeSession(transaction, input.session)
             if (input.deletedIds) yield* OpenCodeStore.removeMessages(transaction, sessionId, input.deletedIds)
             else if (input.ids) yield* OpenCodeStore.keepMessages(transaction, sessionId, input.ids)
@@ -287,7 +293,15 @@ export const layer = Layer.effect(
                 ...(input.revertMessageId !== undefined && { revert_message_id: input.revertMessageId }),
               })
               .where(eq(Database.Schema.agent_session.id, sessionId))
+            return owed
           }),
+        )
+        // oxlint-disable-next-line ren/no-comments -- The runs are stored. A server sees them only after the transaction, so this wakes it instead of waiting for its next look.
+        yield* Effect.all(owed, { discard: true }).pipe(
+          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("The end of a turn waits for the next look at the runs", cause),
+          ),
         )
       }),
       restore: Effect.fn("SessionSync.restore")(function* <E>(

@@ -8,12 +8,15 @@ import { SessionNote } from "@ren/schema/session-note"
 import { asc, eq } from "drizzle-orm"
 import { Effect, Layer, Schema, Struct } from "effect"
 import { SessionNotes } from "../src/session-notes.js"
+import { DurableRunner } from "../src/durable-runner.js"
 import { SessionSync } from "../src/session-sync.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
 import { SyncFixture } from "./lib/sync-fixture.js"
 
-const it = testEffect(SessionSync.layer.pipe(Layer.provideMerge(Testing.layer)))
+const it = testEffect(
+  SessionSync.layer.pipe(Layer.provideMerge(DurableRunner.layerMemory), Layer.provideMerge(Testing.layer)),
+)
 
 const at = new Date(SyncFixture.now)
 
