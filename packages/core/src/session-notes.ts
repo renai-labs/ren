@@ -83,6 +83,17 @@ const busyOf = (transaction: Database.Transaction, brainId: Brain.ID) =>
     .where(and(eq(chats.brain_id, brainId), isNotNull(OpenCodeStore.state.timeSuspended)))
     .orderBy(asc(chats.created_at), asc(chats.id))
 
+// oxlint-disable-next-line ren/no-comments -- Ren asks the brain to stop, and its answer decides whether the chat continues. The key is only in the stored note, no reader decodes it. A continuing note without it waits from before, for a turn that the brain of now can know nothing about, so its answer does not end that one.
+const undecided = "isUndecided"
+
+const isUndecided = sql`${notes.note} ? ${sql.raw(`'${undecided}'`)}`
+
+const decide = (transaction: Database.Transaction, brainId: Brain.ID) =>
+  transaction
+    .update(notes)
+    .set({ note: sql`${notes.note} - ${sql.raw(`'${undecided}'`)}` })
+    .where(and(isUndecided, inArray(notes.session_id, ofBrain(transaction, brainId))))
+
 // oxlint-disable-next-line ren/no-comments -- The chat's hand changed. A chat that already waits to continue has one note that continues it, so this one does not.
 export const noteHand = Effect.fn("SessionNotes.noteHand")(function* (
   transaction: Database.Transaction,
@@ -185,6 +196,18 @@ export const noteBusyChats = Effect.fn("SessionNotes.noteBusyChats")(function* (
         : [],
     ),
   )
+  yield* transaction
+    .update(notes)
+    .set({ note: sql`${notes.note} || ${sql.raw(`'{"${undecided}": true}'`)}` })
+    .where(
+      and(
+        notes.continues,
+        inArray(
+          notes.session_id,
+          busy.map((chat) => chat.id),
+        ),
+      ),
+    )
 })
 
 // oxlint-disable-next-line ren/no-comments -- Call it in the transaction that raises the machine's generation, so no late save makes the note wrong. A restored chat has no saved number until its first save, so nobody can say that it lost something. A chat that Ren never saved starts again from its first message.
@@ -234,6 +257,7 @@ export const continueOnly = Effect.fn("SessionNotes.continueOnly")(function* (
     .where(
       and(
         notes.continues,
+        isUndecided,
         inArray(notes.session_id, ofBrain(transaction, brainId)),
         notInArray(notes.session_id, [...sessionIds]),
       ),
@@ -257,6 +281,7 @@ export const continueOnly = Effect.fn("SessionNotes.continueOnly")(function* (
       },
     })),
   )
+  yield* decide(transaction, brainId)
 })
 
 // oxlint-disable-next-line ren/no-comments -- A chat whose note from the first loss still waits was cut off by both losses. Its new turn can be what stops the machine, so it must not start a third time.
@@ -281,14 +306,17 @@ const stopTurns = Effect.fnUntraced(function* (transaction: Database.Transaction
   return waiting.map((chat) => chat.sessionId)
 })
 
-// oxlint-disable-next-line ren/no-comments -- A brain's machine is replaced: writes the notes of its busy chats and ends their turns. Call it in the transaction that raises the machine's generation or marks it replacing, after the machine's row is locked, so no late save of the old brain comes between. Returns the chats that ended.
+// oxlint-disable-next-line ren/no-comments -- A brain's machine is replaced: writes the notes of its busy chats and ends their turns. Call it in the transaction that raises the machine's generation or marks it replacing, after the machine's row is locked, so no late save of the old brain comes between. `isDecided`: the brain named the turns that it cut off, and continueOnly wrote them. What Ren saved last can be older, such as before a person stopped a turn. Returns the chats that ended.
 export const interruptChats = Effect.fn("SessionNotes.interruptChats")(function* (
   transaction: Database.Transaction,
   brainId: Brain.ID,
-  options: { readonly at: Date; readonly outcome: "interrupted" | "failed" },
+  options: { readonly at: Date; readonly outcome: "interrupted" | "failed"; readonly isDecided?: boolean },
 ) {
   const waiting = options.outcome === "failed" ? yield* stopTurns(transaction, brainId) : []
-  if (options.outcome === "interrupted") yield* noteBusyChats(transaction, brainId)
+  if (options.outcome === "interrupted" && !options.isDecided) {
+    yield* noteBusyChats(transaction, brainId)
+    yield* decide(transaction, brainId)
+  }
   const ended = yield* OpenCodeStore.endBusyTurns(transaction, brainId, options.at, options.outcome, waiting)
   return ended.map((chat) => chat.id)
 })
@@ -344,7 +372,7 @@ export const pendingOf = (row: Pick<typeof notes.$inferSelect, "id" | "note" | "
     Option.map(decode(row.note), (note) => ({
       id: row.id,
       ...SessionNote.describe(note),
-      note: row.note,
+      note: encode(note),
       continues: row.continues,
     })),
   )

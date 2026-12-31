@@ -245,6 +245,7 @@ export const layer = Layer.effect(
       const sessionIds = yield* SessionNotes.interruptChats(transaction, row.id, {
         at,
         outcome: outcome ?? "interrupted",
+        isDecided: Option.isSome(change.interrupted),
       })
       // oxlint-disable-next-line ren/no-comments -- After the notes, which read from the hand whether the files are lost.
       if (change.values.phase === "stopped")

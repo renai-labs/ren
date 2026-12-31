@@ -75,7 +75,7 @@ export const prepare = (query: OpenCodeSync.Query) => {
   query(everyFullList)
 }
 
-const isTable = (query: OpenCodeSync.Query, name: string) =>
+export const isTable = (query: OpenCodeSync.Query, name: string) =>
   [...query("select 1 from sqlite_master where type = 'table' and name = ?", name)].length > 0
 
 export const isMigrating = (query: OpenCodeSync.Query) => isTable(query, "ren_held_session_v2")

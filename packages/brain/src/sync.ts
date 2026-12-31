@@ -29,6 +29,8 @@ export interface Interface {
   readonly hasAside: Effect.Effect<boolean>
   readonly step: Effect.Effect<Option.Option<Duration.Duration>>
   readonly flush: Effect.Effect<boolean>
+  // oxlint-disable-next-line ren/no-comments -- What the disk has, also when nothing opened its chats.
+  readonly turns: Effect.Effect<ReadonlyArray<OpenCodeSync.Turn>>
   // oxlint-disable-next-line ren/no-comments -- Since when Ren does not get the rows of this brain. A chat whose rows wait for the next save of a running turn is not behind.
   readonly unsavedSince: Effect.Effect<Option.Option<DateTime.Utc>>
   readonly saveSoon: (sessionId: Session.ID) => Effect.Effect<void>
@@ -58,6 +60,7 @@ export const make = Effect.fn("Sync.make")(function* (sync: Option.Option<OpenCo
       hasAside: Effect.succeed(false),
       step: Effect.succeedNone,
       flush: Effect.succeed(false),
+      turns: Effect.succeed([]),
       unsavedSince: Effect.succeedNone,
       saveSoon: () => Effect.void,
       saveTurn: () => Effect.succeed(true),
@@ -132,6 +135,7 @@ export const make = Effect.fn("Sync.make")(function* (sync: Option.Option<OpenCo
       ),
     ),
     hasAside: opened.hasAside.pipe(Effect.orDie),
+    turns: opened.turns.pipe(Effect.orDie),
     restore: opened.restore,
     beforeMigration: opened.beforeMigration.pipe(Effect.orDie),
     afterMigration: opened.afterMigration.pipe(Effect.orDie),

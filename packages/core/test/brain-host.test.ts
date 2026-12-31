@@ -1091,6 +1091,35 @@ describe("BrainHost on Cloudflare", () => {
     }),
   )
 
+  it.live("a move continues only the turns that the brain cut off, also when its last save did not arrive", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const notes = Database.Schema.session_note
+      const moved = Effect.fnUntraced(function* (interrupted: (id: Session.ID) => ReadonlyArray<Session.ID>) {
+        const subject = yield* seeded
+        const caller = SyncFixture.caller(subject.owner.organizationId, subject.sessionId)
+        yield* SyncFixture.pass(
+          caller,
+          SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
+          1,
+          [],
+        ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
+        const brain = yield* answering({
+          "/ren/stop": () => Response.json({ drained: true, interrupted: interrupted(subject.sessionId) }),
+        })
+        yield* BrainHost.Service.use((host) => host.stop(caller.brainId, "move")).pipe(
+          Effect.provide(cloudflareBrain(brain.url)),
+        )
+        return (yield* database.db
+          .select({ continues: notes.continues })
+          .from(notes)
+          .where(eq(notes.session_id, subject.sessionId))).map((note) => note.continues)
+      })
+      expect(yield* moved((id) => [id])).toEqual([true])
+      expect(yield* moved(() => [])).toEqual([])
+    }),
+  )
+
   it.effect("a stop of a brain that does not answer ends its turns, and tells its chat what was lost", () =>
     Effect.gen(function* () {
       const subject = yield* seeded

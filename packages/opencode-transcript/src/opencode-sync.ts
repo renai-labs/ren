@@ -112,6 +112,11 @@ export interface Step {
   readonly throttledUntil?: number
 }
 
+// oxlint-disable-next-line ren/no-comments -- A top chat of this disk, with the start of its turn when that did not end.
+const Turn = Schema.Struct({ id: Session.ID, claimed: Schema.NullOr(Schema.Int) })
+
+export interface Turn extends Schema.Schema.Type<typeof Turn> {}
+
 interface StepOptions {
   readonly deadline?: number
   readonly sessionId?: Session.ID
@@ -124,6 +129,7 @@ export interface Interface {
   readonly step: (options?: StepOptions) => Effect.Effect<Step, SyncError>
   // oxlint-disable-next-line ren/no-comments -- Whether Ren holds the turn of the chat as this disk does: as ended, or as the turn that runs. A step can end for another reason than this chat, such as a subagent.
   readonly isTurnSaved: (sessionId: Session.ID) => Effect.Effect<boolean, SyncError>
+  readonly turns: Effect.Effect<ReadonlyArray<Turn>, SyncError>
   readonly restore: <E, R>(input: Restore<E, R>) => Effect.Effect<void, SyncError | E, R>
   readonly beforeMigration: Effect.Effect<void, SyncError>
   readonly afterMigration: Effect.Effect<void, SyncError>
@@ -745,6 +751,11 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
   const opened: Interface = {
     check: TxReentrantLock.withReadLock(migration, check),
     hasAside: read(LastWriter.hasAside),
+    turns: read((query) =>
+      OpenCodeChanges.isTable(query, "session_v2")
+        ? [...query("select id, time_suspended as claimed from session_v2 where parent_id is null order by id")]
+        : [],
+    ).pipe(Effect.flatMap((rows) => decode(Schema.Array(Turn), rows))),
     beforeMigration: TxReentrantLock.withWriteLock(migration, write(OpenCodeChanges.beforeMigration)),
     // oxlint-disable-next-line ren/no-comments -- The persistent migration marker already stops readers until repair commits. A normal reopen must not wait for an unrelated upload.
     afterMigration: TxReentrantLock.withReadLock(

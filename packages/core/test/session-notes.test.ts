@@ -148,7 +148,7 @@ describe("SessionNotes", () => {
           yield* database.db.delete(Database.Schema.session_note)
           yield* database.db.update(Database.Schema.brain).set({ hand: { placement } })
           yield* database.transaction((transaction) => SessionNotes.noteBusyChats(transaction, caller.brainId))
-          expect(yield* lost).toEqual([[replaced], [{ ...replaced, isFilesLost: false }]])
+          expect(yield* lost).toMatchObject([[replaced], [{ ...replaced, isFilesLost: false }]])
         }),
       )
     }),
@@ -280,6 +280,35 @@ describe("SessionNotes", () => {
       expect(yield* SessionNotes.waiting(database.db, caller)).toEqual([])
       yield* Seed.updateMachine(caller.brainId, { stopping: null, stopping_since: null })
       expect(yield* SessionNotes.waiting(database.db, caller)).toHaveLength(2)
+    }),
+  )
+
+  it.live("a note that still waits from before a move stays, also when the brain does not name its chat", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const { owner, rootId, caller } = yield* tree()
+      const stopped = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      const cutOffBefore = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      const left = Effect.map(Effect.forEach([rootId, stopped, cutOffBefore], notesOf), (rows) =>
+        rows.map((each) => each.length),
+      )
+      const move = (named: ReadonlyArray<Session.ID>) =>
+        database.transaction((transaction) =>
+          SessionNotes.noteBusyChats(transaction, caller.brainId).pipe(
+            Effect.andThen(SessionNotes.noteBusyChats(transaction, caller.brainId)),
+            Effect.andThen(SessionNotes.continueOnly(transaction, caller.brainId, named)),
+          ),
+        )
+      yield* saved(caller, rootId, { isBusy: true })
+      yield* saved(caller, stopped, { isBusy: true })
+      yield* saved(caller, cutOffBefore, { isBusy: false })
+      yield* add(cutOffBefore, replaced, { continues: true })
+      yield* move([rootId])
+      expect(yield* left).toEqual([1, 0, 1])
+      yield* saved(caller, rootId, { isBusy: false })
+      yield* saved(caller, stopped, { isBusy: false })
+      yield* move([])
+      expect(yield* left).toEqual([1, 0, 1])
     }),
   )
 
