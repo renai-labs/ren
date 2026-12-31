@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import { pageScript } from "@ren/annotations/page-script"
-import { Executor, TestApp, TestHand } from "@ren/executor/testing"
+import { Computer, Executor, TestApp, TestComputer, TestHand } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
+import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Preview } from "@ren/schema/preview"
 import { PreviewPlatform } from "@ren/schema/preview-platform"
@@ -75,7 +76,7 @@ const startApp = async (port: number, cwd: string, name = "Shop") => {
   }
 }
 
-const begin = async (options: { readonly hand?: typeof hand } = {}) => {
+const begin = async (options: { readonly hand?: typeof hand; readonly template?: Hand.Template } = {}) => {
   const chat = await TestBrain.make({ ...runtime, url: runtime.url })
   const sessionId = Session.ID.make(chat.id)
   const folder = join(directory, sessionId)
@@ -83,7 +84,10 @@ const begin = async (options: { readonly hand?: typeof hand } = {}) => {
   const url = await (options.hand ?? hand).runPromise(TestHand.url)
   runtime.ren.answer(sessionId, async () => ({
     type: "access",
-    access: await Effect.runPromise(TestHand.access({ url, machineId, brain: chat.brainId, directory: folder })),
+    access: {
+      ...(await Effect.runPromise(TestHand.access({ url, machineId, brain: chat.brainId, directory: folder }))),
+      ...(options.template && { template: options.template }),
+    },
   }))
   expect((await chat.models(Shared.access(), await FakeRen.brainToken(chat.brainId))).status).toBe(204)
   const started = await chat.brain("/ren/sessions", {
@@ -445,4 +449,36 @@ test("a device that is offline is neither ready nor in need of a setup", async (
   const found = await chat.platforms("read")
   expect(found.map((each) => each.state)).toEqual(["unableToVerify", "unableToVerify", "unableToVerify"])
   expect(found[0]?.detail).toContain("offline")
+})
+
+test("a template that declares a platform without its tools is the problem, not a setup for the person", async () => {
+  const fake = TestComputer.make(TestComputer.without(TestComputer.mac, "emulator"))
+  const incomplete = ManagedRuntime.make(
+    TestHand.layer({
+      machineId,
+      workspace: directory,
+      executor: Layer.fresh(Executor.layer).pipe(Layer.provide(Layer.succeed(Computer.Service, fake.computer))),
+    }),
+  )
+  const readinessOf = async (platforms: Hand.Template["platforms"]) => {
+    const chat = await begin({ hand: incomplete, template: { name: "Shop build", platforms } })
+    const answer = await chat.callTool("preview_platforms", { checkAgain: true })
+    return { answer, found: new Map((await chat.platforms("read")).map((each) => [each.platform, each])) }
+  }
+  const declared = await readinessOf(["web", "android"])
+  expect(declared.found.get("web")).toEqual({ platform: "web", state: "ready", detail: null, missing: [] })
+  expect(declared.found.get("android")).toMatchObject({
+    state: "unsupported",
+    template: "Shop build",
+    detail:
+      "This is a problem of the machine template “Shop build”: it declares Android, but its machine cannot show it. Android Emulator is missing. An admin must fix the template.",
+  })
+  expect(declared.answer).toContain("problem of the machine template “Shop build”")
+  const undeclared = await readinessOf(["web"])
+  expect(undeclared.found.get("android")).toMatchObject({
+    state: "setupRequired",
+    detail: "Android Emulator is missing.",
+  })
+  expect(undeclared.found.get("android")).not.toHaveProperty("template")
+  await incomplete.dispose()
 })

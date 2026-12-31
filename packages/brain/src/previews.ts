@@ -3,6 +3,7 @@ export * as Previews from "./previews.js"
 import { PreviewApi } from "@ren/hand-api/preview-api"
 import type { PreviewClient } from "@ren/hand-api/preview-client"
 import type { PreviewFrames } from "@ren/hand-api/preview-frames"
+import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Preview } from "@ren/schema/preview"
 import { PreviewPlatform } from "@ren/schema/preview-platform"
@@ -163,6 +164,21 @@ const unverified = (detail: string, input: { readonly isWebReady: boolean }) =>
       state: isReady ? "ready" : "unableToVerify",
       detail: isReady ? null : detail,
       missing: [],
+    }
+  })
+
+// oxlint-disable-next-line ren/no-comments -- A template that declares a platform must bring all that the platform needs. What is missing is a problem of the template, and no work for the person in the chat.
+const withTemplate = (found: ReadonlyArray<PreviewPlatform.Readiness>, template: Hand.Access["template"]) =>
+  found.map((readiness): PreviewPlatform.Readiness => {
+    const isBroken = readiness.state === "setupRequired" || readiness.state === "unsupported"
+    if (!isBroken || !template?.platforms.includes(readiness.platform)) return readiness
+    const label = PreviewPlatform.labels[readiness.platform]
+    return {
+      platform: readiness.platform,
+      state: "unsupported",
+      detail: `This is a problem of the machine template “${template.name}”: it declares ${label}, but its machine cannot show it. ${readiness.detail ?? ""} An admin must fix the template.`,
+      missing: readiness.missing,
+      template: template.name,
     }
   })
 
@@ -461,7 +477,7 @@ export const layer = Layer.effect(
           const connection = yield* connect(sessionID)
           const abilities = connection.hello.abilities ?? []
           if (abilities.includes(Machine.Ability.previewPlatforms))
-            return yield* connection.client["preview.platforms"](input)
+            return withTemplate(yield* connection.client["preview.platforms"](input), connection.template)
           return unverified("Ren on this device is too old to check this. Update Ren on the device and try again.", {
             isWebReady: abilities.includes(Machine.Ability.preview),
           })

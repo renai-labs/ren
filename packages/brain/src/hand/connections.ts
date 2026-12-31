@@ -101,6 +101,7 @@ export interface Connection {
   readonly egress: Hand.Access["egress"]
   readonly canGetKeys: boolean
   readonly abilities: Hand.Access["abilities"]
+  readonly template: Hand.Access["template"]
 }
 
 // oxlint-disable-next-line ren/no-comments -- The env vars of each pull: values that are no secret, the real values of delivered keys, and ren:<LABEL> placeholders that only an egress makes work.
@@ -410,6 +411,7 @@ export const layer = Layer.effect(
               egress: access.egress,
               canGetKeys: canGetKeys(access),
               abilities: access.abilities,
+              template: access.template,
             },
             checkAccess: Effect.asVoid(freshAccess),
             access,
