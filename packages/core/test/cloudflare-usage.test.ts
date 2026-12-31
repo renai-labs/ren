@@ -40,8 +40,8 @@ interface Container {
   readonly dimensions: {
     readonly datetimeHour: string
     readonly instanceId: string
-    readonly brain: string
-    readonly memoryMib: string
+    readonly brain: string | null
+    readonly memoryMib: string | null
   }
   readonly sum: Readonly<Record<string, number>>
   readonly confidence: {
@@ -710,6 +710,20 @@ it.live("containers of which Cloudflare counts only a sample are read in shorter
     )
     expect(oneHour).toHaveLength(2)
     expect(messages.join()).toContain(`an estimate for container-of-${brain.brainId}:${hoursAgo(5)}`)
+  }),
+)
+
+it.live("a container without its labels does not keep the other containers from their usage", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    const used = container("", hoursAgo(5), { seconds: 100, cpu: 1 }, { instanceId: "unlabelled" })
+    api.containers.push(container(brain.brainId, hoursAgo(5), { seconds: 100, cpu: 1 }), {
+      ...used,
+      dimensions: { ...used.dimensions, brain: null, memoryMib: null },
+    })
+    yield* twoSweeps
+    expect((yield* storedOf("cloudflare-claude")).map((row) => row.brain)).toEqual([brain.brainId])
   }),
 )
 

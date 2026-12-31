@@ -216,6 +216,27 @@ for (const change of process.platform === "linux" ? (["generation", "image"] as 
       }),
   )
 
+it.live(
+  "a container that an older Ren started without its brain or its size is replaced, so its cost has an owner",
+  () =>
+    Effect.gen(function* () {
+      for (const labels of [{}, { brain }, { brain: "brn_01M5VZPQGNDCJ83K6SSKJMWH91", memory_mib: "1024" }]) {
+        const container = yield* TestContainer.make()
+        container.machine.start({
+          image: container.state.images.claude,
+          instance: ClaudeContainer.instance,
+          enableInternet: false,
+          entrypoint: [],
+          labels: { generation: "1", ...labels },
+        })
+        const host = (yield* ClaudeContainer.make({ container: container.machine, brain, generation: 1, models: none }))
+          .host
+        yield* host.run(step("chat", "chat"), () => Effect.void)
+        expect(container.state.labels).toEqual({ generation: "1", brain, memory_mib: "1024" })
+      }
+    }),
+)
+
 it.live("a container that does not start is tried again, and the step waits for it", () =>
   Effect.gen(function* () {
     const container = yield* TestContainer.make()

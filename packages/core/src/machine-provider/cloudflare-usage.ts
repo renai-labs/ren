@@ -61,13 +61,13 @@ const Requested = Schema.Struct({
   avg: Schema.Struct({ sampleInterval: Count }),
 })
 
-// oxlint-disable-next-line ren/no-comments -- Memory and disk are in byte-seconds, and what Cloudflare bills for them. The brain sets both labels when it starts the container. `lower` and `upper` are the same when every measurement was counted.
+// oxlint-disable-next-line ren/no-comments -- Memory and disk are in byte-seconds, and what Cloudflare bills for them. The brain sets both labels when it starts the container; one that started without them has none. `lower` and `upper` are the same when every measurement was counted.
 const Contained = Schema.Struct({
   dimensions: Schema.Struct({
     datetimeHour: Schema.DateTimeUtcFromString,
     instanceId: Schema.String,
-    brain: Schema.String,
-    memoryMib: Schema.String,
+    brain: Schema.NullOr(Schema.String),
+    memoryMib: Schema.NullOr(Schema.String),
   }),
   sum: Schema.Struct({ cpuTimeSec: Count, allocatedMemory: Count, allocatedDisk: Count }),
   confidence: Schema.Struct({
@@ -626,13 +626,13 @@ const containers = Effect.fnUntraced(function* (ownersOf: OwnersOf) {
     ofOneHour: (rows) => rows,
     hoursOf: Effect.fnUntraced(function* (answers) {
       const rows = answers.flat()
-      const owners = yield* ownersOf([...new Set(rows.map((row) => row.dimensions.brain))])
+      const owners = yield* ownersOf([...new Set(rows.map((row) => row.dimensions.brain ?? ""))])
       yield* report(
         owners,
-        rows.map((row) => ({ name: row.dimensions.brain, hour: row.dimensions.datetimeHour })),
+        rows.map((row) => ({ name: row.dimensions.brain ?? "", hour: row.dimensions.datetimeHour })),
       )
       const known = rows.flatMap((row) => {
-        const owner = owners.at(row.dimensions.brain, row.dimensions.datetimeHour)
+        const owner = owners.at(row.dimensions.brain ?? "", row.dimensions.datetimeHour)
         const size = Schema.decodeUnknownOption(MemorySize)(row.dimensions.memoryMib)
         return owner && Option.isSome(size) ? [{ ...row, owner, size: size.value }] : []
       })
