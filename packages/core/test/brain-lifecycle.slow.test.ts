@@ -54,7 +54,7 @@ describe("brain runs", () => {
     const found = await runs.seeded()
     const current = await runs.ren()
     const observe = BrainLifecycle.Service.use((lifecycle) =>
-      lifecycle.observe(found.brainId, [{ id: found.sessionId, busy: true, progress: "one" }]),
+      lifecycle.observe({ ...found, generation: 1 }, [{ id: found.sessionId, busy: true, progress: "one" }]),
     )
     await runs.database.runPromise(
       SqlClient.SqlClient.use(
