@@ -31,7 +31,7 @@ import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm"
 import {
   Cause,
   Clock,
@@ -501,6 +501,17 @@ export const layer = Layer.effect(
       )
     })
 
+    const startPayload = (input: Session.StartInput, placement: Placement, attempt: number) =>
+      Effect.map(brainRow(placement.brainId), (row) => ({
+        input,
+        placement,
+        epoch: row.runEpoch,
+        ...(attempt > 0 && { attempt }),
+      }))
+
+    const startAttemptCount = sql<number>`coalesce((${Database.Schema.agent_session.start_input} #>> '{startAttempt,count}')::int, 0)`
+
+    // oxlint-disable-next-line ren/no-comments -- The run of this attempt ends after this, so it does not end before the refusal is stored: Retry counts from it. A refusal that comes after a newer attempt began says nothing about that one.
     const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
       database.db
         .update(Database.Schema.agent_session)
@@ -509,22 +520,36 @@ export const layer = Layer.effect(
             startAttempt: { count: attempt, refused },
           } satisfies typeof StartAttempt.Type)}::jsonb`,
         })
-        .where(and(eq(Database.Schema.agent_session.id, sessionId), isNull(Database.Schema.agent_session.started_at)))
-        .pipe(Effect.orDie)
+        .where(
+          and(
+            eq(Database.Schema.agent_session.id, sessionId),
+            isNull(Database.Schema.agent_session.started_at),
+            lte(startAttemptCount, attempt),
+          ),
+        )
+        .pipe((write) => DurableRunner.supervise(`refuse:${sessionId}`, Effect.asVoid(write)))
 
-    // oxlint-disable-next-line ren/no-comments -- Two Retries at once make one new attempt: the second one finds no refusal any more.
-    const nextAttempt = Effect.fnUntraced(function* (sessionId: Session.ID) {
+    // oxlint-disable-next-line ren/no-comments -- Two Retries at once make one new attempt: the second one finds no refusal any more. An older server also ended the run of a refused start, but stored no refusal.
+    const nextAttempt = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement) {
+      const sessionId = input.sessionId
       const startInput = Database.Schema.agent_session.start_input
+      const attempt = attemptOf((yield* brainOf(sessionId)).startInput).count
+      const run = yield* StartRun.poll(
+        yield* StartRun.executionId(yield* startPayload(input, placement, attempt)),
+      ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine))
       yield* database.db
         .update(Database.Schema.agent_session)
         .set({
           start_input: sql`${startInput} || jsonb_build_object('startAttempt', jsonb_build_object(
-            'count', (${startInput} #>> '{startAttempt,count}')::int + 1, 'refused', null))`,
+            'count', ${startAttemptCount} + 1, 'refused', null))`,
         })
         .where(
           and(
             eq(Database.Schema.agent_session.id, sessionId),
-            isNotNull(sql`${startInput} #>> '{startAttempt,refused}'`),
+            isNull(Database.Schema.agent_session.started_at),
+            Option.exists(run, (result) => result._tag === "Complete")
+              ? eq(startAttemptCount, attempt)
+              : isNotNull(sql`${startInput} #>> '{startAttempt,refused}'`),
           ),
         )
         .pipe(Effect.orDie)
@@ -532,13 +557,9 @@ export const layer = Layer.effect(
     })
 
     const ensureStart = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement, attempt: number) {
-      const row = yield* brainRow(placement.brainId)
-      yield* DurableRunner.ensure(StartRun, {
-        input,
-        placement,
-        epoch: row.runEpoch,
-        ...(attempt > 0 && { attempt }),
-      }).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine))
+      yield* DurableRunner.ensure(StartRun, yield* startPayload(input, placement, attempt)).pipe(
+        Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+      )
     })
 
     // oxlint-disable-next-line ren/no-comments -- For a brain that is ready. When the brain fails, the start of the chat ends too. The brain runs again under a new run counter, so this starts the chat once more there; while a start runs, its key is the same.
@@ -587,6 +608,13 @@ export const layer = Layer.effect(
               Effect.andThen(Effect.fail(error)),
             ),
           ),
+          Effect.sandbox,
+          // oxlint-disable-next-line ren/no-comments -- A query dies when the database is away for a moment. The brain takes the first message once, so the start can run again.
+          Effect.retry({
+            schedule: DurableRunner.retry.pipe(Schedule.upTo({ duration: "2 minutes" })),
+            while: (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
+          }),
+          Effect.catch((cause) => Effect.failCause(cause)),
           Effect.tapDefect(() =>
             refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
           ),
@@ -605,7 +633,7 @@ export const layer = Layer.effect(
       start: Effect.fn("Brains.start")(function* (input: Session.StartInput, placement: Placement) {
         if (input.initialMessage) yield* validatePrompt(input.initialMessage.prompt)
         yield* admit(placement.brainId)
-        yield* ensureStart(input, placement, yield* nextAttempt(input.sessionId))
+        yield* ensureStart(input, placement, yield* nextAttempt(input, placement))
       }),
       onInterrupted: brainHost.onInterrupted,
       onStartRejected: Effect.fn("Brains.onStartRejected")(function* (
