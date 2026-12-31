@@ -4,7 +4,7 @@ import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import { and, asc, countDistinct, count, eq, inArray, lte, min, sql } from "drizzle-orm"
-import { Clock, DateTime, Duration, Effect, Option } from "effect"
+import { Clock, Duration, Effect, Option } from "effect"
 import { MachineProvider } from "./machine-provider.js"
 import { Machines } from "./machines.js"
 
@@ -20,7 +20,10 @@ const atOnce = 8
 // oxlint-disable-next-line ren/no-comments -- A row whose erase the platform confirmed is never due again. It stays, because the object keeps its number too: another brain with this ID must start at the next one.
 export const isWaiting = sql<boolean>`isfinite(${table.next_try_at})`
 
-const firstTry = Duration.minutes(5)
+// oxlint-disable-next-line ren/no-comments -- The trigger that adds a deleted brain has no other clock. With the time of this server, a database that is some milliseconds ahead would make a brain wait for the next sweep.
+const databaseTime = sql`(clock_timestamp() at time zone 'utc')`
+
+const firstTry = sql`${databaseTime} + interval '5 minutes'`
 
 export interface Retired {
   readonly brainId: Brain.ID
@@ -74,12 +77,11 @@ export const make = Effect.gen(function* () {
 
   // oxlint-disable-next-line ren/no-comments -- The next try is set before the call, so a server that dies during it only delays the brain, and two servers do not take the same one.
   const claim = Effect.gen(function* () {
-    const at = DateTime.toDateUtc(yield* DateTime.now)
     return yield* database.db
       .update(table)
       .set({
         attempts: sql`${table.attempts} + 1`,
-        next_try_at: sql`${at.toISOString()}::timestamp + least(5 * power(2, least(${table.attempts}, 5)), 60) * interval '1 minute'`,
+        next_try_at: sql`${databaseTime} + least(5 * power(2, least(${table.attempts}, 5)), 60) * interval '1 minute'`,
       })
       .where(
         inArray(
@@ -87,7 +89,7 @@ export const make = Effect.gen(function* () {
           database.db
             .select({ id: table.brain_id })
             .from(table)
-            .where(lte(table.next_try_at, at))
+            .where(lte(table.next_try_at, databaseTime))
             .orderBy(asc(table.next_try_at))
             .limit(batch)
             .for("update", { skipLocked: true }),
@@ -143,7 +145,6 @@ export const make = Effect.gen(function* () {
     record: Effect.fnUntraced(function* (transaction: Database.Transaction, brain: Retired) {
       // oxlint-disable-next-line ren/no-comments -- The default can be another provider by the time of the erase.
       const provider = brain.provider ?? Option.getOrNull(Option.map(registry.defaultBrain, (found) => found.id))
-      const nextTry = DateTime.toDateUtc(DateTime.addDuration(yield* DateTime.now, firstTry))
       yield* transaction
         .insert(table)
         .values({
@@ -151,7 +152,7 @@ export const make = Effect.gen(function* () {
           organization_id: brain.organizationId,
           provider,
           next_generation: brain.nextGeneration,
-          next_try_at: nextTry,
+          next_try_at: firstTry,
         })
         .onConflictDoUpdate({
           target: table.brain_id,
@@ -159,7 +160,7 @@ export const make = Effect.gen(function* () {
             provider,
             organization_id: brain.organizationId,
             next_generation: brain.nextGeneration,
-            next_try_at: nextTry,
+            next_try_at: firstTry,
             created_at: sql`case when ${isWaiting} then ${table.created_at} else excluded.created_at end`,
           },
         })
