@@ -83,6 +83,10 @@ describe.skipIf(!hasDocker)("the Docker machine provider", () => {
           { kind: "hand", id: machineId, generation: 1, binding },
           { kind: "hand", id: machineId, generation: 2, binding: replaced.binding },
         ])
+        yield* Effect.sync(() => Bun.spawnSync(["docker", "kill", containerId]))
+        expect(yield* Effect.fromNullishOr(provider.ended?.(binding)).pipe(Effect.flatten)).toEqual(
+          Option.some("The container ended by itself with exit code 137"),
+        )
         yield* provider.life.destroy(binding)
         yield* provider.life.destroy(binding)
         expect(yield* provider.life.status(binding)).toBe("gone")

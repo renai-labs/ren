@@ -599,11 +599,29 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       ? Effect.sleep(Duration.seconds(2 ** row.failures))
       : Effect.void
 
+  // oxlint-disable-next-line ren/no-comments -- For a machine with files that did not wake. True when it ended by itself after its start: then only a person can say whether its files may go.
+  const endedByItself = Effect.fnUntraced(function* (row: R) {
+    const provider = yield* providerOf(row)
+    if (!provider.ended || !row.binding || !["resuming", "updating", "waking"].includes(row.phase)) return false
+    const ended = yield* provider.ended(row.binding).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+    if (Option.isNone(ended)) return false
+    const reason = `${ended.value}. Its files are still there, so Ren does not replace it. Shut down the space to get a new machine without these files.`
+    yield* Effect.logWarning(`${noun} ${row.id} ended by itself: ${ended.value}`)
+    const changed = yield* transition(
+      row,
+      (state, at) => MachineState.next(state, { _tag: "Ended", ...resultOf(row), reason, at }),
+      { reason },
+    )
+    yield* waitAfter(row, changed)
+    return true
+  })
+
   // oxlint-disable-next-line ren/no-comments -- An error of the provider counts as one failure, so an outage ends in `failed` and its report.
   const providerFailed = Effect.fnUntraced(function* (row: R, error: MachineProvider.Failed) {
     yield* Effect.logWarning(
       `${noun} ${row.id} failed (${row.failures + 1}/${MachineState.limitsMs.tries}): ${error.message}`,
     )
+    if (yield* endedByItself(row)) return
     if ((row.phase === "updating" || row.phase === "waking") && (yield* isPaused(row)))
       return yield* Effect.asVoid(paused(row))
     yield* waitAfter(row, yield* failed(row, error.message))
@@ -719,7 +737,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       `${noun} ${row.id} did not answer (${row.failures + 1}/${MachineState.limitsMs.tries}): ${reason}`,
     )
     // oxlint-disable-next-line ren/no-comments -- A machine that booted has files, and a silent one is replaced. So its provider must say first that it runs: one that is paused only sleeps, and without a status nobody knows.
-    if (row.phase !== "booting" && (yield* statusOf(row)) === "paused") return yield* Effect.asVoid(paused(row))
+    if (row.phase !== "booting" && (yield* statusOf(row)) === "paused") {
+      if (!(yield* endedByItself(row))) yield* paused(row)
+      return
+    }
     yield* transition(
       row,
       (state, at) => MachineState.next(state, { _tag: "NoAnswer", ...resultOf(row), reason, at }),

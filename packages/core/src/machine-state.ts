@@ -48,6 +48,8 @@ export type Event =
   | (ResultOf<"Frozen"> & { readonly unansweredSince: number })
   // oxlint-disable-next-line ren/no-comments -- The machine itself says that it cannot start, such as for a download with a wrong checksum. The next one would fail in the same way.
   | (ResultOf<"CannotStart"> & { readonly reason: string })
+  // oxlint-disable-next-line ren/no-comments -- A machine with files stopped by itself after Ren started it again. The next start would mostly end in the same way.
+  | (ResultOf<"Ended"> & { readonly reason: string })
   | (ResultOf<"UpdateFailed"> & { readonly reason: string })
   | (ResultOf<"Resumed"> & { readonly change: "none" | "update" | "replace" })
   | ResultOf<"Paused">
@@ -285,6 +287,12 @@ const resumeFailed = (state: State, at: number, reason: string): Next =>
       }
     : giveUp(state, at, reason)
 
+// oxlint-disable-next-line ren/no-comments -- The machine ends by itself after each start, and its files are in it. So after the last try it waits for a person, who can also give it up with its files.
+const endedAgain = (state: State, at: number, reason: string): Next => {
+  const next = resumeFailed(state, at, reason)
+  return next.state.phase === "failed" ? { ...next, state: { ...next.state, retryAt: null } } : next
+}
+
 // oxlint-disable-next-line ren/no-comments -- A failed update leaves the old code and the files on the machine, so an update never replaces it. After the last try the machine wakes with the code that it has, and only one that is silent then is replaced. Until `retryAt` its next wakes leave the update out. When the provider fails, the machine cannot wake either.
 const updateFailed = (state: State, event: Event): Next => {
   const at = event.at
@@ -408,6 +416,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
     if (event._tag === "Resumed") return resumed(state, event.change, at)
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
     if (event._tag === "NoAnswer") return replacing(state, at)
+    if (event._tag === "Ended") return endedAgain(state, at, event.reason)
     return event._tag === "Paused" || lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   waking: (state, event) => {
@@ -417,6 +426,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
       return { ...next, state: { ...next.state, retries: state.retries, retryAt: state.retryAt } }
     }
     if (event._tag === "Gone" || event._tag === "NoAnswer") return replacing(state, at)
+    if (event._tag === "Ended") return endedAgain(state, at, event.reason)
     return event._tag === "Paused" || lost(state, event) ? resumeFailed(state, at, reasonOf(event)) : unchanged(state)
   },
   updating: (state, event) => {
@@ -424,6 +434,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
     if (event._tag === "Answered") return answered(state, at)
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
     if (event._tag === "Paused") return resumeFailed(state, at, reasonOf(event))
+    if (event._tag === "Ended") return endedAgain(state, at, event.reason)
     return lost(state, event) ? updateFailed(state, event) : unchanged(state)
   },
   failed: afterFailure,
