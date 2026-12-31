@@ -37,6 +37,10 @@ export const Commit = Schema.Struct({
   harnessVersion: Schema.optionalKey(Schema.String).annotate({
     description: "The version of the harness that wrote the rows. Ren keeps the last one sent.",
   }),
+  isAnnounced: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "The brain wrote the number of this upload on its disk. An older brain leaves it out. Ren then keeps no number, because that disk would look older than its own save.",
+  }),
 }).check(Schema.makeFilter((commit) => "ids" in commit || "deletedIds" in commit || "Send ids or deletedIds"))
 
 const SyncGroup = HttpApiGroup.make("sync")
@@ -60,8 +64,13 @@ const SyncGroup = HttpApiGroup.make("sync")
           description:
             "The parent that the host reports. Ren adopts an unknown session when its parent is in the scope.",
         }),
+        base: Schema.optionalKey(Sync.Base).annotate({
+          description:
+            "The saved copy that this save starts from. Ren refuses the upload when it has a later one. An older brain leaves it out.",
+        }),
       }),
       success: Schema.Struct({ upload: Schema.Int }),
+      error: StaleUploadError,
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "sync.startUpload",

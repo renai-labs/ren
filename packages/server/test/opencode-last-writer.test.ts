@@ -274,16 +274,51 @@ for (const first of ["saves", "opens a missing child"])
     }),
   )
 
+SyncTest.live("a sandbox that woke with an older disk does not undo a cancel when its event number caught up", () =>
+  Effect.gen(function* () {
+    const test = yield* twoDisks({ queued: true })
+    const sync = yield* test.disk.sync()
+    yield* sync.check
+    const held = yield* Effect.fromNullishOr((yield* test.remote).queue.at(0))
+    yield* test.source.brain.chat.session["session.inbox.cancel"]({
+      params: { sessionID: test.root, inboxID: SessionMessage.ID.make(held.id) },
+    })
+    yield* test.source.driver.rename(test.root, "Named there")
+    yield* test.first.step()
+    const saved = yield* test.remote
+    expect(saved.queue).toEqual([])
+    yield* Effect.forEach(["One", "Two", "Three", "Named here"], (title) =>
+      test.disk.brain.driver.rename(test.root, title),
+    )
+    test.disk.db.run("update session_part set data = json_set(data, '$.text', 'edited here') where type = 'text'")
+    yield* sync.step()
+    expect(yield* test.remote).toEqual(saved)
+    yield* sync.restore(test.request)
+    expect(queueOn(test.disk.db)).toEqual([])
+    expect(test.disk.db.query("select title from session_v2").all()).toEqual([{ title: "Named there" }])
+    expect(aside(test.disk.db, "session_v2").map((row) => row.title)).toEqual(["Named here"])
+    expect(JSON.stringify(aside(test.disk.db, "session_part"))).toContain("edited here")
+    expect(yield* sync.step()).toEqual({ drained: true })
+    expect((yield* test.remote).queue).toEqual([])
+  }),
+)
+
 SyncTest.live("saves of an older brain on the same disk do not make the disk old", () =>
   Effect.gen(function* () {
     const source = yield* OpenCodeSyncTest.setup()
     const request = requestOf(source, source.root)
     yield* source.turn(source.root)
-    const newer = yield* source.sync()
-    yield* newer.step()
+    yield* (yield* source.sync()).step()
     const receipt = source.db.query<{ upload: number }, []>("select upload from ren_saved").get()
     yield* source.driver.rename(source.root, "By the older brain")
-    yield* newer.step()
+    const older = yield* source.sync({
+      remote: (remote) => ({
+        ...remote,
+        startUpload: (id, parentId) => remote.startUpload(id, parentId),
+        commit: (upload, input) => remote.commit(upload, Struct.omit(input, ["isAnnounced"])),
+      }),
+    })
+    yield* older.step()
     source.db.run("update ren_saved set upload = ?", [receipt?.upload ?? 0])
     yield* source.driver.prompt(source.root, "Not saved yet", { delivery: "queue", resume: false })
     const again = yield* source.sync()

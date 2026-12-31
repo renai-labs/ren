@@ -17,24 +17,24 @@ export type Caller = CallingBrain["Service"]
 
 export type Cursor = OpenCodeStore.Cursor
 
-export interface Checkpoint {
-  readonly id: Session.ID
-  readonly syncSeq: number | null
-  readonly timeSuspended: number | null
-}
-
 export interface Page {
   readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
   readonly next: Cursor | null
 }
 
+export interface StartUpload {
+  readonly harness: Session.Harness
+  readonly parentId: Session.ID | null
+  readonly base?: Sync.Base
+}
+
 export interface Interface {
-  readonly checkpoints: (caller: Caller) => Effect.Effect<ReadonlyArray<Checkpoint>>
+  readonly checkpoints: (caller: Caller) => Effect.Effect<ReadonlyArray<Sync.Checkpoint>>
   readonly startUpload: (
     caller: Caller,
     sessionId: Session.ID,
-    input: { readonly harness: Session.Harness; readonly parentId: Session.ID | null },
-  ) => Effect.Effect<number, ForbiddenError>
+    input: StartUpload,
+  ) => Effect.Effect<number, ForbiddenError | StaleUploadError>
   readonly uploadMessages: (
     caller: Caller,
     sessionId: Session.ID,
@@ -52,6 +52,7 @@ export interface Interface {
       readonly deletedIds?: ReadonlyArray<string>
       readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
       readonly revertMessageId?: string | null
+      readonly isAnnounced?: boolean
     },
   ) => Effect.Effect<void, ForbiddenError | StaleUploadError>
   readonly restore: <E = never>(
@@ -180,7 +181,7 @@ export const layer = Layer.effect(
       startUpload: Effect.fn("SessionSync.startUpload")(function* (
         caller: Caller,
         sessionId: Session.ID,
-        input: { readonly harness: Session.Harness; readonly parentId: Session.ID | null },
+        input: StartUpload,
       ) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
@@ -216,8 +217,13 @@ export const layer = Layer.effect(
               .update(Database.Schema.agent_session)
               .set({ sync_upload: sql`${Database.Schema.agent_session.sync_upload} + 1`, sync_upload_open: true })
               .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(caller)))
-              .returning({ upload: Database.Schema.agent_session.sync_upload })).at(0)
+              .returning({
+                upload: Database.Schema.agent_session.sync_upload,
+                syncSeq: Database.Schema.agent_session.sync_seq,
+                savedUpload: Database.Schema.agent_session.saved_upload,
+              })).at(0)
             if (!opened) return yield* forbidden
+            if (input.base && Sync.isBehind(input.base, opened)) return yield* stale
             return opened.upload
           }),
         )
@@ -248,6 +254,7 @@ export const layer = Layer.effect(
           readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
           readonly revertMessageId?: string | null
           readonly harnessVersion?: string
+          readonly isAnnounced?: boolean
         },
       ) {
         yield* database.transaction((transaction) =>
@@ -267,7 +274,7 @@ export const layer = Layer.effect(
               .update(Database.Schema.agent_session)
               .set({
                 sync_seq: input.seq,
-                saved_upload: upload,
+                saved_upload: input.isAnnounced ? upload : null,
                 saved_at: new Date(yield* Clock.currentTimeMillis),
                 sync_upload_open: false,
                 ...(input.harnessVersion && { harness_version: input.harnessVersion }),

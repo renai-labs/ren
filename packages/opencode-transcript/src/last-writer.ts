@@ -1,7 +1,7 @@
 export * as LastWriter from "./last-writer.js"
 
 import type { Session } from "@ren/schema/session"
-import type { Sync } from "@ren/schema/sync"
+import { Sync } from "@ren/schema/sync"
 import { Predicate, Schema } from "effect"
 import type { OpenCodeSync } from "./opencode-sync.js"
 
@@ -20,25 +20,25 @@ export const stamp = (query: OpenCodeSync.Query, generation: number) => {
   query("insert into ren_disk (generation) values (?)", generation)
 }
 
-export const isOld = (
-  saved: Sync.Checkpoint | undefined,
-  local: { readonly seq: number; readonly upload: number | null },
-) => {
-  if (!saved) return false
-  const receipt = local.upload
-  if (Predicate.isNumber(receipt) && "savedUpload" in saved) return (saved.savedUpload ?? 0) > receipt
-  if (!Predicate.isNumber(receipt) && saved.savedUpload && !Predicate.isNumber(saved.syncSeq)) return true
-  return (saved.syncSeq ?? 0) > local.seq
+interface Local {
+  readonly seq: number
+  readonly upload: number | null
+  readonly has_receipt: number
 }
 
-export const isBehind = (
-  saved: Sync.Checkpoint | undefined,
-  local: { readonly seq: number; readonly upload: number | null },
-) => Predicate.isNumber(local.upload) && (saved?.savedUpload ?? 0) > local.upload && (saved?.syncSeq ?? 0) > local.seq
+export const base = (local: Local): Sync.Base => ({ upload: local.has_receipt ? local.upload : 0, seq: local.seq })
 
-export const announce = (query: OpenCodeSync.Query, id: Session.ID, upload: number) =>
+export const isOld = (saved: Sync.Checkpoint | undefined, local: Local) => {
+  if (!saved) return false
+  const isSaved = Predicate.isNumber(saved.syncSeq)
+  if (local.upload && "savedUpload" in saved && !Predicate.isNumber(saved.savedUpload) && isSaved) return true
+  if (!Predicate.isNumber(local.upload) && saved.savedUpload && !isSaved) return true
+  return Sync.isBehind({ upload: local.upload, seq: local.seq }, saved)
+}
+
+export const announce = (query: OpenCodeSync.Query, id: Session.ID, upload: number | null) =>
   query(
-    "insert into ren_saved (session_id, upload) values (?, ?) on conflict (session_id) do update set upload = excluded.upload",
+    "insert into ren_saved (session_id, upload) values (?, ?) on conflict (session_id) do update set upload = coalesce(max(coalesce(upload, 0), excluded.upload), upload)",
     id,
     upload,
   )

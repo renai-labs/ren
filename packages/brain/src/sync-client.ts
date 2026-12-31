@@ -26,8 +26,11 @@ export const make = Effect.fn("SyncClient.make")(function* (url: string, token: 
       Effect.map((body) => body.sessions),
       Effect.mapError(remoteError),
     ),
-    startUpload: (id, parentId) =>
-      sync["sync.startUpload"]({ params: { id }, payload: { harness: "opencode", parentId } }).pipe(
+    startUpload: (id, parentId, base?) =>
+      sync["sync.startUpload"]({
+        params: { id },
+        payload: { harness: "opencode", parentId, ...(base && { base }) },
+      }).pipe(
         limited,
         Effect.map((body) => body.upload),
         Effect.catchTag("ForbiddenError", (error) => Effect.fail(new OpenCodeSync.Refused({ message: error.message }))),

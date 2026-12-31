@@ -315,7 +315,7 @@ describe("SessionSync", () => {
       const otherRoot = yield* Seed.session(owner)
       const otherOrganization = SyncFixture.caller(yield* Seed.organization(), rootId)
       const unknownChild = Session.ID.create()
-      const attempts: ReadonlyArray<Effect.Effect<unknown, ForbiddenError>> = [
+      const attempts: ReadonlyArray<Effect.Effect<unknown, ForbiddenError | StaleUploadError>> = [
         sync.startUpload(caller, Session.ID.create(), { harness: "opencode", parentId: null }),
         sync.startUpload(caller, unknownChild, { harness: "opencode", parentId: Session.ID.create() }),
         sync.startUpload(caller, otherRoot, { harness: "opencode", parentId: null }),
@@ -515,7 +515,13 @@ describe("SessionSync", () => {
           time_created: SyncFixture.now,
         },
       ]
-      yield* sync.commit(chat.caller, chat.rootId, yield* start, { session, seq: 9, ids: [], inbox })
+      yield* sync.commit(chat.caller, chat.rootId, yield* start, {
+        session,
+        seq: 9,
+        ids: [],
+        inbox,
+        isAnnounced: true,
+      })
       const attempt = sync.commit(chat.caller, chat.rootId, yield* start, {
         session,
         seq: 8,
@@ -526,6 +532,57 @@ describe("SessionSync", () => {
       expect((yield* sync.checkpoints(chat.caller))[0]?.syncSeq).toBe(9)
       expect((yield* sync.restore(chat.caller, chat.rootId))[0]).toMatchObject({ inbox, savedUpload: 1 })
       expect((yield* sync.checkpoints(chat.caller))[0]).toMatchObject({ syncSeq: null, savedUpload: 1 })
+    }),
+  )
+
+  for (const base of [
+    { from: "an older save, with an event number that caught up", upload: 0, seq: 20 },
+    { from: "an older event number", upload: 1, seq: 8 },
+  ])
+    it.live(`a save that started from ${base.from} is refused before it changes a message`, () =>
+      Effect.gen(function* () {
+        const sync = yield* SessionSync.Service
+        const { caller, rootId } = yield* tree()
+        const session = SyncFixture.session(rootId)
+        const saved = SyncFixture.message(rootId, "msg_1", 2, { data: JSON.stringify({ text: "newer" }) })
+        const start = (from: { readonly upload: number; readonly seq: number }) =>
+          sync.startUpload(caller, rootId, { harness: "opencode", parentId: null, base: from })
+        const commit = { session, seq: 20, deletedIds: [], isAnnounced: true }
+        const first = yield* start({ upload: 0, seq: 9 })
+        yield* sync.uploadMessages(caller, rootId, first, [saved])
+        yield* sync.commit(caller, rootId, first, { ...commit, seq: 9 })
+        const current = yield* start({ upload: first, seq: 9 })
+        const refused = yield* start(base).pipe(
+          Effect.tap((upload) =>
+            sync.uploadMessages(caller, rootId, upload, [
+              SyncFixture.message(rootId, saved.id, saved.seq, { data: JSON.stringify({ text: "older" }) }),
+            ]),
+          ),
+          Effect.flatMap((upload) => sync.commit(caller, rootId, upload, { ...commit, seq: base.seq })),
+          Effect.flip,
+        )
+        expect((yield* stored(rootId)).messages).toEqual([saved])
+        expect(refused).toBeInstanceOf(StaleUploadError)
+        yield* sync.commit(caller, rootId, current, commit)
+      }),
+    )
+
+  it.live("a commit of a brain that did not write its upload down leaves no upload to compare a disk with", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const { caller, rootId } = yield* tree()
+      const save = Effect.fnUntraced(function* (seq: number, options: { readonly isAnnounced?: boolean }) {
+        const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+        yield* sync.commit(caller, rootId, upload, {
+          session: SyncFixture.session(rootId),
+          seq,
+          ids: [],
+          ...options,
+        })
+        return (yield* sync.checkpoints(caller)).map((checkpoint) => [checkpoint.syncSeq, checkpoint.savedUpload])
+      })
+      expect(yield* save(4, { isAnnounced: true })).toEqual([[4, 1]])
+      expect(yield* save(5, {})).toEqual([[5, null]])
     }),
   )
 

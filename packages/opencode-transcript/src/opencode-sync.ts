@@ -62,7 +62,11 @@ export interface Page {
 
 export interface Remote {
   readonly checkpoints: Effect.Effect<ReadonlyArray<Sync.Checkpoint>, RemoteError>
-  readonly startUpload: (id: Session.ID, parentId: Session.ID | null) => Effect.Effect<number, Refused | RemoteError>
+  readonly startUpload: (
+    id: Session.ID,
+    parentId: Session.ID | null,
+    base?: Sync.Base,
+  ) => Effect.Effect<number, Refused | RemoteError>
   readonly uploadMessages: (
     upload: Upload,
     messages: ReadonlyArray<Sync.OpenCodeMessageRow>,
@@ -77,6 +81,7 @@ export interface Remote {
       readonly inbox: ReadonlyArray<Sync.OpenCodeInboxRow>
       readonly revertMessageId: string | null
       readonly harnessVersion: string
+      readonly isAnnounced?: boolean
     },
   ) => Effect.Effect<void, RemoteError>
   readonly restore: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<Sync.RestoredChat>, RemoteError>
@@ -175,6 +180,7 @@ const Held = Schema.Struct({
   parent_id: Schema.NullOr(Session.ID),
   seq: Schema.Int,
   upload: Schema.NullOr(Schema.Int),
+  has_receipt: Schema.Int,
   saved_seq: Schema.NullOr(Schema.Int),
   has_changes: Schema.Int,
 })
@@ -256,28 +262,9 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       ),
     )
 
-  const first = <S extends Schema.Top & { readonly DecodingServices: never }>(
-    schema: S,
-    sql: string,
-    ...bindings: ReadonlyArray<Binding>
-  ) =>
-    read((query) => [...query(sql, ...bindings)]).pipe(
-      Effect.flatMap((rows) => decode(Schema.Array(schema), rows.map(withoutNul))),
-      Effect.map((rows) => Option.fromNullishOr(rows.at(0))),
-    )
-
-  const start = (session: Local, ren: { readonly known: boolean }) =>
-    remote.startUpload(session.id, session.parent_id).pipe(
-      Effect.flatMap((upload) =>
-        remote.checkpoints.pipe(
-          Effect.map((rows) =>
-            Option.some({
-              upload,
-              saved: rows.find((row) => row.id === session.id),
-            }),
-          ),
-        ),
-      ),
+  const start = (session: Local, base: Sync.Base, ren: { readonly known: boolean }) =>
+    remote.startUpload(session.id, session.parent_id, base).pipe(
+      Effect.map(Option.some),
       Effect.catchTag("OpenCodeSync.Refused", (error) => {
         if (session.parent_id || ren.known) return Effect.fail(error)
         refused.add(session.id)
@@ -339,9 +326,11 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     root: Session.ID,
     checkpoints: Map<Session.ID, Sync.Checkpoint>,
   ) {
-    const started = yield* start(session, { known: checkpoints.has(session.id) })
+    const held = (yield* read(heldIn)).find((chat) => chat.id === session.id)
+    if (!held) return "failed" as const
+    const started = yield* start(session, LastWriter.base(held), { known: checkpoints.has(session.id) })
     if (Option.isNone(started)) return "refused" as const
-    const params = { id: session.id, upload: started.value.upload }
+    const params = { id: session.id, upload: started.value }
     if ((yield* options.restoring.current).has(root)) return "late" as const
     const snapshot = yield* read((query) => ({
       seq: [...query("select seq from event_sequence where aggregate_id = ?", session.id)],
@@ -366,16 +355,14 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     const changed = new Set(snapshot.changed.map((change) => change.id))
     yield* upload(
       params,
-      Predicate.isNumber(started.value.saved?.syncSeq)
+      Predicate.isNumber(checkpoints.get(session.id)?.syncSeq)
         ? snapshot.ids.filter((message) => changed.has(message.id))
         : snapshot.ids,
     )
-    const row = yield* first(
-      Sync.OpenCodeSessionRow,
-      `select ${sessionColumns.join(", ")} from session_v2 where id = ?`,
-      session.id,
-    )
-    if (Option.isNone(row)) return "failed" as const
+    const row = (yield* read((query) => [
+      ...query(`select ${sessionColumns.join(", ")} from session_v2 where id = ?`, session.id),
+    ]).pipe(Effect.flatMap((rows) => decode(Schema.Array(Sync.OpenCodeSessionRow), rows.map(withoutNul))))).at(0)
+    if (!row) return "failed" as const
     const revertMessageId = Schema.decodeUnknownOption(Revert)(snapshot.revert.at(0)?.revert).pipe(
       Option.map((found) => found.messageID),
       Option.getOrNull,
@@ -384,9 +371,9 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     const present = new Set(ids)
     const whole = snapshot.whole.at(0)
     const needsFullList = snapshot.whole.some((row) => row.needs_full_list === 1)
-    yield* write((query) => LastWriter.announce(query, session.id, started.value.upload))
+    yield* write((query) => LastWriter.announce(query, session.id, params.upload))
     yield* remote.commit(params, {
-      session: row.value,
+      session: row,
       seq: latest.seq,
       ...(whole && { ids }),
       ...(!needsFullList && {
@@ -395,6 +382,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       inbox: snapshot.inbox,
       revertMessageId,
       harnessVersion: options.version,
+      isAnnounced: true,
     })
     yield* write((query) => {
       LastWriter.confirm(query, session.id, latest.seq)
@@ -409,7 +397,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
           session.id,
         )
     })
-    checkpoints.set(session.id, { id: session.id, syncSeq: latest.seq, timeSuspended: row.value.time_suspended })
+    checkpoints.set(session.id, { id: session.id, syncSeq: latest.seq, timeSuspended: row.time_suspended })
     return "committed" as const
   })
 
@@ -450,7 +438,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
   const heldIn = (query: Query) =>
     Schema.decodeUnknownSync(Schema.Array(Held))([
       ...query(
-        `select s.id, s.parent_id, e.seq, r.upload, r.seq as saved_seq,
+        `select s.id, s.parent_id, e.seq, r.upload, r.session_id is not null as has_receipt, r.seq as saved_seq,
           s.id in (select session_id from ren_change) as has_changes
         from session_v2 s
         join event_sequence e on e.aggregate_id = s.id
@@ -485,17 +473,20 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     yield* write((query) => {
       for (const chat of heldIn(query)) {
         const saved = checkpoints.get(chat.id)
-        if (saved && "savedUpload" in saved) LastWriter.announce(query, chat.id, saved.savedUpload ?? 0)
+        if (saved) LastWriter.announce(query, chat.id, "savedUpload" in saved ? (saved.savedUpload ?? 0) : null)
       }
       LastWriter.stamp(query, options.generation)
     })
   })
 
   const current = Effect.gen(function* () {
-    const before = new Set((yield* read(heldIn)).map((chat) => chat.id))
+    const before = new Map((yield* read(heldIn)).map((chat) => [chat.id, chat.upload]))
     const checkpoints = yield* fetched
-    const isBehind = (chat: typeof Held.Type) =>
-      before.has(chat.id) && LastWriter.isBehind(checkpoints.get(chat.id), chat)
+    const isBehind = (chat: typeof Held.Type) => {
+      const saved = checkpoints.get(chat.id)
+      if (!saved || before.get(chat.id) !== chat.upload) return false
+      return Sync.isBehind(LastWriter.base(chat), saved)
+    }
     if ((yield* read(heldIn)).some(isBehind)) yield* setOldAside(isBehind)
     return checkpoints
   })
@@ -670,7 +661,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
             if (!(yield* input.exists(chat.id)))
               yield* write((query) => {
                 LastWriter.forget(query, [chat.id])
-                if ("savedUpload" in chat) LastWriter.announce(query, chat.id, chat.savedUpload ?? 0)
+                LastWriter.announce(query, chat.id, "savedUpload" in chat ? (chat.savedUpload ?? 0) : null)
               })
             if (!chat.session) {
               const first = yield* pageOf(null, 1)
