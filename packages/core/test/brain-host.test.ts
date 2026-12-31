@@ -1018,25 +1018,36 @@ describe("BrainHost on Cloudflare", () => {
   it.effect("a stop asks again until the brain saved all its chats, erases it, and then leaves it alone", () =>
     Effect.gen(function* () {
       const subject = yield* seeded
+      const unsaved = 8
       const answers = [
         () => new Response("busy", { status: 500 }),
-        () => Response.json({ drained: false }),
+        ...Array.from({ length: unsaved }, () => () => Response.json({ drained: false })),
         () => Response.json({ drained: true }),
       ]
       const brain = yield* answering({ "/ren/stop": () => answers.shift()?.() ?? new Response(null, { status: 500 }) })
       const brainId = Brain.ofSession(subject.sessionId)
+      const pauses = yield* Queue.unbounded<number>()
+      const clock = yield* TestClock.testClockWith((testClock) =>
+        Effect.succeed<Clock.Clock>({
+          ...testClock,
+          sleep: (duration) =>
+            Queue.offer(pauses, Duration.toMillis(duration)).pipe(Effect.andThen(testClock.sleep(duration))),
+        }),
+      )
       const stopping = yield* Effect.gen(function* () {
         const host = yield* BrainHost.Service
-        const problems = yield* host.stop(brainId)
+        const problems = yield* host.stop(brainId).pipe(Effect.provideService(Clock.Clock, clock))
         yield* host.notify(brainId)
         return { problems, again: yield* host.stop(brainId), access: (yield* host.access(brainId))._tag }
       }).pipe(Effect.provide(cloudflareBrain(brain.url)), Effect.forkChild)
-      yield* TestClock.adjust("1 second").pipe(
-        Effect.andThen(Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))),
-        Effect.repeat({ until: () => stopping.pollUnsafe() !== undefined }),
+      // oxlint-disable-next-line ren/no-comments -- The clock moves only while the stop waits before it asks again. The calls are real ones, and a clock that runs during them reaches the limit of the stop.
+      yield* Queue.take(pauses).pipe(
+        Effect.tap((millis) => (millis === 2000 ? TestClock.adjust(millis) : Effect.void)),
+        Effect.repeat({ while: () => stopping.pollUnsafe() === undefined }),
+        Effect.raceFirst(Fiber.await(stopping)),
       )
       expect(yield* Fiber.join(stopping)).toEqual({ problems: [], again: [], access: "Stopped" })
-      expect(brain.paths).toEqual(["/ren/stop", "/ren/stop", "/ren/stop", "/ren/erase"])
+      expect(brain.paths).toEqual([...Array.from({ length: unsaved + 2 }, () => "/ren/stop"), "/ren/erase"])
     }),
   )
 
