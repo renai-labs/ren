@@ -16,24 +16,32 @@ type Messages = Awaited<ReturnType<ProcessStack.Chat["live"]>>
 
 const neverEnded = "never ended"
 const Answer = Schema.Struct({ type: Schema.Literal("text"), text: Schema.NonEmptyString })
+const AnyTool = Schema.Struct({ type: Schema.Literal("tool") })
 
-export const outcomes = (messages: Messages) => {
-  const ends: Array<string> = []
-  let answered = false
-  for (const message of messages) {
-    if (message.type === "user") {
-      ends.push(neverEnded)
-      answered = false
-    }
-    if (message.type === "assistant" && Array.isArray(message.content) && message.content.some(Schema.is(Answer)))
-      answered = true
-    if (message.type === "idle" && ends.length > 0) {
-      if (ends.at(-1) !== neverEnded) throw new Error("A turn ended twice")
-      ends[ends.length - 1] =
-        message.outcome === "succeeded" && !answered ? "no answer" : (message.outcome ?? neverEnded)
-    }
-  }
-  return ends
+const partsOf = (message: Messages[number]): ReadonlyArray<unknown> =>
+  message.type === "assistant" && Array.isArray(message.content) ? message.content : []
+
+const textsOf = (parts: ReadonlyArray<unknown>) => parts.flatMap((part) => (Schema.is(Answer)(part) ? [part.text] : []))
+
+const problemOf = (parts: ReadonlyArray<unknown>, reply: string | undefined) => {
+  const last = textsOf(parts.slice(parts.findLastIndex(Schema.is(AnyTool)) + 1)).at(-1)
+  if (!last) return "no answer"
+  if (!reply) return
+  if (last !== reply) return "another answer"
+  const times = textsOf(parts).filter((text) => text === reply).length
+  return times > 1 ? `answered ${times} times` : undefined
+}
+
+export const outcomes = (messages: Messages, replies: ReadonlyMap<string, string> = new Map()) => {
+  const asked = messages.flatMap((message, index) => (message.type === "user" ? [index] : []))
+  return asked.map((start, index) => {
+    const turn = messages.slice(start + 1, asked[index + 1])
+    const ends = turn.filter((message) => message.type === "idle")
+    if (ends.length > 1) throw new Error("A turn ended twice")
+    const outcome = ends.at(0)?.outcome ?? neverEnded
+    if (outcome !== "succeeded") return outcome
+    return problemOf(turn.flatMap(partsOf), replies.get(messages[start]?.id ?? "")) ?? outcome
+  })
 }
 
 const Tool = Schema.Struct({
@@ -69,10 +77,20 @@ export const checkCommand = (messages: Messages, marker: string, runs: number, e
   expect(runs).toBe(1)
 }
 
+const checkTurns = (live: Messages, chat: ProcessStack.Chat) => {
+  const users = live.filter((message) => message.type === "user").map((message) => message.id)
+  expect(users.toSorted(), `each message of ${chat.id} was delivered one time`).toEqual(chat.sent.toSorted())
+  expect(outcomes(live, chat.replies), `each turn of ${chat.id} has its answer, once`).toEqual(
+    chat.sent.map(() => "succeeded"),
+  )
+}
+
 const checkChat = async (stack: ProcessStack.Instance, chat: ProcessStack.Chat, expected: Expected) => {
   if (chat.sent.length) await chat.settled()
   const before = chat.sent.length ? await chat.live() : []
-  expect(outcomes(before), `each earlier turn of ${chat.id} was answered`).toEqual(chat.sent.map(() => "succeeded"))
+  expect(outcomes(before, chat.replies), `each earlier turn of ${chat.id} was answered`).toEqual(
+    chat.sent.map(() => "succeeded"),
+  )
   await Promise.all(
     chat.commands.map(async (marker) => checkCommand(before, marker, await stack.ran(marker), expected)),
   )
@@ -81,9 +99,7 @@ const checkChat = async (stack: ProcessStack.Instance, chat: ProcessStack.Chat, 
   await chat.settled()
   const toolResults = turn.calls.at(-1)?.toolResults
   const live = await chat.live()
-  const users = live.filter((message) => message.type === "user").map((message) => message.id)
-  expect(users.toSorted(), `each message of ${chat.id} was delivered one time`).toEqual(chat.sent.toSorted())
-  expect(outcomes(live)).toEqual(chat.sent.map(() => "succeeded"))
+  checkTurns(live, chat)
   expect(toolResults, `the agent received the command output in ${chat.id}`).toContain("recovered\n")
   checkCommand(live, last.marker, await stack.ran(last.marker), {})
   expect(await chat.saved(), `Ren's copy of ${chat.id} equals the brain's`).toEqual(live)
@@ -95,6 +111,7 @@ const checkServed = async (stack: ProcessStack.Instance, chat: ProcessStack.Chat
   const turn = await chat.turn([command.step, ModelProvider.text("served")])
   await chat.settled()
   const live = await chat.live()
+  checkTurns(live, chat)
   checkCommand(live, command.marker, await stack.ran(command.marker), {})
   const parent = Number(/parent-(\d+)/u.exec(turn.calls.at(-1)?.toolResults ?? "")?.at(1))
   expect(await stack.hand.pids(), "the executor ran the command of the current brain").toContain(parent)
