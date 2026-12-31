@@ -633,6 +633,22 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("a late undo of a bind keeps the hand that the chat got since then", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      const next = yield* Seed.machineTemplate(organizationId)
+      const bound = yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      yield* database.transaction((transaction) =>
+        subject.hands.apply(transaction, session.brainId, { placement: "remote", version: Seed.version(next) }),
+      )
+      yield* subject.hands.unbind(session, bound.handId)
+      expect((yield* subject.hands.bind(session, Seed.version(next))).isNew).toBe(false)
+    }),
+  )
+
   it.live("a bind waiting for an unbind gives the chat its hand again", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -640,7 +656,7 @@ describe("Hands", () => {
       const organizationId = yield* Seed.organization()
       const session = yield* subjectIn(organizationId)
       const version = Seed.version(yield* Seed.machineTemplate(organizationId))
-      yield* subject.hands.bind(session, version)
+      const bound = yield* subject.hands.bind(session, version)
       yield* sql`create function pause_unbind() returns trigger language plpgsql as $$
         begin perform pg_advisory_xact_lock(12); return null; end $$`
       yield* sql`create trigger pause_unbind after delete on session_hand for each row execute function pause_unbind()`
@@ -660,7 +676,7 @@ describe("Hands", () => {
       yield* Effect.all(
         [
           hold,
-          Deferred.await(locked).pipe(Effect.andThen(subject.hands.unbind(session))),
+          Deferred.await(locked).pipe(Effect.andThen(subject.hands.unbind(session, bound.handId))),
           waiting(1).pipe(Effect.andThen(subject.hands.bind(session, version))),
           waiting(2).pipe(Effect.andThen(Deferred.succeed(release, undefined))),
         ],
@@ -679,7 +695,7 @@ describe("Hands", () => {
       const environmentTemplateId = yield* Seed.machineTemplate(organizationId)
       const session = yield* subjectIn(organizationId)
       const binding = yield* subject.hands.bind(session, Seed.version(environmentTemplateId))
-      expect(binding).toEqual({ directory: `/workspace/${session.sessionId}`, isNew: true })
+      expect(binding).toMatchObject({ directory: `/workspace/${session.sessionId}`, isNew: true })
       expect(yield* subject.hands.findDirectory(session, { _tag: "Remote" })).toEqual(Option.some(binding.directory))
       expect(
         yield* subject.hands.findDirectory(
@@ -1423,7 +1439,7 @@ describe("Hands", () => {
         const first = yield* Seed.owner()
         const sessionId = yield* Seed.session(first)
         const chat = { ...first, sessionId, brainId: Brain.ofSession(sessionId), generation: 1 }
-        yield* subject.hands.bind(chat, Seed.version(yield* Seed.machineTemplate(first.organizationId)))
+        const bound = yield* subject.hands.bind(chat, Seed.version(yield* Seed.machineTemplate(first.organizationId)))
         const starting = yield* subject.hands
           .access(chat, { _tag: "Remote" })
           .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }))
@@ -1431,7 +1447,7 @@ describe("Hands", () => {
         const machine = Database.Schema.machine
         const machineId = (yield* handIds).at(0)
         if (!machineId) return yield* Effect.die(new Error("No machine was asked for"))
-        yield* subject.hands.unbind(chat)
+        yield* subject.hands.unbind(chat, bound.handId)
         yield* subject.hands.cleanup
         const second = yield* Seed.owner()
         yield* database.db
