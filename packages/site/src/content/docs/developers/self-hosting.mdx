@@ -96,6 +96,12 @@ Edit `.env`, then run `./install.sh` in `~/ren` to apply it.
 | Apple sign-in    | `APPLE_CLIENT_ID`, `APPLE_APP_BUNDLE_IDENTIFIER`, `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY`, with the return URL `https://<domain>/auth/callback/apple` |
 | A model provider | Its key, as in [Models](#models)                                                                                                                                      |
 
+A chat can show the web app that it runs. On this machine, that works without setup. With a domain, each app needs an address of its own:
+
+1. Point a wildcard record at a proxy that holds its certificate, such as `*.example-previews.com`. Use a domain other than Ren’s own, because an app can set cookies for the whole domain that it is on.
+2. Let the proxy send those requests to Ren over HTTP, with the original `Host`.
+3. Set `REN_PREVIEW_URL=https://*.example-previews.com` and `REN_ADDRESS=ren.example.com, http://*.example-previews.com`.
+
 Sign-up rejects email domains that have no mail server. On a private network, set `SIGNUP_MX_CHECK=false`.
 
 ## Back up and update
