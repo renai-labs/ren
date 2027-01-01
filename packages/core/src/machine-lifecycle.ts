@@ -547,6 +547,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const isPaused = (row: R) =>
     statusOf(row).pipe(
       Effect.map((status) => status === "paused"),
+      Effect.timeout(timing.probeTimeout),
       Effect.orElseSucceed(() => false),
     )
 

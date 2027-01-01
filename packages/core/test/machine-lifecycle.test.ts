@@ -1301,6 +1301,20 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
     }),
   )
 
+  it.effect("an access waits at most the probe time to learn whether the machine is paused", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      const asked = yield* Deferred.make<void>()
+      found.memory.switches.hasLeases = false
+      found.memory.switches.onStatus = Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))
+      const access = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
+      yield* Deferred.await(asked)
+      yield* TestClock.adjust(MachineLifecycle.timing.probeTimeout)
+      expect(access.pollUnsafe()).toBeDefined()
+      yield* isSame(found)
+    }),
+  )
+
   it.effect("a turn that must keep it awake wakes it", () =>
     Effect.gen(function* () {
       const found = yield* awake
