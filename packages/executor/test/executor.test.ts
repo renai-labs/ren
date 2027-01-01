@@ -1,4 +1,4 @@
-import { expect } from "bun:test"
+import { expect, test } from "bun:test"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Brain } from "@ren/schema/brain"
@@ -438,6 +438,53 @@ it.live("reads, writes and lists files with OpenCode's semantics", () =>
     expect((yield* executor.stat("archive").pipe(Effect.flip))._tag).toBe("FileNotFoundError")
   }),
 )
+
+it.live("a save replaces the file behind a link, keeps its permissions, and works where no new file can be made", () =>
+  Effect.gen(function* () {
+    const executor = yield* Executor.Service
+    const folder = join(workspace, "saves")
+    const script = join(folder, "run.sh")
+    const write = (path: string, text: string) => executor.write(path, encoder.encode(text))
+    const text = Effect.promise(() => Bun.file(script).text())
+    yield* Effect.promise(async () => {
+      await put(script, "first")
+      await chmod(script, 0o750)
+      await symlink(script, join(folder, "link"))
+    })
+    yield* write("saves/link", "second")
+    expect(yield* text).toBe("second")
+    expect((yield* executor.stat("saves/link")).type).toBe("symlink")
+    expect((yield* Effect.promise(() => stat(script))).mode & 0o777).toBe(0o750)
+    yield* Effect.acquireUseRelease(
+      Effect.promise(() => chmod(folder, 0o555)),
+      () => write("saves/run.sh", "third"),
+      () => Effect.promise(() => chmod(folder, 0o755)),
+    )
+    expect(yield* text).toBe("third")
+    expect((yield* Effect.promise(() => readdir(folder))).toSorted()).toEqual(["link", "run.sh"])
+  }),
+)
+
+test.each(["write", "copy"])("a %s that the disk cannot take leaves the last content and no other file", async (by) => {
+  const folder = await mkdtemp(join(tmpdir(), "ren-save-"))
+  await writeFile(join(folder, "large"), new Uint8Array(1024 * 1024))
+  await mkdir(join(folder, "work"))
+  await writeFile(join(folder, "work/draft"), "last complete draft")
+  const script = `
+    import { Files } from ${JSON.stringify(join(import.meta.dir, "../src/files.ts"))}
+    import { Effect } from "effect"
+    const files = Files.make(${JSON.stringify(folder)})
+    const save = ${by === "write" ? `files.write("work/draft", new Uint8Array(1024 * 1024))` : `files.copy("large", "work/draft")`}
+    console.log((await Effect.runPromise(Effect.flip(save)))._tag)
+  `
+  // oxlint-disable-next-line ren/no-comments -- A limit on the size of a file ends a write in its middle, as a full disk does, and needs no disk of its own.
+  const limited = Bun.spawnSync(["sh", "-c", `trap "" XFSZ; ulimit -f 128; exec "$0" -e "$1"`, bun, script], {
+    cwd: import.meta.dir,
+  })
+  expect(limited.stdout.toString().trim()).toBe("FileSystemError")
+  expect(await Bun.file(join(folder, "work/draft")).text()).toBe("last complete draft")
+  expect(await readdir(join(folder, "work"))).toEqual(["draft"])
+})
 
 it.live(
   "refuses to read a file larger than 8 MiB without a range, or to write one, and reads at most 8 MiB of a range",
