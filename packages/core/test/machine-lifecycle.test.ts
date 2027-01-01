@@ -45,7 +45,10 @@ const kindWith = (options: {
       // oxlint-disable-next-line ren/no-comments -- What happens while the provider answers a status request, and right after each resume.
       onStatus: Effect.void as Effect.Effect<unknown, MachineProvider.Failed>,
       pausesAgain: false,
-      onConnect: Effect.void as Effect.Effect<unknown>,
+      onConnect: Effect.void as Effect.Effect<unknown, MachineProvider.Gone>,
+      // oxlint-disable-next-line ren/no-comments -- What happens while the kind or the provider does one of these calls.
+      during: {} as Partial<Record<"boot" | "wake" | "settings" | "destroy", Effect.Effect<unknown>>>,
+      runsSettings: true,
       capacity: false,
       full: false,
       changeAtWake: "current" as "current" | "update" | "replace",
@@ -57,6 +60,7 @@ const kindWith = (options: {
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
+    const during = (call: keyof typeof switches.during) => Effect.suspend(() => switches.during[call] ?? Effect.void)
     const running = new Set<Hand.ID>()
     const images: Array<Option.Option<string>> = []
     const networks: Array<Option.Option<ReadonlyArray<string>>> = []
@@ -111,7 +115,7 @@ const kindWith = (options: {
               },
             )
           : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
-      destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
+      destroy: (binding) => during("destroy").pipe(Effect.andThen(Effect.sync(() => destroyed.push(binding.number)))),
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
       keepAlive: () =>
         Effect.suspend((): Effect.Effect<void, MachineProvider.Gone | MachineProvider.Failed> => {
@@ -193,8 +197,12 @@ const kindWith = (options: {
       desiredSetup: () => Effect.sync(() => switches.wanted),
       appliedHosts: () => Effect.sync(() => switches.applied),
       target: (row) => Option.fromNullishOr(row.url),
-      boot: () => Effect.sync(() => (switches.boots ? Option.none() : Option.some("The machine did not answer"))),
-      wake: () => Effect.sync(() => !switches.isPaused),
+      boot: () =>
+        Effect.suspend(() =>
+          during("boot").pipe(Effect.as(switches.boots ? Option.none() : Option.some("The machine did not answer"))),
+        ),
+      wake: () => during("wake").pipe(Effect.andThen(Effect.sync(() => !switches.isPaused))),
+      applySettings: () => during("settings").pipe(Effect.andThen(Effect.sync(() => switches.runsSettings))),
       changeAtWake: () => Effect.sync(() => switches.changeAtWake),
       ...(options.canUpdateInPlace && {
         updateInPlace: (
@@ -757,15 +765,65 @@ describe("MachineLifecycle updates", () => {
     }),
   )
 
-  it.effect("a resume that ends after a stop does not start the machine again", () =>
+  const stopped = { phase: "stopped", generation: 2, binding: null, url: null, keep_alive_until: null } as const
+
+  for (const isGone of [false, true])
+    it.effect(
+      `a resume that ${isGone ? "finds its machine gone" : "ends"} after a stop does not start the machine again`,
+      () =>
+        Effect.gen(function* () {
+          const found = yield* asleep()
+          found.memory.switches.onConnect = Effect.andThen(
+            found.memory.update(found.id, stopped),
+            isGone ? Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })) : Effect.void,
+          )
+          yield* found.memory.machines.access(found.id)
+          const row = yield* found.memory.read(found.id)
+          expect([row.phase, row.generation, row.url]).toEqual(["stopped", 2, null])
+          expect(found.memory.images).toHaveLength(1)
+        }),
+    )
+
+  for (const entry of [
+    { call: "boot", phase: "booting", runsSettings: true },
+    { call: "wake", phase: "waking", runsSettings: true },
+    { call: "settings", phase: "waking", runsSettings: false },
+  ] as const)
+    it.effect(`a ${entry.call} call that ends after a stop does not start the machine again`, () =>
+      Effect.gen(function* () {
+        const found = yield* asleep()
+        yield* found.memory.update(found.id, { phase: entry.phase })
+        found.memory.switches.runsSettings = entry.runsSettings
+        found.memory.switches.during = { [entry.call]: found.memory.update(found.id, stopped) }
+        yield* found.memory.machines.ensure(found.id)
+        expect(yield* found.memory.read(found.id)).toMatchObject(stopped)
+        expect(found.memory.images).toHaveLength(1)
+      }),
+    )
+
+  it.effect("the cleanup of an unused machine that ends after a stop leaves the machine stopped", () =>
     Effect.gen(function* () {
       const found = yield* asleep()
-      const stopped = { phase: "stopped", generation: 2, binding: null, url: null, keep_alive_until: null } as const
-      found.memory.switches.onConnect = found.memory.update(found.id, stopped)
-      yield* found.memory.machines.access(found.id)
-      const row = yield* found.memory.read(found.id)
-      expect([row.phase, row.generation, row.url]).toEqual(["stopped", 2, null])
-      expect(found.memory.images).toHaveLength(1)
+      found.memory.switches.during = { destroy: found.memory.update(found.id, stopped) }
+      yield* found.memory.machines.destroyIdle(yield* found.memory.read(found.id))
+      expect(yield* found.memory.read(found.id)).toMatchObject(stopped)
+    }),
+  )
+
+  it.effect("a failed boot of a stopped machine does not lose the next machine, which new work started", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      const id = memory.add({ phase: "booting", binding: { number: 1 }, url: "http://machine-1.test" })
+      const next = { phase: "booting", generation: 2, binding: { number: 2 }, url: "http://machine-2.test" } as const
+      memory.switches.during = {
+        boot: Effect.andThen(
+          memory.update(id, next),
+          Effect.sync(() => Object.assign(memory.switches, { boots: true, during: {} })),
+        ),
+      }
+      yield* memory.machines.ensure(id)
+      expect(yield* memory.read(id)).toMatchObject({ ...next, phase: "ready" })
+      expect([memory.images, memory.destroyed]).toEqual([[], [1]])
     }),
   )
 
