@@ -611,7 +611,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (status.value === "gone") return yield* forceReplace(row, "its machine is gone")
     if (row.phase !== "ready") return
     // oxlint-disable-next-line ren/no-comments -- A paused machine wakes; it is never replaced here.
-    if (status.value === "paused") return yield* update(row.id, { phase: "resuming" }, row)
+    if (status.value === "paused")
+      return yield* update(row.id, { phase: "resuming" }, row).pipe(Effect.andThen(ensure(row.id)))
     if (yield* isSilent(row)) return yield* forceReplace(row, `it gave no answer for ${Duration.format(timing.silent)}`)
     yield* replaceIfFrozen(row, row.binding, provider)
   })

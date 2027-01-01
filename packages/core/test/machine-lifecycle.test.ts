@@ -615,6 +615,17 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
     }),
   )
 
+  it.effect("a check wakes the same machine, without an access", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      found.memory.switches.answers = false
+      yield* found.memory.machines.check(found.id)
+      const row = yield* found.memory.read(found.id)
+      expect(row).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
+      expect(found.memory.destroyed).toEqual([])
+    }),
+  )
+
   it.effect("a wake that finds it paused again resumes the same machine", () =>
     Effect.gen(function* () {
       const found = yield* awake
