@@ -30,10 +30,13 @@ afterAll(async () => {
   await release.reduce((earlier, stop) => earlier.then(stop), Promise.resolve())
 }, 60_000)
 
-// oxlint-disable-next-line ren/no-comments -- Ren continues a chat only when the computer was online for some minutes. This makes the connection older instead of a wait for that time.
-const longOnline = (stack: ProcessStack.Instance, laptop: Laptop.Laptop) =>
-  stack.sql`update device set online_since = online_since - interval '10 minutes'
+// oxlint-disable-next-line ren/no-comments -- Ren continues a chat only when the computer was online for some minutes, and some minutes after the failed call. This makes both older instead of a wait for that time.
+const longOnline = async (stack: ProcessStack.Instance, laptop: Laptop.Laptop) => {
+  await stack.sql`update session_hand set waiting_since = waiting_since - interval '10 minutes'
+    where device_id = ${laptop.id} and waiting_since is not null`
+  return stack.sql`update device set online_since = online_since - interval '10 minutes'
     where id = ${laptop.id} and online_since is not null returning id`
+}
 
 const isOnline = async (stack: ProcessStack.Instance, laptop: Laptop.Laptop) => {
   const rows = await stack.sql<{ online: boolean }[]>`select online_since is not null as online
