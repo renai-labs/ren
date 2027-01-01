@@ -47,9 +47,7 @@ export const message = {
   end)`,
   isFromChannel: sql<boolean>`(${data} -> 'metadata' -> 'channel') is not null`,
   isFilesReset: isFilesReset(Database.Schema.opencode_message.data),
-  createdAt: sql<
-    string | null
-  >`(${StoredJson.jsonb(Database.Schema.opencode_message.data)} -> 'time' ->> 'created')::bigint`,
+  createdAt: sql<string | null>`(${data} -> 'time' ->> 'created')::bigint`,
 }
 
 export const inboxIsFilesReset = isFilesReset(Database.Schema.opencode_inbox.payload)
