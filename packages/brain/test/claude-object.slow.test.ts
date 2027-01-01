@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { TestHand } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
@@ -98,6 +98,13 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("a brain on Cloudflare
     tool: { name: "shell", input: { command: `echo ${text} > made.txt && cat made.txt` } },
   })
 
+  const ended = { isPassed: false }
+
+  afterEach(async () => {
+    if (!ended.isPassed) process.stderr.write(await shared.logs())
+    ended.isPassed = false
+  })
+
   test("runs its tools on a cloud machine, with the key of the brain", async () => {
     const machine = await device()
     const opened = await chatOn(machine)
@@ -107,6 +114,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("a brain on Cloudflare
     expect(last.headers.get("user-agent")).toContain("claude-cli")
     expect(await Bun.file(join(opened.directory, "made.txt")).text()).toBe("on-the-cloud-machine\n")
     await machine.stop()
+    ended.isPassed = true
   })
 
   test("runs its tools on a laptop, and still answers when the laptop sleeps", async () => {
@@ -119,5 +127,6 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("a brain on Cloudflare
     expect(JSON.stringify(asleep.body.messages.at(-1))).toContain("does not answer")
     await opened.turn(stub.script({ reply: "still here" }), 1)
     expect(JSON.stringify(await opened.chat.messages())).toContain("still here")
+    ended.isPassed = true
   })
 })

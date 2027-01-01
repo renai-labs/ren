@@ -154,7 +154,16 @@ export const make = async (
     pid: () => state.child?.pid,
     start,
     kill,
-    logs: () => Promise.resolve(state.output),
+    logs: async () =>
+      [
+        state.output,
+        ...helpers()
+          .filter((id) => !others.has(id))
+          .map((id) => {
+            const logs = Bun.spawnSync(["docker", "logs", "--tail", "50", id])
+            return `container ${id}\n${logs.stdout.toString()}${logs.stderr.toString()}`
+          }),
+      ].join("\n"),
     dispose,
     restart: async (nextVars, nextMain = main) => {
       await kill()
