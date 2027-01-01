@@ -10,7 +10,7 @@ import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm"
 import { Clock, Effect, Option } from "effect"
-import type { Machines } from "./machines.js"
+import { Machines } from "./machines.js"
 import { Primitive } from "./primitive.js"
 import { SpaceQueries } from "./space/queries.js"
 import { StandardHand } from "./standard-hand.js"
@@ -162,8 +162,14 @@ export const checkPick = Effect.fnUntraced(function* (
 ) {
   const space = yield* spaceOf(transaction, chat.spaceId)
   yield* checkPlacement(StandardHand.brainKindOf(registry, space.provider), hand.placement)
-  if (hand.placement === "remote")
-    yield* checkTemplate(transaction, chat.organizationId, hand.machineTemplateId, "hand")
+  if (hand.placement === "remote") {
+    const provider = yield* checkTemplate(transaction, chat.organizationId, hand.machineTemplateId, "hand")
+    if (Option.isNone(Machines.hand(registry, provider)))
+      return yield* new Primitive.Invalid({
+        message: "This device type is no longer available. Pick another device.",
+        field: "hand",
+      })
+  }
   if (hand.placement === "colocated" && !(yield* isOwnHandReady(transaction, chat.spaceId)))
     return yield* new Primitive.Conflict({
       message: "The space device is ready when the other chats of this space have finished. Pick another device.",

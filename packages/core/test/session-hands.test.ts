@@ -245,6 +245,20 @@ describe("the hand of a chat", () => {
     }),
   )
 
+  it.live("a pick of a device type whose provider is gone is refused and makes no chat", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const s = yield* setup
+      const id = Session.ID.create()
+      const machineTemplateId = yield* Seed.machineTemplate(s.organizationId, { provider: "gone" })
+      const refused = yield* sessions
+        .create(s.ada, { id, spaceId: s.spaceId, hand: { placement: "remote", machineTemplateId } })
+        .pipe(Effect.flip)
+      expect(refused).toMatchObject({ _tag: "Primitive.Invalid", field: "hand" })
+      expect(yield* handOf(id)).toEqual([])
+    }),
+  )
+
   it.live("a device that a person picks while a read replaces an archived type stays", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service
