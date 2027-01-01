@@ -93,6 +93,8 @@ const consequence = (found: Infra.Consequence) => {
     case "machinesUpdated":
       return `${counted(found.machines, "machine runs", "machines run")} the added steps and ${found.machines === 1 ? "keeps its" : "keep their"} files.`
     case "brainSwitches":
+      if (found.withFiles)
+        return `The brain does not switch from ${found.from} to ${found.to}: ${counted(found.withFiles, "chat has", "chats have")} files on its machine. Switch in the app, where you can agree to lose them.`
       return `${counted(found.chats, "chat switches", "chats switch")} from ${found.from} to ${found.to}. ${found.working} are working and pause for a moment.`
     case "filesMove":
       return `${counted(found.chats, "chat moves its", "chats move their")} files to “${found.to}”.`

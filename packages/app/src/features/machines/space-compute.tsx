@@ -1,5 +1,11 @@
 import { useState } from "react"
-import type { MachineTemplateInfo, SessionHandChoice, SessionHandOffer, SpaceInfo } from "@ren/client"
+import type {
+  MachineProviderInfo,
+  MachineTemplateInfo,
+  SessionHandChoice,
+  SessionHandOffer,
+  SpaceInfo,
+} from "@ren/client"
 import { Button, buttonVariants } from "@ren/ui/button"
 import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
@@ -15,6 +21,7 @@ import { Machines } from "../../lib/machines.js"
 import { Offers } from "../../lib/offers.js"
 import { useCanAdminister } from "../../lib/use-organization.js"
 import { useOffers } from "../../lib/use-offers.js"
+import { BrainChangeNotice, ChangeBrainDialog } from "./brain-change.js"
 
 type Save = (change: {
   brainScope?: SpaceInfo["brainScope"]
@@ -55,13 +62,25 @@ const useMachines = (selected: string | null) => {
   ].filter((each) => Boolean(each.image) || each.buildStatus === "ready")
 }
 
+const changingEvery = 2000
+
 function BrainSection(props: { space: SpaceInfo; save: Save }) {
   const { api } = RouterContext.useRouterContext()
   const providers = useQuery(api.machineProvider.brains.queryOptions())
-  const brain = props.space.brain
-  const machines = useMachines(brain.machineTemplateId).filter((each) => each.provider === brain.provider)
+  const space = useQuery({
+    ...api.space.get.queryOptions({ idOrSlug: props.space.id }),
+    initialData: props.space,
+    refetchInterval: (query) => (query.state.data?.compute.brainChange ? changingEvery : false),
+  }).data
+  const brain = space.brain
+  const all = useMachines(brain.machineTemplateId)
+  const machines = all.filter((each) => each.provider === brain.provider)
+  const [to, setTo] = useState<MachineProviderInfo>()
+  const canChange = space.canUpdate && !space.compute.brainChange
+  const titleOf = (provider: string | null) => providers.data?.find((each) => each.id === provider)?.title ?? "Ren"
   return (
     <Section title="Brain" description="Where the agent runs.">
+      <BrainChangeNotice space={space} titleOf={titleOf} />
       <Rows>
         {[
           <Row
@@ -80,13 +99,15 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
               onChange={(scope) => void props.save({ brainScope: scope === "session" ? "session" : "space" })}
             />
           </Row>,
-          <Row key="provider" title="Provider">
+          <Row key="provider" title="Runs on">
             <Choice
-              label="Brain provider"
+              label="Runs on"
               options={(providers.data ?? []).map((each) => ({ value: each.id, label: each.title }))}
               value={brain.provider ?? ""}
-              disabled={!props.space.canUpdate}
-              onChange={(provider) => void props.save({ brain: { provider, machineTemplateId: null } })}
+              disabled={!canChange}
+              onChange={(provider) => {
+                if (provider !== brain.provider) setTo(providers.data?.find((each) => each.id === provider))
+              }}
             />
           </Row>,
           <Row
@@ -101,7 +122,7 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
                 ...machines.map((each) => ({ value: each.id, label: each.name })),
               ]}
               value={brain.machineTemplateId ?? standardMachine}
-              disabled={!props.space.canUpdate}
+              disabled={!canChange}
               onChange={(value) =>
                 void props.save({
                   brain: { provider: brain.provider, machineTemplateId: value === standardMachine ? null : value },
@@ -111,6 +132,14 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
           </Row>,
         ]}
       </Rows>
+      {to ? (
+        <ChangeBrainDialog
+          space={space}
+          to={to}
+          machines={all.map((each) => ({ value: each.id, label: `${each.name}, separate machine` }))}
+          onClose={() => setTo(undefined)}
+        />
+      ) : null}
     </Section>
   )
 }

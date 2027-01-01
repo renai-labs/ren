@@ -8,6 +8,8 @@ import type {
   SpaceUpdateInput,
   SpaceArchiveInput,
   SpaceShutdownInput,
+  SpaceBrainPreviewInput,
+  SpaceBrainChangeInput,
   SpaceMemberListInput,
   SpaceMemberCreateInput,
   SpaceMemberArchiveInput,
@@ -302,6 +304,25 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["space", "shutdown"] as const,
             mutationFn: (input: SpaceShutdownInput) => client["space"]["shutdown"](input),
+          }),
+      },
+    },
+    "space-brain": {
+      preview: {
+        queryKey: (input?: SpaceBrainPreviewInput) =>
+          input === undefined ? (["space-brain", "preview"] as const) : (["space-brain", "preview", input] as const),
+        queryOptions: (input: SpaceBrainPreviewInput) =>
+          queryOptions({
+            queryKey: ["space-brain", "preview", input] as const,
+            queryFn: (context) => client["space-brain"]["preview"](input, { signal: context.signal }),
+          }),
+      },
+      change: {
+        mutationKey: () => ["space-brain", "change"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["space-brain", "change"] as const,
+            mutationFn: (input: SpaceBrainChangeInput) => client["space-brain"]["change"](input),
           }),
       },
     },

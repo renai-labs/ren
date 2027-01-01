@@ -8,6 +8,7 @@ import { BrainClient } from "@ren/core/brain-client"
 import { BrainHost } from "@ren/core/brain-host"
 import { Brains } from "@ren/core/brains"
 import { BrainPush } from "@ren/core/brain-push"
+import { SpaceBrain } from "@ren/core/space-brain"
 import { SpaceShutdown } from "@ren/core/space-shutdown"
 import { ChannelNotice } from "@ren/core/channel-notice"
 import { ChannelProvider } from "@ren/core/channel-provider"
@@ -89,12 +90,15 @@ const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
 
 const routed = HttpRouter.serve(Routes.layer).pipe(
   Layer.provide([
-    Layer.mergeAll(
-      Brains.layer,
-      BrainPush.layer,
-      SpaceShutdown.layer,
-      SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
-    ).pipe(
+    SpaceBrain.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Brains.layer,
+          BrainPush.layer,
+          SpaceShutdown.layer,
+          SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer])),
+        ),
+      ),
       Layer.provideMerge(BrainHost.layerCloudflare.pipe(Layer.provide(MachineEgress.layerNone))),
       Layer.provide(DurableRunner.layerEffect),
       Layer.provide(CredentialEnv.layerNone),

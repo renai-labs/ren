@@ -107,6 +107,30 @@ const adaptGroupSpace = (raw: RawClient["space"]) => ({
   shutdown: EndpointSpaceShutdown(raw),
 })
 
+type SpaceBrainPreviewRequest = Parameters<RawClient["space-brain"]["space-brain.preview"]>[0]
+type SpaceBrainPreviewInput = { readonly id: SpaceBrainPreviewRequest["params"]["id"] }
+const EndpointSpaceBrainPreview = (raw: RawClient["space-brain"]) => (input: SpaceBrainPreviewInput) =>
+  raw["space-brain.preview"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
+
+type SpaceBrainChangeRequest = Parameters<RawClient["space-brain"]["space-brain.change"]>[0]
+type SpaceBrainChangeInput = {
+  readonly id: SpaceBrainChangeRequest["params"]["id"]
+  readonly brain: SpaceBrainChangeRequest["payload"]["brain"]
+  readonly ownHandTo?: SpaceBrainChangeRequest["payload"]["ownHandTo"]
+  readonly hand?: SpaceBrainChangeRequest["payload"]["hand"]
+  readonly files?: SpaceBrainChangeRequest["payload"]["files"]
+}
+const EndpointSpaceBrainChange = (raw: RawClient["space-brain"]) => (input: SpaceBrainChangeInput) =>
+  raw["space-brain.change"]({
+    params: { id: input["id"] },
+    payload: { brain: input["brain"], ownHandTo: input["ownHandTo"], hand: input["hand"], files: input["files"] },
+  }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupSpaceBrain = (raw: RawClient["space-brain"]) => ({
+  preview: EndpointSpaceBrainPreview(raw),
+  change: EndpointSpaceBrainChange(raw),
+})
+
 type SpaceMemberListRequest = Parameters<RawClient["space-member"]["space-member.list"]>[0]
 type SpaceMemberListInput = {
   readonly spaceId?: SpaceMemberListRequest["query"]["spaceId"]
@@ -2741,6 +2765,7 @@ const adaptClient = (raw: RawClient) => ({
   me: adaptGroupMe(raw["me"]),
   invitation: adaptGroupInvitation(raw["invitation"]),
   space: adaptGroupSpace(raw["space"]),
+  "space-brain": adaptGroupSpaceBrain(raw["space-brain"]),
   "space-member": adaptGroupSpaceMember(raw["space-member"]),
   "space-join-request": adaptGroupSpaceJoinRequest(raw["space-join-request"]),
   "space-invite-link": adaptGroupSpaceInviteLink(raw["space-invite-link"]),

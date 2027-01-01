@@ -1,0 +1,373 @@
+export * as SpaceBrain from "./space-brain.js"
+
+import { Database } from "@ren/db/database"
+import { Brain } from "@ren/schema/brain"
+import { Machine } from "@ren/schema/machine"
+import type { MachineProvider } from "@ren/schema/machine-provider"
+import type { SessionHand } from "@ren/schema/session-hand"
+import { Space } from "@ren/schema/space"
+import { SpaceChanges } from "@ren/schema/space-changes"
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm"
+import { Array, Context, DateTime, Duration, Effect, Layer, Option, Ref, Schedule, Schema } from "effect"
+import { WorkflowEngine } from "effect/workflow"
+import { BrainHost } from "./brain-host.js"
+import { Brains } from "./brains.js"
+import { DurableRunner } from "./durable-runner.js"
+import { HandChoices } from "./hand-choices.js"
+import { Machines } from "./machines.js"
+import { SessionNotes } from "./session-notes.js"
+import { SpaceCompute } from "./space-compute.js"
+import { SpaceQueries } from "./space/queries.js"
+import { StandardHand } from "./standard-hand.js"
+
+// oxlint-disable-next-line ren/no-comments -- One run per request: Space.changeBrain takes the next epoch, and a run whose epoch is no longer the space's ends without another step.
+const Run = DurableRunner.make("SpaceBrainChange", {
+  payload: { spaceId: Space.ID, epoch: Schema.Int },
+  idempotencyKey: (payload) => `brain-change:${payload.spaceId}:${payload.epoch}`,
+})
+
+type Payload = typeof Run.payloadSchema.Type
+
+export interface Interface {
+  // oxlint-disable-next-line ren/no-comments -- Starts the run of the change that Space.changeBrain marked; nothing when none is marked.
+  readonly start: (spaceId: Space.ID) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- As start, for every marked change, such as those of one `ren infra apply`.
+  readonly startAll: Effect.Effect<void>
+}
+
+export class Service extends Context.Service<Service, Interface>()("@ren/core/SpaceBrain") {}
+
+const spaces = Database.Schema.space
+const brains = Database.Schema.brain
+const chats = Database.Schema.agent_session
+const machines = Database.Schema.machine
+const hands = Database.Schema.session_hand
+
+const checkEvery = Duration.seconds(1)
+
+// oxlint-disable-next-line ren/no-comments -- What becomes of a hand with the new brain, if it changes. What the new brain cannot use becomes Ren's standard machine.
+const handAfter = (
+  registry: Machines.Providers,
+  input: SpaceChanges.ChangeBrainInput,
+  placement: MachineProvider.Placement,
+  wanted: SessionHand.Choice | undefined,
+): SessionHand.Choice | undefined => {
+  const kind = StandardHand.brainKindOf(registry, input.brain.provider)
+  const isStandard =
+    StandardHand.isAvailable(registry) && StandardHand.placementFor(kind, wanted?.placement ?? placement) === "standard"
+  return isStandard ? { placement: "standard" } : wanted
+}
+
+// oxlint-disable-next-line ren/no-comments -- A space whose default is another hand keeps it: only the brain's own machine goes or comes with the brain.
+const defaultAfter = (
+  registry: Machines.Providers,
+  space: typeof spaces.$inferSelect,
+  input: SpaceChanges.ChangeBrainInput,
+) => {
+  const goesWithBrain = space.hand_placement === "colocated" || input.ownHandTo?.placement === "colocated"
+  const wanted = input.hand ? Space.choiceOf(input.hand) : undefined
+  return handAfter(registry, input, space.hand_placement, wanted ?? (goesWithBrain ? input.ownHandTo : undefined))
+}
+
+const decodeInput = Schema.decodeUnknownEffect(SpaceChanges.ChangeBrainInput)
+
+// oxlint-disable-next-line ren/no-comments -- A run changes the brain of a space in three steps, and each one can run again after Ren stops: `files` is where a chat’s files move first, `stop` ends every brain of the space, and `switch` gives each chat its new brain in one transaction. From `stop` until the commit of `switch`, Ren sends no message to a brain of the space and wakes none.
+export const layer = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const database = yield* Database.Service
+    const brainHost = yield* BrainHost.Service
+    const service = yield* Brains.Service
+    const compute = yield* SpaceCompute.Service
+    const registry = yield* Machines.Registry
+    const engine = yield* WorkflowEngine.WorkflowEngine
+
+    const isCurrent = (payload: Payload) =>
+      and(
+        eq(spaces.id, payload.spaceId),
+        eq(spaces.brain_change_epoch, payload.epoch),
+        isNotNull(spaces.brain_change_state),
+      )
+
+    const inputOf = Effect.fnUntraced(function* (payload: Payload) {
+      const row = (yield* database.db
+        .select({ input: spaces.brain_change_input })
+        .from(spaces)
+        .where(isCurrent(payload))
+        .pipe(Effect.orDie)).at(0)
+      return row ? Option.some(yield* decodeInput(row.input).pipe(Effect.orDie)) : Option.none()
+    })
+
+    const enter = (payload: Payload, step: Space.BrainChange["step"]) =>
+      database.db
+        .update(spaces)
+        .set({ brain_change_step: step })
+        .where(isCurrent(payload))
+        .returning({ id: spaces.id })
+        .pipe(
+          Effect.orDie,
+          Effect.map((rows) => rows.length > 0),
+        )
+
+    const finished = (report: Omit<Space.BrainChangeReport, "finishedAt">) =>
+      Effect.map(DateTime.now, (at) => ({
+        brain_change_state: null,
+        brain_change_step: null,
+        brain_change_input: null,
+        brain_change_started_at: null,
+        brain_change_report: { ...report, finishedAt: DateTime.formatIso(at) },
+      }))
+
+    const ofSpace = (payload: Payload) => and(eq(brains.space_id, payload.spaceId), eq(machines.kind, "brain"))
+
+    // oxlint-disable-next-line ren/no-comments -- `problems` gets what the old brains could not confirm, for the report. A restart of Ren in this step forgets what it had heard.
+    const stopAll = (payload: Payload, problems: Ref.Ref<ReadonlyArray<string>>) =>
+      Effect.gen(function* () {
+        if (Option.isNone(yield* inputOf(payload))) return true
+        const running = yield* database.db
+          .select({ id: brains.id })
+          .from(brains)
+          .innerJoin(machines, eq(machines.id, brains.machine_id))
+          .where(and(ofSpace(payload), ne(machines.phase, "stopped")))
+          .pipe(Effect.orDie)
+        const unconfirmed = yield* Effect.forEach(running, (brain) => brainHost.stop(brain.id, "move"), {
+          concurrency: "unbounded",
+        })
+        yield* Ref.update(problems, (all) => [...all, ...unconfirmed.flat()])
+        return running.length === 0
+      }).pipe(Effect.repeat({ until: (isDone) => isDone, schedule: Schedule.spaced(checkEvery) }))
+
+    // oxlint-disable-next-line ren/no-comments -- False when a brain of the space runs again: an older Ren next to this one, or a chat made a moment ago, started it after the last look.
+    const switchAll = Effect.fnUntraced(function* (
+      payload: Payload,
+      input: SpaceChanges.ChangeBrainInput,
+      problems: ReadonlyArray<string>,
+    ) {
+      const provider = input.brain.provider
+      if (!provider) return yield* Effect.die(new Error(`The brain change of ${payload.spaceId} names no provider`))
+      return yield* database.transaction((transaction) =>
+        Effect.gen(function* () {
+          // oxlint-disable-next-line ren/no-comments -- A save and a wake lock the brain, then its machine, then the space. A new chat locks the space first, so the brains are read again once the space is locked.
+          const held = yield* transaction
+            .select({ id: brains.id })
+            .from(brains)
+            .where(eq(brains.space_id, payload.spaceId))
+            .orderBy(brains.id)
+            .for("no key update")
+          const phases = transaction
+            .select({ phase: machines.phase })
+            .from(machines)
+            .where(and(eq(machines.space_id, payload.spaceId), eq(machines.kind, "brain")))
+            .orderBy(machines.id)
+            .for("no key update")
+          yield* phases
+          const space = (yield* transaction.select().from(spaces).where(isCurrent(payload)).for("update")).at(0)
+          if (!space) return true
+          const found = yield* phases
+          if (found.length !== held.length || found.some((row) => row.phase !== "stopped")) return false
+          const scope = Machines.scopeOf(registry, { provider, scope: space.brain_scope })
+          yield* assignAll(transaction, { space, scope, provider })
+          yield* giveNewHands(transaction, space.id, input)
+          const hand = defaultAfter(registry, space, input)
+          yield* transaction
+            .update(spaces)
+            .set({
+              ...SpaceQueries.brainColumns(SpaceQueries.brainMachineOf(input.brain)),
+              ...(hand && SpaceQueries.handColumns(hand)),
+              compute_revision: sql`${spaces.compute_revision} + 1`,
+              ...(yield* finished({ isChanged: true, chatsNotCopied: 0, problems })),
+            })
+            .where(eq(spaces.id, payload.spaceId))
+          return true
+        }),
+      )
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- Every chat of the space moves, also archived ones and those of subagents. The brains stay `stopped`: the next message, or the note of a stopped turn, starts each one. A brain without chats keeps its row, because a chat may come back to it.
+    const assignAll = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      to: {
+        readonly space: typeof spaces.$inferSelect
+        readonly scope: typeof brains.$inferSelect.scope
+        readonly provider: MachineProvider.ID
+      },
+    ) {
+      const owner = { organization_id: to.space.organization_id, space_id: to.space.id }
+      const roots = yield* transaction
+        .selectDistinct({ id: chats.root_id })
+        .from(chats)
+        .where(eq(chats.space_id, to.space.id))
+      const shared = roots.length > 0 ? [Brain.ID.create()] : []
+      const wanted = to.scope === "session" ? roots.map((root) => Brain.ofSession(root.id)) : shared
+      yield* Effect.forEach(
+        Array.chunksOf(wanted, 1000),
+        Effect.fnUntraced(function* (ids) {
+          const made = yield* transaction
+            .insert(brains)
+            .values(ids.map((id) => ({ id, ...owner, scope: to.scope })))
+            .onConflictDoNothing()
+            .returning({ id: brains.id })
+          if (made.length === 0) return
+          yield* transaction.insert(machines).values(
+            made.map((brain) => ({
+              id: Machine.ofBrain(brain.id),
+              kind: "brain" as const,
+              ...owner,
+              phase: "stopped" as const,
+            })),
+          )
+          yield* transaction
+            .update(brains)
+            .set({ machine_id: sql`'mch_' || substr(${brains.id}, 5)` })
+            .where(
+              inArray(
+                brains.id,
+                made.map((brain) => brain.id),
+              ),
+            )
+        }),
+        { discard: true },
+      )
+      yield* transaction
+        .update(machines)
+        .set({ provider: to.provider })
+        .where(and(eq(machines.kind, "brain"), eq(machines.space_id, to.space.id)))
+      yield* transaction
+        .update(chats)
+        .set({
+          brain_id:
+            to.scope === "session"
+              ? sql`'brn_' || substr(${chats.root_id}, 5)`
+              : sql`(select id from brain where brain.space_id = ${to.space.id} and brain.scope = 'space')`,
+        })
+        .where(eq(chats.space_id, to.space.id))
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- A chat keeps its hand. Only one on the machine of its old brain, or one without a hand on a brain that needs one, gets another.
+    const giveNewHands = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      spaceId: Space.ID,
+      input: SpaceChanges.ChangeBrainInput,
+    ) {
+      yield* Effect.forEach(
+        ["colocated", "none"] as const,
+        Effect.fnUntraced(function* (placement) {
+          const next = handAfter(registry, input, placement, placement === "colocated" ? input.ownHandTo : undefined)
+          if (!next || next.placement === placement) return
+          const found = yield* transaction
+            .delete(hands)
+            .where(
+              and(
+                eq(hands.state, "current"),
+                eq(hands.placement, placement),
+                inArray(
+                  hands.session_id,
+                  transaction.select({ id: chats.id }).from(chats).where(eq(chats.space_id, spaceId)),
+                ),
+              ),
+            )
+            .returning({ id: hands.session_id })
+          if (found.length === 0) return
+          yield* HandChoices.give(
+            transaction,
+            found.map((chat) => chat.id),
+            next,
+          )
+        }),
+        { discard: true },
+      )
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- A chat that an older Ren started has no hand of its own yet, only the one that its old brain applied. It must have it before that brain is gone.
+    const giveMissingHands = Effect.fnUntraced(function* (payload: Payload) {
+      const found = yield* database.db
+        .select({ id: brains.id })
+        .from(brains)
+        .where(eq(brains.space_id, payload.spaceId))
+      yield* Effect.forEach(found, (brain) => compute.giveHands(brain.id), { discard: true })
+    })
+
+    const change = Effect.fnUntraced(function* (payload: Payload) {
+      const input = yield* inputOf(payload)
+      if (Option.isSome(input)) yield* apply(payload, input.value)
+      const waiting = yield* database.db
+        .select({ id: brains.id })
+        .from(brains)
+        .innerJoin(spaces, eq(spaces.id, brains.space_id))
+        .where(
+          and(
+            eq(spaces.id, payload.spaceId),
+            eq(spaces.brain_change_epoch, payload.epoch),
+            isNull(spaces.brain_change_state),
+            SessionNotes.isContinuing(brains.id),
+          ),
+        )
+        .pipe(Effect.orDie)
+      yield* Effect.forEach(waiting, (brain) => service.continueChats(brain.id), { discard: true })
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- Counted once Ren holds the messages of the space, so no chat gets a machine after the count. Nothing has stopped by then.
+    const keepsFiles = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
+      if (input.files === "leave") return true
+      const withFiles = yield* database
+        .transaction((transaction) => SpaceQueries.chatsWithOwnFiles(transaction, [payload.spaceId]))
+        .pipe(Effect.orDie)
+      const held = withFiles.get(payload.spaceId) ?? 0
+      if (held === 0) return true
+      yield* database.db
+        .update(spaces)
+        .set(
+          yield* finished({
+            isChanged: false,
+            chatsNotCopied: held,
+            problems: ["Ren can’t copy files from the machine of a brain yet."],
+          }),
+        )
+        .where(isCurrent(payload))
+        .pipe(Effect.orDie)
+      return false
+    })
+
+    const apply = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
+      const problems = yield* Ref.make<ReadonlyArray<string>>([])
+      yield* Effect.gen(function* () {
+        if (!(yield* enter(payload, "stop"))) return true
+        if (!(yield* keepsFiles(payload, input))) return true
+        yield* stopAll(payload, problems)
+        if (!(yield* enter(payload, "switch"))) return true
+        yield* giveMissingHands(payload)
+        return yield* switchAll(payload, input, yield* Ref.get(problems))
+      }).pipe(Effect.repeat({ until: (isDone) => isDone }))
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- The messages of the space wait until the change ends, so a defect, such as a lost database, is tried again too.
+    yield* DurableRunner.register(Run, (payload) =>
+      DurableRunner.supervise(
+        `brain-change:${payload.spaceId}:${payload.epoch}`,
+        change(payload).pipe(Effect.catchDefect((defect) => Effect.fail(defect))),
+      ),
+    )
+
+    const start = (where: ReturnType<typeof and>) =>
+      database.db
+        .select({ spaceId: spaces.id, epoch: spaces.brain_change_epoch })
+        .from(spaces)
+        .where(where)
+        .pipe(
+          Effect.orDie,
+          Effect.flatMap((running) =>
+            Effect.forEach(running, (each) => DurableRunner.ensure(Run, each), { discard: true }),
+          ),
+          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+        )
+
+    // oxlint-disable-next-line ren/no-comments -- A change that was marked but whose run never started, because Ren stopped between the two, starts when Ren starts.
+    const startAll = start(isNotNull(spaces.brain_change_state))
+    yield* startAll
+
+    return Service.of({
+      startAll,
+      start: (spaceId) => start(and(eq(spaces.id, spaceId), isNotNull(spaces.brain_change_state))),
+    })
+  }),
+).pipe(Layer.provide(SpaceCompute.layer))

@@ -655,6 +655,172 @@
         }
       }
     },
+    "/spaces/{id}/brain/preview": {
+      "get": {
+        "tags": ["space-brain"],
+        "operationId": "space-brain.preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Space.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Space.BrainChangePreview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space.BrainChangePreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Count the chats of the space by what a change of its brain does to them.",
+        "summary": "Preview a change of a space’s brain"
+      }
+    },
+    "/spaces/{id}/brain": {
+      "post": {
+        "tags": ["space-brain"],
+        "operationId": "space-brain.change",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Space.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Space.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Start to move the space’s chats to a brain of another provider, and return at once. The old brains save their chats and stop, messages wait, and stopped turns continue. `compute.brainChange` tells the step, and `compute.lastBrainChange` the result. A request during a change replaces it.",
+        "summary": "Change where a space’s brain runs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Space.ChangeBrainInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/space-members": {
       "get": {
         "tags": ["space-member"],
@@ -24061,6 +24227,12 @@
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
+              },
+              "withFiles": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Chats with files on the brain’s machine. While there is one, apply does not start the switch."
               }
             },
             "required": ["type", "from", "to", "chats", "working"],
@@ -33576,6 +33748,78 @@
         "type": "string",
         "pattern": "^spp_"
       },
+      "Space.BrainChange": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "$ref": "#/components/schemas/MachineProvider.ID"
+          },
+          "step": {
+            "type": "string",
+            "enum": ["files", "stop", "switch"]
+          },
+          "startedAt": {
+            "type": "string"
+          }
+        },
+        "required": ["to", "step", "startedAt"],
+        "additionalProperties": false
+      },
+      "Space.BrainChangePreview": {
+        "type": "object",
+        "properties": {
+          "working": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Chats in a turn. Their turn stops and continues on the new brain."
+          },
+          "keepHand": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Chats that keep their hand and its files."
+          },
+          "onOwnHand": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Chats that use the brain’s machine, which goes with the brain."
+          },
+          "withoutHand": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["working", "keepHand", "onOwnHand", "withoutHand"],
+        "additionalProperties": false
+      },
+      "Space.BrainChangeReport": {
+        "type": "object",
+        "properties": {
+          "finishedAt": {
+            "type": "string"
+          },
+          "isChanged": {
+            "type": "boolean"
+          },
+          "chatsNotCopied": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "More than 0: the change did not start."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["finishedAt", "isChanged", "chatsNotCopied", "problems"],
+        "additionalProperties": false
+      },
       "Space.BrainMachine": {
         "type": "object",
         "properties": {
@@ -33672,6 +33916,51 @@
         "required": ["provider"],
         "additionalProperties": false
       },
+      "Space.ChangeBrainInput": {
+        "type": "object",
+        "properties": {
+          "brain": {
+            "$ref": "#/components/schemas/Space.BrainMachineInput"
+          },
+          "ownHandTo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionHand.Choice_1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new hand of the chats that use the brain’s machine. Without it, a brain that needs a hand gives them Ren’s standard machine."
+          },
+          "hand": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Space.HandInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The space’s new default hand, saved together with its new brain. Without it, only a default on the brain’s machine changes, to `ownHandTo`."
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["move", "leave"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What happens to the files on the brain’s machine. Without it, `move`: a chat whose files cannot move stops the change before it starts."
+          }
+        },
+        "required": ["brain"],
+        "additionalProperties": false,
+        "description": "Runs the space’s chats on another brain. The old brains save their chats and stop, messages wait, and each chat continues on its new brain."
+      },
       "Space.Compute": {
         "type": "object",
         "properties": {
@@ -33700,9 +33989,30 @@
                 "type": "null"
               }
             ]
+          },
+          "brainChange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Space.BrainChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The space changes to another brain provider now. Messages wait until it ends."
+          },
+          "lastBrainChange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Space.BrainChangeReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
-        "required": ["isPending", "shutdown", "lastShutdown"],
+        "required": ["isPending", "shutdown", "lastShutdown", "brainChange", "lastBrainChange"],
         "additionalProperties": false
       },
       "Space.CreateInput": {
@@ -38232,6 +38542,9 @@
     },
     {
       "name": "space"
+    },
+    {
+      "name": "space-brain"
     },
     {
       "name": "space-member"

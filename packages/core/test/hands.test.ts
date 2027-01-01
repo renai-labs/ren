@@ -2091,7 +2091,12 @@ describe("Hands", () => {
           .set({ brain_scope: "session" })
           .where(eq(Database.Schema.space.id, second.spaceId))
         const brainId = yield* BrainRegistry.Service.use((registry) =>
-          registry.assign({ ...second, sessionId: Session.ID.make(`ses_${Identifier.suffix(machineId)}`) }),
+          database.transaction((transaction) =>
+            registry.assign(transaction, {
+              ...second,
+              sessionId: Session.ID.make(`ses_${Identifier.suffix(machineId)}`),
+            }),
+          ),
         ).pipe(Effect.provide(BrainRegistry.layer.pipe(Layer.provide(BrainProviders.none))))
         expect(Machine.ofBrain(brainId)).toBe(machineId)
         yield* Deferred.succeed(made, undefined)

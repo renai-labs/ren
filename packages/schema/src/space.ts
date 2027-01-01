@@ -112,6 +112,21 @@ export const ShutdownReport = Schema.Struct({
   }),
 }).annotate({ identifier: "Space.ShutdownReport" })
 
+export interface BrainChange extends Schema.Schema.Type<typeof BrainChange> {}
+export const BrainChange = Schema.Struct({
+  to: MachineProvider.ID,
+  step: Schema.Literals(["files", "stop", "switch"]),
+  startedAt: Schema.DateTimeUtc,
+}).annotate({ identifier: "Space.BrainChange" })
+
+export interface BrainChangeReport extends Schema.Schema.Type<typeof BrainChangeReport> {}
+export const BrainChangeReport = Schema.Struct({
+  finishedAt: Schema.DateTimeUtc,
+  isChanged: Schema.Boolean,
+  chatsNotCopied: Schema.Int.annotate({ description: "More than 0: the change did not start." }),
+  problems: Schema.Array(Schema.String),
+}).annotate({ identifier: "Space.BrainChangeReport" })
+
 export interface Compute extends Schema.Schema.Type<typeof Compute> {}
 export const Compute = Schema.Struct({
   isPending: Schema.Boolean.annotate({
@@ -120,6 +135,10 @@ export const Compute = Schema.Struct({
   }),
   shutdown: Schema.NullOr(Schema.Literal("running")).annotate({ description: "A shutdown of the space runs now." }),
   lastShutdown: Schema.NullOr(ShutdownReport),
+  brainChange: Schema.NullOr(BrainChange).annotate({
+    description: "The space changes to another brain provider now. Messages wait until it ends.",
+  }),
+  lastBrainChange: Schema.NullOr(BrainChangeReport),
 }).annotate({ identifier: "Space.Compute" })
 
 export interface ShutdownInput extends Schema.Schema.Type<typeof ShutdownInput> {}

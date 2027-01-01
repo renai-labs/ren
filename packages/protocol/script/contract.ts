@@ -65,6 +65,10 @@ const exceptions = new Map([
   ["sign-in", "The accounts a person can sign in with, before anyone is signed in."],
   ["invitation", "Invitation preview before the invitee signs in."],
   [
+    "space-brain",
+    "Counts what a change of a space's brain does to its chats, and starts that change: a computed read and a run across every chat of the space, which no primitive operation is.",
+  ],
+  [
     "space-invite-link",
     "Reads and resets the one invite link of a space, made on first read: a part of a space, which no primitive operation addresses.",
   ],

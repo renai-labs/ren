@@ -56,6 +56,16 @@ describe("InfraCommand.render", () => {
     ])
   })
 
+  test("a change of a space's brain says how many chats switch", () => {
+    const switches = { type: "brainSwitches" as const, from: "E2B", to: "Cloudflare", chats: 32, working: 2 }
+    expect(InfraCommand.render(plan([{ ...update, consequences: [switches] }])).at(1)).toBe(
+      "    32 chats switch from E2B to Cloudflare. 2 are working and pause for a moment.",
+    )
+    expect(InfraCommand.render(plan([{ ...update, consequences: [{ ...switches, withFiles: 3 }] }])).at(1)).toBe(
+      "    The brain does not switch from E2B to Cloudflare: 3 chats have files on its machine. Switch in the app, where you can agree to lose them.",
+    )
+  })
+
   test("shows each value that differs: a conflict as Ren to the folder, a change in Ren as the folder to Ren", () => {
     expect(InfraCommand.render(plan([conflict, changed]))).toEqual([
       "! conflict update agent spaces/engineering/agents/build: settings",

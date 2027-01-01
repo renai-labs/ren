@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { IconAlertCircle, IconClock, IconInfoCircle } from "@tabler/icons-react"
 import { cn } from "cn"
 import { SessionState, type ChatSession } from "@ren/chat"
@@ -253,8 +253,16 @@ function Line(props: Actions & Status & { onMove: (target: MoveTarget) => void }
     isWorking: props.working,
     now,
   })
+  const { api } = RouterContext.useRouterContext()
+  const providers = useQuery({
+    ...api.machineProvider.brains.queryOptions(),
+    enabled: line?.state === "brainChanging",
+  }).data
   if (!line) return null
-  const shown = SessionState.describe(line, { now })
+  const shown = SessionState.describe(line, {
+    now,
+    titleOf: (provider) => providers?.find((each) => each.id === provider)?.title ?? provider,
+  })
   return (
     <Alert
       role={shown.tone === "error" ? "alert" : "status"}
