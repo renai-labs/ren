@@ -95,7 +95,7 @@ it.live(
       const chat = yield* start(yield* Seed.owner(), `first ${running.marker}`)
       yield* Effect.promise(() => running.called())
 
-      expect(yield* host.stop(chat.brainId)).toEqual([])
+      expect(yield* host.stop(chat.brainId, "shutdown")).toEqual([])
       const machine = (yield* database.db
         .select({ generation: Database.Schema.machine.generation, phase: Database.Schema.machine.phase })
         .from(Database.Schema.machine)
@@ -109,13 +109,34 @@ it.live(
     }),
 )
 
+it.live("a move ends the running turn, loses nothing, and the turn continues on the next brain without a message", () =>
+  Effect.gen(function* () {
+    const brains = yield* Brains.Service
+    const host = yield* BrainHost.Service
+    const running = stub.script({ hold: true, reply: "never" })
+    const chat = yield* start(yield* Seed.owner(), `first ${running.marker}`)
+    yield* Effect.promise(() => running.called())
+
+    expect(yield* host.stop(chat.brainId, "move")).toEqual([])
+    yield* brains.retry(chat.sessionId)
+    yield* Host.ready(brains.access(chat.sessionId, { userId: chat.owner.createdBy, memberId: chat.owner.memberId }))
+    // oxlint-disable-next-line ren/no-comments -- The next brain asks the model again with the note of Ren, which has no marker of its own.
+    yield* Effect.promise(() =>
+      stub.waitFor((call) => {
+        const messages = JSON.stringify(call.body.messages)
+        return messages.includes(running.marker) && messages.includes("Ren restarted this chat.")
+      }),
+    )
+  }),
+)
+
 it.live("a person's prompt reaches a brain that slept until its token for Ren expired", () =>
   Effect.gen(function* () {
     const host = yield* BrainHost.Service
     const first = stub.script()
     const chat = yield* start(yield* Seed.owner(), `first ${first.marker}`)
     yield* Effect.promise(() => first.called())
-    yield* host.stop(chat.brainId)
+    yield* host.stop(chat.brainId, "shutdown")
     const expired = yield* Effect.promise(async () => {
       const response = await fetch(`${worker.url}/ren/state`, {
         headers: {

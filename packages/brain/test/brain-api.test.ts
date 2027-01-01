@@ -369,7 +369,42 @@ it.live("a stop during a turn refuses every later send", () =>
     yield* Effect.promise(() => held.called())
     yield* brain.client.brain["brain.stop"]({ query: {} })
     held.release()
-    expect((yield* brain.send("after").pipe(Effect.flip))._tag).toBe("BrainRejectedError")
+    expect((yield* brain.send("after").pipe(Effect.flip))._tag).toBe("SyncUnavailableError")
+  }),
+)
+
+it.live(
+  "a move ends the running turn, names its chat, and gives the same answer again; an idle chat is not named",
+  () =>
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.Service
+      yield* brain.start({ interactive: false })
+      const held = Shared.stub().script({ hold: true })
+      yield* brain.send(`long ${held.marker}`)
+      yield* Effect.promise(() => held.called())
+      const stop = brain.client.brain["brain.stop"]({ query: { reason: "move" } })
+      const first = yield* stop
+      held.release()
+      expect(first.interrupted).toEqual([brain.id])
+      const sessionID = SessionID.make(brain.id)
+      expect(yield* brain.opencode.session.active()).toEqual({})
+      const messages = (yield* brain.opencode.message.list({ sessionID })).data
+      expect(messages.find((message) => message.type === "idle")).toMatchObject({ outcome: "interrupted" })
+      expect((yield* stop).interrupted).toEqual([brain.id])
+      expect((yield* brain.send("after").pipe(Effect.flip)).message).toContain("moves to another machine")
+    }),
+)
+
+it.live("a move of a brain whose chats are idle names none, and a shutdown names none at all", () =>
+  Effect.gen(function* () {
+    const idle = yield* BrainTest.Service
+    yield* idle.start({ interactive: false })
+    yield* idle.send(`short ${Shared.stub().script().marker}`)
+    yield* idle.opencode.experimental.session.wait({ sessionID: SessionID.make(idle.id) })
+    expect((yield* idle.client.brain["brain.stop"]({ query: { reason: "move" } })).interrupted).toEqual([])
+    const closed = yield* BrainTest.make()
+    yield* closed.start({ interactive: false })
+    expect(yield* closed.client.brain["brain.stop"]({ query: {} })).not.toHaveProperty("interrupted")
   }),
 )
 

@@ -236,6 +236,7 @@ const restart = Effect.fnUntraced(function* (
       questionAgeMs: undefined,
       resend: (id: string) => Effect.sync(() => void events.push(`resend:${id}`)),
       interrupt: Effect.sync(() => void events.push("interrupt")),
+      ended: Effect.void,
       ...fields,
     }),
   }
@@ -418,6 +419,20 @@ it.effect("a brain that Ren retired stops its turns, starts none, and does not o
     const before = brain.events.length
     yield* brain.checkUp
     expect(brain.events.slice(before)).toEqual([])
+  }),
+)
+
+it.effect("a check-up leaves the running turns of a brain that stops to the stop, which names them", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ active: true })]
+    yield* brain.checkUp
+    yield* brain.fence.close("moving")
+    yield* brain.checkUp
+    expect(brain.events).not.toContain("interrupt")
+    yield* brain.fence.retire("moved")
+    yield* brain.checkUp
+    expect(brain.events).toContain("interrupt")
   }),
 )
 

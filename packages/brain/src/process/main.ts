@@ -131,7 +131,7 @@ const base = Layer.mergeAll(Brain.activityLayer, Brain.servicesLayer, ProcessSch
   Layer.provide(decryptListWriter),
 )
 
-const gate = { open: false }
+const gate = { open: false, isRetired: false }
 
 const runtime = ManagedRuntime.make(
   Layer.mergeAll(BrainRoutes.layer, Chat.layer).pipe(
@@ -191,7 +191,15 @@ const boot = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("The first-token timing stopped", cause)),
     Effect.forkIn(scope),
   )
-  yield* Deferred.await(fence.retired).pipe(Effect.andThen(Effect.sync(() => (gate.open = false))), Effect.forkDetach)
+  yield* Deferred.await(fence.retired).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        gate.open = false
+        gate.isRetired = true
+      }),
+    ),
+    Effect.forkDetach,
+  )
 })
 
 const handle = (request: Request): Promise<Response> => {
@@ -199,7 +207,8 @@ const handle = (request: Request): Promise<Response> => {
   const isChat = Chat.owns(pathname)
   if (isChat && request.method === "OPTIONS")
     return Promise.resolve(new Response(null, { status: 204, headers: Entry.cors }))
-  if (!gate.open)
+  // oxlint-disable-next-line ren/no-comments -- Ren asks a second time when it lost the answer to a stop.
+  if (!gate.open && !(gate.isRetired && pathname === "/ren/stop"))
     return Promise.resolve(
       Response.json(
         { _tag: "UnavailableError", message: "The brain is not ready" },

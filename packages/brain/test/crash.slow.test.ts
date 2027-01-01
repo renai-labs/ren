@@ -246,4 +246,17 @@ describe("crash recovery", () => {
     expect(await opened.ended()).toEqual(TestBrain.idle)
     expect(await opened.outcome()).toBe("succeeded")
   })
+
+  test("asked to move twice: both answers name the chat whose turn it cut off, and other calls wait", async () => {
+    const opened = await started()
+    const script = stub.script({ hold: true, reply: "too late" })
+    await opened.prompt(`move ${script.marker}`)
+    await script.called()
+    const stop = async () => (await opened.brain("/ren/stop?reason=move", {})).json()
+    expect(await stop()).toMatchObject({ interrupted: [opened.id] })
+    expect(await stop()).toMatchObject({ interrupted: [opened.id] })
+    expect((await opened.brain(`/ren/sessions/${opened.id}/messages`, {})).status).toBe(503)
+    script.release()
+    await restart()
+  })
 })
