@@ -287,8 +287,7 @@ export const CreateInput = Schema.Struct({
       "The model and variant the session starts with, from `chat.models`. Without it the session’s settings give the model.",
   }),
   hand: Schema.optional(SessionHand.Choice).annotate({
-    description:
-      "The hand of the chat. Today Ren takes only the default of the space, which the chat also gets without it.",
+    description: "One of `chat.hands` that a person picked. Without it, the chat gets the default of its space.",
   }),
 }).annotate({ identifier: "Session.CreateInput" })
 

@@ -32,6 +32,7 @@ import type { Models } from "../../src/models.js"
 import { Local } from "../../src/machine-provider/local.js"
 import { Settings } from "../../src/settings.js"
 import { TestDrives } from "./drives.js"
+import { TestProvider } from "./hand-provider.js"
 import { RenApiTest } from "./ren-api.js"
 import { Seed } from "./seed.js"
 import { Signer } from "../../src/signer.js"
@@ -123,7 +124,10 @@ export const stack = <E, R>(options: StackOptions<E, R>) =>
     Layer.provideMerge(runner),
     Layer.provideMerge(
       (options.keepBrains ? Layer.empty : destroyBrains).pipe(
-        Layer.provideMerge(options.sandbox ?? Machines.layer([local(options)])),
+        Layer.provideMerge(
+          // oxlint-disable-next-line ren/no-comments -- The second one makes the machines of the device types that a test seeds.
+          options.sandbox ?? Machines.layer([local(options), Effect.map(TestProvider.make(), (made) => made.provider)]),
+        ),
       ),
     ),
     Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),

@@ -1,6 +1,7 @@
 import { Preference } from "../../lib/preference.js"
 import { PromptInput } from "./prompt-input.js"
 import { Logomark } from "../../icons/logomark.js"
+import { DeviceMenu } from "../../components/device-menu.js"
 import { ModelPicker } from "../../components/model-picker.js"
 import { WorkingIn } from "../../components/working-in.js"
 import { RepositoriesPicker } from "./repositories-picker.js"
@@ -14,6 +15,7 @@ import type { SessionModel } from "@ren/schema/session/model"
 import { toast } from "@ren/ui/sonner"
 import { useMe } from "../../lib/use-me.js"
 import { useModels } from "../../lib/use-models.js"
+import { useNewChatDevice } from "../../lib/use-offers.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { errorMessage } from "../../lib/errors.js"
 import { startChat } from "../../lib/chat.js"
@@ -51,7 +53,9 @@ export function HomePage(props: {
   const history = Drafts.useHistory()
   const writeDraft = Drafts.useWrite()
   const models = useModels(sessionId, spaceId)
-  const model = ModelChoice.pick(models.models, [(sent ?? draft).model, models.fallback])
+  const shown = sent ?? draft
+  const model = ModelChoice.pick(models.models, [shown.model, models.fallback])
+  const device = useNewChatDevice(shown, spaceId, kept.update)
   const prepare = useMutation(api.chat.prepare.mutationOptions())
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set())
   const create = useMutation(api.session.create.mutationOptions())
@@ -75,8 +79,10 @@ export function HomePage(props: {
       void router.loadRouteChunk(router.routesById["/_authed/_shell/sessions/$sessionId/"])
     }
   }
-  const waiting = starting || modelsLoading
+  const waiting = starting || modelsLoading || device.loading
   const open = (id: Session.ID) => void navigate({ to: "/sessions/$sessionId", params: { sessionId: id } })
+  const askForDevice = () =>
+    toast.error("Choose a device", { description: "This space can no longer use the device that you picked." })
   const send = (options: { readonly alternative: boolean }) => {
     const trimmed = Composer.message(draft).trim()
     if (!trimmed || !spaceId || waiting) return
@@ -92,13 +98,14 @@ export function HomePage(props: {
       spaceId,
       message,
       ...(model && { model }),
+      ...device.input,
     })
     startChat(platform, me.user.id, sessionId, {
       spaceId,
       created,
       message: { id: message.id, text: message.text, ...(files.length > 0 && { files }) },
     })
-    void created.then(props.onStarted, () => undefined)
+    void created.then(props.onStarted, device.refresh)
     setDraft(Composer.empty)
     if (draft.model && model) writeDraft(Drafts.session(sessionId), Composer.withModel(Composer.empty, model))
     if (options.alternative) {
@@ -153,9 +160,9 @@ export function HomePage(props: {
               </>
             }
             spaceId={spaceId}
-            value={sent ?? draft}
+            value={shown}
             onChange={type}
-            onSubmit={send}
+            onSubmit={device.isGone ? askForDevice : send}
             alternative="Start the chat in the background"
             onChooseModel={() => setPicking(true)}
             sending={starting}
@@ -173,15 +180,18 @@ export function HomePage(props: {
             suggest={suggest}
             artifact={props.artifact}
             model={
-              <ModelPicker
-                models={models.models}
-                value={model}
-                loading={modelsLoading}
-                disabled={starting}
-                onChange={chooseModel}
-                open={picking}
-                onOpenChange={setPicking}
-              />
+              <span className="ml-auto flex min-w-0 items-center gap-1">
+                <DeviceMenu {...device.menu} disabled={starting} />
+                <ModelPicker
+                  models={models.models}
+                  value={model}
+                  loading={modelsLoading}
+                  disabled={starting}
+                  onChange={chooseModel}
+                  open={picking}
+                  onOpenChange={setPicking}
+                />
+              </span>
             }
           />
         </div>

@@ -1,7 +1,12 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Database } from "@ren/db/database"
-import { Effect, Layer } from "effect"
-import { SqlClient } from "effect/sql"
+import { Brain } from "@ren/schema/brain"
+import { MachineTemplate } from "@ren/schema/machine-template"
+import type { SessionHand } from "@ren/schema/session-hand"
+import { SessionMessage } from "@ren/schema/session/message"
+import { Effect, Fiber, Latch, Layer } from "effect"
+import { SqlClient, Statement } from "effect/sql"
+import { HandChoices } from "../src/hand-choices.js"
 import { Machines } from "../src/machines.js"
 import { Session } from "../src/session.js"
 import { SessionHands } from "../src/session-hands.js"
@@ -124,10 +129,84 @@ describe("the hands that a space offers", () => {
       ])
     }),
   )
+
+  it.live("the space device cannot be picked while an awake brain from an older Ren has no executor", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const database = yield* Database.Service
+      const registry = yield* Machines.Registry
+      const service = yield* SessionHands.Service
+      const s = yield* setup
+      const brainId = Brain.ID.create()
+      const until = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+      yield* Seed.brain({ ...s, brainId, scope: "space" }, { binding: {}, phase: "ready", keep_alive_until: until(10) })
+      yield* sql`update brain set hand_placement = 'remote' where id = ${brainId}`
+      const isOnline = Effect.map(service.offers(s.ada, s.spaceId), (offers) => offers.at(0)?.isOnline)
+      const pick = database.transaction((transaction) =>
+        HandChoices.checkPick(registry, transaction, s, {
+          placement: "colocated",
+        }),
+      )
+      expect([yield* isOnline, (yield* pick.pipe(Effect.flip))._tag]).toEqual([false, "Primitive.Conflict"])
+      yield* Seed.updateMachine(brainId, { keep_alive_until: until(-1) })
+      yield* pick
+      expect(yield* isOnline).toBe(true)
+    }),
+  )
+
+  it.live("a person cannot pick a hand that the space cannot use now", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const registry = yield* Machines.Registry
+      const s = yield* setup
+      const picks = [
+        [{ placement: "standard" }, "Primitive.Invalid"],
+        [{ placement: "remote", machineTemplateId: MachineTemplate.ID.create() }, "Primitive.Invalid"],
+        [
+          { placement: "remote", machineTemplateId: yield* Seed.machineTemplate(yield* Seed.organization()) },
+          "Primitive.Invalid",
+        ],
+        [
+          { placement: "device", deviceId: yield* Seed.device(s.grace, { name: "Private", spaceIds: [] }) },
+          "Primitive.Forbidden",
+        ],
+        [
+          {
+            placement: "device",
+            deviceId: yield* Seed.device(s.ada, { name: "Asleep", spaceIds: [s.spaceId], offlineSince: new Date() }),
+          },
+          "Primitive.Conflict",
+        ],
+      ] satisfies ReadonlyArray<
+        readonly [SessionHand.Choice, "Primitive.Conflict" | "Primitive.Forbidden" | "Primitive.Invalid"]
+      >
+      const refused = yield* Effect.forEach(picks, (pick) =>
+        database
+          .transaction((transaction) => HandChoices.checkPick(registry, transaction, s, pick[0]))
+          .pipe(Effect.flip),
+      )
+      expect(refused.map((error) => error._tag)).toEqual(picks.map((pick) => pick[1]))
+    }),
+  )
 })
 
 describe("the hands of a space whose brain cannot run a program", () => {
   const it = hands(false)
+
+  it.live("a chat can name the default of its space, also while Ren cannot make that machine", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const service = yield* SessionHands.Service
+      const sql = yield* SqlClient.SqlClient
+      const s = yield* setup
+      yield* sql`update space set hand_placement = 'standard' where id = ${s.spaceId}`
+      const sessionId = yield* Seed.session({ ...s, createdBy: s.ada.userId })
+      yield* database.transaction((transaction) =>
+        service.start(transaction, { ...s, sessionId }, { placement: "standard" }),
+      )
+      expect(yield* handOf(sessionId)).toMatchObject([{ placement: "standard" }])
+    }),
+  )
 
   it.live("it offers no device of its own and no chat without a device", () =>
     Effect.gen(function* () {
@@ -144,28 +223,121 @@ describe("the hands of a space whose brain cannot run a program", () => {
 describe("the hand of a chat", () => {
   const it = testEffect(Configured.sessionLayer)
 
-  it.live("a create that names the default of the space works; another hand is refused and makes no chat", () =>
+  const opened = Effect.gen(function* () {
+    const s = yield* setup
+    return {
+      ...s,
+      picked: yield* Seed.machineTemplate(s.organizationId),
+      other: yield* Seed.machineTemplate(s.organizationId),
+    }
+  })
+
+  it.live("create stores the pick, and a second create with the same id keeps the first one", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service
-      const spaces = yield* Space.Service
-      const s = yield* setup
-      const hand = { placement: "remote", machineTemplateId: yield* Seed.machineTemplate(s.organizationId) } as const
+      const s = yield* opened
       const id = Session.ID.create()
-      expect(yield* sessions.create(s.ada, { id, spaceId: s.spaceId, hand }).pipe(Effect.flip)).toMatchObject({
+      const create = (machineTemplateId: MachineTemplate.ID) =>
+        sessions.create(s.ada, { id, spaceId: s.spaceId, hand: { placement: "remote", machineTemplateId } })
+      yield* create(s.picked)
+      yield* create(s.other)
+      expect(yield* handOf(id)).toMatchObject([{ placement: "remote", template_id: s.picked }])
+    }),
+  )
+
+  it.live("a pick of a device type whose provider is gone is refused and makes no chat", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const s = yield* setup
+      const id = Session.ID.create()
+      const machineTemplateId = yield* Seed.machineTemplate(s.organizationId, { provider: "gone" })
+      const refused = yield* sessions
+        .create(s.ada, { id, spaceId: s.spaceId, hand: { placement: "remote", machineTemplateId } })
+        .pipe(Effect.flip)
+      expect(refused).toMatchObject({ _tag: "Primitive.Invalid", field: "hand" })
+      expect(yield* handOf(id)).toEqual([])
+    }),
+  )
+
+  it.live("a device that a person picks while a read replaces an archived type stays", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const sql = yield* SqlClient.SqlClient
+      const s = yield* opened
+      const id = yield* Seed.session({ ...s, createdBy: s.ada.userId })
+      yield* Seed.bind({ sessionId: id }, s.picked)
+      yield* sql`update machine_template set archived_at = now() where id = ${s.picked}`
+      const isFound = yield* Latch.make()
+      const mayLock = yield* Latch.make()
+      const reading = yield* sessions.handInfo(s.ada, id).pipe(
+        // oxlint-disable-next-line ren/no-comments -- Holds the read after it found the archived type, before it locks the chat.
+        Effect.provideService(Statement.CurrentTransformer, (statement) => {
+          const query = statement.compile()[0]
+          return query.includes('from "agent_session"') && query.endsWith("for no key update nowait")
+            ? isFound.open.pipe(Effect.andThen(mayLock.await), Effect.as(statement))
+            : Effect.succeed(statement)
+        }),
+        Effect.forkScoped,
+      )
+      const deviceId = yield* Seed.device(s.grace, { name: "Laptop", spaceIds: [s.spaceId] })
+      const hand = { placement: "device", deviceId } as const
+      yield* isFound.await
+      yield* sessions.setHand(s.grace, id, { hand }).pipe(Effect.ensuring(mayLock.open))
+      yield* Fiber.join(reading)
+      expect((yield* sessions.handInfo(s.grace, id)).hand).toEqual(hand)
+    }),
+  )
+
+  it.live("a refused pick makes no chat, and an agent cannot pick", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const s = yield* opened
+      const id = Session.ID.create()
+      const deviceId = yield* Seed.device(s.grace, { name: "Private", spaceIds: [] })
+      const input = { id, spaceId: s.spaceId, hand: { placement: "device", deviceId } } as const
+      expect((yield* sessions.create(s.ada, input).pipe(Effect.flip))._tag).toBe("Primitive.Forbidden")
+      expect((yield* sessions.get(s.ada, id).pipe(Effect.flip))._tag).toBe("Primitive.NotFound")
+      const agent = {
+        ...s.ada,
+        agent: {
+          agentId: yield* Seed.agent(s, "build", { isSubagent: false }),
+          sessionId: id,
+          spaceId: s.spaceId,
+          fence: null,
+        },
+      }
+      expect(yield* sessions.create(agent, input).pipe(Effect.flip)).toMatchObject({
         _tag: "Primitive.Invalid",
         field: "hand",
       })
-      expect((yield* sessions.get(s.ada, id).pipe(Effect.flip))._tag).toBe("Primitive.NotFound")
-      yield* spaces.update(s.ada, s.spaceId, { hand })
-      yield* sessions.create(s.ada, { id, spaceId: s.spaceId, hand })
-      expect(yield* handOf(id)).toMatchObject([{ placement: "remote", template_id: hand.machineTemplateId }])
+    }),
+  )
+
+  it.live("a chat without a message can change its hand; after its first message it stays", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const s = yield* opened
+      const id = Session.ID.create()
+      yield* sessions.create(s.ada, { id, spaceId: s.spaceId })
+      const hand = { placement: "remote", machineTemplateId: s.picked } as const
+      expect(yield* sessions.setHand(s.grace, id, { hand })).toMatchObject({ hand, name: "Sandbox" })
+      expect(yield* handOf(id)).toMatchObject([{ placement: "remote", template_id: s.picked }])
+      const started = Session.ID.create()
+      yield* sessions.create(s.ada, {
+        id: started,
+        spaceId: s.spaceId,
+        message: { id: SessionMessage.ID.create(), text: "hello" },
+      })
+      const before = yield* handOf(started)
+      expect((yield* sessions.setHand(s.ada, started, { hand }).pipe(Effect.flip))._tag).toBe("Primitive.Conflict")
+      expect(yield* handOf(started)).toEqual(before)
     }),
   )
 
   it.live("a space takes a device as its default only while the owner allows it, also when it is offline", () =>
     Effect.gen(function* () {
       const spaces = yield* Space.Service
-      const s = yield* setup
+      const s = yield* opened
       const offline = yield* Seed.device(s.grace, { name: "Mac", spaceIds: [s.spaceId], offlineSince: new Date() })
       const refused = yield* Seed.device(s.grace, { name: "Private", spaceIds: [] })
       const pick = (deviceId: typeof offline) =>

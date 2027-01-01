@@ -8,9 +8,9 @@ import { Machine } from "@ren/schema/machine"
 import { SessionHand } from "@ren/schema/session-hand"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm"
-import { Effect, Option } from "effect"
-import type { Machines } from "./machines.js"
+import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm"
+import { Clock, Effect, Option } from "effect"
+import { Machines } from "./machines.js"
 import { Primitive } from "./primitive.js"
 import { SpaceQueries } from "./space/queries.js"
 import { StandardHand } from "./standard-hand.js"
@@ -117,7 +117,7 @@ export const checkPlacement = (
   placement: MachineProvider.Placement,
 ) => {
   if (
-    placement !== "standard" &&
+    (placement !== "standard" || StandardHand.isAvailable()) &&
     Option.exists(kind, (found) => MachineProvider.handChoices(found).includes(placement))
   )
     return Effect.void
@@ -130,6 +130,59 @@ export const checkPlacement = (
     }),
   )
 }
+
+// oxlint-disable-next-line ren/no-comments -- An older Ren made some brains without an executor. Such a brain cannot run the commands of a chat while it is awake: its next wake replaces its machine.
+export const isOwnHandReady = Effect.fnUntraced(function* (transaction: Database.Transaction, spaceId: Space.ID) {
+  const brains = Database.Schema.brain
+  const found = yield* transaction
+    .select({ id: brains.id })
+    .from(brains)
+    .innerJoin(machines, eq(machines.id, brains.machine_id))
+    .innerJoin(spaces, eq(spaces.id, brains.space_id))
+    .where(
+      and(
+        eq(brains.space_id, spaceId),
+        eq(brains.scope, "space"),
+        eq(spaces.brain_scope, "space"),
+        eq(brains.hand_placement, "remote"),
+        isNotNull(machines.binding),
+        gt(machines.keep_alive_until, new Date(yield* Clock.currentTimeMillis)),
+      ),
+    )
+    .limit(1)
+  return found.length === 0
+})
+
+// oxlint-disable-next-line ren/no-comments -- A person's pick for one chat. A device that is offline cannot be picked, but it can be the default of a space.
+export const checkPick = Effect.fnUntraced(function* (
+  registry: Machines.Registry["Service"],
+  transaction: Database.Transaction,
+  chat: { readonly organizationId: Auth.OrganizationID; readonly spaceId: Space.ID },
+  hand: SessionHand.Choice,
+) {
+  const space = yield* spaceOf(transaction, chat.spaceId)
+  yield* checkPlacement(StandardHand.brainKindOf(registry, space.provider), hand.placement)
+  if (hand.placement === "remote") {
+    const provider = yield* checkTemplate(transaction, chat.organizationId, hand.machineTemplateId, "hand")
+    if (Option.isNone(Machines.hand(registry, provider)))
+      return yield* new Primitive.Invalid({
+        message: "This device type is no longer available. Pick another device.",
+        field: "hand",
+      })
+  }
+  if (hand.placement === "colocated" && !(yield* isOwnHandReady(transaction, chat.spaceId)))
+    return yield* new Primitive.Conflict({
+      message: "The space device is ready when the other chats of this space have finished. Pick another device.",
+    })
+  if (hand.placement !== "device") return
+  const device = yield* deviceIn(transaction, chat.spaceId, hand.deviceId)
+  if (Option.isNone(device))
+    return yield* new Primitive.Forbidden({
+      message: "This space cannot use that device. Its owner can allow the space in Settings → Machines.",
+    })
+  if (device.value.phase === "offline")
+    return yield* new Primitive.Conflict({ message: `${device.value.name} is offline. Pick another device.` })
+})
 
 export const defaultOf = Effect.fnUntraced(function* (
   registry: Machines.Registry["Service"],

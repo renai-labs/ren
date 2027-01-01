@@ -3,7 +3,9 @@ export * as Invalidation from "./invalidation.js"
 const groups: Readonly<Record<string, ReadonlyArray<string>>> = {
   agent: ["agent", "space", "schedule", "webhook"],
   app: ["app", "onboarding"],
-  space: ["space", "onboarding"],
+  space: ["space", "onboarding", "chat"],
+  device: ["device", "chat"],
+  "machine-template": ["machine-template", "chat"],
   task: ["task", "task-activity", "label", "link"],
   "task-comment": ["task-activity"],
   "space-member": ["space-member", "space"],

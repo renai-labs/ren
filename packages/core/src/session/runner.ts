@@ -56,12 +56,12 @@ export interface Interface {
     input: Session.StartInput,
     options?: { readonly agentId?: Agent.ID },
   ) => Effect.Effect<void, CreateError>
-  // oxlint-disable-next-line ren/no-comments -- A chat that a person starts with a hand. Ren refuses each one but the default of the space.
+  // oxlint-disable-next-line ren/no-comments -- A chat that a person starts, on the hand that they picked. Ren refuses a hand that the space cannot use now.
   readonly createOn: (
     owner: Owner,
     input: Session.StartInput,
     options: { readonly agentId?: Agent.ID; readonly hand: SessionHand.Choice },
-  ) => Effect.Effect<void, CreateError | Primitive.Invalid>
+  ) => Effect.Effect<void, CreateError | Primitive.Forbidden | Primitive.Invalid>
   readonly send: (
     input: Session.SendInput,
   ) => Effect.Effect<Session.Accepted, NotFound | BrainHost.BrainUnavailable | Brains.BrainRejectedError>
@@ -146,7 +146,7 @@ export const layer = Layer.effect(
 
     return Service.of({
       create: Effect.fn("SessionRunner.create")((owner, input, options = {}) =>
-        create(owner, input, options).pipe(Effect.catchTag("Primitive.Invalid", Effect.die)),
+        create(owner, input, options).pipe(Effect.catchTag(["Primitive.Forbidden", "Primitive.Invalid"], Effect.die)),
       ),
       createOn: Effect.fn("SessionRunner.createOn")((owner, input, options) => create(owner, input, options)),
       send: Effect.fn("SessionRunner.send")(function* (input: Session.SendInput) {
