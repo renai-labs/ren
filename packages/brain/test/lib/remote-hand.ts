@@ -67,7 +67,7 @@ export const embedded = (replacements: Parameters<typeof createEmbeddedRoutes>[1
     replacements,
   ).pipe(Layer.provide(HttpServer.layerServices))
 
-export const open = Effect.fnUntraced(function* (confinement?: RenPlugin.Confinement) {
+export const open = Effect.fnUntraced(function* (confinement?: RenPlugin.ConfinementOf) {
   const context = yield* Layer.build(TestAccess.memory(new Map()))
   const memory = Context.get(context, TestAccess.Memory)
   const opens = yield* Ref.make(0)

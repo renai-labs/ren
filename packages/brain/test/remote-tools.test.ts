@@ -78,6 +78,7 @@ const open = Effect.fnUntraced(function* (
   beforeOpen: Effect.Effect<void> = Effect.void,
   options: {
     readonly database?: string
+    readonly confinement?: RenPlugin.ConfinementOf
     readonly settings?: { readonly sessionId: Session.ID; readonly organization: Partial<Settings.Info> }
   } = {},
 ) {
@@ -123,7 +124,11 @@ const open = Effect.fnUntraced(function* (
     endpoints,
     () => Effect.succeedNone,
     Option.some(hands),
-    { saved: Option.some(settings.saved), directoryOf: () => local },
+    {
+      saved: Option.some(settings.saved),
+      directoryOf: () => local,
+      ...(options.confinement && { confinement: options.confinement }),
+    },
   )
   return {
     harness: yield* OpenCodeHarness.make(host, endpoints, options.settings && Option.some(settings)),
@@ -1032,38 +1037,76 @@ const notebook = Effect.gen(function* () {
   }
 })
 
+const speaker = Effect.fnUntraced(function* (confinement?: RenPlugin.ConfinementOf) {
+  const provider = yield* Effect.acquireRelease(
+    Effect.sync(() => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("RIFF\0\0\0\0WAVE") })),
+    (server) => Effect.promise(() => server.stop(true)),
+  )
+  const sessionId = Session.ID.create()
+  const opened = yield* open(Effect.void, {
+    ...(confinement && { confinement }),
+    settings: {
+      sessionId,
+      organization: {
+        defaultModels: {
+          audio_speech: { providerId: "voice", modelId: "speaker" },
+          audio_transcription: { providerId: "voice", modelId: "listener" },
+        },
+      },
+    },
+  })
+  yield* opened.harness.configure({
+    models: [
+      ...Shared.access(undefined, stub.url).endpoints,
+      {
+        id: "voice",
+        protocol: "openai-chat",
+        baseUrl: `${provider.url.origin}/v1`,
+        apiKey: { key: Redacted.make("key") },
+        models: [
+          { id: "speaker", type: "speech", protocol: "openai-speech" },
+          { id: "listener", type: "transcription", protocol: "openai-transcription" },
+        ],
+      },
+    ],
+  })
+  const session = yield* begin(opened, {
+    sessionId,
+    prepare: async (directory) => {
+      await Bun.write(join(directory, "notes.txt"), "first\n")
+      await git(directory, "init", "-q", "-b", "main")
+    },
+  })
+  return { opened, session, sessionId }
+})
+
+it.live("on a cloud hand the speech and audio tools work only in the chat's folder", () =>
+  Effect.gen(function* () {
+    const chat = yield* speaker((each) => Effect.succeed({ workspace: dirname(each.folder), allow: [] }))
+    const outside = join(tmpdir(), `${crypto.randomUUID()}.wav`)
+    yield* Effect.addFinalizer(() => Effect.promise(() => rm(outside, { force: true })))
+    const spoken = yield* chat.session.turn(
+      stub.script(
+        execute(
+          `return await tools.generate_speech({ text: "Hello", voice: "alloy", path: ${JSON.stringify(outside)} })`,
+        ),
+      ),
+    )
+    expect([lastToolResult(spoken), yield* isFile(outside)]).toEqual([
+      expect.stringContaining("works only in its own folder"),
+      false,
+    ])
+    yield* Effect.promise(() => Bun.write(outside, "RIFF\0\0\0\0WAVE"))
+    const heard = yield* chat.session.turn(
+      stub.script(execute(`return await tools.audio_transcription({ file: ${JSON.stringify(outside)} })`)),
+    )
+    expect(lastToolResult(heard)).toContain("works only in its own folder")
+  }),
+)
+
 it.live("a revert names the speech that a chat made, and takes it back only when a person asks for it", () =>
   Effect.gen(function* () {
-    const provider = yield* Effect.acquireRelease(
-      Effect.sync(() => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("RIFF\0\0\0\0WAVE") })),
-      (server) => Effect.promise(() => server.stop(true)),
-    )
-    const sessionId = Session.ID.create()
-    const opened = yield* open(Effect.void, {
-      settings: {
-        sessionId,
-        organization: { defaultModels: { audio_speech: { providerId: "voice", modelId: "speaker" } } },
-      },
-    })
-    yield* opened.harness.configure({
-      models: [
-        ...Shared.access(undefined, stub.url).endpoints,
-        {
-          id: "voice",
-          protocol: "openai-chat",
-          baseUrl: `${provider.url.origin}/v1`,
-          apiKey: { key: Redacted.make("key") },
-          models: [{ id: "speaker", type: "speech", protocol: "openai-speech" }],
-        },
-      ],
-    })
-    const session = yield* begin(opened, {
-      sessionId,
-      prepare: async (directory) => {
-        await Bun.write(join(directory, "notes.txt"), "first\n")
-        await git(directory, "init", "-q", "-b", "main")
-      },
-    })
+    const { opened, session, sessionId } = yield* speaker()
     const script = stub.script(
       execute('return await tools.generate_speech({ text: "Hello", voice: "alloy", path: "hello.wav" })'),
     )

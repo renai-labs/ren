@@ -135,6 +135,12 @@ export interface Confinement {
   readonly allow: ReadonlyArray<string>
 }
 
+// oxlint-disable-next-line ren/no-comments -- Where the file tools of a chat work, on the hand that it has now. Undefined: everywhere.
+export type ConfinementOf = (chat: {
+  readonly sessionId: Session.ID
+  readonly folder: string
+}) => Effect.Effect<Confinement | undefined>
+
 export interface Chats {
   readonly latest: Ref.Ref<ReadonlyMap<string, Chat>>
   readonly instances: Ref.Ref<ReadonlyMap<string, Instance>>
@@ -334,7 +340,7 @@ export const make = (
   refreshKey: Harness.Refresh,
   connections: Option.Option<HandConnections.Interface>,
   settings: Option.Option<Chats>,
-  confinement: Option.Option<Confinement>,
+  confinementOf: Option.Option<ConfinementOf>,
   approvals: (
     sessionId: string,
   ) => Effect.Effect<ReadonlyArray<{ readonly action: string; readonly resource: string }>, Harness.NotFound>,
@@ -364,11 +370,23 @@ export const make = (
             }),
           )
         const folder = context.location.directory
-        if (Option.isSome(confinement) && folder.startsWith(`${confinement.value.workspace}/`)) {
-          const allow = [...confinement.value.allow, ...OpenCodeReferences.rootsOf(folder).map((root) => `${root}/`)]
+        if (Option.isSome(confinementOf) && context.location.workspaceID) {
+          const chat = { sessionId: RenWorkspaceDriver.sessionIdOf(context.location.workspaceID), folder }
+          // oxlint-disable-next-line ren/no-comments -- OpenCode sees only the `cd` of a shell command, so a limit there stops nothing and breaks commands that work.
+          const shells = new Set<string>()
+          yield* tool.hook("execute.before", (event) =>
+            Effect.sync(() => void (event.tool === "shell" && shells.add(event.id))),
+          )
+          yield* tool.hook("execute.after", (event) => Effect.sync(() => void shells.delete(event.id)))
           yield* context.permission.hook("evaluate", (event) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (event.action !== "external_directory" || event.effect === "deny") return
+              const confinement = yield* confinementOf.value(chat)
+              if (!confinement || (event.source && shells.has(event.source.id))) {
+                event.effect = "allow"
+                return
+              }
+              const allow = [...confinement.allow, ...OpenCodeReferences.rootsOf(folder).map((root) => `${root}/`)]
               if (event.resources.every((resource) => allow.some((prefix) => resource.startsWith(prefix)))) {
                 event.effect = "allow"
                 return

@@ -8,17 +8,23 @@ import { Session as OpenCodeSession } from "@opencode/core/session"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { SessionInbox } from "@opencode/core/session/inbox"
 import { Workspace } from "@opencode/core/workspace"
+import { Global } from "@opencode/util/global"
+import type { PullChat } from "@ren/brain-api/ren-api"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { TestHand, Processes, testEffect } from "@ren/executor/testing"
+import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import type { SessionEvent } from "@ren/schema/session/event"
-import { Context, Effect, Fiber, Layer, ManagedRuntime, Option, Queue, Scope, Stream } from "effect"
+import { Context, DateTime, Effect, Fiber, Layer, ManagedRuntime, Option, Queue, Ref, Scope, Stream } from "effect"
 import { HttpEffect, HttpRouter } from "effect/http"
 import { createServer, connect, type Socket } from "node:net"
 import { lstat, mkdir, mkdtemp, readdir, realpath, symlink } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { OpenCodeConfinement } from "../src/harness/opencode/confinement.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
+import type { RenPlugin } from "../src/harness/opencode/plugin.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
 import { Pid } from "./lib/pid.js"
@@ -731,29 +737,82 @@ it.live("J51 a session reads a file that another session wrote on the same sandb
   }),
 )
 
+// oxlint-disable-next-line ren/no-comments -- The limits of a brain, without the caches of this machine that hold the test's own folders.
+const confinement = (chats: Effect.Effect<ReadonlyArray<PullChat>>): RenPlugin.ConfinementOf => {
+  const real = OpenCodeConfinement.make(Option.some({ chats }), { home: homedir() })
+  return (chat) =>
+    Effect.map(
+      real(chat),
+      (found) => found && { ...found, allow: found.allow.filter((prefix) => !RemoteHand.workspace.startsWith(prefix)) },
+    )
+}
+
+const write = (path: string) => stub.script({ tool: { name: "write", input: { path, content: "scratch\n" } } })
+
 it.live(
-  "B20 a chat on the brain's own hand is denied another chat's folder and the brain's state, and allowed /tmp",
+  "B20 on a cloud hand the file tools work only in the chat's folder and on saved output, not in /tmp, and a shell command works anywhere",
   () =>
     Effect.gen(function* () {
-      const opened = yield* RemoteHand.open({ workspace: RemoteHand.workspace, allow: ["/tmp/"] })
+      const opened = yield* RemoteHand.open(confinement(Effect.succeed([])))
       const first = yield* RemoteHand.begin(opened)
       const second = yield* RemoteHand.begin(opened)
       yield* first.turn(stub.script(RemoteHand.shell("echo first-chat-only > f.txt")))
-      const read = (path: string) =>
-        second
-          .turn(stub.script({ tool: { name: "read", input: { path } } }))
-          .pipe(Effect.map(RemoteHand.lastToolResult))
+      const resultOf = (script: StubModel.Script) => second.turn(script).pipe(Effect.map(RemoteHand.lastToolResult))
+      const read = (path: string) => resultOf(stub.script({ tool: { name: "read", input: { path } } }))
       const scratch = `/tmp/ren-b20-${crypto.randomUUID()}.txt`
-      const written = RemoteHand.lastToolResult(
-        yield* second.turn(stub.script({ tool: { name: "write", input: { path: scratch, content: "scratch\n" } } })),
+      expect(yield* resultOf(write(scratch))).toContain(
+        `works only in its own folder, ${RemoteHand.folder(second.sessionId)}`,
       )
+      expect(yield* Effect.promise(() => Bun.file(scratch).exists())).toBe(false)
       const other = yield* read(join(RemoteHand.folder(first.sessionId), "f.txt"))
       expect(other).toContain("its own folder")
       expect(other).not.toContain("first-chat-only")
       expect(yield* read(join(dirname(RemoteHand.workspace), ".ren", "brain.env"))).toContain("its own folder")
-      expect(written).toContain("Created file successfully")
-      expect(yield* Effect.promise(() => text(scratch))).toBe("scratch\n")
+      expect(yield* resultOf(stub.script(RemoteHand.shell("cd /tmp && echo went")))).toContain("went")
+      const long = yield* resultOf(stub.script(RemoteHand.shell("seq 1 30000")))
+      expect(yield* read(/full output saved to ([^\]\\]+)\]/.exec(long)?.[1] ?? "")).toContain("1: 1")
     }),
+)
+
+it.live("the whole prompt of a chat on a cloud hand names no temporary folder that its file tools refuse", () =>
+  Effect.gen(function* () {
+    const opened = yield* RemoteHand.open(confinement(Effect.succeed([])))
+    const chat = yield* RemoteHand.begin(opened)
+    const script = stub.script()
+    yield* chat.send(script)
+    const prompt = JSON.stringify((yield* Effect.promise(() => script.called(1))).body)
+    expect(prompt).not.toContain(Global.Path.tmp)
+    expect(prompt).toContain(`Prefer ${RemoteHand.folder(chat.sessionId)} over generic system temporary directories`)
+    expect(prompt).toContain("The file tools work only in the chat folder, not in /tmp.")
+  }),
+)
+
+it.live("on a person's own computer the file tools of a chat work in every folder", () =>
+  Effect.gen(function* () {
+    const chats = yield* Ref.make<ReadonlyArray<PullChat>>([])
+    const opened = yield* RemoteHand.open(confinement(Ref.get(chats)))
+    const chat = yield* RemoteHand.begin(opened)
+    yield* Ref.set(chats, [
+      {
+        id: chat.sessionId,
+        agent: null,
+        archived: false,
+        hand: {
+          placement: "device",
+          name: "Laptop",
+          machineId: Machine.ID.create(),
+          generation: 1,
+          folder: Hand.Directory.make(RemoteHand.folder(chat.sessionId)),
+          canGetKeys: false,
+          status: "ready",
+          changedAt: DateTime.makeUnsafe(0),
+        },
+      },
+    ])
+    const outside = join(yield* RemoteHand.scratch(), "notes.txt")
+    yield* chat.turn(write(outside))
+    expect(yield* Effect.promise(() => text(outside))).toBe("scratch\n")
+  }),
 )
 
 test.todo("J51 a session reads another session's file by that session's /workspace/<session> path", () =>

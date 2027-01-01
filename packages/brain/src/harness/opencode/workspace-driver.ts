@@ -4,6 +4,7 @@ import { Environment } from "@opencode/core/environment/index"
 import { execDefaults, execSpawnToFile } from "@opencode/core/environment/exec-defaults"
 import { WorkspaceConnector } from "@opencode/core/environment/workspace-connector"
 import { EnvironmentFiles } from "@opencode/core/environment/files"
+import { InstructionBuiltIns } from "@opencode/core/instructions/builtins"
 import { Location } from "@opencode/core/location"
 import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
 import { Snapshot } from "@opencode/core/snapshot"
@@ -16,6 +17,7 @@ import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { FSUtil } from "@opencode/util/fs-util"
+import { Global } from "@opencode/util/global"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Signal } from "@ren/hand-api/signal"
 import type { HandConnections } from "../../hand/connections.js"
@@ -131,6 +133,22 @@ const moveNode = SessionMove.node.mapLayer((layer) =>
   ),
 )
 
+// oxlint-disable-next-line ren/no-comments -- OpenCode tells the agent to prefer its own temporary folder, which is on the brain and which the file tools of a chat refuse. The chat's folder is the one that is there and allowed.
+const instructionsNode = InstructionBuiltIns.node.mapLayer((layer) =>
+  layer.pipe(
+    Layer.provide(
+      Layer.effect(
+        Global.Service,
+        Effect.map(Effect.context(), (context) => {
+          const global = Option.getOrThrow(Context.getOption(context, Global.Service))
+          const location = Option.getOrThrow(Context.getOption(context, Location.Service))
+          return Global.Service.of({ ...global, ...(location.workspaceID && { tmp: location.directory }) })
+        }),
+      ),
+    ),
+  ),
+)
+
 export const replacements = (connections: HandConnections.Interface): LayerNode.Replacements => {
   const beforeUse = new Map<Session.ID, Effect.Effect<void>>()
   const writes = new Map<Session.ID, RenSnapshot.Writes>()
@@ -147,6 +165,7 @@ export const replacements = (connections: HandConnections.Interface): LayerNode.
   const handOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
   return [
     SessionMove.node.replace(moveNode),
+    InstructionBuiltIns.node.replace(instructionsNode),
     ToolOutput.node.replace(RenToolOutput.node(handOf)),
     Vcs.node.replace(RenVcs.node((workspaceId) => handOf(workspaceId).spawner)),
     Snapshot.node.replace(
