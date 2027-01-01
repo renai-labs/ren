@@ -695,6 +695,37 @@ describe("start.sh", () => {
     expect(versions).toEqual(["e2", "e3", "e3", "e3", "e2"].map(versionOf))
   }, 30_000)
 
+  test("a hand that two updates reached before its restart goes back to the executor that ran, also when the newest one ran well before it crashed", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const answering = {
+      "packages/executor/src/main.ts": `Bun.serve({ port: Number(process.env.PORT), fetch: () => new Response("", { status: 401 }) }); ${reporting("executor", "REN_EXECUTOR_VERSION")}`,
+    }
+    const old = await bundle("executor", "3a", answering)
+    const skipped = await bundle("executor", "3b", answering)
+    const newest = await bundle("executor", "3c", answering)
+    const only = await starter("3d")
+    const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
+    const port = probe.port
+    await probe.stop(true)
+    await booted(home, [only, dependencies, old], "hand", { EXECUTOR_PORT: String(port), EXECUTOR_PROVEN_MS: "500" })
+    await startsOf(home, "executor", 1)
+    for (const part of [skipped, newest])
+      // oxlint-disable-next-line no-await-in-loop -- one update after the other
+      expect(await updating(home, { parts: [only, dependencies, part] }).exited).toBe(0)
+    const end = async (run: number) => process.kill((await startsOf(home, "executor", run)).at(-1)?.pid ?? 0, "SIGKILL")
+    await end(1)
+    await startsOf(home, "executor", 2)
+    const proven = async (): Promise<void> => {
+      if (!(await Bun.file(join(home, ".ren/current/proven")).exists())) return Bun.sleep(50).then(proven)
+    }
+    await proven()
+    for (const run of [2, 3, 4, 5])
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await end(run)
+    const versions = (await startsOf(home, "executor", 6)).map((each) => each.value.split("-")[0])
+    expect(versions).toEqual(["3a", "3c", "3c", "3c", "3c", "3a"].map(versionOf))
+  }, 30_000)
+
   test("a hand whose new executor does not start goes back to its old executor and starter, and takes the next update", async () => {
     const home = await mkdtemp(join(work, "home-"))
     const main = "packages/executor/src/main.ts"

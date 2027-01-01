@@ -787,7 +787,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     return child
   }
   const executorEnded: Ended = async () => {
-    trial.failures = trial.isProven ? Number.NEGATIVE_INFINITY : trial.failures + 1
+    trial.failures = trial.isProven ? 0 : trial.failures + 1
     return mode === "hand" && trial.failures >= failedStarts && (await goBack(home, trial.version))
   }
   const port = env.BRAIN_PORT ?? "4800"
