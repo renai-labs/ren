@@ -1342,6 +1342,32 @@ describe("Hands", () => {
       }),
   )
 
+  it.live("a shutdown destroys a machine that is being made, and the access that waits for it says so", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const subject = yield* handsWith(
+        {},
+        {
+          place: (id) =>
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as({ url: `http://${id.toLowerCase()}.test/` }),
+            ),
+        },
+      )
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const access = yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip, Effect.forkChild)
+      yield* Deferred.await(entered)
+      yield* subject.hands.shutdown(session.spaceId)
+      yield* Deferred.succeed(release, undefined)
+      expect(yield* Fiber.join(access)).toMatchObject({ _tag: "Hands.Unavailable", reason: "failed" })
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual(yield* Ref.get(subject.probe.provisions))
+    }),
+  )
+
   it.live("a chat that takes a place on a machine while the cleanup waits for its template keeps the machine", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
