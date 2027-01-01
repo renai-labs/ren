@@ -52,6 +52,16 @@ describe("SessionState.line", () => {
     expect(line({ live: live(-9) })).toBeNull()
   })
 
+  test("a history that does not come says why, unless the connection is the reason", () => {
+    const unread = "the chat did not answer"
+    expect(says({ unread })).toEqual([
+      "unread",
+      "error",
+      "Couldn’t load this chat’s messages: the chat did not answer.",
+    ])
+    expect(line({ unread, connection: { since: now - 10_000, retryAt: now } })?.state).toBe("reconnecting")
+  })
+
   test("each problem has its words, and a retry time shows only while it is ahead", () => {
     expect(says({ boot: { ...failed, isPermanent: true } })).toEqual([
       "cannotStart",

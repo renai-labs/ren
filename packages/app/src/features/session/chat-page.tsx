@@ -152,10 +152,12 @@ function ChatStatus(props: { chat: Chat }) {
       root={chat.root}
       boot={chat.boot}
       hand={chat.hand.info}
+      unread={chat.unread}
       working={chat.running || chat.statuses.size > 0}
       onNew={onNew && (() => onNew(chat.spaceId))}
       onRetry={chat.retry}
       onRetryNow={chat.retryNow}
+      onReadAgain={chat.readAgain}
     />
   )
 }

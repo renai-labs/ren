@@ -55,7 +55,9 @@ const unreachableAfter = "20 seconds"
 const retryCap = "30 seconds"
 const retryLimit = "2 minutes"
 
-export const sendRetry = Schedule.exponential(startingPollMs).pipe(
+const unreadAfter = 5_000
+
+export const retrySchedule = Schedule.exponential(startingPollMs).pipe(
   Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.fromInputUnsafe(retryCap)))),
   Schedule.upTo({ duration: retryLimit }),
 )
@@ -90,6 +92,13 @@ const isUnreachable = (error: unknown) =>
       cause.reason._tag === "TransportError" ||
       ("response" in cause.reason && gateway.has(cause.reason.response.status)),
   )
+
+const readFailure = (error: unknown) => {
+  if (isUnreachable(error) && !Predicate.isTagged(error, "UnavailableError")) return "the chat did not answer"
+  return Predicate.isError(error) && !(error instanceof ClientError) && error.message
+    ? error.message.replace(/\.$/u, "")
+    : "the chat gave an answer that this page cannot read"
+}
 
 // oxlint-disable-next-line ren/no-comments -- The answer to a question whose turn stopped, as a message that quotes each question.
 export const quote = (form: Form.Info, answer: Form.Answer) =>
@@ -594,15 +603,32 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       ),
     )
 
-  const refresh = (read: Reducer.Read) =>
+  // oxlint-disable-next-line ren/no-comments -- A new connection reads everything again, so only a read that fails while the event stream is open is tried again here.
+  const read = (target: Reducer.Read) =>
     Effect.gen(function* () {
-      if ((yield* SubscriptionRef.get(connection.status)) !== "connected") return
-      yield* reads.run(Reducer.key(read), load(read)).pipe(quietly, Effect.forkIn(scope))
+      const started = yield* Clock.currentTimeMillis
+      const isConnected = Effect.map(SubscriptionRef.get(connection.status), (current) => current === "connected")
+      return yield* reads.run(Reducer.key(target), load(target)).pipe(
+        Effect.tapError((error) =>
+          Effect.gen(function* () {
+            if (target._tag !== "Messages" || !(yield* isConnected)) return
+            if ((yield* Clock.currentTimeMillis) - started < unreadAfter) return
+            yield* update((current) => Hydrate.messagesFailed(current, target.sessionID, readFailure(error)))
+          }),
+        ),
+        Effect.retry({ while: () => isConnected, schedule: retrySchedule }),
+      )
     })
 
-  const sync = (read: Reducer.Read) => {
-    wanted.set(Reducer.key(read), read)
-    return reads.run(Reducer.key(read), load(read))
+  const refresh = (target: Reducer.Read) =>
+    Effect.gen(function* () {
+      if ((yield* SubscriptionRef.get(connection.status)) !== "connected") return
+      yield* read(target).pipe(quietly, Effect.forkIn(scope))
+    })
+
+  const sync = (target: Reducer.Read) => {
+    wanted.set(Reducer.key(target), target)
+    return read(target)
   }
 
   const isLoaded = (current: ChatState.State, read: Reducer.Read) => {
@@ -696,7 +722,10 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     onStatus: (next) =>
       Effect.gen(function* () {
         yield* SubscriptionRef.set(reconnectingSince, next === "reconnecting" ? yield* Clock.currentTimeMillis : null)
-        if (next !== "connected") reads.invalidate()
+        if (next !== "connected") {
+          reads.invalidate()
+          yield* update((current) => ({ ...current, unread: {} }))
+        }
         // oxlint-disable-next-line ren/no-comments -- A parked brain may be asleep or gone: the next read or send asks Ren first, which wakes it.
         if (next === "reconnecting" || next === "parked") cached.current = Option.none()
       }),
@@ -800,7 +829,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
             )
           }),
         ),
-        Effect.retry({ while: isUnreachable, schedule: sendRetry }),
+        Effect.retry({ while: isUnreachable, schedule: retrySchedule }),
         Effect.catchIf(isUnreachable, (cause) =>
           Effect.sync(() => {
             sends.stops += 1

@@ -288,6 +288,7 @@ export function useChat(
   const removeMessage = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.removeMessage(id))
   const interrupt = ChatReact.useAction(root, (opened) => opened.interrupt)
   const retryNow = ChatReact.useAction(root, (opened) => opened.retryNow)
+  const readAgain = ChatReact.useAction(root, (opened) => opened.resync("The person asked for the messages again"))
   const cancelQueued = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.cancelInput(id))
   const steerQueued = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.steerInput(id))
   const loadMore = ChatReact.useAction(root, (opened) => opened.loadMore(view.viewed))
@@ -351,6 +352,7 @@ export function useChat(
     modelNames: new Map(modelList.map((each) => [each.id, each.name])),
     more: ChatState.more(state, view.viewed),
     loading: view.loading,
+    unread: view.unread,
     loadingHistory: ChatState.loadingHistory(state, view.viewed),
     childTitle: child && SessionTitle.child(state, child),
     requests: {
@@ -489,6 +491,7 @@ export function useChat(
       ),
     reopen,
     retryNow: () => void retryNow(),
+    readAgain: () => void readAgain(),
     retry: () =>
       void restart().catch((error: unknown) =>
         toast.error("Could not start this chat again", { description: errorMessage(error) }),

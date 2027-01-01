@@ -19,6 +19,8 @@ export interface Input {
   readonly live?: Live | undefined
   // oxlint-disable-next-line ren/no-comments -- Null while the event stream is open, or was never open.
   readonly connection?: ChatSession.Reconnecting | null | undefined
+  // oxlint-disable-next-line ren/no-comments -- Why the chat's history does not come.
+  readonly unread?: string | undefined
   // oxlint-disable-next-line ren/no-comments -- A turn runs or a message waits: only then a device that starts is a problem.
   readonly isWorking: boolean
   readonly now: number
@@ -108,6 +110,7 @@ export const line = (input: Input): Line | null => {
   const found = [
     input.boot && bootLine(input.boot, input.now),
     input.connection && reconnectingLine(input.connection, input.now),
+    input.unread ? ({ state: "unread", reason: input.unread } as const) : undefined,
     input.hand && handLine(input.hand, input),
     input.hand?.move && moveLine(input.hand.move),
     ...(input.live ? liveLines(input.live, input.now) : []),
@@ -115,6 +118,8 @@ export const line = (input: Input): Line | null => {
   const byState = new Map(found.flatMap((each) => (each ? [[each.state, each] as const] : [])))
   return order.flatMap((state) => byState.get(state) ?? []).at(0) ?? null
 }
+
+export const unreadText = (reason: string) => `Couldn’t load this chat’s messages: ${reason}.`
 
 export interface Shown {
   readonly tone: "busy" | "warn" | "error" | "info"
@@ -148,6 +153,7 @@ export const describe = (
       startingLong: () => ({ tone: "busy", text: "Starting is taking longer than usual…" }),
       brainChanging: (each) => ({ tone: "busy", text: `Switching to ${each.to}. Your messages wait here.` }),
       reconnecting: (each) => ({ tone: "busy", text: reconnecting(each.retryAt) }),
+      unread: (each) => ({ tone: "error", text: unreadText(each.reason) }),
       deviceOffline: (each) =>
         each.isWaiting
           ? { tone: "warn", text: `Waiting for ${each.name}`, detail: `Offline since ${time(each.since)}` }

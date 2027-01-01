@@ -37,6 +37,8 @@ export interface State {
   readonly partial: ReadonlySet<string>
   // oxlint-disable-next-line ren/no-comments -- Sessions whose messages came from a read, not only from events or a prompt: only those can be a complete history or need older pages to cover what shows.
   readonly loaded: ReadonlySet<string>
+  // oxlint-disable-next-line ren/no-comments -- Why the history of a session, or what is new in it, does not come. Only while the event stream is open: else the connection is the reason.
+  readonly unread: Readonly<Record<string, string>>
   readonly connection: number
   readonly activeOverlay: ReadonlyMap<string, Activity | undefined> | undefined
   readonly pendingOverlay: Readonly<Record<string, ReadonlyMap<string, PendingUpdate>>>
@@ -60,6 +62,7 @@ export const empty: State = {
   history: new Set(),
   partial: new Set(),
   loaded: new Set(),
+  unread: {},
   connection: 0,
   activeOverlay: undefined,
   pendingOverlay: {},

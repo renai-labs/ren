@@ -26,6 +26,7 @@ export type Line =
   | { readonly state: "startingLong" }
   | { readonly state: "brainChanging"; readonly to: string }
   | { readonly state: "reconnecting"; readonly retryAt: Date }
+  | { readonly state: "unread"; readonly reason: string }
   | {
       readonly state: "deviceOffline"
       readonly name: string
@@ -52,6 +53,7 @@ export const order = [
   "startingLong",
   "brainChanging",
   "reconnecting",
+  "unread",
   "deviceOffline",
   "deviceRemoved",
   "handFailed",

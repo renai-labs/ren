@@ -185,6 +185,7 @@ export function useView(root: Session.ID, child: Session.ID | undefined, detail?
     viewed,
     projection,
     loading: !AsyncResult.isFailure(session.state) && !showable(state, viewed),
+    unread: state.unread[viewed],
     messages: ChatState.messages(state, viewed),
     contextUsage: contextUsageOf(state, viewed, models),
     rows: projection?.rows ?? noRows,
