@@ -1,9 +1,10 @@
 import { useState } from "react"
-import type { EnvironmentTemplateInfo, SpaceBrainMachine, SpaceHand, SpaceInfo } from "@ren/client"
-import { Button } from "@ren/ui/button"
+import type { MachineTemplateInfo, SessionHandChoice, SessionHandOffer, SpaceInfo } from "@ren/client"
+import { Button, buttonVariants } from "@ren/ui/button"
 import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { Row, Rows, Section } from "../../components/page.js"
 import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
@@ -11,35 +12,26 @@ import { Choice } from "../../components/settings-shared.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Machines } from "../../lib/machines.js"
+import { Offers } from "../../lib/offers.js"
+import { useCanAdminister } from "../../lib/use-organization.js"
+import { useOffers } from "../../lib/use-offers.js"
 
 type Save = (change: {
   brainScope?: SpaceInfo["brainScope"]
-  brain?: SpaceBrainMachine
-  hand?: SpaceHand
+  brain?: Pick<SpaceInfo["brain"], "provider" | "machineTemplateId">
+  hand?: SessionHandChoice
 }) => Promise<unknown>
-
-const brainsMachine = "colocated"
-
-const noTools = "none"
 
 const standardMachine = "standard"
 
-const handValue = (hand: SpaceHand) => (hand.placement === "remote" ? hand.environmentTemplateId : hand.placement)
-
-const handOf = (value: string): SpaceHand => {
-  if (value === noTools) return { placement: "none" }
-  if (value === brainsMachine) return { placement: "colocated" }
-  return { placement: "remote", environmentTemplateId: value }
-}
-
-const numberIn = (config: EnvironmentTemplateInfo["config"], key: string) => {
+const numberIn = (config: MachineTemplateInfo["config"], key: string) => {
   if (typeof config !== "object" || config === null || Array.isArray(config)) return
   const value = config[key]
   return typeof value === "number" ? value : undefined
 }
 
 // oxlint-disable-next-line ren/no-comments -- One line per machine: its size when its provider sets one, and its network.
-const summaryOf = (machine: EnvironmentTemplateInfo | undefined) => {
+const summaryOf = (machine: MachineTemplateInfo | undefined) => {
   if (!machine) return "Ren’s standard size, any host."
   const cpus = numberIn(machine.config, "cpuCount")
   const memory = numberIn(machine.config, "memoryMiB")
@@ -54,7 +46,7 @@ const useMachines = (selected: string | null) => {
   const { api, client } = RouterContext.useRouterContext()
   const machines = useQuery(Machines.options(client))
   const current = useQuery({
-    ...api["environment-template"].get.queryOptions({ idOrSlug: selected ?? "" }),
+    ...api["machine-template"].get.queryOptions({ idOrSlug: selected ?? "" }),
     enabled: Boolean(selected),
   })
   return [
@@ -65,9 +57,9 @@ const useMachines = (selected: string | null) => {
 
 function BrainSection(props: { space: SpaceInfo; save: Save }) {
   const { api } = RouterContext.useRouterContext()
-  const providers = useQuery(api.environmentProvider.brains.queryOptions())
+  const providers = useQuery(api.machineProvider.brains.queryOptions())
   const brain = props.space.brain
-  const machines = useMachines(brain.environmentTemplateId).filter((each) => each.provider === brain.provider)
+  const machines = useMachines(brain.machineTemplateId).filter((each) => each.provider === brain.provider)
   return (
     <Section title="Brain" description="Where the agent runs.">
       <Rows>
@@ -94,13 +86,13 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
               options={(providers.data ?? []).map((each) => ({ value: each.id, label: each.title }))}
               value={brain.provider ?? ""}
               disabled={!props.space.canUpdate}
-              onChange={(provider) => void props.save({ brain: { provider, environmentTemplateId: null } })}
+              onChange={(provider) => void props.save({ brain: { provider, machineTemplateId: null } })}
             />
           </Row>,
           <Row
             key="machine"
             title="Machine"
-            description={summaryOf(machines.find((each) => each.id === brain.environmentTemplateId))}
+            description={summaryOf(machines.find((each) => each.id === brain.machineTemplateId))}
           >
             <Choice
               label="Brain machine"
@@ -108,11 +100,11 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
                 { value: standardMachine, label: "Ren’s standard machine" },
                 ...machines.map((each) => ({ value: each.id, label: each.name })),
               ]}
-              value={brain.environmentTemplateId ?? standardMachine}
+              value={brain.machineTemplateId ?? standardMachine}
               disabled={!props.space.canUpdate}
               onChange={(value) =>
                 void props.save({
-                  brain: { provider: brain.provider, environmentTemplateId: value === standardMachine ? null : value },
+                  brain: { provider: brain.provider, machineTemplateId: value === standardMachine ? null : value },
                 })
               }
             />
@@ -123,39 +115,54 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
   )
 }
 
+const offerLabel = (offer: SessionHandOffer) =>
+  [offer.name, offer.ownerName, offer.isOnline ? undefined : "offline"].filter(Boolean).join(" · ")
+
 function HandSection(props: { space: SpaceInfo; save: Save }) {
-  const { api } = RouterContext.useRouterContext()
-  const brainProviders = useQuery(api.environmentProvider.brains.queryOptions())
-  const hand = props.space.hand
-  const machines = useMachines(hand.placement === "remote" ? hand.environmentTemplateId : null)
-  const canColocate = (brainProviders.data ?? []).some(
-    (each) => each.id === props.space.brain.provider && each.canColocate,
-  )
+  const devices = useOffers(props.space.id)
+  const canAdminister = useCanAdminister()
+  const hand = props.space.defaultHand
+  const current = Offers.find(devices.offers, hand)
   return (
     <Section title="Hand" description="Where file and shell commands run.">
       <Rows>
         {[
           <Row
             key="hand"
-            title="Machine"
+            title="Default for new chats"
             description={
-              hand.placement === "remote"
-                ? summaryOf(machines.find((each) => each.id === hand.environmentTemplateId))
-                : undefined
+              props.space.isDefaultDeviceGone
+                ? `The device that was the default is gone, or its owner took it back. New chats run on ${current?.name ?? "another device"}.`
+                : "Existing chats keep their device."
             }
           >
             <Choice
-              label="Hand machine"
-              options={[
-                ...(canColocate ? [{ value: brainsMachine, label: "The brain’s machine" }] : []),
-                ...machines.map((each) => ({ value: each.id, label: `${each.name}, separate machine` })),
-                { value: noTools, label: "No tools" },
-              ]}
-              value={handValue(hand)}
-              disabled={!props.space.canUpdate}
-              onChange={(value) => void props.save({ hand: handOf(value) })}
+              label="Default for new chats"
+              options={devices.offers.map((offer) => ({ value: Offers.keyOf(offer.hand), label: offerLabel(offer) }))}
+              value={Offers.keyOf(hand)}
+              disabled={!props.space.canUpdate || devices.loading}
+              onChange={(value) => {
+                const offer = devices.offers.find((each) => Offers.keyOf(each.hand) === value)
+                if (offer) void props.save({ hand: offer.hand })
+              }}
             />
           </Row>,
+          ...(current?.sessionsPerMachine
+            ? [
+                <Row
+                  key="limit"
+                  title="Chats per machine"
+                  description="When one is full, the next chat gets another copy. Admins change this for every space."
+                >
+                  <span className="text-sm tabular-nums">{current.sessionsPerMachine}</span>
+                  {canAdminister ? (
+                    <Link to="/settings/machines" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                      Edit in Machines
+                    </Link>
+                  ) : null}
+                </Row>,
+              ]
+            : []),
         ]}
       </Rows>
     </Section>
@@ -170,7 +177,7 @@ const statusOf = (compute: SpaceInfo["compute"]): { tone: StatusTone; label: str
   return undefined
 }
 
-// oxlint-disable-next-line ren/no-comments -- A change waits for each brain's next wake; a shutdown applies it now, at the cost of the work and files on the space's machines.
+// oxlint-disable-next-line ren/no-comments -- A change of the brain waits for its next wake; a shutdown applies it now, at the cost of the work and files on the space's machines.
 function ShutdownSection(props: { space: SpaceInfo }) {
   const { api } = RouterContext.useRouterContext()
   const [confirming, setConfirming] = useState(false)
@@ -185,14 +192,14 @@ function ShutdownSection(props: { space: SpaceInfo }) {
   const status = statusOf(compute)
   const problems = compute.lastShutdown?.problems ?? []
   return (
-    <Section title="Shutdown" description="Brains apply a change to the brain or hand when they next wake.">
+    <Section title="Shutdown" description="Brains apply a change when they next wake.">
       <Rows>
         {[
           <Row
             key="shutdown"
             title="Shut down space"
             badge={status ? <StatusBadge tone={status.tone}>{status.label}</StatusBadge> : undefined}
-            description="Stops all work now. Each brain and hand starts again with the space’s settings at the next message."
+            description="Stops all work now. Each brain starts again with the space’s settings, and each chat on its own device, at the next message."
           >
             <Button
               variant="outline"

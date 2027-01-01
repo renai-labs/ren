@@ -205,7 +205,7 @@ describe("InfraFolder.validate", () => {
     const result = await InfraFolder.validate(root)
 
     expect(result.problems.map(Output.formatProblem)).toEqual([
-      "deploy.yaml: spaces.engineering.chanels: Unknown key. Use channels or profiles.",
+      "deploy.yaml: spaces.engineering.chanels: Unknown key. Use channels, profiles or hand.",
       "deploy.yaml: spaces.support.timezone: A space has no time zone. Each schedule has its own.",
       "org.yaml: settings.permisions: Unknown key. Use instructions, model, defaultModels, steps, timezone, permissions or references.",
       "spaces/engineering/agents/build/agent.yaml: descripton: Unknown key. Use description, isSubagent, settings or renamedFrom.",
@@ -549,6 +549,33 @@ describe("InfraFolder.write", () => {
     )
     expect(result.bindings?.spaces["engineering"]).toMatchObject(pulled.bindings.spaces.engineering)
     expect(result.bindings?.profiles).toEqual(pulled.bindings.profiles)
+  })
+
+  test("writes a default device to deploy.yaml and leaves the hand in space.yaml, and takes it away again", async () => {
+    const root = await folder({
+      "org.yaml": "settings: {}\n",
+      "deploy.yaml": "organization: acme\n",
+      "spaces/home/space.yaml": "name: Home\nhand:\n  placement: none\n",
+    })
+    const device = { device: "Mac mini", owner: "ada@acme.com" }
+    const home = { ...pulled.spec.spaces.home, uses: { agents: [] } }
+    const live = (hand: { readonly hand?: typeof device }) => ({
+      ...pulled,
+      bindings: { organization: "acme", profiles: {}, spaces: { home: { channels: {}, profiles: {}, ...hand } } },
+      spec: { ...pulled.spec, spaces: { home } },
+      write: ["spaces/home"],
+    })
+    const read = async () => {
+      const result = await InfraFolder.validate(root)
+      if (result.kind !== "org") throw new Error("Expected an org spec")
+      return [result.bindings?.spaces["home"]?.hand, result.spec.spaces["home"]?.hand]
+    }
+
+    await InfraFolder.write(root, live({ hand: device }))
+    expect(await read()).toEqual([device, { placement: "none" }])
+
+    await InfraFolder.write(root, live({}))
+    expect(await read()).toEqual([undefined, undefined])
   })
 
   test("keeps the other frontmatter of a SKILL.md", async () => {

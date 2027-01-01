@@ -2,17 +2,18 @@ export * as Space from "./space.js"
 
 import { Database } from "@ren/db/database"
 import { Agent } from "@ren/schema/agent"
-import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Factory } from "@ren/schema/factory"
 import { FactoryCheck } from "@ren/schema/factory-check"
 import { Space } from "@ren/schema/space"
 import { SpaceMember } from "@ren/schema/space-member"
+import type { SessionHand } from "@ren/schema/session-hand"
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { Context, DateTime, Effect, Equal, Layer, Option, Schema } from "effect"
 import { Access } from "./access.js"
 import { CredentialOffboarding } from "./credential/offboarding.js"
 import { EgressControl } from "./egress-control.js"
+import { HandChoices } from "./hand-choices.js"
 import { AppQueries } from "./app/queries.js"
 import { Machines } from "./machines.js"
 import { Actor } from "./actor.js"
@@ -21,6 +22,7 @@ import { Onboarding } from "./onboarding.js"
 import { Primitive } from "./primitive.js"
 import { SpacePolicy } from "./space/policy.js"
 import { SpaceQueries } from "./space/queries.js"
+import { StandardHand } from "./standard-hand.js"
 import { TaskFactory } from "./task/factory.js"
 
 export interface Interface extends Primitive.Interface<typeof Space.definition> {
@@ -50,7 +52,7 @@ const isFirstOrganizationSpace = sql<boolean>`${Database.Schema.space.id} = (
   limit 1
 )`
 
-// oxlint-disable-next-line ren/no-comments -- A brain with a machine that applied an older brain or hand setting, or that runs another image than its template's last build.
+// oxlint-disable-next-line ren/no-comments -- A brain with a machine that applied an older brain setting, or that runs another image than its template's last build.
 const isComputePending = sql<boolean>`exists (
   select 1 from ${Database.Schema.brain}
   join ${Database.Schema.machine} on ${Database.Schema.machine.id} = ${Database.Schema.brain.machine_id}
@@ -75,6 +77,7 @@ const select = (transaction: Database.Transaction, actor: Actor.Info) =>
           and ${Database.Schema.space_join_request.status} = 'pending'
       )`,
       isComputePending,
+      isDefaultDeviceGone: SpaceQueries.isDefaultDeviceGone,
       usable: AgentQueries.factoryOrder,
     })
     .from(Database.Schema.space)
@@ -89,51 +92,12 @@ const actions = {
   requestJoin: SpacePolicy.joinRequestActions.create,
 }
 
-// oxlint-disable-next-line ren/no-comments -- A space runs only machines that can run: a built template of its organization, for its brain one of its brain provider. The template read waits for an archive of it.
-const checkTemplate = Effect.fnUntraced(function* (
-  transaction: Database.Transaction,
-  actor: Actor.Info,
-  templateId: MachineTemplate.ID,
-  field: "brain" | "hand",
-) {
-  const template = (yield* transaction
-    .select({
-      provider: Database.Schema.machine_template.provider,
-      image: Database.Schema.machine_template.image,
-      buildStatus: Database.Schema.machine_template.build_status,
-    })
-    .from(Database.Schema.machine_template)
-    .where(
-      and(
-        eq(Database.Schema.machine_template.id, templateId),
-        eq(Database.Schema.machine_template.organization_id, actor.organizationId),
-        isNull(Database.Schema.machine_template.archived_at),
-      ),
-    )
-    .for("share")).at(0)
-  if (!template)
-    return yield* new Primitive.Invalid({
-      message: `This organization has no environment template ${templateId}`,
-      field,
-    })
-  // oxlint-disable-next-line ren/no-comments -- A provider that builds no image is ready at once.
-  if (!template.image && template.buildStatus !== "ready")
-    return yield* new Primitive.Invalid({
-      message:
-        template.buildStatus === "failed"
-          ? `The environment template ${templateId} has no image: its build failed. Fix the template and save it again.`
-          : `The environment template ${templateId} has no image yet; wait until its build is ready`,
-      field,
-    })
-  return template.provider
-})
-
 // oxlint-disable-next-line ren/no-comments -- The brain's provider must be one this deployment registers, and its template one of that provider. Returns the provider.
 const checkBrain = Effect.fnUntraced(function* (
   registry: Machines.Registry["Service"],
   transaction: Database.Transaction,
   actor: Actor.Info,
-  brain: Space.BrainMachine,
+  brain: SpaceQueries.BrainMachine,
 ) {
   const provider = Machines.brain(registry, brain.provider)
   if (brain.provider && Option.isNone(provider))
@@ -141,8 +105,13 @@ const checkBrain = Effect.fnUntraced(function* (
       message: `This deployment has no brain provider ${brain.provider}`,
       field: "brain",
     })
-  if (!brain.environmentTemplateId) return provider
-  const templateProvider = yield* checkTemplate(transaction, actor, brain.environmentTemplateId, "brain")
+  if (!brain.machineTemplateId) return provider
+  const templateProvider = yield* HandChoices.checkTemplate(
+    transaction,
+    actor.organizationId,
+    brain.machineTemplateId,
+    "brain",
+  )
   if (templateProvider !== brain.provider)
     return yield* new Primitive.Invalid({
       message: `The brain needs a template of its provider ${brain.provider ?? "(none)"}, not of ${templateProvider}`,
@@ -151,25 +120,25 @@ const checkBrain = Effect.fnUntraced(function* (
   return provider
 })
 
+// oxlint-disable-next-line ren/no-comments -- A space runs only machines that can run. Its default device must allow it, but can be offline now.
 const checkMachines = Effect.fnUntraced(function* (
   registry: Machines.Registry["Service"],
   transaction: Database.Transaction,
   actor: Actor.Info,
-  input: Pick<Space.UpdateInput, "brain" | "hand">,
-  current: { readonly brain: Space.BrainMachine; readonly hand: Space.Hand },
+  spaceId: Space.ID,
+  machines: { readonly brain: SpaceQueries.BrainMachine; readonly hand: SessionHand.Choice },
 ) {
-  if (!input.brain && !input.hand) return
-  const hand = input.hand ?? current.hand
-  const brainProvider = yield* checkBrain(registry, transaction, actor, input.brain ?? current.brain)
-  if (
-    hand.placement === "colocated" &&
-    Option.exists(brainProvider, (provider) => provider.brain._tag !== "HasOwnHand")
-  )
+  const provider = yield* checkBrain(registry, transaction, actor, machines.brain)
+  const hand = machines.hand
+  if (Option.isSome(provider))
+    yield* HandChoices.checkPlacement(StandardHand.brainKindOf(registry, machines.brain.provider), hand.placement)
+  if (hand.placement === "remote")
+    yield* HandChoices.checkTemplate(transaction, actor.organizationId, hand.machineTemplateId, "hand")
+  if (hand.placement === "device" && Option.isNone(yield* HandChoices.deviceIn(transaction, spaceId, hand.deviceId)))
     return yield* new Primitive.Invalid({
-      message: `The brain provider ${Option.getOrThrow(brainProvider).info.id} cannot run tools on the brain’s machine; pick a remote hand or none`,
+      message: "The owner of the device did not allow this space to use it.",
       field: "hand",
     })
-  if (hand.placement === "remote") yield* checkTemplate(transaction, actor, hand.environmentTemplateId, "hand")
 })
 
 export const layer = Layer.effect(
@@ -197,6 +166,12 @@ export const layer = Layer.effect(
         isFirst: row.isFirstOrganizationSpace,
       })
 
+    const defaultHandOf = (row: Row) =>
+      SpaceQueries.defaultHand(
+        { ...row.space, isDefaultDeviceGone: row.isDefaultDeviceGone },
+        StandardHand.brainKindOf(registry, row.space.brain_provider),
+      )
+
     // oxlint-disable-next-line ren/no-comments -- private-spaces rule 7: no `read`, list entry only. A shared space shows its description to every member of the organization; its factory needs `read`.
     const toInfo =
       (actor: Actor.Info) =>
@@ -204,6 +179,8 @@ export const layer = Layer.effect(
         const resource = resourceOf(actor, row)
         const isAllowed = (action: string) => access.isAllowed({ actor, action, resource })
         const canRead = isAllowed(actions.read)
+        const brain = SpaceQueries.brainMachine(row.space, deploymentProvider)
+        const hand = defaultHandOf(row)
         return {
           id: row.space.id,
           organizationId: row.space.organization_id,
@@ -214,8 +191,10 @@ export const layer = Layer.effect(
           description: canRead || row.space.kind === "shared" ? row.space.description : null,
           icon: row.space.icon,
           brainScope: row.space.brain_scope,
-          brain: SpaceQueries.brainMachine(row.space, deploymentProvider),
-          hand: SpaceQueries.hand(row.space),
+          brain: { ...brain, environmentTemplateId: brain.machineTemplateId },
+          hand: SpaceQueries.oldHand(hand),
+          defaultHand: hand,
+          isDefaultDeviceGone: row.isDefaultDeviceGone,
           compute: {
             isPending: row.isComputePending,
             shutdown: row.space.shutdown_state,
@@ -263,6 +242,27 @@ export const layer = Layer.effect(
       const resource = resourceOf(actor, row)
       if (!access.isAllowed({ actor, action: actions.get, resource })) return
       return { row, resource }
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- Each brain applies a changed brain setting at its next start or wake, and shows it as pending until then. A new default hand waits for nothing: only new chats read it.
+    const changedMachines = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      actor: Actor.Info,
+      row: Row,
+      input: Pick<Space.UpdateInput, "brain" | "hand">,
+    ) {
+      if (!input.brain && !input.hand) return {}
+      const current = SpaceQueries.brainMachine(row.space, deploymentProvider)
+      const brain = input.brain ? SpaceQueries.brainMachineOf(input.brain) : current
+      const hand = input.hand && Space.choiceOf(input.hand)
+      yield* checkMachines(registry, transaction, actor, row.space.id, { brain, hand: hand ?? defaultHandOf(row) })
+      return {
+        ...(input.brain && SpaceQueries.brainColumns(brain)),
+        ...(hand && SpaceQueries.handColumns(hand)),
+        ...(!Equal.equals(brain, current) && {
+          compute_revision: sql`${Database.Schema.space.compute_revision} + 1`,
+        }),
+      }
     })
 
     return Service.of({
@@ -335,8 +335,7 @@ export const layer = Layer.effect(
             if (!access.isAllowed({ actor, action: actions.update, resource: visible.resource })) {
               return yield* new Primitive.Forbidden({ message: "You cannot edit this space." })
             }
-            const current = SpaceQueries.machines(visible.row.space, deploymentProvider)
-            yield* checkMachines(registry, transaction, actor, input, current)
+            const machines = yield* changedMachines(transaction, actor, visible.row, input)
             if (input.factory) {
               const problem = FactoryCheck.problems(input.factory).at(0)
               if (problem) return yield* new Primitive.Invalid({ message: problem, field: "factory" })
@@ -363,11 +362,7 @@ export const layer = Layer.effect(
                 description: input.description,
                 icon: input.icon,
                 brain_scope: input.brainScope,
-                ...(input.brain && SpaceQueries.brainColumns(input.brain)),
-                ...(input.hand && SpaceQueries.handColumns(input.hand)),
-                ...(SpaceQueries.isComputeChanged(current, input) && {
-                  compute_revision: sql`${Database.Schema.space.compute_revision} + 1`,
-                }),
+                ...machines,
                 factory: input.factory,
                 updated_at: sql`now()`,
               })

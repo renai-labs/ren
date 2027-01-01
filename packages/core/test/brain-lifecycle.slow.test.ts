@@ -166,7 +166,6 @@ describe("brain runs", () => {
       sessionId: found.sessionId,
       harness: "opencode" as const,
       interactive: false,
-      hand: Space.defaultHand,
     }
     const placement = { organizationId: found.organizationId, spaceId: found.spaceId, brainId: found.brainId }
     await current.runPromise(Brains.Service.use((host) => host.start(input, placement)))
@@ -313,7 +312,6 @@ describe("brain runs", () => {
       sessionId: found.sessionId,
       harness: "opencode" as const,
       interactive: false,
-      hand: Space.defaultHand,
       initialMessage: {
         messageId: Session.MessageID.create(),
         prompt: { text: `${script.marker} hello` },
@@ -345,7 +343,6 @@ describe("brain runs", () => {
       sessionId: found.sessionId,
       harness: "opencode" as const,
       interactive: true,
-      hand: Space.defaultHand,
       initialMessage: {
         messageId: Session.MessageID.create(),
         prompt: { text: `${script.marker} hello` },
@@ -757,33 +754,29 @@ describe("brain runs", () => {
     await current.dispose()
   })
 
-  test("a brain whose space moved its hand to a remote machine is replaced at its resume, and the new one is for a remote hand", async () => {
+  test("a brain that an older Ren made without an executor is replaced at its resume, and the new one can be the hand of a chat", async () => {
     const found = await runs.seeded()
     const current = await runs.ren()
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
     expect(await runs.reaches(found.brainId, "ready")).toMatchObject({ generation: 1, hand_placement: "colocated" })
     await runs.database.runPromise(
-      Effect.gen(function* () {
-        const db = yield* Database.Service
-        yield* db.db
-          .update(Database.Schema.space)
-          .set({
-            hand_placement: "remote",
-            hand_template_id: yield* Seed.machineTemplate(found.organizationId),
-          })
-          .where(eq(Database.Schema.space.id, found.spaceId))
-      }),
+      Effect.flatMap(Database.Service, (db) =>
+        db.db
+          .update(Database.Schema.brain)
+          .set({ hand_placement: "remote" })
+          .where(eq(Database.Schema.brain.id, found.brainId)),
+      ),
     )
     await runs.update(found.brainId, { phase: "resuming" })
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
     expect(await runs.reaches(found.brainId, "ready", { generation: 2 })).toMatchObject({
       generation: 2,
-      hand_placement: "remote",
+      hand_placement: "colocated",
     })
     await current.dispose()
   })
 
-  test("a brain for a remote hand boots on its space's brain template: its image and its config", async () => {
+  test("a brain boots on its space's brain template: its image and its config", async () => {
     const found = await runs.seeded()
     const brainTemplate = await runs.database.runPromise(
       Effect.gen(function* () {
@@ -813,7 +806,7 @@ describe("brain runs", () => {
     try {
       await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
       expect(await runs.reaches(found.brainId, "ready")).toMatchObject({
-        hand_placement: "remote",
+        hand_placement: "colocated",
         image: "brain-image",
         template_id: brainTemplate,
         image_template: { machineTemplateId: brainTemplate, config: { label: "brain" } },

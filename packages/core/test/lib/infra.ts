@@ -44,6 +44,7 @@ export const runner = Layer.succeed(
   SessionRunner.Service,
   SessionRunner.Service.of({
     create: () => Effect.void,
+    createOn: () => Effect.void,
     send: (input) => Effect.succeed({ messageId: input.messageId }),
     get: () => Effect.fail(new SessionRunner.NotFound({ message: "Session not found." })),
     startedWith: () => Effect.succeed(false),

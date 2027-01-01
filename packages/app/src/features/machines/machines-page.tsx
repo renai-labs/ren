@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { EnvironmentProviderInfo, EnvironmentTemplateInfo, EnvironmentTemplateNetworking } from "@ren/client"
+import type { MachineProviderInfo, MachineTemplateInfo, MachineTemplateNetworking } from "@ren/client"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { IconArchive, IconPencil, IconPlayerStopFilled, IconPlus } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
@@ -37,7 +37,7 @@ import { type Draft, MachineForm } from "./machine-form.js"
 
 const refreshEvery = 5000
 
-const statusOf: Record<EnvironmentTemplateInfo["buildStatus"], { tone: StatusTone; label: string }> = {
+const statusOf: Record<MachineTemplateInfo["buildStatus"], { tone: StatusTone; label: string }> = {
   queued: { tone: "neutral", label: "Waiting to build" },
   building: { tone: "warn", label: "Building" },
   ready: { tone: "ok", label: "Ready" },
@@ -45,10 +45,10 @@ const statusOf: Record<EnvironmentTemplateInfo["buildStatus"], { tone: StatusTon
 }
 
 function NetworkingFields(props: {
-  value: EnvironmentTemplateNetworking
-  provider: EnvironmentProviderInfo | undefined
+  value: MachineTemplateNetworking
+  provider: MachineProviderInfo | undefined
   disabled: boolean
-  onChange: (next: EnvironmentTemplateNetworking) => void
+  onChange: (next: MachineTemplateNetworking) => void
 }) {
   const limited = props.value.type === "limited" ? props.value : undefined
   const canLimitHosts = props.provider?.canLimitHosts ?? false
@@ -113,16 +113,16 @@ function NetworkingFields(props: {
 }
 
 function TemplateDialog(props: {
-  template?: EnvironmentTemplateInfo | undefined
-  providers: ReadonlyArray<EnvironmentProviderInfo>
+  template?: MachineTemplateInfo | undefined
+  providers: ReadonlyArray<MachineProviderInfo>
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
   const { api } = RouterContext.useRouterContext()
-  const create = useMutation(api["environment-template"].create.mutationOptions())
-  const update = useMutation(api["environment-template"].update.mutationOptions())
+  const create = useMutation(api["machine-template"].create.mutationOptions())
+  const update = useMutation(api["machine-template"].update.mutationOptions())
   const [draft, setDraft] = useState<Draft>(() => MachineForm.draftOf(props.template, props.providers))
-  const preview = useMutation(api.machineTemplate.previewUpdate.mutationOptions())
+  const preview = useMutation(api.machineTemplatePreview.update.mutationOptions())
   const [error, setError] = useState("")
   const [replaced, setReplaced] = useState(0)
   const provider = props.providers.find((each) => each.id === draft.provider)
@@ -135,14 +135,14 @@ function TemplateDialog(props: {
           id: props.template.id,
           name: draft.name,
           config,
-          sessionsPerEnvironment: draft.sessionsPerEnvironment,
+          sessionsPerMachine: draft.sessionsPerMachine,
           networking,
         })
       : create.mutateAsync({
           name: draft.name,
           provider: draft.provider,
           config,
-          sessionsPerEnvironment: draft.sessionsPerEnvironment,
+          sessionsPerMachine: draft.sessionsPerMachine,
           networking,
         })
   const finish = () =>
@@ -234,10 +234,10 @@ function TemplateDialog(props: {
                 type="number"
                 min={1}
                 max={100}
-                value={draft.sessionsPerEnvironment}
+                value={draft.sessionsPerMachine}
                 onChange={(event) =>
                   // ast-grep-ignore: no-number-or-default -- The field's minimum is 1, so an empty field and 0 both mean 1.
-                  setDraft({ ...draft, sessionsPerEnvironment: Number(event.currentTarget.value) || 1 })
+                  setDraft({ ...draft, sessionsPerMachine: Number(event.currentTarget.value) || 1 })
                 }
               />
               <FieldDescription>More chats start another copy.</FieldDescription>
@@ -257,9 +257,9 @@ function TemplateDialog(props: {
   )
 }
 
-function BuildError(props: { template: EnvironmentTemplateInfo }) {
+function BuildError(props: { template: MachineTemplateInfo }) {
   const { api } = RouterContext.useRouterContext()
-  const retry = useMutation(api["environment-template"].retryBuild.mutationOptions())
+  const retry = useMutation(api["machine-template"].retryBuild.mutationOptions())
   if (!props.template.buildError) return null
   return (
     <div className="flex items-center gap-2">
@@ -303,7 +303,7 @@ function BuildError(props: { template: EnvironmentTemplateInfo }) {
 
 // oxlint-disable-next-line ren/no-comments -- A change of a machine reaches a space's brains when they wake. This shuts down every space that uses the machine, so all of them apply it now, and names each space that it could not shut down.
 function ShutdownSpacesDialog(props: {
-  template: EnvironmentTemplateInfo
+  template: MachineTemplateInfo
   spaces: ReadonlyArray<{ readonly id: string; readonly name: string }>
   onOpenChange: (open: boolean) => void
 }) {
@@ -363,7 +363,7 @@ function ShutdownSpacesDialog(props: {
 
 export function MachinesSettingsPage() {
   const { api, client } = RouterContext.useRouterContext()
-  const providers = useQuery(api.environmentProvider.list.queryOptions())
+  const providers = useQuery(api.machineProvider.list.queryOptions())
   const templates = useQuery({
     ...Machines.options(client),
     refetchInterval: (query) =>
@@ -371,11 +371,11 @@ export function MachinesSettingsPage() {
         ? refreshEvery
         : false,
   })
-  const archive = useMutation(api["environment-template"].archive.mutationOptions())
-  const [editing, setEditing] = useState<{ readonly template: EnvironmentTemplateInfo | undefined }>()
-  const affected = useMutation(api["environment-template"].affectedSpaces.mutationOptions())
+  const archive = useMutation(api["machine-template"].archive.mutationOptions())
+  const [editing, setEditing] = useState<{ readonly template: MachineTemplateInfo | undefined }>()
+  const affected = useMutation(api["machine-template"].affectedSpaces.mutationOptions())
   const [shuttingDown, setShuttingDown] = useState<{
-    readonly template: EnvironmentTemplateInfo
+    readonly template: MachineTemplateInfo
     readonly spaces: ReadonlyArray<{ readonly id: string; readonly name: string }>
   }>()
   const providerList = providers.data ?? []

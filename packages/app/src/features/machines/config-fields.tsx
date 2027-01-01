@@ -131,7 +131,7 @@ function PropertyField(props: PropertyProps) {
   return <ValueField {...props} />
 }
 
-// oxlint-disable-next-line ren/no-comments -- A form from a provider's JSON Schema (EnvironmentProvider.Info.configSchema): enums, numbers, text, lists of text one per line, and nested objects. Ren's providers use no other shapes.
+// oxlint-disable-next-line ren/no-comments -- A form from a provider's JSON Schema (MachineProvider.Info.configSchema): enums, numbers, text, lists of text one per line, and nested objects. Ren's providers use no other shapes.
 function Fields(props: {
   node: Node
   definitions: Node

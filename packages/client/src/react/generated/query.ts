@@ -24,13 +24,13 @@ import type {
   OrganizationInviteLinkRevokeInput,
   OrganizationJoinLinkPreviewInput,
   OrganizationJoinLinkAcceptInput,
-  EnvironmentTemplateListInput,
-  EnvironmentTemplateGetInput,
-  EnvironmentTemplateCreateInput,
-  EnvironmentTemplateUpdateInput,
-  EnvironmentTemplateArchiveInput,
-  EnvironmentTemplateRetryBuildInput,
-  EnvironmentTemplateAffectedSpacesInput,
+  MachineTemplateListInput,
+  MachineTemplateGetInput,
+  MachineTemplateCreateInput,
+  MachineTemplateUpdateInput,
+  MachineTemplateArchiveInput,
+  MachineTemplateRetryBuildInput,
+  MachineTemplateAffectedSpacesInput,
   MachineTemplatePreviewUpdateInput,
   SpaceSettingsGetInput,
   SpaceSettingsUpdateInput,
@@ -89,6 +89,7 @@ import type {
   ChatRetryHandInput,
   ChatPrepareInput,
   ChatModelsInput,
+  ChatHandsInput,
   TaskListInput,
   TaskGetInput,
   TaskCreateInput,
@@ -452,97 +453,94 @@ export function make(client: ReturnType<typeof Ren.make>) {
           }),
       },
     },
-    "environment-template": {
+    "machine-template": {
       list: {
-        queryKey: (input?: EnvironmentTemplateListInput) =>
+        queryKey: (input?: MachineTemplateListInput) =>
           input === undefined
-            ? (["environment-template", "list"] as const)
-            : (["environment-template", "list", input] as const),
-        queryOptions: (input: EnvironmentTemplateListInput) =>
+            ? (["machine-template", "list"] as const)
+            : (["machine-template", "list", input] as const),
+        queryOptions: (input: MachineTemplateListInput) =>
           queryOptions({
-            queryKey: ["environment-template", "list", input] as const,
-            queryFn: (context) => client["environment-template"]["list"](input, { signal: context.signal }),
+            queryKey: ["machine-template", "list", input] as const,
+            queryFn: (context) => client["machine-template"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: EnvironmentTemplateGetInput) =>
-          input === undefined
-            ? (["environment-template", "get"] as const)
-            : (["environment-template", "get", input] as const),
-        queryOptions: (input: EnvironmentTemplateGetInput) =>
+        queryKey: (input?: MachineTemplateGetInput) =>
+          input === undefined ? (["machine-template", "get"] as const) : (["machine-template", "get", input] as const),
+        queryOptions: (input: MachineTemplateGetInput) =>
           queryOptions({
-            queryKey: ["environment-template", "get", input] as const,
-            queryFn: (context) => client["environment-template"]["get"](input, { signal: context.signal }),
+            queryKey: ["machine-template", "get", input] as const,
+            queryFn: (context) => client["machine-template"]["get"](input, { signal: context.signal }),
           }),
       },
       create: {
-        mutationKey: () => ["environment-template", "create"] as const,
+        mutationKey: () => ["machine-template", "create"] as const,
         mutationOptions: () =>
           mutationOptions({
-            mutationKey: ["environment-template", "create"] as const,
-            mutationFn: (input: EnvironmentTemplateCreateInput) => client["environment-template"]["create"](input),
+            mutationKey: ["machine-template", "create"] as const,
+            mutationFn: (input: MachineTemplateCreateInput) => client["machine-template"]["create"](input),
           }),
       },
       update: {
-        mutationKey: () => ["environment-template", "update"] as const,
+        mutationKey: () => ["machine-template", "update"] as const,
         mutationOptions: () =>
           mutationOptions({
-            mutationKey: ["environment-template", "update"] as const,
-            mutationFn: (input: EnvironmentTemplateUpdateInput) => client["environment-template"]["update"](input),
+            mutationKey: ["machine-template", "update"] as const,
+            mutationFn: (input: MachineTemplateUpdateInput) => client["machine-template"]["update"](input),
           }),
       },
       archive: {
-        mutationKey: () => ["environment-template", "archive"] as const,
+        mutationKey: () => ["machine-template", "archive"] as const,
         mutationOptions: () =>
           mutationOptions({
-            mutationKey: ["environment-template", "archive"] as const,
-            mutationFn: (input: EnvironmentTemplateArchiveInput) => client["environment-template"]["archive"](input),
+            mutationKey: ["machine-template", "archive"] as const,
+            mutationFn: (input: MachineTemplateArchiveInput) => client["machine-template"]["archive"](input),
           }),
       },
       retryBuild: {
-        mutationKey: () => ["environment-template", "retryBuild"] as const,
+        mutationKey: () => ["machine-template", "retryBuild"] as const,
         mutationOptions: () =>
           mutationOptions({
-            mutationKey: ["environment-template", "retryBuild"] as const,
-            mutationFn: (input: EnvironmentTemplateRetryBuildInput) =>
-              client["environment-template"]["retryBuild"](input),
+            mutationKey: ["machine-template", "retryBuild"] as const,
+            mutationFn: (input: MachineTemplateRetryBuildInput) => client["machine-template"]["retryBuild"](input),
           }),
       },
       affectedSpaces: {
-        mutationKey: () => ["environment-template", "affectedSpaces"] as const,
+        mutationKey: () => ["machine-template", "affectedSpaces"] as const,
         mutationOptions: () =>
           mutationOptions({
-            mutationKey: ["environment-template", "affectedSpaces"] as const,
-            mutationFn: (input: EnvironmentTemplateAffectedSpacesInput) =>
-              client["environment-template"]["affectedSpaces"](input),
+            mutationKey: ["machine-template", "affectedSpaces"] as const,
+            mutationFn: (input: MachineTemplateAffectedSpacesInput) =>
+              client["machine-template"]["affectedSpaces"](input),
           }),
       },
     },
-    machineTemplate: {
-      previewUpdate: {
-        mutationKey: () => ["machineTemplate", "previewUpdate"] as const,
+    machineTemplatePreview: {
+      update: {
+        mutationKey: () => ["machineTemplatePreview", "update"] as const,
         mutationOptions: () =>
           mutationOptions({
-            mutationKey: ["machineTemplate", "previewUpdate"] as const,
-            mutationFn: (input: MachineTemplatePreviewUpdateInput) => client["machineTemplate"]["previewUpdate"](input),
+            mutationKey: ["machineTemplatePreview", "update"] as const,
+            mutationFn: (input: MachineTemplatePreviewUpdateInput) => client["machineTemplatePreview"]["update"](input),
           }),
       },
     },
-    environmentProvider: {
+    machineProvider: {
       list: {
-        queryKey: () => ["environmentProvider", "list"] as const,
+        queryKey: () => ["machineProvider", "list"] as const,
         queryOptions: () =>
           queryOptions({
-            queryKey: ["environmentProvider", "list"] as const,
-            queryFn: (context) => client["environmentProvider"]["list"]({ signal: context.signal }),
+            queryKey: ["machineProvider", "list"] as const,
+            queryFn: (context) => client["machineProvider"]["list"]({ signal: context.signal }),
           }),
       },
       brains: {
-        queryKey: () => ["environmentProvider", "brains"] as const,
+        queryKey: () => ["machineProvider", "brains"] as const,
         queryOptions: () =>
           queryOptions({
-            queryKey: ["environmentProvider", "brains"] as const,
-            queryFn: (context) => client["environmentProvider"]["brains"]({ signal: context.signal }),
+            queryKey: ["machineProvider", "brains"] as const,
+            queryFn: (context) => client["machineProvider"]["brains"]({ signal: context.signal }),
           }),
       },
     },
@@ -1082,6 +1080,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
           queryOptions({
             queryKey: ["chat", "models", input] as const,
             queryFn: (context) => client["chat"]["models"](input, { signal: context.signal }),
+          }),
+      },
+      hands: {
+        queryKey: (input?: ChatHandsInput) =>
+          input === undefined ? (["chat", "hands"] as const) : (["chat", "hands", input] as const),
+        queryOptions: (input: ChatHandsInput) =>
+          queryOptions({
+            queryKey: ["chat", "hands", input] as const,
+            queryFn: (context) => client["chat"]["hands"](input, { signal: context.signal }),
           }),
       },
     },

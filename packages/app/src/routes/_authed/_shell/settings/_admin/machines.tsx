@@ -8,7 +8,7 @@ export const Route = createFileRoute("/_authed/_shell/settings/_admin/machines")
   loader: (options) => {
     Loader.start(
       options.context.queryClient.query(Machines.options(options.context.client)),
-      options.context.queryClient.query(options.context.api.environmentProvider.list.queryOptions()),
+      options.context.queryClient.query(options.context.api.machineProvider.list.queryOptions()),
     )
   },
   component: MachinesSettingsPage,

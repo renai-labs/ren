@@ -11,6 +11,7 @@ import { Machine } from "./machine.js"
 import { Pagination } from "./pagination.js"
 import { Primitive } from "./primitive.js"
 import { ResourceIcon } from "./resource-icon.js"
+import { SessionHand } from "./session-hand.js"
 
 export const ID = Identifier.make("spc", "Space.ID")
 export type ID = typeof ID.Type
@@ -31,32 +32,65 @@ export const Kind = Schema.Literals(["shared", "private"]).annotate({
 })
 export type Kind = typeof Kind.Type
 
+const brainProvider = Schema.NullOr(MachineProvider.ID).annotate({
+  description: "The brain provider of the space’s brains. Null when the deployment runs brains on Cloudflare.",
+})
+
+const brainTemplate = Schema.NullOr(MachineTemplate.ID).annotate({
+  description:
+    "A built template of the brain provider: the image, size and host list of the brain’s machine. Null: Ren’s system image.",
+})
+
+const oldTemplate = { description: "The old name of `machineTemplateId`." }
+
+export interface BrainMachine extends Schema.Schema.Type<typeof BrainMachine> {}
 export const BrainMachine = Schema.Struct({
-  provider: Schema.NullOr(MachineProvider.ID).annotate({
-    description: "The brain provider of the space’s brains. Null when the deployment runs brains on Cloudflare.",
-  }),
-  environmentTemplateId: Schema.NullOr(MachineTemplate.ID).annotate({
-    description:
-      "A built template of the brain provider: the image, size and host list of the brain’s machine. Null: Ren’s system image.",
-  }),
+  provider: brainProvider,
+  machineTemplateId: brainTemplate,
+  environmentTemplateId: brainTemplate.annotate(oldTemplate),
 }).annotate({
   identifier: "Space.BrainMachine",
   description: "The machine of the space’s brains. A change reaches a brain when it wakes.",
 })
-export type BrainMachine = typeof BrainMachine.Type
+
+export interface BrainMachineInput extends Schema.Schema.Type<typeof BrainMachineInput> {}
+export const BrainMachineInput = Schema.Struct({
+  provider: brainProvider,
+  machineTemplateId: Schema.optional(brainTemplate),
+  environmentTemplateId: Schema.optional(brainTemplate).annotate(oldTemplate),
+}).annotate({ identifier: "Space.BrainMachineInput" })
 
 export const Hand = Schema.Union([
   Schema.Struct({ placement: Schema.Literal("colocated") }),
-  Schema.Struct({ placement: Schema.Literal("remote"), environmentTemplateId: MachineTemplate.ID }),
+  Schema.Struct({
+    placement: Schema.Literal("remote"),
+    machineTemplateId: MachineTemplate.ID,
+    environmentTemplateId: MachineTemplate.ID.annotate(oldTemplate),
+  }),
   Schema.Struct({ placement: Schema.Literal("none") }),
 ]).annotate({
   identifier: "Space.Hand",
   description:
-    "Where the space’s chats run file and shell tools: on the brain’s own machine, on machines of a template that chats share, or nowhere. A change reaches a brain when it wakes; a chat started with none gets tools then.",
+    "The old form of `defaultHand`, for a client that knows only these three placements. Another one reads as `colocated`.",
 })
 export type Hand = typeof Hand.Type
 
-export const defaultHand: Hand = { placement: "colocated" }
+export const HandInput = Schema.Union([
+  SessionHand.Choice,
+  Schema.Struct({
+    placement: Schema.Literal("remote"),
+    environmentTemplateId: MachineTemplate.ID.annotate(oldTemplate),
+  }),
+]).annotate({
+  identifier: "Space.HandInput",
+  description: "Where new chats of the space run file and shell tools. A chat that exists keeps its hand.",
+})
+export type HandInput = typeof HandInput.Type
+
+export const choiceOf = (input: HandInput): SessionHand.Choice =>
+  input.placement === "remote" && !("machineTemplateId" in input)
+    ? { placement: "remote", machineTemplateId: input.environmentTemplateId }
+    : input
 
 export const AppliedHand = Schema.Union([
   Schema.Struct({ placement: Schema.Literal("colocated") }),
@@ -65,7 +99,7 @@ export const AppliedHand = Schema.Union([
 ]).annotate({
   identifier: "Space.AppliedHand",
   description:
-    "The hand that a brain runs its chats’ tools on now. It changes only when the brain starts or wakes, to the space’s hand at that time.",
+    "The one hand of all chats of a brain, as a server and a brain from before each chat had its own hand read it: the space’s hand at the brain’s last start or wake.",
 })
 export type AppliedHand = typeof AppliedHand.Type
 
@@ -82,7 +116,7 @@ export interface Compute extends Schema.Schema.Type<typeof Compute> {}
 export const Compute = Schema.Struct({
   isPending: Schema.Boolean.annotate({
     description:
-      "A brain of the space still runs an older brain or hand setting, or an older image of its template. It applies the new one when it wakes, or at a shutdown.",
+      "A brain of the space still runs an older brain setting, or an older image of its template. It applies the new one when it wakes, or at a shutdown.",
   }),
   shutdown: Schema.NullOr(Schema.Literal("running")).annotate({ description: "A shutdown of the space runs now." }),
   lastShutdown: Schema.NullOr(ShutdownReport),
@@ -112,6 +146,11 @@ export const Info = Schema.Struct({
   brainScope: Brain.Scope,
   brain: BrainMachine,
   hand: Hand,
+  defaultHand: SessionHand.Choice.annotate({ description: "The hand of a new chat for which nobody picks one." }),
+  isDefaultDeviceGone: Schema.Boolean.annotate({
+    description:
+      "The default was a device that its owner removed, or that the space can no longer use. Until someone picks another default, new chats get `defaultHand`.",
+  }),
   compute: Compute,
   memberCount: Schema.Int,
   membershipId: Schema.NullOr(MembershipID),
@@ -158,8 +197,8 @@ export const UpdateInput = Schema.Struct({
   description: Schema.optional(Schema.NullOr(Schema.String)),
   icon: Schema.optional(Schema.NullOr(ResourceIcon.Descriptor)),
   brainScope: Schema.optional(Brain.Scope),
-  brain: Schema.optional(BrainMachine),
-  hand: Schema.optional(Hand),
+  brain: Schema.optional(BrainMachineInput),
+  hand: Schema.optional(HandInput),
 }).annotate({ identifier: "Space.UpdateInput" })
 
 export const definition = Primitive.define({

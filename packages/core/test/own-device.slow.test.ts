@@ -75,7 +75,7 @@ it.live(
         TestHand.layer({ machineId, workspace: chats, executor: TestHand.recording(received) }),
       )
       const url = yield* TestHand.url.pipe(Effect.provide(laptop))
-      yield* Seed.device(owner, { url, root: chats, spaceIds: [owner.spaceId], machineId })
+      yield* Seed.laptop(owner, { url, root: chats, spaceIds: [owner.spaceId], machineId })
       const brainId = Brain.ID.create()
       const start = Effect.fnUntraced(function* (options: { readonly isOnDevice: boolean }, first: StubModel.Script) {
         const sessionId = yield* Seed.session({ ...owner, brainId })
@@ -85,7 +85,6 @@ it.live(
             sessionId,
             harness: "opencode",
             interactive: false,
-            hand: { placement: "colocated" },
             initialMessage: {
               messageId: Session.MessageID.create(),
               prompt: { text: `${first.marker} go` },

@@ -1,12 +1,14 @@
 export * as SpaceQueries from "./queries.js"
 
-import type { MachineProvider } from "../machine-provider.js"
 import { Database } from "@ren/db/database"
 import { Auth } from "@ren/schema/auth"
+import { MachineProvider } from "@ren/schema/machine-provider"
+import type { MachineTemplate } from "@ren/schema/machine-template"
+import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Effect, Equal } from "effect"
+import { Effect, Option } from "effect"
 import type { Access } from "../access.js"
 import { Actor } from "../actor.js"
 import { SessionPolicy } from "../session/policy.js"
@@ -30,50 +32,71 @@ export const where: ReadonlyMap<string, SQL> = new Map([
   [SessionPolicy.facts.spaceMember, isNotNull(membership.id)],
 ])
 
-export const hand = (
-  row: Pick<typeof Database.Schema.space.$inferSelect, "hand_placement" | "hand_template_id">,
-): Space.Hand => {
-  if (row.hand_placement === "none") return { placement: "none" }
+// oxlint-disable-next-line ren/no-comments -- A device goes with its owner: a person who left the organization shares nothing with its spaces.
+export const isOwnerMember = sql<boolean>`exists (
+  select 1 from ${Database.Schema.member}
+  where ${Database.Schema.member.organizationId} = ${Database.Schema.device.organization_id}
+    and ${Database.Schema.member.userId} = ${Database.Schema.device.owner_user_id}
+)`
+
+export const isDefaultDeviceGone = sql<boolean>`(${Database.Schema.space.hand_placement} = 'device' and not exists (
+  select 1 from ${Database.Schema.device}
+  join ${Database.Schema.device_space} on ${Database.Schema.device_space.device_id} = ${Database.Schema.device.id}
+  where ${Database.Schema.device.id} = ${Database.Schema.space.hand_device_id}
+    and ${Database.Schema.device_space.space_id} = ${Database.Schema.space.id}
+    and ${Database.Schema.device.removed_at} is null
+    and ${isOwnerMember}
+))`
+
+type HandRow = Pick<
+  typeof Database.Schema.space.$inferSelect,
+  "hand_placement" | "hand_template_id" | "hand_device_id"
+> & { readonly isDefaultDeviceGone: boolean }
+
+// oxlint-disable-next-line ren/no-comments -- The hand of a new chat for which nobody picks one. A default that is gone reads as the default of the brain's provider, or as the brain's own machine when this Ren does not know the provider.
+export const defaultHand = (row: HandRow, brain: Option.Option<MachineProvider.BrainKind>): SessionHand.Choice => {
   if (row.hand_placement === "remote" && row.hand_template_id)
-    return { placement: "remote", environmentTemplateId: row.hand_template_id }
-  return { placement: "colocated" }
+    return { placement: "remote", machineTemplateId: row.hand_template_id }
+  if (row.hand_placement === "device" && row.hand_device_id && !row.isDefaultDeviceGone)
+    return { placement: "device", deviceId: row.hand_device_id }
+  if (row.hand_placement === "remote" || row.hand_placement === "device")
+    return MachineProvider.defaultHand(Option.getOrElse(brain, () => "HasOwnHand" as const))
+  return { placement: row.hand_placement }
 }
 
-export const handColumns = (hand: Space.Hand) => ({
+export const oldHand = (hand: SessionHand.Choice): Space.Hand => {
+  if (hand.placement === "remote") return { ...hand, environmentTemplateId: hand.machineTemplateId }
+  return { placement: hand.placement === "none" ? "none" : "colocated" }
+}
+
+export const handColumns = (hand: SessionHand.Choice) => ({
   hand_placement: hand.placement,
-  hand_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
+  hand_template_id: hand.placement === "remote" ? hand.machineTemplateId : null,
+  hand_device_id: hand.placement === "device" ? hand.deviceId : null,
 })
+
+export interface BrainMachine {
+  readonly provider: MachineProvider.ID | null
+  readonly machineTemplateId: MachineTemplate.ID | null
+}
 
 export const brainMachine = (
   row: Pick<typeof Database.Schema.space.$inferSelect, "brain_provider" | "brain_template_id">,
   deploymentProvider: MachineProvider.ID | null,
-): Space.BrainMachine => ({
+): BrainMachine => ({
   provider: row.brain_provider ?? deploymentProvider,
-  environmentTemplateId: row.brain_template_id,
+  machineTemplateId: row.brain_template_id,
 })
 
-export const machines = (
-  row: Pick<
-    typeof Database.Schema.space.$inferSelect,
-    "brain_provider" | "brain_template_id" | "hand_placement" | "hand_template_id"
-  >,
-  deploymentProvider: MachineProvider.ID | null,
-) => ({ brain: brainMachine(row, deploymentProvider), hand: hand(row) })
+export const brainMachineOf = (input: Space.BrainMachineInput): BrainMachine => ({
+  provider: input.provider,
+  machineTemplateId: input.machineTemplateId ?? input.environmentTemplateId ?? null,
+})
 
-export const brainColumns = (brain: Space.BrainMachine) => ({
+export const brainColumns = (brain: BrainMachine) => ({
   brain_provider: brain.provider,
-  brain_template_id: brain.environmentTemplateId,
+  brain_template_id: brain.machineTemplateId,
 })
-
-// oxlint-disable-next-line ren/no-comments -- Whether an update changes the space's brain or hand. Each such change takes the next compute_revision: each brain applies it at its next start or wake, and shows it as pending until then.
-export const isComputeChanged = (
-  current: ReturnType<typeof machines>,
-  input: Pick<Space.UpdateInput, "brain" | "hand">,
-) =>
-  !Equal.equals(
-    [brainColumns(input.brain ?? current.brain), handColumns(input.hand ?? current.hand)],
-    [brainColumns(current.brain), handColumns(current.hand)],
-  )
 
 export const slugs = Effect.fnUntraced(function* (
   transaction: Database.Transaction,

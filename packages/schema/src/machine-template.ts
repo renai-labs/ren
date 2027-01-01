@@ -8,19 +8,26 @@ import { Identifier } from "./identifier.js"
 import { Pagination } from "./pagination.js"
 import { Primitive } from "./primitive.js"
 
-export const ID = Identifier.make("tpl", "EnvironmentTemplate.ID")
+export const ID = Identifier.make("tpl", "MachineTemplate.ID")
 export type ID = typeof ID.Type
 
-export const maximumSessionsPerEnvironment = 100
+export const maximumSessionsPerMachine = 100
 
-export const defaultSessionsPerEnvironment = 8
+export const defaultSessionsPerMachine = 8
 
-const SessionsPerEnvironment = Schema.Int.check(
+const SessionsPerMachine = Schema.Int.check(
   Schema.isBetween(
-    { minimum: 1, maximum: maximumSessionsPerEnvironment },
-    { message: `Use 1 to ${maximumSessionsPerEnvironment} sessions per environment.` },
+    { minimum: 1, maximum: maximumSessionsPerMachine },
+    { message: `Use 1 to ${maximumSessionsPerMachine} sessions per machine.` },
   ),
 )
+
+const SessionsPerMachineInput = {
+  sessionsPerMachine: Schema.optional(SessionsPerMachine),
+  sessionsPerEnvironment: Schema.optional(SessionsPerMachine).annotate({
+    description: "The old name of `sessionsPerMachine`, which wins.",
+  }),
+}
 
 export const maximumAllowedHosts = 100
 
@@ -35,7 +42,7 @@ export const Networking = Schema.Union([
     allowedHosts: Schema.Array(HostName.Pattern).check(Schema.isMaxLength(maximumAllowedHosts)),
   }),
 ]).annotate({
-  identifier: "EnvironmentTemplate.Networking",
+  identifier: "MachineTemplate.Networking",
   description:
     "Where a machine of the template can connect. A limited machine always reaches the hosts of the credentials of its space.",
 })
@@ -44,7 +51,7 @@ export type Networking = typeof Networking.Type
 const unrestricted = { type: "unrestricted" } as const satisfies Networking
 
 export const BuildStatus = Schema.Literals(["queued", "building", "ready", "failed"]).annotate({
-  identifier: "EnvironmentTemplate.BuildStatus",
+  identifier: "MachineTemplate.BuildStatus",
   description: "The state of the latest build of the image. A provider that builds no image is ready at once.",
 })
 export type BuildStatus = typeof BuildStatus.Type
@@ -57,7 +64,8 @@ export const Info = Schema.Struct({
   description: Schema.NullOr(Schema.String),
   provider: MachineProvider.ID,
   config: Schema.Json,
-  sessionsPerEnvironment: Schema.Int,
+  sessionsPerMachine: Schema.Int,
+  sessionsPerEnvironment: Schema.Int.annotate({ description: "The old name of `sessionsPerMachine`." }),
   networking: Networking,
   buildStatus: BuildStatus,
   image: Schema.NullOr(Schema.String).annotate({
@@ -67,14 +75,14 @@ export const Info = Schema.Struct({
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
   archivedAt: Schema.NullOr(Schema.DateTimeUtc),
-}).annotate({ identifier: "EnvironmentTemplate.Info" })
+}).annotate({ identifier: "MachineTemplate.Info" })
 
 export interface ListInput extends Schema.Schema.Type<typeof ListInput> {}
 export const ListInput = Schema.Struct({
   ...Pagination.fields(50),
-}).annotate({ identifier: "EnvironmentTemplate.ListInput" })
+}).annotate({ identifier: "MachineTemplate.ListInput" })
 
-const Page = Pagination.Page(Info).annotate({ identifier: "EnvironmentTemplate.Page" })
+const Page = Pagination.Page(Info).annotate({ identifier: "MachineTemplate.Page" })
 
 export interface CreateInput extends Schema.Schema.Type<typeof CreateInput> {}
 export const CreateInput = Schema.Struct({
@@ -82,11 +90,9 @@ export const CreateInput = Schema.Struct({
   description: Schema.optional(Schema.String),
   provider: MachineProvider.ID,
   config: Schema.Json.annotate({ description: "The settings of the provider. Its schema is in the provider list." }),
-  sessionsPerEnvironment: SessionsPerEnvironment.pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsPerEnvironment)),
-  ),
+  ...SessionsPerMachineInput,
   networking: Networking.pipe(Schema.withDecodingDefaultKey(Effect.succeed(unrestricted))),
-}).annotate({ identifier: "EnvironmentTemplate.CreateInput" })
+}).annotate({ identifier: "MachineTemplate.CreateInput" })
 
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 export const UpdateInput = Schema.Struct({
@@ -97,9 +103,9 @@ export const UpdateInput = Schema.Struct({
       description: "A changed config queues a build. A machine gets the new image when it wakes.",
     }),
   ),
-  sessionsPerEnvironment: Schema.optional(SessionsPerEnvironment),
+  ...SessionsPerMachineInput,
   networking: Schema.optional(Networking),
-}).annotate({ identifier: "EnvironmentTemplate.UpdateInput" })
+}).annotate({ identifier: "MachineTemplate.UpdateInput" })
 
 export interface UpdatePreview extends Schema.Schema.Type<typeof UpdatePreview> {}
 export const UpdatePreview = Schema.Struct({
@@ -112,10 +118,10 @@ export const UpdatePreview = Schema.Struct({
 }).annotate({ identifier: "MachineTemplate.UpdatePreview" })
 
 export interface RetryBuildInput extends Schema.Schema.Type<typeof RetryBuildInput> {}
-export const RetryBuildInput = Schema.Struct({}).annotate({ identifier: "EnvironmentTemplate.RetryBuildInput" })
+export const RetryBuildInput = Schema.Struct({}).annotate({ identifier: "MachineTemplate.RetryBuildInput" })
 
 export interface AffectedSpacesInput extends Schema.Schema.Type<typeof AffectedSpacesInput> {}
-export const AffectedSpacesInput = Schema.Struct({}).annotate({ identifier: "EnvironmentTemplate.AffectedSpacesInput" })
+export const AffectedSpacesInput = Schema.Struct({}).annotate({ identifier: "MachineTemplate.AffectedSpacesInput" })
 
 export interface AffectedSpaces extends Schema.Schema.Type<typeof AffectedSpaces> {}
 export const AffectedSpaces = Schema.Struct({
@@ -123,14 +129,14 @@ export const AffectedSpaces = Schema.Struct({
     Schema.Struct({ id: Schema.String.annotate({ description: "The space’s id." }), name: Schema.String }),
   ),
 }).annotate({
-  identifier: "EnvironmentTemplate.AffectedSpaces",
+  identifier: "MachineTemplate.AffectedSpaces",
   description:
     "The live spaces whose settings name the machine, or whose brains or chats still run on it. A shutdown of each applies a change of the machine now.",
 })
 
 export const definition = Primitive.define({
-  name: "environment-template",
-  plural: "environment-templates",
+  name: "machine-template",
+  plural: "machine-templates",
   id: ID,
   info: Info,
   list: { input: ListInput, page: Page },

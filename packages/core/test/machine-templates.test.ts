@@ -6,7 +6,7 @@ import { describe, expect } from "bun:test"
 import { Signature } from "@ren/schema/signature"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import type { Auth } from "@ren/schema/auth"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Brain } from "@ren/schema/brain"
@@ -24,6 +24,7 @@ import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Space } from "../src/space.js"
 import { Machines } from "../src/machines.js"
+import { SpaceCompute } from "../src/space-compute.js"
 import { SpaceProvisioning } from "../src/space/provisioning.js"
 import { testEffect } from "./lib/effect.js"
 import { TestProvider } from "./lib/hand-provider.js"
@@ -94,15 +95,21 @@ const builds = MachineTemplates.layer.pipe(
 const it = testEffect(
   Layer.mergeAll(
     builds,
-    Hands.layer.pipe(
-      Layer.provide(DurableRunner.layerMemory),
-      Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone]),
-      Layer.provide(Bundles.layer),
-      Layer.provide([Signer.layerLocal, Layer.succeed(HttpClient.HttpClient, TestProvider.executors([probe, built]))]),
-    ),
+    SpaceCompute.layer,
     Space.layer.pipe(Layer.provide(Onboarding.layer)),
     SpaceProvisioning.layer,
   ).pipe(
+    Layer.provideMerge(
+      Hands.layer.pipe(
+        Layer.provide(DurableRunner.layerMemory),
+        Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone]),
+        Layer.provide(Bundles.layer),
+        Layer.provide([
+          Signer.layerLocal,
+          Layer.succeed(HttpClient.HttpClient, TestProvider.executors([probe, built])),
+        ]),
+      ),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         Machines.layer([Effect.succeed(probe.provider), Effect.succeed(built.provider)]),
@@ -204,7 +211,7 @@ describe("MachineTemplates", () => {
   )
 
   it.live(
-    "a member of a space picks an organization's template as its remote hand, or none, and each change takes the next compute revision (space settings rules 1, 5)",
+    "a member of a space picks an organization's template as its remote hand, or none, and no brain waits for it",
     () =>
       Effect.gen(function* () {
         const templates = yield* MachineTemplates.Service
@@ -214,6 +221,7 @@ describe("MachineTemplates", () => {
         const made = yield* templates.create(setup.admin, input)
         expect(setup.space.hand).toEqual({ placement: "colocated" })
         const remote = { placement: "remote", environmentTemplateId: made.id } as const
+        const both = { ...remote, machineTemplateId: made.id }
         expect((yield* spaces.update(grace, setup.space.id, { hand: remote }).pipe(Effect.flip))._tag).toBe(
           "Primitive.Forbidden",
         )
@@ -223,14 +231,12 @@ describe("MachineTemplates", () => {
           .from(Database.Schema.space)
           .where(eq(Database.Schema.space.id, setup.space.id))
           .pipe(Effect.map((rows) => rows.at(0)?.revision))
-        expect((yield* spaces.update(setup.ada, setup.space.id, { hand: remote })).hand).toEqual(remote)
-        const afterRemote = yield* revision
-        yield* spaces.update(setup.ada, setup.space.id, { hand: remote, name: "Same hand" })
-        const afterSame = yield* revision
+        const updated = yield* spaces.update(setup.ada, setup.space.id, { hand: remote })
+        expect([updated.hand, updated.defaultHand]).toEqual([both, { placement: "remote", machineTemplateId: made.id }])
         expect((yield* spaces.update(setup.ada, setup.space.id, { hand: { placement: "none" } })).hand).toEqual({
           placement: "none",
         })
-        expect([afterRemote, afterSame, yield* revision]).toEqual([1, 1, 2])
+        expect(yield* revision).toBe(0)
         const foreign = yield* templates.create((yield* team()).admin, input)
         expect(
           yield* spaces
@@ -249,11 +255,11 @@ describe("MachineTemplates", () => {
         const setup = yield* team()
         const made = yield* templates.create(setup.admin, input)
         const provider = MachineProvider.ID.make("test")
-        expect(setup.space.brain).toEqual({ provider, environmentTemplateId: null })
+        expect(setup.space.brain).toEqual({ provider, machineTemplateId: null, environmentTemplateId: null })
         const brain = { provider, environmentTemplateId: made.id }
-        const remote = { placement: "remote", environmentTemplateId: made.id } as const
+        const remote = { placement: "remote", machineTemplateId: made.id } as const
         const updated = yield* spaces.update(setup.ada, setup.space.id, { brain, hand: remote })
-        expect([updated.brain, updated.hand]).toEqual([brain, remote])
+        expect([updated.brain, updated.defaultHand]).toEqual([{ ...brain, machineTemplateId: made.id }, remote])
         const other = yield* Seed.machineTemplate(setup.organizationId, { provider: "other" })
         const refused = (change: Parameters<typeof spaces.update>[2]) =>
           spaces.update(setup.ada, setup.space.id, change).pipe(Effect.flip)
@@ -276,7 +282,8 @@ describe("MachineTemplates", () => {
       yield* spaces.update(setup.ada, setup.space.id, { hand: { placement: "remote", environmentTemplateId: made.id } })
       expect(yield* templates.archive(setup.admin, made.id).pipe(Effect.flip)).toMatchObject({
         _tag: "Primitive.Conflict",
-        message: "Spaces use this environment template: Team. Pick another brain or hand for them first.",
+        message:
+          "Spaces use this machine template: Team. Pick another brain or default for them, or shut them down first.",
       })
       yield* spaces.update(setup.ada, setup.space.id, {
         brain: { provider: MachineProvider.ID.make("test"), environmentTemplateId: made.id },
@@ -334,7 +341,8 @@ describe("MachineTemplates", () => {
         .where(eq(Database.Schema.space.id, setup.space.id))
       expect(yield* templates.archive(setup.admin, old.id).pipe(Effect.flip)).toMatchObject({
         _tag: "Primitive.Conflict",
-        message: "Spaces use this environment template: Team. Pick another brain or hand for them first.",
+        message:
+          "Spaces use this machine template: Team. Pick another brain or default for them, or shut them down first.",
       })
     }),
   )
@@ -348,36 +356,71 @@ describe("MachineTemplates", () => {
       const old = yield* templates.create(setup.admin, input)
       const next = yield* templates.create(setup.admin, { ...input, name: "Next" })
       const session = yield* Seed.subject(setup.organizationId, setup.space.id)
-      yield* hands.bind(session, Seed.version(old.id))
-      const applied = yield* hands.access(session, { _tag: "Remote" })
+      yield* Seed.bind(session, old.id)
+      const applied = yield* hands.access(session, Seed.noOwnHand)
       yield* database.db
         .update(Database.Schema.space)
         .set({ hand_placement: "remote", hand_template_id: next.id })
         .where(eq(Database.Schema.space.id, setup.space.id))
       expect(yield* templates.archive(setup.admin, old.id).pipe(Effect.flip)).toMatchObject({
         _tag: "Primitive.Conflict",
-        message: "Spaces use this environment template: Team. Pick another brain or hand for them first.",
+        message:
+          "Spaces use this machine template: Team. Pick another brain or default for them, or shut them down first.",
       })
-      expect((yield* hands.access(session, { _tag: "Remote" })).url.href).toBe(applied.url.href)
+      expect((yield* hands.access(session, Seed.noOwnHand)).url.href).toBe(applied.url.href)
     }),
+  )
+
+  it.live(
+    "archiving waits for no idle chat: such a chat gets the default of its space at its next access, and a note",
+    () =>
+      Effect.gen(function* () {
+        const templates = yield* MachineTemplates.Service
+        const database = yield* Database.Service
+        const compute = yield* SpaceCompute.Service
+        const hands = yield* Hands.Service
+        const sql = yield* SqlClient.SqlClient
+        const setup = yield* team()
+        const made = yield* templates.create(setup.admin, input)
+        const idle = yield* Seed.subject(setup.organizationId, setup.space.id)
+        const silent = yield* Seed.subject(setup.organizationId, setup.space.id)
+        yield* Seed.bind(idle, made.id)
+        yield* Seed.bind(silent, made.id)
+        yield* hands.access(idle, Seed.noOwnHand)
+        yield* sql`update session_hand set reserved_until = now() - interval '1 day' where session_id = ${idle.sessionId}`
+        yield* sql`update machine set keep_alive_until = null where kind = 'hand'`
+        yield* hands.cleanup
+        yield* templates.archive(setup.admin, made.id)
+        yield* Effect.forEach([idle, silent], (chat) => compute.giveHands(chat.brainId))
+        const rows = yield* database.db
+          .select({
+            placement: Database.Schema.session_hand.placement,
+            replaced: Database.Schema.session_hand.replaced_name,
+          })
+          .from(Database.Schema.session_hand)
+          .where(inArray(Database.Schema.session_hand.session_id, [idle.sessionId, silent.sessionId]))
+        const expected = { placement: "colocated" as const, replaced: made.name }
+        expect(rows).toEqual([expected, expected])
+      }),
   )
 
   it.live("archiving hides an unused machine template and destroys its unbound machines", () =>
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
       const templates = yield* MachineTemplates.Service
       const hands = yield* Hands.Service
       const setup = yield* team()
       const made = yield* templates.create(setup.admin, input)
       const session = yield* Seed.subject(setup.organizationId, setup.space.id)
-      const bound = yield* hands.bind(session, Seed.version(made.id))
-      yield* hands.access(session, { _tag: "Remote" })
+      yield* Seed.bind(session, made.id)
+      yield* hands.access(session, Seed.noOwnHand)
       const machineId = (yield* Ref.get(probe.provisions)).at(-1)
-      yield* hands.unbind(session, bound.handId)
+      yield* sql`delete from session_hand where session_id = ${session.sessionId}`
       const archived = yield* templates.archive(setup.admin, made.id)
       expect(archived.archivedAt).not.toBeNull()
       expect(yield* templates.archive(setup.admin, made.id)).toEqual(archived)
       expect((yield* templates.get(setup.admin, made.id).pipe(Effect.flip))._tag).toBe("Primitive.NotFound")
-      expect((yield* hands.access(session, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
+      expect((yield* hands.access(session, Seed.noOwnHand).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
       expect((yield* Ref.get(probe.destroyed)).at(-1)).toBe(machineId)
     }),
   )
@@ -392,9 +435,10 @@ describe("MachineTemplates", () => {
       const other = yield* Seed.owner()
       const made = yield* templates.create(setup.admin, input)
       const session = yield* Seed.subject(setup.organizationId, setup.space.id)
-      const bound = yield* hands.bind(session, Seed.version(made.id))
-      yield* hands.access(session, { _tag: "Remote" })
-      yield* hands.unbind(session, bound.handId)
+      yield* Seed.bind(session, made.id)
+      yield* hands.access(session, Seed.noOwnHand)
+      const chosen = Database.Schema.session_hand
+      yield* database.db.delete(chosen).where(eq(chosen.session_id, session.sessionId))
       yield* Effect.addFinalizer(() => Ref.set(whileDestroying, () => Effect.void))
       yield* Ref.set(whileDestroying, (machineId) =>
         database.db
@@ -415,48 +459,54 @@ describe("MachineTemplates", () => {
     }),
   )
 
-  it.live("archival waits for a concurrent hand binding and then refuses the applied template", () =>
-    Effect.gen(function* () {
-      const templates = yield* MachineTemplates.Service
-      const hands = yield* Hands.Service
-      const sql = yield* SqlClient.SqlClient
-      const setup = yield* team()
-      const made = yield* templates.create(setup.admin, input)
-      const session = yield* Seed.subject(setup.organizationId, setup.space.id)
-      const locked = yield* Deferred.make<void>()
-      const release = yield* Deferred.make<void>()
-      const holder = yield* sql
-        .withTransaction(
-          sql`lock table session_hand in share mode`.pipe(
-            Effect.andThen(Deferred.succeed(locked, undefined)),
-            Effect.andThen(Deferred.await(release)),
-          ),
-        )
-        .pipe(Effect.forkChild)
-      yield* Deferred.await(locked)
-      const binding = yield* hands.bind(session, Seed.version(made.id)).pipe(Effect.forkChild)
-      const waiting = (count: number) =>
-        sql<{ readonly waiting: number }>`
+  it.live(
+    "archival waits for a chat that gets the template meanwhile, so that the chat sees the archive at its next access",
+    () =>
+      Effect.gen(function* () {
+        const compute = yield* SpaceCompute.Service
+        const templates = yield* MachineTemplates.Service
+        const sql = yield* SqlClient.SqlClient
+        const setup = yield* team()
+        const made = yield* templates.create(setup.admin, input)
+        const session = yield* Seed.subject(setup.organizationId, setup.space.id)
+        const locked = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const holder = yield* sql
+          .withTransaction(
+            sql`lock table session_hand in share mode`.pipe(
+              Effect.andThen(Deferred.succeed(locked, undefined)),
+              Effect.andThen(Deferred.await(release)),
+            ),
+          )
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(locked)
+        const binding = yield* Seed.bind(session, made.id).pipe(Effect.forkChild)
+        const waiting = (count: number) =>
+          sql<{ readonly waiting: number }>`
         select count(*)::int as waiting from pg_stat_activity
         where datname = current_database() and wait_event_type = 'Lock'
       `.pipe(
-          Effect.repeat({
-            until: (rows) => (rows.at(0)?.waiting ?? 0) >= count,
-            schedule: Schedule.spaced("5 millis"),
-          }),
+            Effect.repeat({
+              until: (rows) => (rows.at(0)?.waiting ?? 0) >= count,
+              schedule: Schedule.spaced("5 millis"),
+            }),
+          )
+        yield* waiting(1)
+        const archival = yield* templates.archive(setup.admin, made.id).pipe(Effect.forkChild)
+        const observed = yield* Effect.raceFirst(
+          waiting(2).pipe(Effect.as("waiting")),
+          Fiber.await(archival).pipe(Effect.as("finished")),
         )
-      yield* waiting(1)
-      const archival = yield* templates.archive(setup.admin, made.id).pipe(Effect.flip, Effect.forkChild)
-      const observed = yield* Effect.raceFirst(
-        waiting(2).pipe(Effect.as("waiting")),
-        Fiber.await(archival).pipe(Effect.as("finished")),
-      )
-      yield* Deferred.succeed(release, undefined)
-      yield* Fiber.join(holder)
-      yield* Fiber.join(binding)
-      expect(observed).toBe("waiting")
-      expect(yield* Fiber.join(archival)).toMatchObject({ _tag: "Primitive.Conflict" })
-    }),
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(holder)
+        yield* Fiber.join(binding)
+        expect(observed).toBe("waiting")
+        expect((yield* Fiber.join(archival)).archivedAt).not.toBeNull()
+        yield* compute.giveHands(session.brainId)
+        expect(yield* sql`select placement from session_hand where session_id = ${session.sessionId}`).toEqual([
+          { placement: "colocated" },
+        ])
+      }),
   )
 
   it.live("lists each provider with a JSON Schema of its config, for the form", () =>
@@ -582,7 +632,7 @@ describe("MachineTemplates", () => {
       expect(yield* spaces.update(setup.ada, setup.space.id, { hand: remote }).pipe(Effect.flip)).toMatchObject({
         _tag: "Primitive.Invalid",
         field: "hand",
-        message: `The environment template ${made.id} has no image yet; wait until its build is ready`,
+        message: `The machine template ${made.id} has no image yet; wait until its build is ready`,
       })
       yield* Deferred.succeed(gate(broken), undefined)
       expect(yield* settled(made.id, setup.admin)).toMatchObject({
@@ -591,13 +641,13 @@ describe("MachineTemplates", () => {
         buildError: `${broken} does not build`,
       })
       expect(yield* spaces.update(setup.ada, setup.space.id, { hand: remote }).pipe(Effect.flip)).toMatchObject({
-        message: `The environment template ${made.id} has no image: its build failed. Fix the template and save it again.`,
+        message: `The machine template ${made.id} has no image: its build failed. Fix the template and save it again.`,
       })
       yield* templates.update(setup.admin, made.id, { config: { label: good } })
       expect(yield* Queue.take(started)).toBe(good)
       yield* Deferred.succeed(gate(good), undefined)
       expect((yield* settled(made.id, setup.admin)).image).toBe(`image-${good}`)
-      expect((yield* spaces.update(setup.ada, setup.space.id, { hand: remote })).hand).toEqual(remote)
+      expect((yield* spaces.update(setup.ada, setup.space.id, { hand: remote })).hand).toMatchObject(remote)
       const later = `broken-${crypto.randomUUID()}`
       yield* templates.update(setup.admin, made.id, { config: { label: later } })
       expect(yield* Queue.take(started)).toBe(later)

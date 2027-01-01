@@ -212,7 +212,7 @@ describe("Ren API: brain token checks", () => {
     Effect.gen(function* () {
       const owner = yield* Seed.owner()
       const sessionId = yield* Seed.session(owner)
-      const device = yield* Seed.device(owner, {
+      const device = yield* Seed.laptop(owner, {
         url: "http://laptop.test",
         root: "/Users/ada/.ren/chats",
         spaceIds: [owner.spaceId],

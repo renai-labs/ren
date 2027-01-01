@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test"
 import { Seed, testEffect } from "@ren/core/testing"
 import { Database } from "@ren/db/database"
 import { Brain } from "@ren/schema/brain"
-import { Machine } from "@ren/schema/machine"
+import type { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { SessionHand } from "@ren/schema/session-hand"
 import type { Session } from "@ren/schema/session"
@@ -32,14 +32,11 @@ const take = Effect.fnUntraced(function* (
   reservedUntil: Date,
 ) {
   const database = yield* Database.Service
-  yield* database.db.insert(Database.Schema.session_hand).values({
-    id: SessionHand.ID.create(),
-    session_id: chat.id,
-    template_id: chat.template,
-    target: Machine.versionOf(Seed.version(chat.template)),
-    machine_id: machineId,
-    reserved_until: reservedUntil,
-  })
+  yield* Seed.bind({ sessionId: chat.id }, chat.template)
+  yield* database.db
+    .update(Database.Schema.session_hand)
+    .set({ machine_id: machineId, reserved_until: reservedUntil })
+    .where(eq(Database.Schema.session_hand.session_id, chat.id))
 })
 
 describe("chat.state", () => {
@@ -90,7 +87,12 @@ describe("chat.state", () => {
       expect((yield* seen({ phase: "ready", keep_alive_until: later })).state).toEqual({ status: "ready" })
       expect((yield* seen({ phase: "ready", keep_alive_until: new Date(0) })).state).toEqual({ status: "asleep" })
       yield* database.db.update(Database.Schema.machine_template).set({ archived_at: new Date() })
-      expect((yield* seen({ phase: "creating" })).state).toEqual({ status: "removed", reason: "type" })
+      // oxlint-disable-next-line ren/no-comments -- The chat gets the default of its space. The brains of this test have no machine, so that is no device.
+      expect(yield* state).toMatchObject({
+        replacedName: "Sandbox",
+        hand: { placement: "none" },
+        state: { status: "ready" },
+      })
     }),
   )
 
