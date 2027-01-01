@@ -295,17 +295,49 @@ const continueChat = Effect.fnUntraced(function* (transaction: Database.Transact
   return [chat.sessionId]
 })
 
-// oxlint-disable-next-line ren/no-comments -- A brain that takes no note for a day is not woken for it any more. The note stays, and the agent reads it with the next message of a person.
-const expire = (database: Database.Interface, at: Date) =>
-  database.db
+// oxlint-disable-next-line ren/no-comments -- The chat is still on a device that its space lost. A chat that left the device goes on at its new hand.
+const hasLostDevice = and(
+  eq(hands.state, "current"),
+  eq(hands.placement, "device"),
+  sql`not exists (select 1 from ${allowed} inner join ${chats} on ${chats.space_id} = ${allowed.space_id}
+    where ${chats.id} = ${hands.session_id} and ${allowed.device_id} = ${hands.device_id})`,
+)
+
+// oxlint-disable-next-line ren/no-comments -- A start that waits for its brain ends when the space loses the device, and after a day. After the day the agent still reads the note, with the next message of a person.
+const endStarts = Effect.fnUntraced(function* (database: Database.Interface, at: Date) {
+  yield* database.db
+    .delete(notes)
+    .where(
+      and(
+        isBackNote,
+        inArray(notes.session_id, database.db.select({ id: hands.session_id }).from(hands).where(hasLostDevice)),
+      ),
+    )
+    .pipe(Effect.orDie)
+  yield* database.db
     .update(notes)
     .set({ continues: false })
     .where(and(isBackNote, lt(notes.created_at, before(at, timing.waits))))
     .pipe(Effect.orDie)
+})
+
+// oxlint-disable-next-line ren/no-comments -- The notes that a brain takes now. A start that ended since the last sweep is not one of them.
+export const notesFor = Effect.fn("DeviceWaits.notesFor")(function* (
+  database: Database.Interface,
+  caller: Parameters<typeof SessionNotes.waiting>[1],
+) {
+  yield* endStarts(database, new Date(yield* Clock.currentTimeMillis))
+  return yield* SessionNotes.waiting(database.db, caller)
+})
 
 // oxlint-disable-next-line ren/no-comments -- Continues each chat whose device is back, and returns these chats.
 export const continueReady = Effect.fn("DeviceWaits.continueReady")(function* (database: Database.Interface, at: Date) {
-  yield* expire(database, at)
+  yield* endStarts(database, at)
+  yield* database.db
+    .update(hands)
+    .set({ waiting_since: null })
+    .where(and(isNotNull(hands.waiting_since), hasLostDevice))
+    .pipe(Effect.orDie)
   const found = yield* candidates(database.db).where(canContinue(at)).pipe(Effect.orDie)
   const started = yield* Effect.forEach(found, (chat) =>
     database.transaction((transaction) => continueChat(transaction, chat.sessionId, at)).pipe(Effect.orDie),

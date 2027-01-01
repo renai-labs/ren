@@ -11,6 +11,7 @@ import { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
 import { and, eq, sql } from "drizzle-orm"
 import { Duration, Effect, Layer, Ref } from "effect"
+import { DeviceRemoval } from "../src/device/removal.js"
 import { DeviceWaits } from "../src/device-waits.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { SessionSync } from "../src/session-sync.js"
@@ -205,6 +206,12 @@ const scheduleFor = Effect.fnUntraced(function* (device: Laptop) {
 
 const sweep = (at: Date) => Effect.flatMap(Database.Service, (database) => DeviceWaits.continueReady(database, at))
 
+const notesFor = Effect.fnUntraced(function* (device: Laptop, chat: { readonly sessionId: Session.ID }) {
+  const database = yield* Database.Service
+  const caller = SyncFixture.caller(device.owner.organizationId, chat.sessionId)
+  return (yield* DeviceWaits.notesFor(database, caller)).map((note) => note.continues)
+})
+
 const isBack = (turn: Session.MessageID) => ({
   note: { type: "deviceIsBack" as const, name: "Studio", turn: SessionMessage.ID.make(turn) },
   continues: true,
@@ -293,6 +300,45 @@ describe("a chat whose laptop went to sleep", () => {
       yield* sweep(after("26 hours"))
       expect(yield* waiting).toBe(false)
       expect(yield* chat.notes).toEqual([{ ...isBack(chat.messageId()), continues: false }])
+    }),
+  )
+
+  it.live("a brain that takes its note a day late, before the next sweep, starts nothing", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const chat = yield* chatOn(device)
+      yield* chat.save({ failsWith: "offline" })
+      yield* sweep(after("10 minutes"))
+      expect(yield* notesFor(device, chat)).toEqual([true])
+      const notes = Database.Schema.session_note
+      yield* database.db
+        .update(notes)
+        .set({ created_at: sql`${notes.created_at} - interval '25 hours'` })
+        .where(eq(notes.session_id, chat.sessionId))
+      expect(yield* notesFor(device, chat)).toEqual([false])
+    }),
+  )
+
+  it.live("a start that waits for its brain or its laptop ends when the space loses the laptop", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const started = yield* chatOn(device)
+      yield* started.save({ failsWith: "offline" })
+      expect(yield* sweep(after("10 minutes"))).toEqual([started.sessionId])
+      const waiting = yield* chatOn(device)
+      yield* waiting.save({ at: after("10 minutes"), failsWith: "offline" })
+      const shared = Database.Schema.device_space
+      yield* database.transaction((transaction) =>
+        DeviceRemoval.unshare(transaction, eq(shared.device_id, device.deviceId)),
+      )
+      expect(yield* notesFor(device, started)).toEqual([])
+      expect(yield* sweep(after("15 minutes"))).toEqual([])
+      yield* database.db.insert(shared).values({ device_id: device.deviceId, space_id: device.owner.spaceId })
+      expect(yield* sweep(after("16 minutes"))).toEqual([])
     }),
   )
 
