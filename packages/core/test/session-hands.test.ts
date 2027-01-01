@@ -4,8 +4,8 @@ import { Brain } from "@ren/schema/brain"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Effect, Layer } from "effect"
-import { SqlClient } from "effect/sql"
+import { Effect, Fiber, Latch, Layer } from "effect"
+import { SqlClient, Statement } from "effect/sql"
 import { HandChoices } from "../src/hand-choices.js"
 import { Machines } from "../src/machines.js"
 import { Session } from "../src/session.js"
@@ -242,6 +242,35 @@ describe("the hand of a chat", () => {
       yield* create(s.picked)
       yield* create(s.other)
       expect(yield* handOf(id)).toMatchObject([{ placement: "remote", template_id: s.picked }])
+    }),
+  )
+
+  it.live("a device that a person picks while a read replaces an archived type stays", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const sql = yield* SqlClient.SqlClient
+      const s = yield* opened
+      const id = yield* Seed.session({ ...s, createdBy: s.ada.userId })
+      yield* Seed.bind({ sessionId: id }, s.picked)
+      yield* sql`update machine_template set archived_at = now() where id = ${s.picked}`
+      const isFound = yield* Latch.make()
+      const mayLock = yield* Latch.make()
+      const reading = yield* sessions.handInfo(s.ada, id).pipe(
+        // oxlint-disable-next-line ren/no-comments -- Holds the read after it found the archived type, before it locks the chat.
+        Effect.provideService(Statement.CurrentTransformer, (statement) => {
+          const query = statement.compile()[0]
+          return query.includes('from "agent_session"') && query.endsWith("for no key update nowait")
+            ? isFound.open.pipe(Effect.andThen(mayLock.await), Effect.as(statement))
+            : Effect.succeed(statement)
+        }),
+        Effect.forkScoped,
+      )
+      const deviceId = yield* Seed.device(s.grace, { name: "Laptop", spaceIds: [s.spaceId] })
+      const hand = { placement: "device", deviceId } as const
+      yield* isFound.await
+      yield* sessions.setHand(s.grace, id, { hand }).pipe(Effect.ensuring(mayLock.open))
+      yield* Fiber.join(reading)
+      expect((yield* sessions.handInfo(s.grace, id)).hand).toEqual(hand)
     }),
   )
 

@@ -85,7 +85,7 @@ export const layer = Layer.effect(
 
     const withoutHand = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) =>
       client
-        .select({ id: chats.id, archived: templates.name })
+        .select({ id: chats.id, handId: hands.id, archived: templates.name })
         .from(chats)
         .leftJoin(hands, and(eq(hands.session_id, chats.id), eq(hands.state, "current")))
         .leftJoin(templates, eq(templates.id, hands.template_id))
@@ -105,10 +105,31 @@ export const layer = Layer.effect(
       yield* Effect.forEach(
         archived,
         Effect.fnUntraced(function* ([replacedName, chatsOn]) {
-          const ids = chatsOn.map((chat) => chat.id)
-          yield* MachineRows.lockHands(transaction, ids, { noWait: true })
-          yield* transaction.delete(hands).where(and(inArray(hands.session_id, ids), eq(hands.state, "current")))
-          yield* HandChoices.give(transaction, ids, next, { replacedName })
+          yield* MachineRows.lockHands(
+            transaction,
+            chatsOn.map((chat) => chat.id),
+            { noWait: true },
+          )
+          // oxlint-disable-next-line ren/no-comments -- Only the hand that was read: a person can have picked another one before the lock.
+          const replaced = yield* transaction
+            .delete(hands)
+            .where(
+              and(
+                inArray(
+                  hands.id,
+                  chatsOn.flatMap((chat) => chat.handId ?? []),
+                ),
+                eq(hands.state, "current"),
+              ),
+            )
+            .returning({ sessionId: hands.session_id })
+          if (replaced.length === 0) return
+          yield* HandChoices.give(
+            transaction,
+            replaced.map((hand) => hand.sessionId),
+            next,
+            { replacedName },
+          )
         }),
         { discard: true },
       )
