@@ -14,7 +14,7 @@ const labels: Record<TurnProblems.Action, string> = {
   model: "Change model",
   ren: "Use Ren model",
   billing: "Add credits",
-  providers: "Providers",
+  providers: "Models",
   new: "New chat",
   stop: "Stop",
 }

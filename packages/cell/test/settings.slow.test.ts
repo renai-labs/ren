@@ -31,7 +31,7 @@ it.live("the native image tool uses the configured endpoint, model and key, and 
       (server) => Effect.promise(() => server.stop(true)),
     )
     const layers = TestSettings.layers({
-      ren: { defaultModels: { image_generation: { providerId: "ren", modelId: "chosen" } } },
+      organization: { defaultModels: { image_generation: { providerId: "ren", modelId: "chosen" } } },
     })
     const opened = yield* SettingsHarness.open(layers)
     yield* opened.pull(layers, {
@@ -82,7 +82,7 @@ it.live("the native image tool uses the configured endpoint, model and key, and 
     expect(outsideTurn.calls.at(0)?.system).not.toContain("tools.generate_image(")
     yield* opened.pull(
       TestSettings.layers({
-        ren: { defaultModels: { image_generation: { providerId: "ren", modelId: "first" } } },
+        organization: { defaultModels: { image_generation: { providerId: "ren", modelId: "first" } } },
         agents: [
           TestSettings.agent("ren", {}, { isSubagent: false }),
           TestSettings.agent("explore", {
@@ -106,13 +106,13 @@ it.live("the native image tool uses the configured endpoint, model and key, and 
     )
     yield* Fiber.join(childNotice)
     expect(calls.at(1)).toMatchObject({
-      model: "chosen",
+      model: "first",
       headers: { authorization: "Bearer image-key" },
     })
     yield* opened.pull(
       TestSettings.layers({
+        organization: { defaultModels: { image_generation: { providerId: "ren", modelId: "chosen" } } },
         ren: {
-          defaultModels: { image_generation: { providerId: "ren", modelId: "chosen" } },
           permissions: [{ action: "generate_image", resource: "ren/chosen", effect: "deny" }],
         },
       }),

@@ -315,7 +315,7 @@ function SettingsPageSkeleton() {
     members: "Members",
     credentials: "Credentials",
     memory: "Memory",
-    providers: "Providers",
+    providers: "Models",
     channels: "Channels",
     billing: "Billing & plans",
     usage: "Usage",
@@ -332,7 +332,7 @@ function SettingsPageSkeleton() {
           <Card key={index} className="gap-3 border px-4 ring-0">
             <span className="text-sm font-medium">Team subscription</span>
             <span className="text-xs text-muted-foreground">Connected</span>
-            <p className="text-xs text-muted-foreground">Usage appears after the first request.</p>
+            <p className="text-xs text-muted-foreground">Usage isn’t available yet.</p>
           </Card>
         ))}
       </div>
@@ -457,7 +457,7 @@ function SettingsPageSkeleton() {
       description={
         {
           members: "Everyone in your organization.",
-          providers: "Subscriptions your agents run on.",
+          providers: "The models your team’s agents run on: Ren’s, your own keys and your team’s subscriptions.",
           credentials: "App accounts and secrets you can use.",
           channels: "Invoke Ren from where your team already works.",
           permissions: "What agents in every space may do, and what they ask first.",

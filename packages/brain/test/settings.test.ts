@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import type { Permission } from "@ren/schema/permission"
-import type { ModelTypes } from "@ren/schema/model-types"
-import type { Models } from "@ren/schema/models"
+import { ModelTypes } from "@ren/schema/model-types"
 import type { Session } from "@ren/schema/session"
 import type { SessionSettings } from "@ren/schema/session/settings"
 import { Settings } from "@ren/schema/settings"
-import { Option, Result, Struct } from "effect"
+import { Option, Result } from "effect"
 import { BrainSettings } from "../src/settings.js"
 
 const layer = (settings: Partial<Settings.Info>): Settings.Info => ({ permissions: [], references: [], ...settings })
@@ -71,134 +70,27 @@ const resolve = (
 const rule = (action: string, resource: string, effect: Permission.RuleEffect) => ({ action, resource, effect })
 
 describe("BrainSettings.resolve", () => {
-  test("defaults resolve only exact catalog model IDs", () => {
-    const served: Models.Catalog = {
-      endpoints: [
-        {
-          id: "ren",
-          protocol: "openai-chat",
-          baseUrl: "https://llm.ren.test/v1",
-          models: [
-            { id: "openai/image", type: "image", protocol: "openai-images" },
-            { id: "ren/group/audio", type: "transcription", protocol: "openai-transcription" },
-          ],
-        },
-        {
-          id: "other",
-          protocol: "openai-chat",
-          baseUrl: "https://other.test/v1",
-          models: [],
-        },
-      ],
-    }
-    const resolved = (defaultModels: ModelTypes.Defaults) =>
-      Result.getOrThrow(
-        BrainSettings.resolve(
-          read({ ren: layer({ model: stub, defaultModels }), agents: [primary()] }),
-          { agent: null, model: Option.none() },
-          lookup,
-          served,
-        ),
-      ).primary.defaultModels
-    expect(
-      resolved({
-        image_generation: { providerId: "ren", modelId: "openai/image" },
-        audio_transcription: { providerId: "ren", modelId: "ren/group/audio" },
-      }),
-    ).toEqual({
-      image_generation: { providerId: "ren", modelId: "openai/image" },
-      audio_transcription: { providerId: "ren", modelId: "ren/group/audio" },
-    })
-    expect(
-      resolved({
-        image_generation: { providerId: "openai", modelId: "image" },
-      }),
-    ).toBeUndefined()
-  })
-  test("model defaults resolve independently through chat, executing agent, space, organization and Ren", () => {
-    const selection = (modelId: string) => ({ providerId: "ren", modelId })
-    const catalogs: Models.Catalog = {
-      endpoints: [
-        {
-          id: "ren",
-          protocol: "openai-chat",
-          baseUrl: "https://llm.ren.test/v1",
-          models: [
-            ...["ren", "org", "space", "agent", "chat"].map((id) => ({
-              id,
-              type: "image" as const,
-              protocol: "openai-images" as const,
-            })),
-            { id: "audio", type: "transcription", protocol: "openai-transcription" },
-          ],
-        },
-      ],
-    }
-    const layers = read({
-      ren: layer({
-        model: stub,
-        defaultModels: { image_generation: selection("ren"), audio_transcription: selection("audio") },
-      }),
-      organization: layer({ defaultModels: { image_generation: selection("org") } }),
-      space: layer({ defaultModels: { image_generation: selection("space") } }),
-      agents: [
-        primary({ defaultModels: { image_generation: selection("agent") } }),
-        { name: "explore", isSubagent: true, settings: layer({}) },
-      ],
-    })
-    const resolved = (defaultModels: ModelTypes.Defaults = {}, available = catalogs) =>
-      Result.getOrThrow(
-        BrainSettings.resolve(layers, { agent: null, model: Option.none(), defaultModels }, lookup, available),
+  test("tools use the models the organization chose, off included; Ren's, a space's and an agent's are not read", () => {
+    const image = (modelId: string) => ({ image_generation: { providerId: "openai:key", modelId } })
+    const layers = (organization: Partial<Settings.Info>) =>
+      read({
+        ren: layer({ model: stub, defaultModels: { ...image("ren"), decisions: ModelTypes.none } }),
+        organization: layer(organization),
+        space: layer({ defaultModels: image("space") }),
+        agents: [
+          primary({ defaultModels: image("agent") }),
+          { name: "explore", isSubagent: true, settings: layer({ defaultModels: image("subagent") }) },
+        ],
+      })
+    const resolved = (organization: Partial<Settings.Info>) => {
+      const found = Result.getOrThrow(
+        BrainSettings.resolve(layers(organization), { agent: null, model: Option.none() }, lookup),
       )
-    expect(resolved().primary.defaultModels).toEqual({
-      image_generation: selection("agent"),
-      audio_transcription: selection("audio"),
-    })
-    expect(resolved().subagents.at(0)?.defaultModels?.image_generation).toEqual(selection("space"))
-    expect(resolved({ image_generation: selection("chat") }).subagents.at(0)?.defaultModels?.image_generation).toEqual(
-      selection("chat"),
-    )
-    expect(resolved({ image_generation: selection("missing") }).primary.defaultModels?.image_generation).toEqual(
-      selection("agent"),
-    )
-    expect(
-      resolved(
-        {},
-        {
-          endpoints: catalogs.endpoints.map((endpoint) => ({
-            ...endpoint,
-            models: endpoint.models.filter((model) => ["org", "ren", "audio"].includes(model.id)),
-          })),
-        },
-      ).primary.defaultModels?.image_generation,
-    ).toEqual(selection("org"))
-    expect(
-      resolved(
-        {},
-        {
-          endpoints: catalogs.endpoints.map((endpoint) => ({
-            ...endpoint,
-            models: endpoint.models.filter((model) => ["ren", "audio"].includes(model.id)),
-          })),
-        },
-      ).primary.defaultModels?.image_generation,
-    ).toEqual(selection("ren"))
-    expect(
-      resolved(
-        {},
-        {
-          endpoints: catalogs.endpoints.map((endpoint) =>
-            Struct.evolve(endpoint, {
-              models: (models) =>
-                models.map((model) =>
-                  model.type === "image" ? Struct.assign(model, { type: "decision" as const }) : model,
-                ),
-            }),
-          ),
-        },
-      ).primary.defaultModels,
-    ).toEqual({ audio_transcription: selection("audio") })
-    expect(resolved({}, { endpoints: [] }).primary.defaultModels).toBeUndefined()
+      return [found.primary, ...found.subagents].map((agent) => agent.defaultModels)
+    }
+    const chosen = { ...image("org"), audio_speech: ModelTypes.none }
+    expect(resolved({ defaultModels: chosen })).toEqual([chosen, chosen])
+    expect(resolved({})).toEqual([undefined, undefined])
   })
   test("the main agent gets the layers' instructions in order and the most specific model; a subagent gets its own instructions and falls back to that model", () => {
     const resolved = resolve({

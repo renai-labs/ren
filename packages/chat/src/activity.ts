@@ -217,6 +217,11 @@ const builtIns: Readonly<Record<string, (input: Input) => string | undefined>> =
 
   experimental_image_generate: () => "Creating an image",
   generate_image: () => "Creating an image",
+  generate_video: () => "Creating a video",
+  generate_speech: () => "Creating speech",
+  audio_transcription: () => "Transcribing audio",
+  decisions: () => "Deciding",
+  classify: () => "Deciding",
 }
 
 const fallbackOf = (tool: SessionMessage.Tool, input: Input): Line | undefined => {

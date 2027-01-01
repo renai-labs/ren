@@ -123,7 +123,7 @@ function PlanNote(props: { billing: Summary; plans: ReadonlyArray<BillingPlan> |
       You are on the <span className="text-foreground">{planName(props.billing.plan, props.plans)} plan</span>. Already
       pay for Claude or ChatGPT? Connect those subscriptions under{" "}
       <Link appearance="content" render={<RouterLink to="/settings/providers" />}>
-        Providers
+        Models
       </Link>
       .
     </p>

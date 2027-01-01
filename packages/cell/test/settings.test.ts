@@ -9,6 +9,7 @@ import { App } from "@ren/schema/app"
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { ModelTypes } from "@ren/schema/model-types"
 import { Models } from "@ren/schema/models"
+import { Usage } from "@ren/schema/usage"
 import {
   Context,
   DateTime,
@@ -24,7 +25,7 @@ import {
   Stream,
   Struct,
 } from "effect"
-import { mkdtemp, realpath } from "node:fs/promises"
+import { mkdtemp, readdir, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ModelCatalog } from "../src/model-catalog.js"
@@ -43,6 +44,70 @@ const it = testEffect(Layer.empty)
 const stub = Shared.stub()
 
 const open = SettingsHarness.open
+
+const toolProtocols = {
+  image_generation: "openai-images",
+  audio_transcription: "openai-transcription",
+  decisions: "openai-decisions",
+} as const
+
+const bug = '{ type: "predicate", name: "bug", instructions: "It is a bug." }'
+
+const mediaGateway = Effect.gen(function* () {
+  const calls: Array<{
+    path: string
+    key: string | null
+    session: string | null
+    body: string
+  }> = []
+  const server = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: async (request) => {
+          const path = new URL(request.url).pathname
+          calls.push({
+            path,
+            body: await request.text(),
+            key: request.headers.get("authorization"),
+            session: request.headers.get(Usage.headers.session),
+          })
+          if (path.endsWith("/speech"))
+            return new Response("RIFF\0\0\0\0WAVE", { headers: { "content-type": "audio/mpeg" } })
+          if (path.endsWith("/transcriptions")) return Response.json({ text: "Hello there", language: "en" })
+          if (path.endsWith("/decisions"))
+            return Response.json({ model: "judge", answers: [{ type: "predicate", name: "bug", probability: 0.9 }] })
+          return Response.json({ created: 1, data: [{ b64_json: btoa("image bytes") }] })
+        },
+      }),
+    ),
+    (server) => Effect.promise(() => server.stop(true)),
+  )
+  const endpoint = (method: Models.Method): Models.Endpoint => ({
+    id: ModelTypes.connectionId("openai", method),
+    name: "OpenAI",
+    method,
+    protocol: "openai-responses",
+    baseUrl: `${server.url.origin}/v1`,
+    apiKey: { key: Redacted.make(method) },
+    models: [
+      {
+        id: "painter",
+        name: "Painter",
+        type: "image",
+        protocol: "openai-images",
+        edits: true,
+        input: ["text", "image"],
+      },
+      { id: "retoucher", name: "Retoucher", type: "image", protocol: "openai-images", edits: true },
+      { id: "judge", name: "Judge", type: "decision", protocol: "openai-decisions" },
+      { id: "speaker", name: "Speaker", type: "speech", protocol: "openai-speech" },
+      { id: "listener", name: "Listener", type: "transcription", protocol: "openai-transcription" },
+    ],
+  })
+  return { calls, endpoints: [endpoint("key"), endpoint("subscription")] }
+})
 
 describe("settings in the cell", () => {
   it.live("a gateway endpoint sends its callable model ID upstream under its registered name", () =>
@@ -79,7 +144,7 @@ describe("settings in the cell", () => {
     }),
   )
   it.live(
-    "a reopened chat restores model-type overrides and cached catalogs before a pull, with fresh credentials",
+    "a reopened chat runs the organization's tool models from its cached catalog before a pull, with fresh credentials",
     () =>
       Effect.gen(function* () {
         const directory = yield* Effect.promise(async () =>
@@ -109,7 +174,8 @@ describe("settings in the cell", () => {
                 const body = Schema.decodeUnknownSync(Schema.Struct({ model: Schema.String }))(await request.json())
                 calls.push({ path, model: body.model, key: request.headers.get("authorization") })
                 if (path.endsWith("/generations")) return Response.json({ created: 1, data: [] })
-                if (path.endsWith("/decisions")) return Response.json({ answers: [] })
+                if (path.endsWith("/decisions"))
+                  return Response.json({ answers: [{ type: "predicate", name: "bug", probability: 0.9 }] })
                 return Response.json([])
               },
             }),
@@ -117,13 +183,10 @@ describe("settings in the cell", () => {
           (server) => Effect.promise(() => server.stop(true)),
         )
         const types = ["image_generation", "audio_transcription", "decisions"] as const
-        const defaults = Object.fromEntries(
-          types.map((type) => [type, { providerId: "media", modelId: `default-${type}` }]),
-        )
-        const overrides = Object.fromEntries(
+        const chosen = Object.fromEntries(
           types.map((type) => [type, { providerId: "media", modelId: `chosen-${type}` }]),
         )
-        const layers = TestSettings.layers({ ren: { defaultModels: defaults } })
+        const layers = TestSettings.layers({ organization: { defaultModels: chosen } })
         yield* Effect.scoped(
           Effect.gen(function* () {
             const catalog = Context.get(
@@ -137,8 +200,8 @@ describe("settings in the cell", () => {
                   protocol: "openai-chat",
                   baseUrl: `${gateway.url.origin}/v1`,
                   models: types.flatMap((type) => [
-                    { id: `default-${type}`, type: ModelTypes.modelType[type], protocol: "openai-chat" as const },
-                    { id: `chosen-${type}`, type: ModelTypes.modelType[type], protocol: "openai-chat" as const },
+                    { id: `default-${type}`, type: ModelTypes.modelType[type], protocol: toolProtocols[type] },
+                    { id: `chosen-${type}`, type: ModelTypes.modelType[type], protocol: toolProtocols[type] },
                   ]),
                 },
               ],
@@ -152,13 +215,12 @@ describe("settings in the cell", () => {
               refreshKey: () => Effect.succeed(Option.some({ key: Redacted.make("old-key") })),
             })
             yield* first.pull(layers)
-            yield* first.harness.start({ sessionId, harness: "opencode", interactive: true, defaultModels: overrides })
-            yield* Effect.promise(() => Bun.write(join(directory, sessionId, "clip.wav"), "audio"))
+            yield* Effect.promise(() => Bun.write(join(directory, sessionId, "clip.wav"), "RIFF\0\0\0\0WAVE"))
             yield* first.turn(
               stub.script({
                 tool: {
                   name: "execute",
-                  input: { code: 'return await tools.decisions({ input: "Before restart", questions: [] })' },
+                  input: { code: `return await tools.classify({ input: "Before restart", questions: [${bug}] })` },
                 },
               }),
             )
@@ -185,7 +247,7 @@ describe("settings in the cell", () => {
             { name: "execute", input: { code: 'return await tools.audio_transcription({ file: "clip.wav" })' } },
             {
               name: "execute",
-              input: { code: 'return await tools.decisions({ input: "After restart", questions: [] })' },
+              input: { code: `return await tools.classify({ input: "After restart", questions: [${bug}] })` },
             },
           ],
         })
@@ -199,20 +261,28 @@ describe("settings in the cell", () => {
         ])
       }),
   )
-  it.live("transcription and decisions use their endpoint URL, headers and credentials instead of the chat key", () =>
+  it.live("transcription and decisions send their endpoint, credentials and gateway model name", () =>
     Effect.gen(function* () {
-      const calls: Array<{ path: string; key: string | null; route: string | null }> = []
+      const calls: Array<{ path: string; key: string | null; route: string | null; model: string | undefined }> = []
       const gateway = yield* Effect.acquireRelease(
         Effect.sync(() =>
           Bun.serve({
             port: 0,
             hostname: "127.0.0.1",
-            fetch: (request) => {
+            fetch: async (request) => {
               const path = new URL(request.url).pathname
-              calls.push({ path, key: request.headers.get("authorization"), route: request.headers.get("x-route") })
+              const sent = /"model":"([^"]+)"|name="model"\r\n\r\n([^\r\n]+)/u.exec(await request.text())
+              const model = sent?.[1] ?? sent?.[2]
+              calls.push({
+                path,
+                key: request.headers.get("authorization"),
+                route: request.headers.get("x-route"),
+                model,
+              })
               if (path.endsWith("/generations")) return Response.json({ created: 1, data: [] })
               if (path.endsWith("/transcriptions")) return Response.json({ text: "Transcript" })
-              if (path.endsWith("/decisions")) return Response.json({ answers: [] })
+              if (path.endsWith("/decisions"))
+                return Response.json({ answers: [{ type: "predicate", name: "bug", probability: 0.9 }] })
               return Response.json([])
             },
           }),
@@ -221,7 +291,7 @@ describe("settings in the cell", () => {
       )
       const types = ["audio_transcription", "decisions"] as const
       const layers = TestSettings.layers({
-        ren: {
+        organization: {
           defaultModels: Object.fromEntries(types.map((type) => [type, { providerId: type, modelId: "chosen" }])),
         },
       })
@@ -229,7 +299,7 @@ describe("settings in the cell", () => {
         refreshKey: (id) =>
           Effect.succeed(id === "stub" ? Option.some({ key: Redacted.make("ren-chat-key") }) : Option.none()),
       })
-      yield* Effect.promise(() => Bun.write(join(opened.directory, opened.sessionId, "clip.wav"), "audio"))
+      yield* Effect.promise(() => Bun.write(join(opened.directory, opened.sessionId, "clip.wav"), "RIFF\0\0\0\0WAVE"))
       yield* opened.pull(layers, {
         models: [
           ...opened.access.endpoints,
@@ -239,7 +309,14 @@ describe("settings in the cell", () => {
             baseUrl: `${gateway.url.origin}/${type}/v1`,
             apiKey: { key: Redacted.make(`${type}-key`) },
             headers: { "x-route": type },
-            models: [{ id: "chosen", type: ModelTypes.modelType[type], protocol: "openai-chat" as const }],
+            models: [
+              {
+                id: "chosen",
+                type: ModelTypes.modelType[type],
+                protocol: toolProtocols[type],
+                gateway: `${type}/chosen`,
+              },
+            ],
           })),
         ],
       })
@@ -247,7 +324,10 @@ describe("settings in the cell", () => {
         stub.script({
           tools: [
             { name: "execute", input: { code: 'return await tools.audio_transcription({ file: "clip.wav" })' } },
-            { name: "execute", input: { code: 'return await tools.decisions({ input: "Review", questions: [] })' } },
+            {
+              name: "execute",
+              input: { code: `return await tools.classify({ input: "Review", questions: [${bug}] })` },
+            },
           ],
         }),
       )
@@ -256,9 +336,104 @@ describe("settings in the cell", () => {
           path: "/audio_transcription/v1/audio/transcriptions",
           key: "Bearer audio_transcription-key",
           route: "audio_transcription",
+          model: "audio_transcription/chosen",
         },
-        { path: "/decisions/v1/decisions", key: "Bearer decisions-key", route: "decisions" },
+        {
+          path: "/decisions/v1/decisions",
+          key: "Bearer decisions-key",
+          route: "decisions",
+          model: "decisions/chosen",
+        },
       ])
+    }),
+  )
+  it.live("an agent gets only the tools for work with a model, and each names its model", () =>
+    Effect.gen(function* () {
+      const media = yield* mediaGateway
+      const names = ["generate_image", "classify", "generate_speech", "audio_transcription"]
+      const opened = yield* open(TestSettings.layers())
+      const seen = Effect.fnUntraced(function* (defaultModels: ModelTypes.Defaults) {
+        yield* opened.pull(TestSettings.layers({ organization: { defaultModels } }), {
+          models: [...opened.access.endpoints, ...media.endpoints],
+        })
+        const script = stub.script()
+        yield* opened.turn(script)
+        const call = script.calls.at(0)
+        const text = `${call?.system ?? ""}${JSON.stringify(call?.body.messages ?? [])}`
+        return { system: call?.system, text, offered: names.filter((name) => text.includes(name)) }
+      })
+      const before = yield* seen({})
+      expect(before.offered).toEqual([])
+      expect(before.system).not.toContain("Settings → Models")
+      const painter = { providerId: "openai:subscription", modelId: "painter" }
+      const image = yield* seen({ image_generation: painter, audio_speech: ModelTypes.none })
+      expect(image.offered).toEqual(["generate_image"])
+      expect(image.text).toContain("Uses Painter, chosen by the organization.")
+      expect(image.text).not.toContain("Settings → Models")
+      const all = yield* seen({
+        image_generation: painter,
+        image_edit: { providerId: "openai:key", modelId: "retoucher" },
+        decisions: { providerId: "openai:key", modelId: "judge" },
+        audio_speech: { providerId: "openai:key", modelId: "speaker" },
+        audio_transcription: { providerId: "openai:key", modelId: "listener" },
+      })
+      expect(all.offered).toEqual(names)
+      expect(all.text).toContain("Uses Painter, or Retoucher when you pass images, chosen by the organization.")
+    }),
+  )
+  it.live("each operation runs on its own payer, and tells the service which chat it is for", () =>
+    Effect.gen(function* () {
+      const media = yield* mediaGateway
+      const layers = TestSettings.layers({
+        organization: {
+          defaultModels: {
+            image_generation: { providerId: "openai:subscription", modelId: "painter" },
+            image_edit: { providerId: "openai:key", modelId: "painter" },
+            decisions: { providerId: "openai:key", modelId: "judge" },
+            audio_speech: { providerId: "openai:key", modelId: "speaker" },
+            audio_transcription: { providerId: "openai:key", modelId: "listener" },
+          },
+        },
+      })
+      const opened = yield* open(layers)
+      yield* opened.pull(layers, { models: [...opened.access.endpoints, ...media.endpoints] })
+      const folder = join(opened.directory, opened.sessionId)
+      const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+      yield* Effect.promise(() => Bun.write(join(folder, "logo.png"), Buffer.from(pixel, "base64")))
+      yield* Effect.promise(() => Bun.write(join(folder, "clip.webm"), Buffer.from("1a45dfa300000000", "hex")))
+      for (const code of [
+        'generate_image({ prompt: "A logo" })',
+        'generate_image({ prompt: "Blue", images: ["logo.png"] })',
+      ]) {
+        const notified = yield* opened.harness.chat.events.pipe(
+          Stream.filter((event) => event.type === "session.inbox.enqueued" && event.data.item.type === "synthetic"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        )
+        yield* opened.turn(stub.script({ tool: { name: "execute", input: { code: `return await tools.${code}` } } }))
+        expect(JSON.stringify(yield* Fiber.join(notified))).toContain("completed")
+      }
+      for (const code of [
+        `classify({ input: "It broke", questions: [${bug}] })`,
+        'generate_speech({ text: "Hello", voice: "alloy" })',
+        'audio_transcription({ file: "clip.webm", language: "en", prompt: "Ren" })',
+      ])
+        yield* opened.turn(stub.script({ tool: { name: "execute", input: { code: `return await tools.${code}` } } }))
+      expect(media.calls.map((call) => [call.key, call.path])).toEqual([
+        ["Bearer subscription", "/v1/images/generations"],
+        ["Bearer key", "/v1/images/edits"],
+        ["Bearer key", "/v1/decisions"],
+        ["Bearer key", "/v1/audio/speech"],
+        ["Bearer key", "/v1/audio/transcriptions"],
+      ])
+      expect(new Set(media.calls.map((call) => call.session))).toEqual(new Set([opened.sessionId]))
+      const [spoken, heard] = media.calls.slice(-2)
+      expect(JSON.parse(spoken?.body ?? "")).toEqual({ model: "speaker", input: "Hello", voice: "alloy" })
+      expect(heard?.body).toMatch(/name="language"\r\n\r\nen\r\n[^]*name="prompt"\r\n\r\nRen\r\n/u)
+      expect(yield* Effect.promise(() => readdir(join(folder, ".ren", "audio")))).toEqual([
+        expect.stringMatching(/^speech_.+\.wav$/u),
+      ])
+      expect(yield* Effect.promise(() => readdir(join(folder, ".ren", "images")))).toHaveLength(2)
     }),
   )
   it.live("web search honors explicit OpenCode disablement over Ren's random default", () =>
@@ -271,49 +446,24 @@ describe("settings in the cell", () => {
       if (result._tag === "Failure") expect(String(result.failure)).toContain("disabled")
     }),
   )
-  it.live("chat model-type overrides survive chat-model changes and re-resolve when a catalog changes", () =>
+  it.live("an override an older release saved on a chat is kept, but the organization's model runs", () =>
     Effect.gen(function* () {
-      const fallback = { providerId: "ren", modelId: "default" }
-      const override = { providerId: "ren", modelId: "chosen" }
-      const layers = TestSettings.layers({ ren: { defaultModels: { image_generation: fallback } } })
+      const chosen = { image_generation: { providerId: "openai:key", modelId: "painter" } }
+      const override = { image_generation: { providerId: "ren", modelId: "chosen" } }
+      const layers = TestSettings.layers({ organization: { defaultModels: chosen } })
       const opened = yield* open(layers)
-      const models = (ids: ReadonlyArray<string>) => [
-        ...opened.access.endpoints,
-        {
-          id: "ren",
-          protocol: "openai-chat" as const,
-          baseUrl: stub.url,
-          apiKey: { key: Redacted.make("key") },
-          models: ids.map((id) => ({ id, type: "image" as const, protocol: "openai-images" as const })),
-        },
-      ]
-      yield* opened.pull(layers, {
-        models: models(["default", "chosen"]),
-      })
-      yield* opened.harness.start({
-        sessionId: opened.sessionId,
-        harness: "opencode",
-        interactive: true,
-        defaultModels: { image_generation: override },
-      })
-      const current = Ref.get(Option.getOrThrow(opened.server.chats).latest).pipe(
-        Effect.map((chats) => chats.get(opened.sessionId)?.resolved.primary.defaultModels),
-      )
-      expect(yield* current).toEqual({ image_generation: override })
-      yield* opened.harness.setModel(opened.sessionId, Option.none())
-      expect(yield* current).toEqual({ image_generation: override })
-      yield* opened.harness.configure({
-        models: models(["default"]),
-      })
-      expect(yield* current).toEqual({ image_generation: fallback })
-      const session = yield* opened.client.session.get({ sessionID: opened.sessionID }).pipe(Effect.orDie)
-      expect(session.metadata?.ren).toMatchObject({ defaultModels: { image_generation: override } })
-      yield* opened.harness.configure({
-        models: models(["default", "chosen"]),
-      })
-      expect(yield* current).toEqual({ image_generation: override })
+      yield* opened.client.session
+        .update({
+          sessionID: opened.sessionID,
+          metadata: { ren: { start: null, model: null, interactive: true, defaultModels: override } },
+        })
+        .pipe(Effect.orDie)
       yield* opened.harness.start({ sessionId: opened.sessionId, harness: "opencode", interactive: true })
-      expect(yield* current).toEqual({ image_generation: override })
+      yield* opened.pull(layers)
+      const chats = yield* Ref.get(Option.getOrThrow(opened.server.chats).latest)
+      expect(chats.get(opened.sessionId)?.resolved.primary.defaultModels).toEqual(chosen)
+      const session = yield* opened.client.session.get({ sessionID: opened.sessionID }).pipe(Effect.orDie)
+      expect(session.metadata?.ren).toMatchObject({ defaultModels: override })
     }),
   )
   it.live(
@@ -323,6 +473,9 @@ describe("settings in the cell", () => {
         const calls: Array<string | null> = []
         const renewals: Array<string> = []
         const state = { reject: false }
+        const layers = TestSettings.layers({
+          organization: { defaultModels: { image_generation: { providerId: "image", modelId: "painter" } } },
+        })
         const gateway = yield* Effect.acquireRelease(
           Effect.sync(() =>
             Bun.serve({
@@ -339,7 +492,6 @@ describe("settings in the cell", () => {
           ),
           (server) => Effect.promise(() => server.stop(true)),
         )
-        const layers = TestSettings.layers()
         const opened = yield* open(layers, {
           refreshKey: (id) =>
             Effect.sync(() => {
@@ -389,6 +541,118 @@ describe("settings in the cell", () => {
         expect(renewals).toEqual(["image"])
       }),
   )
+  it.live(
+    "an image call says why the organization's model can't run, calls no other, and runs once the model is back",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string> = []
+        const gateway = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              port: 0,
+              hostname: "127.0.0.1",
+              fetch: (request) => {
+                calls.push(new URL(request.url).pathname)
+                return Response.json({ created: 1, data: [{ b64_json: btoa("image bytes") }] })
+              },
+            }),
+          ),
+          (server) => Effect.promise(() => server.stop(true)),
+        )
+        const layers = TestSettings.layers({
+          organization: {
+            defaultModels: { image_generation: { providerId: "image:subscription", modelId: "painter" } },
+          },
+        })
+        const opened = yield* open(layers)
+        const other: Models.Endpoint = {
+          id: "image",
+          protocol: "openai-chat",
+          baseUrl: `${gateway.url.origin}/v1`,
+          apiKey: { key: Redacted.make("image-key") },
+          models: [{ id: "painter", type: "image", protocol: "openai-images" }],
+        }
+        for (const others of [[other], []]) {
+          yield* opened.pull(layers, {
+            models: [...opened.access.endpoints, ...others],
+            closed: { "image:subscription": "OpenAI has no subscription." },
+          })
+          const script = stub.script({
+            tool: { name: "generate_image", input: { prompt: "A logo", path: "logo.png" } },
+          })
+          yield* opened.turn(script)
+          expect(JSON.stringify(script.calls.at(-1)?.body.messages)).toContain(
+            "Nothing ran. OpenAI has no subscription. An admin can fix it in Settings → Models.",
+          )
+        }
+        expect(calls).toEqual([])
+        yield* opened.pull(layers, {
+          models: [...opened.access.endpoints, Struct.assign(other, { id: "image:subscription" })],
+        })
+        yield* opened.turn(
+          stub.script({ tool: { name: "generate_image", input: { prompt: "A logo", path: "logo.png" } } }),
+        )
+        expect(calls).toEqual(["/v1/images/generations"])
+      }),
+  )
+  it.live(
+    "an image call with a source image uses the organization's edit model, and one that can't edit fails without a call",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string> = []
+        const gateway = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              port: 0,
+              hostname: "127.0.0.1",
+              fetch: (request) => {
+                calls.push(new URL(request.url).pathname)
+                return Response.json({ created: 1, data: [{ b64_json: btoa("image bytes") }] })
+              },
+            }),
+          ),
+          (server) => Effect.promise(() => server.stop(true)),
+        )
+        const layers = TestSettings.layers({
+          organization: {
+            defaultModels: {
+              image_generation: { providerId: "image", modelId: "editor" },
+              image_edit: { providerId: "image", modelId: "painter" },
+            },
+          },
+        })
+        const opened = yield* open(layers)
+        yield* opened.pull(layers, {
+          models: [
+            ...opened.access.endpoints,
+            {
+              id: "image",
+              protocol: "openai-chat",
+              baseUrl: `${gateway.url.origin}/v1`,
+              apiKey: { key: Redacted.make("image-key") },
+              models: [
+                { id: "painter", type: "image", protocol: "openai-images" },
+                { id: "editor", type: "image", protocol: "openai-images", edits: true },
+              ],
+            },
+          ],
+        })
+        const script = stub.script({
+          tool: {
+            name: "generate_image",
+            input: { prompt: "Make it blue", images: ["logo.png"], path: "blue.png" },
+          },
+        })
+        yield* opened.turn(script)
+        expect(
+          (script.calls.at(-1)?.body.messages ?? [])
+            .filter((message) => message.role === "tool")
+            .map((message) => JSON.stringify(message.content))
+            .join("\n"),
+        ).toContain("Nothing ran. painter doesn’t support editing images. An admin can fix it in Settings → Models.")
+        expect(calls).toEqual([])
+      }),
+  )
   it.live("media models never enter the chat model list or become a chat's model", () =>
     Effect.gen(function* () {
       const layers = TestSettings.layers()
@@ -417,17 +681,18 @@ describe("settings in the cell", () => {
       expect(script.calls.at(0)?.body.model).toBe("stub-model")
     }),
   )
-  it.live("a card with an image model offers the image tool; a card with chat models only does not", () =>
+  it.live("the image tool of an organization that chose an image model has no model to choose", () =>
     Effect.gen(function* () {
-      const layers = TestSettings.layers()
+      const layers = TestSettings.layers({
+        organization: { defaultModels: { image_generation: { providerId: "stub", modelId: "gpt-image" } } },
+      })
       const opened = yield* open(layers)
-      const offered = Effect.gen(function* () {
+      const turn = Effect.gen(function* () {
         const script = stub.script()
         yield* opened.turn(script)
         const call = script.calls.find((each) => each.kind === "turn")
         return `${call?.system ?? ""}${JSON.stringify(call?.body.messages ?? [])}`
       })
-      expect(yield* offered).not.toContain("generate_image")
       yield* opened.pull(layers, {
         models: opened.access.endpoints.map((endpoint) =>
           Struct.evolve(endpoint, {
@@ -438,7 +703,9 @@ describe("settings in the cell", () => {
           }),
         ),
       })
-      expect(yield* offered).toContain("generate_image")
+      const offered = yield* turn
+      expect(offered).toContain("generate_image")
+      expect(offered).not.toContain("a particular image model")
     }),
   )
   it.live("a pull during a step reaches the next step: the child and the queued message use the new config", () =>

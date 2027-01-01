@@ -106,7 +106,17 @@ const freeModel: Models.Info = {
   free: true,
 }
 
-const groq = [{ id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" }]
+const groq: ReadonlyArray<Models.Info> = [
+  { id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" },
+  {
+    id: "flux-5",
+    type: "image",
+    name: "Flux 5",
+    protocol: "openai-images",
+    gateway: "groq/flux-5",
+    rate: { usd: 0.04, per: "image" },
+  },
+]
 
 export const start = (
   stub: string,
@@ -211,13 +221,15 @@ export const start = (
           protocol: "openai-chat",
           auth: [{ _tag: "key", fields: [{ name: "apiKey", label: "API key", secret: true }] }],
           models: "shared",
-          modelTypes: { chat: groq.length },
+          modelTypes: { chat: 1, image: 1 },
+          operations: ["image_generation"],
         },
       ]),
     "GET /v1/providers/:id/models": (input) => {
       const org = input.claims?.org ?? ""
+      const method = new URL(input.request.url).searchParams.get("method") ?? methodOf(org, input.provider)
       if (input.provider === "anthropic") {
-        const listed = methodOf(org, "anthropic") === "subscription" ? anthropicSeatModels : anthropicKeyModels
+        const listed = method === "subscription" ? anthropicSeatModels : anthropicKeyModels
         return Response.json({ revision: Bun.hash(JSON.stringify(listed)).toString(16), models: listed })
       }
       if (input.provider !== "ren" && input.provider !== "groq") return notFound()
@@ -269,7 +281,13 @@ export const start = (
       if (!key.startsWith("sk-good")) return Response.json({ error: "Invalid API key." }, { status: 400 })
       const saved = { last4: key.slice(-4) }
       const member = input.claims?.member
-      change(input, (current) => ({ ...current, key: { ...saved, ...(member && { savedBy: member }) } }))
+      const seated = (seats.get(input.claims?.org ?? "") ?? []).some((seat) => seat.providerId === input.provider)
+      const method = methodOf(input.claims?.org ?? "", input.provider)
+      change(input, (current) => ({
+        ...current,
+        ...(seated && { method }),
+        key: { ...saved, ...(member && { savedBy: member }) },
+      }))
       return Response.json(saved)
     },
     "DELETE /v1/providers/:id/key": (input) => {

@@ -70,6 +70,22 @@ describe("tool display", () => {
     )
   })
 
+  test("presents a video as started, and speech as made", () => {
+    const video = tool(
+      "generate_video",
+      "completed",
+      { prompt: "Waves" },
+      { output: "Video job video_123 started in the background. It will be saved to /workspace/waves.mp4" },
+    )
+    expect(ToolDisplay.label(video)).toBe("Video generation started")
+    expect(ToolDisplay.output(video)).toBe("Video generation started")
+    expect(ToolDisplay.subtitle(video)).toBe("Waves")
+    const speech = tool("generate_speech", "completed", { text: "Hello" }, { output: "hello.mp3" })
+    expect(ToolDisplay.label(speech)).toBe("Created speech")
+    expect(ToolDisplay.subtitle(speech)).toBe("Hello")
+    expect(ToolDisplay.output(speech)).toBe("hello.mp3")
+  })
+
   test("preserves native image generation failures and other tool receipts", () => {
     const failed = tool("experimental_image_generate", "error", {}, { error: "Image provider unavailable" })
     expect(ToolDisplay.label(failed)).toBe("Failed to create image")

@@ -1,7 +1,5 @@
 export * as OpenCodeHarness from "./harness.js"
 
-import type { ModelTypes } from "@ren/schema/model-types"
-
 import { AbsolutePath, Agent, Session, SessionMessage } from "@opencode/client/effect"
 import type { OpenCodeClient } from "@opencode/client/effect"
 import { Location } from "@opencode/schema/location"
@@ -58,6 +56,7 @@ import { RenPlugin } from "./plugin.js"
 import { LostJob } from "./lost-job.js"
 import { OpenCodeServer } from "./server.js"
 import { InstructionEntries } from "./instruction-entries.js"
+import { VideoJobs } from "./video-jobs.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { SessionSettings } from "./session-settings.js"
 import type { HarnessConfig } from "../config.js"
@@ -270,7 +269,7 @@ const overrideOf = (session: Option.Option<Session.Info>, input: StartBody) => {
   const start = input.model ?? null
   return {
     model: saved && Equal.equals(saved.start, start) ? saved.model : start,
-    defaultModels: input.defaultModels ?? saved?.defaultModels ?? {},
+    ...(saved?.defaultModels && { defaultModels: saved.defaultModels }),
   }
 }
 
@@ -290,16 +289,12 @@ const resolve = (
   settings: Option.Option<ChatSettings.Interface>,
   sessionId: Session.ID,
   override: Model | null,
-  defaults: {
-    readonly models?: ModelTypes.Defaults | undefined
-    readonly catalog: Models.Catalog
-  },
 ) =>
   Option.match(settings, {
     onNone: () => rejectUnknownModel(server, override ?? undefined).pipe(Effect.as(undefined)),
     onSome: (chats) =>
       readModelLookup(server).pipe(
-        Effect.flatMap((lookup) => chats.resolve(sessionId, Option.fromNullishOr(override), lookup, defaults)),
+        Effect.flatMap((lookup) => chats.resolve(sessionId, Option.fromNullishOr(override), lookup)),
         Effect.catchTag("BrainSettings.Unconfigured", (error) => Effect.fail(rejected(error))),
       ),
   })
@@ -340,11 +335,7 @@ const pick = Effect.fnUntraced(function* (
   settings: Option.Option<ChatSettings.Interface>,
   sessionID: Session.ID,
   model: Option.Option<Model>,
-  options: {
-    readonly interactive: boolean
-    readonly defaultModels?: ModelTypes.Defaults | undefined
-    readonly catalog: Models.Catalog
-  },
+  options: { readonly interactive: boolean },
 ) {
   if (Option.isNone(settings)) {
     if (Option.isNone(model)) return
@@ -354,10 +345,7 @@ const pick = Effect.fnUntraced(function* (
   }
   if (Option.isSome(model) && Option.isNone((yield* readModelLookup(server))(model.value)))
     return yield* new BrainRejectedError({ message: `Unknown model: ${model.value.endpointId}/${model.value.modelId}` })
-  const resolved = yield* resolve(server, settings, sessionID, Option.getOrNull(model), {
-    models: options.defaultModels,
-    catalog: options.catalog,
-  })
+  const resolved = yield* resolve(server, settings, sessionID, Option.getOrNull(model))
   yield* remember(server, settings, sessionID, resolved && { resolved, interactive: options.interactive }, {
     install: true,
   })
@@ -368,26 +356,17 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
   server: OpenCodeServer.Instance,
   settings: Option.Option<ChatSettings.Interface>,
   input: StartBody,
-  catalog: Models.Catalog,
 ) {
   const sessionID = Session.ID.make(input.sessionId)
   const directory = AbsolutePath.make(server.directoryOf(input.sessionId))
   const session = yield* findSession(client, sessionID)
   const start = input.model ?? null
   const override = overrideOf(session, input)
-  const resolved = yield* resolve(server, settings, sessionID, override.model, {
-    models: override.defaultModels,
-    catalog,
-  })
+  const resolved = yield* resolve(server, settings, sessionID, override.model)
   const agent = resolved && Agent.ID.make(resolved.primary.name)
   const chosen = resolved?.primary.model ?? override.model ?? undefined
   const model = chosen && RenPlugin.modelRef(chosen)
-  const metadata = SessionSettings.metadata(session, {
-    start,
-    model: override.model,
-    interactive: input.interactive,
-    defaultModels: override.defaultModels,
-  })
+  const metadata = SessionSettings.metadata(session, { start, interactive: input.interactive, ...override })
   const environmentDirectory = yield* environmentDirectoryOf(server, input, session)
   // oxlint-disable-next-line ren/no-comments -- The folder on the brain's own hand exists from the start, so a restore that finds it missing knows its files were lost.
   if (Option.getOrElse(environmentDirectory, () => directory) === directory) yield* server.makeDirectory(directory)
@@ -610,7 +589,8 @@ export const layerProcess = (database: string, confinement: RenPlugin.Confinemen
 
 const encodeAccess = Schema.encodeSync(Models.Access)
 
-const encodeModels = (endpoints: ReadonlyArray<Models.Endpoint>) => JSON.stringify(encodeAccess({ endpoints }))
+const encodeModels = (endpoints: ReadonlyArray<Models.Endpoint>, closed: Models.Closed = {}) =>
+  JSON.stringify([encodeAccess({ endpoints }), closed])
 
 export const make = Effect.fn("OpenCodeHarness.make")(function* (
   server: OpenCodeServer.Instance,
@@ -626,7 +606,8 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
   const state: {
     firstAskedAt: Map<string, number>
     models: ReadonlyArray<Models.Endpoint>
-  } = { firstAskedAt: new Map(), models: endpoints }
+    closed: Models.Closed
+  } = { firstAskedAt: new Map(), models: endpoints, closed: {} }
   const mutations = yield* Semaphore.make(1)
   const modelsChanged = yield* PubSub.unbounded<void>()
   const restate = new Set<string>()
@@ -675,10 +656,8 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             model: Option.fromNullishOr(saved?.model),
             drives: chat.drives,
             hasHand: chat.hasHand,
-            defaultModels: saved?.defaultModels,
           },
           chatModelLookup,
-          { endpoints: models },
         )
         if (Result.isFailure(resolved)) {
           yield* Effect.logWarning(`Chat ${chat.id} keeps its settings: ${resolved.failure.message}`)
@@ -709,13 +688,16 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     update: HarnessConfig.Update,
   ): Effect.fn.Return<void> {
     const models = update.models ?? state.models
+    const closed = update.closed ?? state.closed
     const chatsUpdated = yield* resolveChats(update, models)
-    const brainWide = [update.models, update.apps, update.channels, update.memory].some(Boolean)
+    const brainWide = [update.models, update.closed, update.apps, update.channels, update.memory].some(Boolean)
     if (!chatsUpdated && !brainWide) return
     const modelListChanged = encodeModels(models) !== encodeModels(state.models)
     state.models = models
+    state.closed = closed
     yield* server.configure({
       models,
+      closed,
       ...(update.memory && { memory: update.memory }),
       ...(update.apps && { apps: update.apps }),
       ...(update.channels && { channels: update.channels }),
@@ -724,11 +706,17 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     if (modelListChanged) yield* PubSub.publish(modelsChanged, undefined)
   })
   // oxlint-disable-next-line ren/no-comments -- A pull while the harness was closed saved new layers and memory; an opening resolves each chat from them, not from what the chat had before.
+  const closedOf = Option.match(models, {
+    onNone: () => Effect.succeed<Models.Closed>({}),
+    onSome: (found) => Effect.map(found.catalog.current, (catalog) => Option.getOrUndefined(catalog)?.closed ?? {}),
+  })
+  const initialClosed = yield* closedOf
   yield* configure({
     models: endpoints,
+    closed: initialClosed,
     ...(Option.isSome(memory) && { memory }),
   })
-  const appliedModels = { value: encodeModels(endpoints) }
+  const appliedModels = { value: encodeModels(endpoints, initialClosed) }
   const refreshModels = Option.match(models, {
     onNone: () => Effect.void,
     onSome: (found) =>
@@ -737,9 +725,10 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           const catalog = yield* found.catalog.current
           if (Option.isNone(catalog)) return
           const next = yield* ModelCatalog.endpoints(catalog.value, found.refreshKey)
-          const encoded = encodeModels(next)
+          const closed = catalog.value.closed ?? {}
+          const encoded = encodeModels(next, closed)
           if (encoded === appliedModels.value) return
-          yield* configure({ models: next })
+          yield* configure({ models: next, closed })
           appliedModels.value = encoded
         }),
       ),
@@ -755,8 +744,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     configure: (update: HarnessConfig.Update) => mutations.withPermit(configure(update)),
     configuration: server.configuration,
     refreshModels,
-    start: (input: StartBody) =>
-      mutations.withPermit(Effect.suspend(() => start(client, server, settings, input, { endpoints: state.models }))),
+    start: (input: StartBody) => mutations.withPermit(Effect.suspend(() => start(client, server, settings, input))),
     send: (input: SendInput) =>
       attach(server, input).pipe(
         Effect.flatMap((attachments) => mutations.withPermit(send(client, input, attachments))),
@@ -774,16 +762,10 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         mutations
           .withPermit(
             Effect.suspend(() =>
-              start(
-                client,
-                server,
-                settings,
-                {
-                  ...Struct.omit(input, ["directory"]),
-                  ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
-                },
-                { endpoints: state.models },
-              ),
+              start(client, server, settings, {
+                ...Struct.omit(input, ["directory"]),
+                ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
+              }),
             ),
           )
           .pipe(Effect.asVoid),
@@ -862,12 +844,28 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               }),
               { discard: true },
             )
+            const now = yield* Clock.currentTimeMillis
             yield* Effect.forEach(
-              LostJob.notices(
+              LostJob.unreported(
                 messages,
                 inbox.map((queued) => queued.item),
               ),
-              (notice) => server.sessions.synthetic({ sessionID: info.id, ...notice, resume: false }),
+              (job) => {
+                const tell = server.sessions.synthetic({ sessionID: info.id, ...LostJob.notice(job), resume: false })
+                const kept = VideoJobs.keptOf(job.metadata).pipe(Option.filter((video) => VideoJobs.isOpen(video, now)))
+                if (Option.isNone(kept)) return tell
+                const isMoved = Boolean(directory) && kept.value.path.startsWith(`${info.location.directory}/`)
+                const path = isMoved
+                  ? `${directory}${kept.value.path.slice(info.location.directory.length)}`
+                  : kept.value.path
+                return server
+                  .resumeVideo(data.chat.id, { ...kept.value, path })
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("Waiting for a restored chat's video failed", cause).pipe(Effect.andThen(tell)),
+                    ),
+                  )
+              },
               { discard: true },
             )
             if (isLost)
@@ -895,11 +893,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           if (Option.isNone(session))
             return yield* new SessionNotStartedError({ message: `Session ${sessionId} has not been started` })
           const saved = Option.getOrUndefined(SessionSettings.savedOf(session.value))
-          yield* pick(client, server, settings, sessionID, model, {
-            interactive: saved?.interactive ?? true,
-            defaultModels: saved?.defaultModels,
-            catalog: { endpoints: state.models },
-          })
+          yield* pick(client, server, settings, sessionID, model, { interactive: saved?.interactive ?? true })
           yield* client.session
             .update({
               sessionID,

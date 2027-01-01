@@ -369,7 +369,7 @@ export function InferenceKeysPage() {
           })}
         >
           <IconArrowLeft />
-          Back to providers
+          Back to models
         </Link>
       }
       tabs={

@@ -120,6 +120,8 @@ export type ModelsMethod = "key" | "subscription"
 
 export type ModelsPrice = { input: number; output: number; cacheRead?: number; cacheWrite?: number }
 
+export type ModelsRate = { usd: number; per: "image" | "second" | "minute" | "character_million" | "token_million" }
+
 export type SessionCapabilitiesInfo = {
   steer: boolean
   queue: boolean
@@ -731,6 +733,7 @@ export type SessionModelInfo = {
   providerName?: string
   method?: ModelsMethod
   price?: ModelsPrice
+  rate?: ModelsRate
   free?: boolean
   description?: string
   defaultEffort?: string

@@ -15,6 +15,7 @@ import { Session } from "@opencode/core/session"
 import { Shell } from "@opencode/core/shell"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { SessionTransfer } from "@opencode/core/session/transfer"
+import { Environment } from "@opencode/core/environment/index"
 import { Skill } from "@opencode/core/skill"
 import { Vcs } from "@opencode/core/vcs"
 import { Workspace } from "@opencode/core/workspace"
@@ -53,6 +54,7 @@ import { RenPlugin } from "./plugin.js"
 import { ClaudeAgent } from "./claude-agent.js"
 import { OpenCodeArtifacts } from "./artifacts.js"
 import { GitSources } from "../../git-sources.js"
+import { VideoJobs } from "./video-jobs.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { OpenCodeExecution } from "./execution.js"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
@@ -149,7 +151,8 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     | Workspace.Service
     | OpenCodeInstance.Service
     | LocationServiceMap.Service
-    | HttpRouter.HttpRouter,
+    | HttpRouter.HttpRouter
+    | VideoJobs.Services,
     Error
   >,
   initial: ReadonlyArray<Models.Endpoint>,
@@ -167,12 +170,14 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   )
   const services = yield* runtime.contextEffect
   const plugins = Context.get(services, SdkPlugins.Service)
+  const videos = yield* VideoJobs.make(services)
   const chats = Option.isSome(options.saved)
     ? Option.some(yield* RenPlugin.chats(yield* options.saved.value))
     : Option.none()
   const desired = yield* Ref.make<HarnessConfig.Snapshot>({
     revision: 0,
     models: initial,
+    closed: {},
     apps: options.apps ?? Option.none(),
     channels: options.channels ?? [],
     memory: Option.none(),
@@ -272,6 +277,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       { egress: options.egress ?? false, lastUserMessage },
     ),
   )
+  yield* plugins.register(videos.plugin)
   yield* Effect.forEach(Option.toArray(ren), (access) =>
     plugins.register(OpenCodeArtifacts.make({ ren: access, connections, directoryOf: options.directoryOf })),
   )
@@ -354,6 +360,20 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     sessions,
     transfer: Context.get(services, SessionTransfer.Service),
     workspaces: Context.get(services, Workspace.Service),
+    resumeVideo: (sessionId, job) =>
+      located(sessionId, Effect.all({ location: Location.Service, environment: Environment.Service })).pipe(
+        Effect.flatMap((found) =>
+          videos.resume(
+            {
+              id: SessionID.make(sessionId),
+              directory: found.location.directory,
+              workspaceID: found.location.workspaceID,
+            },
+            found.environment.files,
+            job,
+          ),
+        ),
+      ),
     hasEnvironmentConnections: Option.isSome(connections),
     isRemoteHand: options.isRemoteHand ?? false,
     directoryOf: options.directoryOf,
@@ -419,6 +439,7 @@ export interface Instance {
   readonly sessions: Session.Interface
   readonly transfer: SessionTransfer.Interface
   readonly workspaces: Workspace.Interface
+  readonly resumeVideo: (sessionId: string, job: VideoJobs.Kept) => Effect.Effect<void, Harness.NotFound>
   readonly hasEnvironmentConnections: boolean
   readonly isRemoteHand: boolean
   readonly directoryOf: (sessionId: string) => string

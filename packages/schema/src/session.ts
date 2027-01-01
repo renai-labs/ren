@@ -155,7 +155,6 @@ export const StartInput = Schema.Struct({
   harness: Harness,
   title: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Model),
-  defaultModels: Schema.optionalKey(ModelTypes.Defaults),
   interactive: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   hand: Space.Hand.pipe(Schema.withDecodingDefaultKey(Effect.succeed(Space.defaultHand))).annotate({
     description: "The space’s hand when the chat was created. Chats saved before it have the brain’s own machine.",
@@ -281,7 +280,9 @@ export const CreateInput = Schema.Struct({
   agentId: Schema.optional(AgentIdentity.ID).annotate({
     description: "The agent of the space that the chat runs. Without it, Ren runs the chat.",
   }),
-  defaultModels: Schema.optional(ModelTypes.Defaults),
+  defaultModels: Schema.optional(ModelTypes.Defaults).annotate({
+    description: "Refused unless it matches the organization’s models for tools, which no chat can override.",
+  }),
   model: Schema.optional(SessionModel.Ref).annotate({
     description:
       "The model and variant the session starts with, from `chat.models`. Without it the session’s settings give the model.",

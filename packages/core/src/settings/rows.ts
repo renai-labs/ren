@@ -3,10 +3,11 @@ export * as SettingsRows from "./rows.js"
 import { Database } from "@ren/db/database"
 import type { Agent } from "@ren/schema/agent"
 import type { Auth } from "@ren/schema/auth"
+import type { ModelTypes } from "@ren/schema/model-types"
 import { Settings } from "@ren/schema/settings"
 import type { Space } from "@ren/schema/space"
-import { inArray, sql } from "drizzle-orm"
-import { DateTime, Effect, Schema } from "effect"
+import { eq, inArray, sql } from "drizzle-orm"
+import { DateTime, Effect, Equal, Schema, Struct } from "effect"
 import { Primitive } from "../primitive.js"
 
 interface Ren {
@@ -29,6 +30,23 @@ export const decode = (row: typeof Database.Schema.settings.$inferSelect | null 
     Effect.map((settings) => ({ settings, updatedAt: row ? DateTime.fromDateUnsafe(row.updated_at) : null })),
   )
 
+const idOf = (owner: Owner): string | undefined => {
+  if ("space_id" in owner) return owner.space_id
+  return "agent_id" in owner ? owner.agent_id : owner.organization_id
+}
+
+const locked = Effect.fnUntraced(function* (transaction: Database.Transaction, owner: Owner, ownerId: string) {
+  yield* transaction
+    .insert(Database.Schema.settings)
+    .values({ ...owner, settings: {} })
+    .onConflictDoNothing()
+  return (yield* transaction
+    .select()
+    .from(Database.Schema.settings)
+    .where(eq(Database.Schema.settings.owner_id, ownerId))
+    .for("update")).at(0)
+})
+
 export const write = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   owner: Owner,
@@ -38,7 +56,16 @@ export const write = Effect.fnUntraced(function* (
   if (duplicate) return yield* new Primitive.Conflict({ message: `Two references use the alias ${duplicate}.` })
   if (settings.timezone && ("space_id" in owner || "agent_id" in owner))
     return yield* new Primitive.Invalid({ message: "Timezone is an organization setting.", field: "timezone" })
-  const encoded = yield* Schema.encodeEffect(Settings.Info)(settings).pipe(Effect.orDie)
+  const ownerId = idOf(owner)
+  const kept = ownerId && (yield* decode(yield* locked(transaction, owner, ownerId))).settings.defaultModels
+  if (ownerId && settings.defaultModels && !Equal.equals(settings.defaultModels, kept ?? {}))
+    return yield* new Primitive.Invalid({
+      message: "Models for tools are chosen for the whole organization, in Settings → Models.",
+      field: "defaultModels",
+    })
+  const encoded = yield* Schema.encodeEffect(Settings.Info)(
+    kept ? Struct.assign(settings, { defaultModels: kept }) : settings,
+  ).pipe(Effect.orDie)
   yield* transaction
     .insert(Database.Schema.settings)
     .values({ ...owner, settings: encoded })
@@ -46,6 +73,39 @@ export const write = Effect.fnUntraced(function* (
       target: Database.Schema.settings.owner_id,
       set: { settings: encoded, updated_at: sql`now()` },
     })
+})
+
+export const defaultModels = Effect.fnUntraced(function* (
+  database: Pick<Database.Transaction, "select">,
+  organizationId: Auth.OrganizationID,
+) {
+  const rows = yield* database
+    .select()
+    .from(Database.Schema.settings)
+    .where(eq(Database.Schema.settings.owner_id, organizationId))
+    .pipe(Effect.orDie)
+  return (yield* decode(rows.at(0))).settings.defaultModels ?? {}
+})
+
+export const updateDefaultModels = Effect.fnUntraced(function* (
+  database: Database.Interface,
+  organizationId: Auth.OrganizationID,
+  change: (defaults: ModelTypes.Defaults) => ModelTypes.Defaults,
+) {
+  yield* database.transaction((transaction) =>
+    Effect.gen(function* () {
+      const row = yield* locked(transaction, { organization_id: organizationId }, organizationId)
+      const settings = (yield* decode(row)).settings
+      const kept = settings.defaultModels ?? {}
+      const defaultModels = change(kept)
+      if (Equal.equals(defaultModels, kept)) return
+      const encoded = yield* Schema.encodeEffect(Settings.Info)({ ...settings, defaultModels }).pipe(Effect.orDie)
+      yield* transaction
+        .update(Database.Schema.settings)
+        .set({ settings: encoded, updated_at: sql`now()` })
+        .where(eq(Database.Schema.settings.owner_id, organizationId))
+    }),
+  )
 })
 
 export const timezone = Effect.fnUntraced(function* (

@@ -67,6 +67,15 @@ export const Price = Schema.Struct({
   cacheWrite: Schema.optionalKey(Usd),
 }).annotate({ identifier: "Models.Price", description: "US dollars per 1M tokens, as models.dev states them." })
 
+export interface Rate extends Schema.Schema.Type<typeof Rate> {}
+export const Rate = Schema.Struct({
+  usd: Usd,
+  per: Schema.Literals(["image", "second", "minute", "character_million", "token_million"]),
+}).annotate({
+  identifier: "Models.Rate",
+  description: "What a model that is not a chat model costs, in the unit its provider charges.",
+})
+
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -83,11 +92,19 @@ export const Info = Schema.Struct({
     Schema.Array(Modality).annotate({ description: "What the model reads. Absent means text only." }),
   ),
   protocol: ModelProtocol,
+  edits: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description: "An image or video model that changes a source it is given, not only makes new ones.",
+  }),
+  unconfirmed: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description:
+      "The connection lists the model, but the inference service has not confirmed that Ren can run it there or who pays. Ren does not call it.",
+  }),
   gateway: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: "The name the inference service knows the model by. Absent: the id.",
   }),
   runtime: Schema.optionalKey(Runtime).annotate({ description: "Absent: `http`." }),
   price: Schema.optionalKey(Price).annotate({ description: "Absent for a model the organization pays itself." }),
+  rate: Schema.optionalKey(Rate).annotate({ description: "Absent when the price is not known, which is not free." }),
   free: Schema.optionalKey(Schema.Boolean),
   released: Schema.optionalKey(Schema.String).annotate({
     description: "The release date on models.dev, such as `2026-10-02`.",
@@ -151,9 +168,17 @@ export const CatalogEndpoint = Endpoint.mapFields(Struct.omit(["apiKey"])).annot
   description: "An endpoint without its key.",
 })
 
+export const Closed = Schema.Record(Schema.String, Schema.String).annotate({
+  identifier: "Models.Closed",
+  description:
+    "The connections the organization can’t use now, by endpoint ID, with the reason, such as `OpenAI has no key.`",
+})
+export type Closed = typeof Closed.Type
+
 export interface Catalog extends Schema.Schema.Type<typeof Catalog> {}
 export const Catalog = Schema.Struct({
   endpoints: Schema.Array(CatalogEndpoint).check(uniqueIds),
+  closed: Schema.optionalKey(Closed),
 }).annotate({ identifier: "Models.Catalog" })
 
 export const catalog = (access: Access): Catalog => ({

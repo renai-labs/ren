@@ -215,7 +215,7 @@ export const FAQ_ITEMS = [
   {
     question: "Can I connect my Claude or ChatGPT subscription?",
     answer:
-      "Yes. An admin connects it in Settings → Providers. Calls to that provider’s models then run on your subscription, and the provider bills you for them.",
+      "Yes. An admin connects it in Settings → Models. Calls to that provider’s models then run on your subscription, and the provider bills you for them.",
   },
   {
     question: "How does Team pricing work?",

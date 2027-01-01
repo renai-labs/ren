@@ -3,6 +3,7 @@ export * as Session from "./session.js"
 import { BrainSettings } from "@ren/brain/settings"
 import { Database } from "@ren/db/database"
 import { Channel } from "@ren/schema/channel"
+import { ModelTypes } from "@ren/schema/model-types"
 import { Session } from "@ren/schema/session"
 import { SessionCapabilities } from "@ren/schema/session/capabilities"
 import type { PullRequest as PullRequestSchema } from "@ren/schema/pull-request"
@@ -40,6 +41,7 @@ import { Models } from "./models.js"
 import { Primitive } from "./primitive.js"
 import { PullRequest } from "./pull-request.js"
 import { SessionRunner } from "./session/runner.js"
+import { SettingsRows } from "./settings/rows.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
 import { TaskQueries } from "./task/queries.js"
@@ -205,23 +207,7 @@ export const layer = Layer.effect(
     const historyMemory = yield* Semaphore.make(historyMemoryBytes)
 
     const choices = (actor: Actor.Info) =>
-      catalog.catalog(actor.organizationId).pipe(
-        Effect.map((found) =>
-          found.endpoints.flatMap((endpoint) =>
-            endpoint.models
-              .filter((model) => model.type === "chat")
-              .map((model): SessionModel.Choice => {
-                const row = {
-                  id: model.id,
-                  providerID: endpoint.id,
-                  name: model.name ?? model.id,
-                  variants: (model.efforts ?? []).map((effort) => ({ id: effort })),
-                }
-                return Object.assign(row, SessionModel.listed(endpoint, model))
-              }),
-          ),
-        ),
-      )
+      catalog.catalog(actor.organizationId).pipe(Effect.map((found) => SessionModel.choices(found.endpoints, "chat")))
 
     const visibleTo = (actor: Actor.Info, action: string) =>
       and(
@@ -387,6 +373,19 @@ export const layer = Layer.effect(
       )
     })
 
+    const refuseToolModels = Effect.fnUntraced(function* (actor: Actor.Info, asked: ModelTypes.Defaults) {
+      const chosen = yield* SettingsRows.defaultModels(database.db, actor.organizationId)
+      for (const operation of ModelTypes.Type.literals) {
+        const wanted = asked[operation]
+        const set = chosen[operation] ?? ModelTypes.none
+        if (!wanted || (wanted.providerId === set.providerId && wanted.modelId === set.modelId)) continue
+        return yield* new Primitive.Invalid({
+          message: `${ModelTypes.isNone(set) ? `This organization has ${operation} off` : `This organization uses ${set.providerId}/${set.modelId} for ${operation}`}. A chat can’t use another model; an admin can change it in Settings → Models.`,
+          field: "defaultModels",
+        })
+      }
+    })
+
     return Service.of({
       list: Effect.fn("Session.list")(function* (actor: Actor.Info, input: Session.ListInput) {
         return yield* database.transaction((transaction) =>
@@ -442,11 +441,11 @@ export const layer = Layer.effect(
           )
         )
           return yield* modelNotFound
+        if (input.defaultModels) yield* refuseToolModels(actor, input.defaultModels)
         const start: Omit<Session.StartInput, "hand"> = {
           sessionId: input.id,
           harness: "opencode",
           interactive: true,
-          ...(input.defaultModels && { defaultModels: input.defaultModels }),
           ...(model && {
             model: {
               endpointId: model.providerID,

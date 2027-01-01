@@ -57,7 +57,7 @@ const textOf = (notice: Notice, app: string) => {
     model_busy: `I’m temporarily unable to respond. Please try again in a minute. ${open}`,
     context_too_long: `This conversation is too long to continue. Please start a new thread. ${open}`,
     out_of_credits: `Your organization is out of Ren credits. [Add credits](${app}/settings/billing), or ${pick}.`,
-    provider_setup: `The model’s provider can’t serve this right now. [Check it in Providers](${app}/settings/providers), or ${pick}.`,
+    provider_setup: `The model’s provider can’t serve this right now. [Check it in Models](${app}/settings/providers), or ${pick}.`,
     model_unavailable: `This chat’s model isn’t available anymore. Please ${pick}.`,
     task_handoff: "Couldn’t hand this message to the task’s agent. Try again in a moment.",
     unknown: `Something went wrong while I was working on your message. Please try again. ${open}`,
