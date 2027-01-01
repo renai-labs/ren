@@ -5,6 +5,7 @@ import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
+import type { Space } from "@ren/schema/space"
 import { SessionHand } from "@ren/schema/session-hand"
 import { eq, isNotNull } from "drizzle-orm"
 import { Deferred, Effect, Fiber, Latch, Layer, Option, Schedule, Schema } from "effect"
@@ -40,9 +41,9 @@ const models = Layer.succeed(
 )
 
 // oxlint-disable-next-line ren/no-comments -- Its machines are only rows of the database: a test serves the brain of one itself.
-const memory = (life: { readonly destroy: Effect.Effect<void>; readonly listed: Effect.Effect<unknown> }) =>
+const providerWith = (life: Partial<MachineProvider.Managed<unknown, { readonly url: string }>> = {}, id = "memory") =>
   MachineProvider.make({
-    id: MachineProvider.ID.make("memory"),
+    id: MachineProvider.ID.make(id),
     title: "Memory",
     description: "Machines that a test serves.",
     egress: [],
@@ -55,15 +56,16 @@ const memory = (life: { readonly destroy: Effect.Effect<void>; readonly listed: 
       _tag: "Managed",
       create: () => Effect.succeed({ binding: { url: "http://127.0.0.1:9" }, url: "http://127.0.0.1:9" }),
       resume: (binding) => Effect.succeed({ url: binding.url }),
-      destroy: () => life.destroy,
+      destroy: () => Effect.void,
       status: () => Effect.succeed("running"),
-      list: Effect.as(life.listed, []),
+      list: Effect.succeed([]),
+      ...life,
     },
   })
 
 const stackWith = (
   config: Record<string, string>,
-  providers: ReadonlyArray<MachineProvider.Provider> = [memory({ destroy: Effect.void, listed: Effect.void })],
+  providers: ReadonlyArray<MachineProvider.Provider> = [providerWith()],
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -102,6 +104,21 @@ const awake = Effect.fnUntraced(function* (fetch: (request: Request) => Response
   })
   return subject
 })
+
+const archiveSpace = Effect.fnUntraced(function* (spaceId: Space.ID) {
+  const database = yield* Database.Service
+  const space = Database.Schema.space
+  yield* database.db.update(space).set({ archived_at: new Date() }).where(eq(space.id, spaceId))
+})
+
+const withoutMachine = {
+  phase: "creating",
+  phase_since: new Date(),
+  provider: null,
+  binding: null,
+  url: null,
+  keep_alive_until: null,
+} as const
 
 const stateOf = Effect.fnUntraced(function* (subject: Effect.Success<ReturnType<typeof awake>>) {
   const database = yield* Database.Service
@@ -204,6 +221,39 @@ describe("the run of a brain", () => {
   )
 })
 
+describe("the cleanup of an archived space", () => {
+  it.live("ends a brain whose machine is being made, and destroys that machine when it comes", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const destroyed: Array<string> = []
+      const slow = providerWith({
+        create: () =>
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as({ binding: { url: "http://late.test" }, url: "http://late.test" }),
+          ),
+        destroy: (binding) => Effect.sync(() => void destroyed.push(binding.url)),
+      })
+      yield* Effect.gen(function* () {
+        const subject = yield* startable()
+        yield* Seed.updateMachine(subject.brainId, withoutMachine)
+        const lifecycle = yield* BrainLifecycle.Service
+        yield* lifecycle.access(subject.brainId)
+        yield* Deferred.await(entered)
+        yield* archiveSpace(subject.spaceId)
+        yield* lifecycle.cleanup
+        yield* Deferred.succeed(release, undefined)
+        yield* Effect.sync(() => destroyed).pipe(
+          Effect.repeat({ until: (urls) => urls.includes("http://late.test"), schedule: Schedule.spaced("20 millis") }),
+          Effect.timeout("10 seconds"),
+        )
+        expect(yield* rowOf(subject.brainId)).toMatchObject({ phase: "creating", generation: 2, binding: null })
+      }).pipe(Effect.provide(stackWith({}, [slow])))
+    }),
+  )
+})
+
 describe("the chats of a brain that stops", () => {
   it.live("the late answer of a move does not continue a chat that a shutdown ended meanwhile", () =>
     Effect.gen(function* () {
@@ -239,9 +289,9 @@ describe("the daily cleanup", () => {
       const unanswered = () => new Response(null, { status: 404 })
       yield* Effect.all([awake(unanswered), awake(unanswered)])
       const isUp = yield* Latch.make()
-      const provider = memory({
-        destroy: database.db.update(chats).set({ archived_at: null }).pipe(Effect.orDie, Effect.asVoid),
-        listed: isUp.open,
+      const provider = providerWith({
+        destroy: () => database.db.update(chats).set({ archived_at: null }).pipe(Effect.orDie, Effect.asVoid),
+        list: Effect.as(isUp.open, []),
       })
       yield* Effect.gen(function* () {
         const lifecycle = yield* BrainLifecycle.Service

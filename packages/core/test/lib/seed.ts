@@ -203,24 +203,29 @@ export const session = Effect.fnUntraced(function* (
       ),
     )
   if (isMember.length === 0) yield* member(owner.organizationId, owner.createdBy, "owner")
-  yield* brain({ ...owner, brainId, scope: owner.brainId ? "space" : "session" })
-  yield* database.db.insert(Database.Schema.agent_session).values({
-    id,
-    brain_id: brainId,
-    organization_id: owner.organizationId,
-    space_id: owner.spaceId,
-    created_by: owner.createdBy,
-    root_id: id,
-    harness: "opencode",
-    start_input: Schema.encodeSync(Session.StartInput)({
-      sessionId: id,
-      harness: "opencode",
-      interactive: true,
-      hand: Space.defaultHand,
-      ...start,
+  // oxlint-disable-next-line ren/no-comments -- One transaction, as in Ren: the cleanup of a stack that starts now would take a brain without a chat for an unused one.
+  yield* database.db.transaction(() =>
+    Effect.gen(function* () {
+      yield* brain({ ...owner, brainId, scope: owner.brainId ? "space" : "session" })
+      yield* database.db.insert(Database.Schema.agent_session).values({
+        id,
+        brain_id: brainId,
+        organization_id: owner.organizationId,
+        space_id: owner.spaceId,
+        created_by: owner.createdBy,
+        root_id: id,
+        harness: "opencode",
+        start_input: Schema.encodeSync(Session.StartInput)({
+          sessionId: id,
+          harness: "opencode",
+          interactive: true,
+          hand: Space.defaultHand,
+          ...start,
+        }),
+        started_at: null,
+      })
     }),
-    started_at: null,
-  })
+  )
   return id
 })
 

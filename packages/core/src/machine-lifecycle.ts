@@ -259,6 +259,9 @@ const now = Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis))
 export const later = (at: Date, duration: Duration.Input) =>
   DateTime.toDateUtc(DateTime.addDuration(DateTime.makeUnsafe(at), duration))
 
+export const earlier = (at: Date, duration: Duration.Input) =>
+  DateTime.toDateUtc(DateTime.subtractDuration(DateTime.makeUnsafe(at), duration))
+
 const sameHosts = Option.makeEquivalence(Array.makeEquivalence(Equivalence.strictEqual<string>()))
 
 // oxlint-disable-next-line ren/no-comments -- A machine past its keep-alive may be paused.
