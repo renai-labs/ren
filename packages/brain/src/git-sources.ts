@@ -6,8 +6,8 @@ import { Repositories } from "./reference/repositories.js"
 import { SkillCache } from "./skill/cache.js"
 import { SkillSource } from "./skill/source.js"
 import { Context, type Duration, Effect, Layer, Option } from "effect"
-import { FetchHttpClient } from "effect/http"
 import { CredentialEnv } from "./credential-env.js"
+import { EgressFetch } from "./egress-fetch.js"
 
 export interface Interface {
   readonly hosts: GitHosts.Interface
@@ -26,7 +26,7 @@ export interface Options {
 // oxlint-disable-next-line ren/no-comments -- The git hosts and the caches of references and skills, one set for the whole brain and every harness.
 export const make = Effect.fnUntraced(function* (options: Options = {}) {
   const github = yield* GitHubHost.make(options.github ?? Effect.succeed(GitHubHost.hostsOf({}))).pipe(
-    Effect.provide(FetchHttpClient.layer),
+    Effect.provide(EgressFetch.http),
   )
   const hosts = GitHosts.make([github])
   const source = SkillSource.make(hosts)

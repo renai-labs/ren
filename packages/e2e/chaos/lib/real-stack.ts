@@ -285,7 +285,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         Layer.fresh(Brains.layer).pipe(
           Layer.provide(CredentialEnv.layerNone),
           Layer.provide(Billing.layerNone),
-          Layer.provideMerge(BrainHost.layerCloudflare),
+          Layer.provideMerge(BrainHost.layerCloudflare.pipe(Layer.provide(MachineEgress.layerNone))),
           Layer.provide(DurableRunner.layerMemory),
           Layer.provide([BrainClient.layer.pipe(Layer.provide(Signer.layerLocal)), Settings.layer]),
           Layer.provide(ChaosModels.layer),

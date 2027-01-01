@@ -37,7 +37,7 @@ const reasonOf = (response: HttpClientResponse.HttpClientResponse, name: string,
   const egress = response.headers["x-ren-egress"]
   if (response.status === 403 && egress === "credential_missing") return { reason: "no_credential", name }
   if (response.status === 403 && egress) return { reason: "egress_refused", name, detail: egress }
-  if (response.status === 401) return { reason: "no_egress", name }
+  if (response.status === 401 || (response.status === 503 && egress)) return { reason: "no_egress", name }
   if (response.status === 404) return { reason: "no_access", name }
   return { reason: "answered", name: url, detail: String(response.status) }
 }

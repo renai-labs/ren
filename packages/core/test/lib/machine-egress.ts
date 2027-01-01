@@ -27,6 +27,7 @@ export const layer = MachineEgress.layer.pipe(
           },
         ]),
         EGRESS_PROXY_ADDRESS: "egress.example.com:1080",
+        EGRESS_FORWARD_URL: "https://egress.example.com:8443",
       }),
     ),
   ),

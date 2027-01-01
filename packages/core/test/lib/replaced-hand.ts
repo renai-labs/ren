@@ -275,7 +275,11 @@ export const make = Effect.fnUntraced(function* (options: {
   const brainHost = Layer.effect(
     BrainHost.Service,
     Effect.map(BrainHost.Service, (host) => BrainHost.Service.of({ ...host, awake: () => Effect.succeedNone })),
-  ).pipe(Layer.provide(BrainHost.layerCloudflare.pipe(Layer.provide(Machines.layer([Cloudflare.provider])))))
+  ).pipe(
+    Layer.provide(
+      BrainHost.layerCloudflare.pipe(Layer.provide([Machines.layer([Cloudflare.provider]), MachineEgress.layerNone])),
+    ),
+  )
   const layer = Layer.fresh(
     Layer.mergeAll(
       WorkMoves.layerWith(limits),
