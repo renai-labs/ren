@@ -63,6 +63,9 @@ import { E2BSandbox } from "@ren/core/machine-provider/e2b"
 import { MachineUsage } from "@ren/core/machine-usage"
 import { Usage } from "@ren/core/usage"
 import { Local } from "@ren/core/machine-provider/local"
+import { SessionMoves } from "@ren/core/session-moves"
+import { ObjectStorage } from "@ren/core/object-storage"
+import { SpaceCompute } from "@ren/core/space-compute"
 import { Settings } from "@ren/core/settings"
 import { SignupGuard } from "@ren/core/signup-guard"
 import { SignupNotice } from "@ren/core/signup-notice"
@@ -164,6 +167,8 @@ const host = Layer.unwrap(
   ),
 ).pipe(Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))))
 
+const sessionMoves = SessionMoves.layer.pipe(Layer.provide([SpaceCompute.layer, ObjectStorage.layer]))
+
 const artifactProvider = Layer.unwrap(
   Effect.map(
     Config.Literals(["workerd", "cloudflare"], "ARTIFACT_PROVIDER").pipe(Config.withDefault("workerd")),
@@ -236,7 +241,7 @@ servers.pipe(
   Layer.provide(IntakeOrigins.layer),
   Layer.provide([
     Layer.mergeAll(
-      Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer, DeviceWaits.layer).pipe(
+      Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer, DeviceWaits.layer, sessionMoves).pipe(
         Layer.provideMerge(host),
         Layer.provideMerge(hands),
         Layer.provide(CredentialEnv.layer),

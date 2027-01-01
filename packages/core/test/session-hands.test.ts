@@ -4,6 +4,7 @@ import { Brain } from "@ren/schema/brain"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
+import { eq, sql } from "drizzle-orm"
 import { Effect, Fiber, Latch, Layer } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import { HandChoices } from "../src/hand-choices.js"
@@ -208,11 +209,12 @@ describe("the hands of a space whose brain cannot run a program", () => {
     }),
   )
 
-  it.live("it offers no device of its own and no chat without a device", () =>
+  it.live("it offers no device of its own, no chat without a device and no type that this Ren cannot make", () =>
     Effect.gen(function* () {
       const service = yield* SessionHands.Service
       const s = yield* setup
       const template = yield* Seed.machineTemplate(s.organizationId)
+      yield* Seed.machineTemplate(s.organizationId, { provider: "gone" })
       expect((yield* service.offers(s.ada, s.spaceId)).map((offer) => offer.hand)).toEqual([
         { placement: "remote", machineTemplateId: template },
       ])
@@ -313,25 +315,43 @@ describe("the hand of a chat", () => {
     }),
   )
 
-  it.live("a chat without a message can change its hand; after its first message it stays", () =>
-    Effect.gen(function* () {
-      const sessions = yield* Session.Service
-      const s = yield* opened
-      const id = Session.ID.create()
-      yield* sessions.create(s.ada, { id, spaceId: s.spaceId })
-      const hand = { placement: "remote", machineTemplateId: s.picked } as const
-      expect(yield* sessions.setHand(s.grace, id, { hand })).toMatchObject({ hand, name: "Sandbox" })
-      expect(yield* handOf(id)).toMatchObject([{ placement: "remote", template_id: s.picked }])
-      const started = Session.ID.create()
-      yield* sessions.create(s.ada, {
-        id: started,
-        spaceId: s.spaceId,
-        message: { id: SessionMessage.ID.create(), text: "hello" },
-      })
-      const before = yield* handOf(started)
-      expect((yield* sessions.setHand(s.ada, started, { hand }).pipe(Effect.flip))._tag).toBe("Primitive.Conflict")
-      expect(yield* handOf(started)).toEqual(before)
-    }),
+  it.live(
+    "a chat that no brain has changes its hand at once; one that can have a message, also an unsaved one, needs a move by the same rules",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* Session.Service
+        const s = yield* opened
+        const id = Session.ID.create()
+        yield* sessions.create(s.ada, { id, spaceId: s.spaceId })
+        const hand = { placement: "remote", machineTemplateId: s.picked } as const
+        expect(yield* sessions.setHand(s.grace, id, { hand })).toBe("done")
+        expect(yield* sessions.handInfo(s.grace, id)).toMatchObject({ hand, name: "Sandbox" })
+        expect(yield* handOf(id)).toMatchObject([{ placement: "remote", template_id: s.picked }])
+        const asked = Session.ID.create()
+        yield* sessions.create(s.ada, { id: asked, spaceId: s.spaceId })
+        const unsaved = yield* handOf(asked)
+        yield* Effect.flatMap(Database.Service, (database) =>
+          database.db
+            .update(Database.Schema.agent_session)
+            .set({ started_at: sql`now()` })
+            .where(eq(Database.Schema.agent_session.id, asked)),
+        )
+        expect(yield* sessions.setHand(s.ada, asked, { hand })).toBe("needsMove")
+        expect(yield* handOf(asked)).toEqual(unsaved)
+        const started = Session.ID.create()
+        yield* sessions.create(s.ada, {
+          id: started,
+          spaceId: s.spaceId,
+          message: { id: SessionMessage.ID.create(), text: "hello" },
+        })
+        const before = yield* handOf(started)
+        expect(yield* sessions.setHand(s.ada, started, { hand })).toBe("needsMove")
+        const foreign = { placement: "remote", machineTemplateId: MachineTemplate.ID.create() } as const
+        expect((yield* sessions.setHand(s.ada, started, { hand: foreign }).pipe(Effect.flip))._tag).toBe(
+          "Primitive.Invalid",
+        )
+        expect(yield* handOf(started)).toEqual(before)
+      }),
   )
 
   it.live("a space takes a device as its default only while the owner allows it, also when it is offline", () =>

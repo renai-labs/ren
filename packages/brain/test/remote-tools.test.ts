@@ -635,6 +635,26 @@ it.live("a background command's output file on the sandbox grows while the comma
   }),
 )
 
+it.live("a chat that is stopped for its move ends the command it left in the background", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const session = yield* begin(opened)
+    const pidFile = join(workspace, `${crypto.randomUUID()}.pid`)
+    yield* session.turn(
+      stub.script({
+        tool: { name: "shell", input: { command: `echo $$ > ${pidFile}; exec sleep 30`, background: true } },
+      }),
+    )
+    const pid = yield* Pid.read(pidFile)
+    expect(yield* opened.harness.transcript.stop(session.sessionId)).toBe(1)
+    yield* Effect.sync(() => Processes.running(pid)).pipe(
+      Effect.repeat({ until: (isRunning) => !isRunning, schedule: Schedule.spaced(100) }),
+      Effect.timeout("5 seconds"),
+      Effect.ensuring(Effect.sync(() => Processes.running(pid) && process.kill(pid, "SIGKILL"))),
+    )
+  }),
+)
+
 it.live(
   "a chat with a shell that still runs after its turn reports a background process, and stops after the shell ends",
   () =>
@@ -1585,6 +1605,33 @@ it.live(
         [folder(session.sessionId), "one two", `literal ${value}`, value].filter((part) => !result.includes(part)),
       ).toEqual([])
     }),
+)
+
+it.live("an app's local MCP server ends when its chat stops for a move, and starts again with the next turn", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const session = yield* begin(opened)
+    yield* session.turn(stub.script(), 1)
+    yield* opened.harness.configure({ apps: whereServer("local") })
+    yield* Shared.appsSettled(opened.harness)
+    const pids = text(join(folder(session.sessionId), "started")).pipe(
+      Effect.map((lines) => lines.trim().split("\n").map(Number)),
+    )
+    const [first] = yield* pids
+    if (!first) return yield* Effect.die(new Error("The server did not start"))
+    yield* opened.harness.transcript.stop(session.sessionId)
+    yield* Effect.sync(() => Processes.running(first)).pipe(
+      Effect.repeat({ until: (isRunning) => !isRunning, schedule: Schedule.spaced(100) }),
+      Effect.timeout("5 seconds"),
+    )
+    const result = toolOutput(
+      yield* session.turn(
+        stub.script({ tool: { name: "execute", input: { code: "return await tools.where.where()" } } }),
+      ),
+    )
+    expect(result).toContain(folder(session.sessionId))
+    expect(yield* pids).toHaveLength(2)
+  }),
 )
 
 it.live("a chat with no hand does not start an app's local server, and gets no note about it (HR20)", () =>

@@ -1272,6 +1272,29 @@ const EndpointChatSetHand = (raw: RawClient["chat"]) => (input: ChatSetHandInput
     payload: { hand: input["hand"], files: input["files"], whenDeviceIsBack: input["whenDeviceIsBack"] },
   }).pipe(Effect.mapError(mapClientError))
 
+type ChatPreviewHandRequest = Parameters<RawClient["chat"]["chat.previewHand"]>[0]
+type ChatPreviewHandInput = {
+  readonly id: ChatPreviewHandRequest["params"]["id"]
+  readonly hand: ChatPreviewHandRequest["payload"]["hand"]
+  readonly files?: ChatPreviewHandRequest["payload"]["files"]
+  readonly whenDeviceIsBack?: ChatPreviewHandRequest["payload"]["whenDeviceIsBack"]
+}
+const EndpointChatPreviewHand = (raw: RawClient["chat"]) => (input: ChatPreviewHandInput) =>
+  raw["chat.previewHand"]({
+    params: { id: input["id"] },
+    payload: { hand: input["hand"], files: input["files"], whenDeviceIsBack: input["whenDeviceIsBack"] },
+  }).pipe(Effect.mapError(mapClientError))
+
+type ChatCancelMoveRequest = Parameters<RawClient["chat"]["chat.cancelMove"]>[0]
+type ChatCancelMoveInput = {
+  readonly id: ChatCancelMoveRequest["params"]["id"]
+  readonly moveId: ChatCancelMoveRequest["payload"]["moveId"]
+}
+const EndpointChatCancelMove = (raw: RawClient["chat"]) => (input: ChatCancelMoveInput) =>
+  raw["chat.cancelMove"]({ params: { id: input["id"] }, payload: { moveId: input["moveId"] } }).pipe(
+    Effect.mapError(mapClientError),
+  )
+
 const adaptGroupChat = (raw: RawClient["chat"]) => ({
   access: EndpointChatAccess(raw),
   messages: EndpointChatMessages(raw),
@@ -1282,6 +1305,8 @@ const adaptGroupChat = (raw: RawClient["chat"]) => ({
   models: EndpointChatModels(raw),
   hands: EndpointChatHands(raw),
   setHand: EndpointChatSetHand(raw),
+  previewHand: EndpointChatPreviewHand(raw),
+  cancelMove: EndpointChatCancelMove(raw),
 })
 
 type TaskListRequest = Parameters<RawClient["task"]["task.list"]>[0]

@@ -79,6 +79,8 @@ const localHarness = Effect.gen(function* () {
         changes: Stream.empty,
         needsRecovery: false,
         continueTurns: Effect.void,
+        resume: () => Effect.void,
+        unload: () => Effect.void,
         shells: () => Effect.die(new Error("The tool parity host has no shells")),
         isLoaded: () => Effect.succeed(false),
         agents: () => Effect.die(new Error("The tool parity host has no agents")),

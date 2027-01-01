@@ -9,7 +9,7 @@ import { SessionHand } from "@ren/schema/session-hand"
 import type { Space } from "@ren/schema/space"
 import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
-import { Context, DateTime, Effect, Equal, Layer, Option } from "effect"
+import { Context, DateTime, Effect, Equal, Layer, Option, Struct } from "effect"
 import type { Actor } from "./actor.js"
 import { HandChoices } from "./hand-choices.js"
 import { MachineRows } from "./machine-rows.js"
@@ -32,7 +32,11 @@ export interface Interface {
     picked: SessionHand.Choice | undefined,
   ) => Effect.Effect<void, Refusal | EffectDrizzleQueryError>
   readonly offers: (actor: Actor.Info, spaceId: Space.ID) => Effect.Effect<ReadonlyArray<SessionHand.Offer>>
-  readonly set: (sessionId: Session.ID, hand: SessionHand.Choice) => Effect.Effect<void, Primitive.NotFound | Refusal>
+  // oxlint-disable-next-line ren/no-comments -- Changes the hand of a chat that cannot have work yet. `needsMove`: the chat can have a message, so its files must go along, and nothing changed yet. A brain that started the chat takes messages, and Ren hears of one only when the brain saves it.
+  readonly set: (
+    sessionId: Session.ID,
+    hand: SessionHand.Choice,
+  ) => Effect.Effect<"done" | "needsMove", Primitive.NotFound | Refusal>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/SessionHands") {}
@@ -51,7 +55,7 @@ const inbox = Database.Schema.opencode_inbox
 
 const current = eq(hands.state, "current")
 
-const choiceOf = (row: {
+export const choiceOf = (row: {
   readonly placement: MachineProvider.Placement
   readonly templateId: MachineTemplate.ID | null
   readonly deviceId: typeof devices.$inferSelect.id | null
@@ -83,6 +87,7 @@ export const layer = Layer.effect(
                 id: templates.id,
                 name: templates.name,
                 sessionsPerMachine: templates.sessions_per_machine,
+                provider: templates.provider,
               })
               .from(templates)
               .where(
@@ -101,6 +106,7 @@ export const layer = Layer.effect(
                 ownerName: users.name,
                 phase: machines.phase,
                 offlineSince: machines.offline_since,
+                connection: devices.connection_id,
               })
               .from(devices)
               .innerJoin(allowed, and(eq(allowed.device_id, devices.id), eq(allowed.space_id, spaceId)))
@@ -114,6 +120,7 @@ export const layer = Layer.effect(
         const kind = StandardHand.brainKindOf(registry, found.space.provider)
         const placements = MachineProvider.handChoices(Option.getOrElse(kind, () => "HasOwnHand" as const))
         const standing = { ownerName: null, isOnline: true, offlineSince: null }
+        const built = found.built.filter((template) => Option.isSome(Machines.hand(registry, template.provider)))
         const offers: ReadonlyArray<Omit<SessionHand.Offer, "isDefault">> = [
           ...(placements.includes("colocated")
             ? [
@@ -138,13 +145,14 @@ export const layer = Layer.effect(
                 },
               ]
             : []),
-          ...found.built.map((template) => ({
-            ...standing,
-            hand: { placement: "remote" as const, machineTemplateId: template.id },
-            group: "cloud" as const,
-            name: template.name,
-            sessionsPerMachine: template.sessionsPerMachine,
-          })),
+          ...built.map((template) =>
+            Struct.assign(standing, {
+              hand: { placement: "remote" as const, machineTemplateId: template.id },
+              group: "cloud" as const,
+              name: template.name,
+              sessionsPerMachine: template.sessionsPerMachine,
+            }),
+          ),
           ...found.shared.map((device) => {
             const isOwn = device.ownerId === actor.userId
             return {
@@ -154,7 +162,9 @@ export const layer = Layer.effect(
               ownerName: isOwn ? null : device.ownerName,
               isOnline: device.phase !== "offline",
               offlineSince:
-                device.phase === "offline" && device.offlineSince ? DateTime.makeUnsafe(device.offlineSince) : null,
+                device.phase === "offline" && device.connection && device.offlineSince
+                  ? DateTime.makeUnsafe(device.offlineSince)
+                  : null,
               sessionsPerMachine: null,
             }
           }),
@@ -182,7 +192,8 @@ export const layer = Layer.effect(
               .select({
                 organizationId: chats.organization_id,
                 spaceId: chats.space_id,
-                hasMessage: sql<boolean>`(${chats.start_input} -> 'initialMessage' is not null
+                canHaveWork: sql<boolean>`(${chats.started_at} is not null
+                  or ${chats.start_input} -> 'initialMessage' is not null
                   or exists (select 1 from ${messages} where ${messages.session_id} = ${chats.id})
                   or exists (select 1 from ${inbox} where ${inbox.session_id} = ${chats.id}))`,
               })
@@ -194,14 +205,14 @@ export const layer = Layer.effect(
               .select({ placement: hands.placement, templateId: hands.template_id, deviceId: hands.device_id })
               .from(hands)
               .where(and(eq(hands.session_id, sessionId), current))).at(0)
-            if (before && Equal.equals(choiceOf(before), hand)) return
-            if (session.hasMessage)
-              return yield* new Primitive.Conflict({
-                message: "This chat already has a message, so it stays on its device. Start a new chat on another one.",
-              })
-            yield* HandChoices.checkPick(registry, transaction, session, hand)
+            const isSame = before && Equal.equals(choiceOf(before), hand)
+            if (!isSame) yield* HandChoices.checkPick(registry, transaction, session, hand)
+            // oxlint-disable-next-line ren/no-comments -- Also for the hand that it has: that choice ends a move that goes on.
+            if (session.canHaveWork) return "needsMove" as const
+            if (isSame) return "done" as const
             yield* transaction.delete(hands).where(and(eq(hands.session_id, sessionId), current))
             yield* HandChoices.give(transaction, [sessionId], hand)
+            return "done" as const
           }),
         ).pipe(
           Effect.catchTag("MachineRows.Contended", (error) =>

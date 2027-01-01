@@ -94,6 +94,8 @@ const settleMessage = (bus: Bus.Interface, sessionID: SessionID, message: Sessio
 export interface Options {
   readonly storage: BrainStorage.Service["Service"]
   readonly archived: Effect.Effect<ReadonlySet<string>>
+  // oxlint-disable-next-line ren/no-comments -- The chats that move to another hand and may not work.
+  readonly held?: Effect.Effect<ReadonlySet<string>>
 }
 
 export const make = Effect.fnUntraced(function* (
@@ -106,6 +108,14 @@ export const make = Effect.fnUntraced(function* (
   options?: Options,
 ) {
   const scope = yield* Effect.scope
+  const none: ReadonlySet<string> = new Set()
+  const quietChats = options
+    ? Effect.zipWith(
+        options.archived,
+        options.held ?? Effect.succeed(none),
+        (archived, held) => new Set([...archived, ...held]),
+      )
+    : Effect.succeed(none)
   // oxlint-disable-next-line ren/no-comments -- A stop and the work that it could end do not overlap: without the lock, a note could look for a stop, miss it, and start its turn after the stop.
   const locks = yield* RcMap.make({ lookup: (_id: string) => Semaphore.make(1) })
   const alone = <A, E>(id: string, work: Effect.Effect<A, E>) =>
@@ -375,7 +385,7 @@ export const make = Effect.fnUntraced(function* (
       ),
     // oxlint-disable-next-line ren/no-comments -- Before OpenCode continues its cut-off turns: it continues each one, also one that a person stopped or whose chat is archived.
     prepare: Effect.gen(function* () {
-      const archived = options ? yield* options.archived : new Set<string>()
+      const archived = yield* quietChats
       const running = yield* services.sessions.active
       // oxlint-disable-next-line ren/no-comments -- OpenCode 2.6.7 still transfers old inbox wakes to the doorbell at restart. Silence both in an archived tree without removing its messages.
       if (archived.size > 0) {

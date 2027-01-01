@@ -739,6 +739,19 @@ it.effect("work that goes on after its turn writes files and starts commands, un
   }),
 )
 
+it.effect("work that goes on after its turn stops writing to the device that the chat leaves", () =>
+  Effect.gen(function* () {
+    const subject = yield* controlled(yield* accessAt(yield* TestHand.url))
+    const work = yield* connect(subject.hands)
+    yield* subject.hands.release(sessionId)
+    yield* work.client["files.write"]({ path: "before-the-move", bytes: new Uint8Array() })
+    yield* subject.hands.drop(sessionId)
+    const path = "during-the-move"
+    yield* Effect.flip(work.client["files.write"]({ path, bytes: new Uint8Array() }))
+    expect(yield* Effect.promise(() => Bun.file(join(workspace, path)).exists())).toBe(false)
+  }),
+)
+
 for (const code of ["noToken", "startFailed"] as const)
   it.effect(`a command survives ${code} at the end of a turn and at a refresh until its device token expires`, () =>
     Effect.gen(function* () {

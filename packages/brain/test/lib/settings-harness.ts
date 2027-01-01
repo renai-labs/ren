@@ -134,5 +134,27 @@ export const open = Effect.fnUntraced(function* (
     const locations = yield* Deferred.await(booted)
     yield* Effect.forEach(yield* locations.keys, locations.invalidate, { discard: true })
   })
-  return { server, harness, settings, client, sessionId, sessionID, turn, pull, directory, access, unloadLocations }
+  const loadsOf = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const loads: Array<string> = []
+      const locations = yield* Deferred.await(booted)
+      const stopListening = locations.onBoot?.((location) => void loads.push(location.directory))
+      yield* use
+      stopListening?.()
+      return loads
+    })
+  return {
+    server,
+    harness,
+    settings,
+    client,
+    sessionId,
+    sessionID,
+    turn,
+    pull,
+    directory,
+    access,
+    unloadLocations,
+    loadsOf,
+  }
 })

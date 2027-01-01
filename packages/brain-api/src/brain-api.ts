@@ -3,6 +3,8 @@ import { Bundle } from "@ren/schema/bundle"
 import { Hand } from "@ren/schema/hand"
 import { Packages } from "@ren/schema/packages"
 import { Session } from "@ren/schema/session"
+import { SessionFiles } from "@ren/schema/session-files"
+import { SessionNote } from "@ren/schema/session-note"
 import { Schema, Struct } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import {
@@ -75,6 +77,16 @@ export const Stopped = Schema.Struct({
   }),
 }).annotate({ identifier: "Brain.Stopped" })
 export type Synced = typeof Synced.Type
+
+export interface Held extends Schema.Schema.Type<typeof Held> {}
+export const Held = Schema.Struct({
+  heldSince: Schema.DateTimeUtcFromString.annotate({
+    description:
+      "When this hold began. A later time than the first answer for the same move means that the hold was broken in between, so the chat may have worked.",
+  }),
+  wasRunning: Schema.Boolean,
+  stoppedCommands: Schema.Int,
+}).annotate({ identifier: "Brain.Held" })
 
 const BrainGroup = HttpApiGroup.make("brain")
   .add(
@@ -183,6 +195,36 @@ const BrainGroup = HttpApiGroup.make("brain")
         summary: "Stop the brain",
         description:
           "Ren calls this before it destroys or replaces the brain’s machine. The brain refuses new turns and Chat API changes, interrupts every turn, and syncs its sessions to Ren. After `shutdown`, the default, no turn continues; after `move`, each interrupted turn continues on the next machine. `drained` is false when a session did not sync. A second call gives the same answer. A brain that does not have this call answers 404.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("brain.holdSession", "/ren/sessions/:id/hold", {
+      params: { id: Session.ID },
+      payload: Schema.Struct({ moveId: SessionFiles.MoveID, forMs: Schema.Int }),
+      success: Held,
+      error: BrainRejectedError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "brain.holdSession",
+        summary: "Stop a chat while it moves",
+        description:
+          "Stops the turn and every command of the chat and its subagents, closes its connection to its hand and refuses its messages. It ends by itself after `forMs`. The same move again only makes it longer.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("brain.releaseSession", "/ren/sessions/:id/release", {
+      params: { id: Session.ID },
+      payload: Schema.Struct({ moveId: SessionFiles.MoveID, note: Schema.NullOr(SessionNote.Pending) }),
+      success: HttpApiSchema.NoContent,
+      error: [BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError],
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "brain.releaseSession",
+        summary: "Give a chat back after its move",
+        description:
+          "Ends the hold of this move, reads the chat’s hand from Ren, adds the note once and continues a turn that the hold stopped. Without a hold it only adds the note.",
       }),
     ),
   )

@@ -27,6 +27,7 @@ import { CurrentToken } from "../src/current-token.js"
 import { DurableObjectScheduler } from "../src/durable-object/scheduler.js"
 import { Fence } from "../src/fence.js"
 import { Harness } from "../src/harness/harness.js"
+import { Holds } from "../src/holds.js"
 import { OpenCodeChat } from "../src/harness/opencode/chat.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { HotReload } from "../src/hot-reload.js"
@@ -91,6 +92,10 @@ const restart = Effect.fnUntraced(function* (
       restore: () => refused("restore"),
       addNote: () => refused("add notes"),
       stopping: () => refused("stop chats"),
+      isWorking: () => refused("look at a chat"),
+      stop: () => refused("stop a chat"),
+      resume: () => refused("continue a chat"),
+      unload: () => refused("unload a chat"),
       drop: () => refused("drop chats"),
       removeFolder: () => refused("remove folders"),
     },
@@ -112,6 +117,7 @@ const restart = Effect.fnUntraced(function* (
         Layer.mergeAll(
           ChatSettings.layer,
           ModelCatalog.layer,
+          Holds.layer,
           CurrentToken.layer(undefined).pipe(Layer.provideMerge(Fence.layer), Layer.provide(FetchHttpClient.layer)),
           Brain.activityLayer,
           DurableObjectScheduler.layer({

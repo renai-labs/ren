@@ -94,6 +94,16 @@ it.live("reading the chats' states does not load an idle chat again after OpenCo
   }),
 )
 
+it.live("stopping an idle chat, so that it can move, does not load it again after OpenCode unloads it", () =>
+  Effect.gen(function* () {
+    const opened = yield* SettingsHarness.open(TestSettings.layers())
+    yield* opened.turn(stub.script())
+    yield* opened.unloadLocations
+    expect(yield* opened.loadsOf(opened.harness.transcript.stop(opened.sessionId))).toEqual([])
+    expect(yield* opened.loadsOf(opened.turn(stub.script()))).toHaveLength(1)
+  }),
+)
+
 const ada = Auth.MemberID.create()
 
 const grace = Auth.MemberID.create()

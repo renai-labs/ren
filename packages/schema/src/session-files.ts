@@ -24,6 +24,7 @@ export interface PackFormat extends Schema.Schema.Type<typeof PackFormat> {}
 export const PackFormat = Schema.Struct({
   format: Schema.Int,
   repositories: Schema.Array(Repository),
+  emptyFolders: Schema.optionalKey(Schema.Array(Schema.String)),
 }).annotate({
   identifier: "SessionFiles.PackFormat",
   description: "manifest.json, the first entry of a pack.",

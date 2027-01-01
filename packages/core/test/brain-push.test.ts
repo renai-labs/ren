@@ -178,6 +178,7 @@ describe("BrainPush (HR10, HR12)", () => {
         const host = Layer.succeed(
           BrainHost.Service,
           BrainHost.Service.of({
+            awake: () => Effect.succeedNone,
             isManaged: false,
             notify: (brainId) => Queue.offer(notified, brainId).pipe(Effect.asVoid),
             target: () => Effect.die(new Error("a push reads no target")),

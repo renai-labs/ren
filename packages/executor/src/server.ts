@@ -174,6 +174,10 @@ export const operations = Effect.gen(function* () {
     "drives.refresh": (input) => executor.refresh(input),
     "drives.uploaded": (input) => executor.uploaded(input),
     "setup.run": (input) => executor.setup(input.entries),
+    "sessionFiles.inspect": (input) => executor.sessionFiles.inspect(input),
+    "sessionFiles.prepare": (input) => executor.sessionFiles.prepare(input),
+    "sessionFiles.pack": (input) => executor.sessionFiles.pack(input),
+    "sessionFiles.unpack": (input) => executor.sessionFiles.unpack(input),
   })
 })
 
