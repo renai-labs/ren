@@ -9,12 +9,12 @@ import type { Workspace } from "@opencode/schema/workspace"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Identifier } from "@ren/schema/identifier"
-import { Context, Deferred, Duration, Effect, Fiber, Layer, type Scope, Semaphore } from "effect"
+import { Context, Deferred, Duration, Effect, Fiber, Layer, Ref, type Scope, Semaphore } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { posix } from "node:path"
 import { RenVcs } from "./vcs.js"
 
-// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. `changes.<workspace>` has the changes of one chat, each as the content before and after: `=` for a file tool of the chat, `?` for a file that changed while a step ran, by a command of the chat or by somebody else. One that ends where the file is and starts at a content that it had since is known already: a subagent or a file tool told it first. A restore writes a file only when it still has what the chat left there, and only over changes of file tools. It answers with the other files, which it leaves as they are. With the tree of an undo that is staged, it writes these too, if they are as they were then. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
+// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. `changes.<workspace>` has the changes of one chat, each as the content before and after: `=` for a file tool of the chat, `?` for a file that changed while a step ran, by a command of the chat or by somebody else. One that ends where the file is and starts at a content that it had since is known already: a subagent or a file tool told it first. A restore writes a file only when it still has what the chat left there, and only over changes of file tools. A file that git does not see, because it is ignored or over 2 MB, can be new, so it stays too. It answers with the files that it leaves as they are. With the tree of an undo that is staged, it writes these too, if they are as they were then. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
 const script = `
 set -e
 trap '[ $? = 0 ] || printf "error\\0"' EXIT
@@ -76,6 +76,16 @@ isOfChat() {
 isAsIn() {
   [ -n "$1" ] && git --literal-pathspecs diff --quiet --no-ext-diff "$1" "$tree" -- "$2"
 }
+isSeen() { [ -n "$(git --literal-pathspecs ls-files -- "$1" | head -n 1)" ]; }
+putBack() {
+  git --literal-pathspecs diff --quiet --no-ext-diff -- "$2" || return 1
+  if [ -z "$(git --literal-pathspecs ls-tree "$1" -- "$2")" ]; then
+    rm -f -- "$2"
+    return
+  fi
+  replaces=$(! isSeen "$2" || printf %s -f)
+  git --literal-pathspecs ls-tree -z "$1" -- "$2" | git update-index -z --index-info && git checkout-index $replaces -- "$2"
+}
 case $1 in
 capture)
   current
@@ -115,18 +125,14 @@ restore)
   : >> "$changes"
   : > "$index.kept"
   while [ $# -gt 1 ]; do
-    entry=$(git --literal-pathspecs ls-tree "$2" -- "$1")
     raw=$(git --literal-pathspecs -c core.quotepath=false diff --raw --no-abbrev --no-renames "$2" "$tree" -- "$1")
-    if [ -z "$raw" ]; then
-      [ -n "$entry" ] || [ ! -e "$1" ] || printf '%s\\0' "$1" >> "$index.kept"
-    elif { [ -d "$1" ] && [ ! -L "$1" ]; } || ! { isAsIn "$staged" "$1" || isOfChat "$raw"; }; then
+    if ! isSeen "$1" && { [ -e "$1" ] || [ -L "$1" ]; }; then
+      printf '%s\\0' "$1" >> "$index.kept"
+    elif [ -z "$raw" ]; then
+      :
+    elif { [ -d "$1" ] && [ ! -L "$1" ]; } || ! { isAsIn "$staged" "$1" || isOfChat "$raw"; } || ! putBack "$2" "$1"; then
       printf '%s\\0' "$1" >> "$index.kept"
     else
-      if [ -n "$entry" ]; then
-        git --literal-pathspecs checkout "$2" -- "$1"
-      else
-        rm -f -- "$1"
-      fi
       printf '%s\\n' "$raw" | awk -F '\\t' '{ split(substr($1, 2), word, " "); print "= " word[4] " " word[3] "\\t" $2 }' >> "$changes"
     fi
     shift 2
@@ -200,6 +206,11 @@ export const makeWrites = (): Writes => {
 
 // oxlint-disable-next-line ren/no-comments -- The snapshot of the undo that is staged, when the person asks to undo also the files that it left as they are.
 export const Staged = Context.Reference<string>("RenSnapshot.Staged", { defaultValue: () => "" })
+
+// oxlint-disable-next-line ren/no-comments -- Gets the files that a restore left as they are. OpenCode keeps them for an undo, but not for a redo.
+export const Kept = Context.Reference<Ref.Ref<ReadonlyArray<string>> | undefined>("RenSnapshot.Kept", {
+  defaultValue: () => undefined,
+})
 
 // oxlint-disable-next-line ren/no-comments -- Git quotes such names, so a write of one counts as a change that nobody knows.
 const isQuoted = (path: string) => /["\\\p{Cc}]/u.test(path)
@@ -317,14 +328,17 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
             .map((file) => RelativePath.make(file))
         }),
         diff: Effect.fn("RenSnapshot.diff")(function* (input) {
-          if (input.paths?.length === 0 || input.from === input.to) return []
-          const fields = yield* answer("diff", [
-            input.from,
-            input.to,
-            String(input.context ?? 3),
-            String(VcsPatch.MAX_TOTAL_PATCH_BYTES + 1),
-            ...(input.paths ?? []),
-          ])
+          if (input.paths?.length === 0) return []
+          const fields =
+            input.from === input.to
+              ? []
+              : yield* answer("diff", [
+                  input.from,
+                  input.to,
+                  String(input.context ?? 3),
+                  String(VcsPatch.MAX_TOTAL_PATCH_BYTES + 1),
+                  ...(input.paths ?? []),
+                ])
           // oxlint-disable-next-line ren/no-comments -- The end of a revert: OpenCode saves these files with it. One with an empty patch is a file that the restore left as it is, so the app can name it.
           const kept = restored.kept.filter((file) => input.paths?.some((path) => path === file))
           return [
@@ -346,6 +360,8 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
           restored.kept = (yield* answer("restore", [yield* Staged, ...[...input.files].flat()])).filter(
             (file) => file !== "",
           )
+          const kept = yield* Kept
+          if (kept) yield* Ref.set(kept, restored.kept)
           yield* use
         }),
       })

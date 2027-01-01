@@ -78,6 +78,7 @@ export const make = (
     | "client"
     | "interrupt"
     | "undoAll"
+    | "redo"
     | "models"
     | "shells"
     | "agents"
@@ -350,9 +351,23 @@ export const make = (
           return yield* readOne(staged, Translate.revert)
         }),
       clear: (sessionId) =>
-        api.session.revert
-          .clear({ sessionID: SessionID.make(sessionId) })
-          .pipe(Effect.catchTags({ ...located, SessionBusyError: conflict }, Effect.die)),
+        Effect.gen(function* () {
+          const sessionID = SessionID.make(sessionId)
+          const kept = yield* host
+            .redo(sessionID)
+            .pipe(Effect.catchTags({ "Session.NotFoundError": missing, "Session.BusyError": conflict }, Effect.die))
+          if (kept.length === 0) return
+          yield* api.session
+            .synthetic({
+              sessionID,
+              text: `The messages that were undone are back. These files changed after the undo, so they do not have the changes of these messages: ${kept.join(", ")}`,
+              description: `These files changed after the undo, so they stay as they are: ${kept.join(", ")}.`,
+              // oxlint-disable-next-line ren/no-comments -- With this state the app shows the notice also to a person who hides notices.
+              metadata: { source: "ren.files-kept", state: "error" },
+              resume: false,
+            })
+            .pipe(Effect.orDie)
+        }),
       commit: (sessionId) =>
         api.session.revert
           .commit({ sessionID: SessionID.make(sessionId) })

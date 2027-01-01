@@ -940,6 +940,8 @@ it.live("a revert that grows after the brain restarted still restores the files,
   }),
 )
 
+const stays = (file: string) => `These files changed after the undo, so they stay as they are: ${file}.`
+
 // oxlint-disable-next-line ren/no-comments -- A chat in a repository, whose turns each write one text to notes.txt, or say something without a tool.
 const notebook = Effect.gen(function* () {
   const opened = yield* open()
@@ -981,7 +983,7 @@ const notebook = Effect.gen(function* () {
         yield* Effect.promise(() => Bun.write(`${gate}.go`, ""))
         yield* Fiber.join(ended)
       }),
-    write: (content: string) => turn({ tool: { name: "write", input: { path: "notes.txt", content } } }, 2),
+    write: (content: string, path = "notes.txt") => turn({ tool: { name: "write", input: { path, content } } }, 2),
     edit: (content: string) => Effect.promise(() => Bun.write(file, content)),
     // oxlint-disable-next-line ren/no-comments -- The files of the undo: the text that it removed, or nothing for a file that it left as it is.
     undo: (messageID: SessionMessage.ID) =>
@@ -990,7 +992,12 @@ const notebook = Effect.gen(function* () {
       opened.harness.chat.revert
         .stage(session.sessionId, SessionInfo.Revert.fields.messageID.make(messageID), { undoesAll: true })
         .pipe(Effect.map(removed)),
-    redo: opened.host.client.session.revert.clear({ sessionID }).pipe(Effect.orDie),
+    // oxlint-disable-next-line ren/no-comments -- The notice about the files that the redo left as they are, or nothing.
+    redo: Effect.gen(function* () {
+      yield* opened.harness.chat.revert.clear(session.sessionId)
+      const inbox = yield* opened.host.client.session.inbox.list({ sessionID }).pipe(Effect.orDie)
+      return inbox.flatMap((item) => (item.type === "synthetic" ? [item.payload.description] : []))
+    }),
     content: text(file),
   }
 })
@@ -1136,8 +1143,38 @@ it.live(
       expect(yield* chat.content).toBe("chat\n")
       yield* chat.undo(undone)
       yield* chat.edit("person\n")
-      yield* chat.redo
+      expect(yield* chat.redo).toEqual([stays("notes.txt")])
       expect(yield* chat.content).toBe("person\n")
+    }),
+  20_000,
+)
+
+it.live("a redo leaves a file that a person made since the undo, also when git ignores it", () =>
+  Effect.gen(function* () {
+    const chat = yield* notebook
+    const ran = yield* chat.write("chat\n", "result.txt")
+    const made = join(dirname(chat.file), "result.txt")
+    yield* chat.undo(ran)
+    expect(yield* isFile(made)).toBe(false)
+    yield* Effect.promise(() => Bun.write(join(dirname(chat.file), ".gitignore"), "result.txt\n"))
+    yield* Effect.promise(() => Bun.write(made, "person\n"))
+    expect([yield* chat.redo, yield* text(made)]).toEqual([[stays("result.txt")], "person\n"])
+  }),
+)
+
+it.live(
+  "undoing also the files that the undo left does not replace a large file that a person made since a command removed the old one",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* notebook
+      const removed = yield* chat.run("rm notes.txt")
+      const left = [["notes.txt", undefined]]
+      expect(yield* chat.undo(removed)).toEqual(left)
+      // oxlint-disable-next-line ren/no-comments -- A snapshot leaves out an untracked file over 2 MB, so nothing in it says that the file is there.
+      const large = "person\n".repeat(400_000)
+      yield* chat.edit(large)
+      expect(yield* chat.undoAll(removed)).toEqual(left)
+      expect((yield* chat.content) === large).toBe(true)
     }),
   20_000,
 )

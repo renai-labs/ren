@@ -68,6 +68,7 @@ const restart = Effect.fnUntraced(function* (
         client: yield* OpenCodeServer.client(fetch),
         interrupt: () => refused("interrupt through the chat"),
         undoAll: () => refused("undo files"),
+        redo: () => refused("redo files"),
         models: refused("read models"),
         shells: () => refused("read shells"),
         agents: () => refused("read agents"),

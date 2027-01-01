@@ -303,6 +303,11 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       sessions.revert
         .stage(Struct.pick(input, ["sessionID", "messageID"]))
         .pipe(Effect.provideService(RenSnapshot.Staged, input.snapshot), Effect.orDie),
+    redo: Effect.fnUntraced(function* (sessionID) {
+      const kept = yield* Ref.make<ReadonlyArray<string>>([])
+      yield* sessions.revert.clear(sessionID).pipe(Effect.provideService(RenSnapshot.Kept, kept))
+      return yield* Ref.get(kept)
+    }),
     // oxlint-disable-next-line ren/no-comments -- OpenCode keeps `time_suspended` from the start of a turn to its end, and rings the doorbell for work that no turn took yet. A staged revert mutes the doorbell.
     unfinished: sql<{ readonly id: string; readonly claimed: number }>`
       select id, time_suspended is not null as claimed from session_v2
@@ -442,6 +447,10 @@ export interface Instance {
   readonly undoAll: (
     input: Parameters<Session.Interface["revert"]["stage"]>[0] & { readonly snapshot: string },
   ) => Effect.Effect<Effect.Success<ReturnType<Session.Interface["revert"]["stage"]>>>
+  // oxlint-disable-next-line ren/no-comments -- Ends the undo that is staged, and answers with its files that stay as they are.
+  readonly redo: (
+    sessionID: SessionID,
+  ) => Effect.Effect<ReadonlyArray<string>, Effect.Error<ReturnType<Session.Interface["revert"]["clear"]>>>
   readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
   readonly lastEvents: Effect.Effect<ReadonlyMap<string, number>>
   readonly changes: Stream.Stream<unknown>
