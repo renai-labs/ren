@@ -9,7 +9,7 @@ import type { Space } from "@ren/schema/space"
 import { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
 import { eq, isNotNull } from "drizzle-orm"
-import { Deferred, Effect, Fiber, Latch, Layer, Option, Schedule, Schema } from "effect"
+import { Deferred, Effect, Fiber, Latch, Layer, Option, Schedule, Schema, Struct } from "effect"
 import { SqlClient } from "effect/sql"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -23,6 +23,7 @@ import { testEffect } from "./lib/effect.js"
 import { Host } from "./lib/host.js"
 import { ModelsStub } from "./lib/models-stub.js"
 import { Seed } from "./lib/seed.js"
+import { SyncFixture } from "./lib/sync-fixture.js"
 
 setDefaultTimeout(30_000)
 
@@ -450,6 +451,45 @@ describe("a brain that lost an answer", () => {
         )
       expect(Option.isSome(since)).toBe(true)
     }).pipe(Effect.provide(stackWith({ BRAIN_PULL_TIMEOUT: "300 millis" }))),
+  )
+})
+
+describe("a brain that paused in a turn", () => {
+  it.live("wakes by itself when Ren was away meanwhile, and stays asleep when its turn was stuck", () =>
+    Effect.gen(function* () {
+      const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000)
+      const database = yield* Database.Service
+      const sql = yield* SqlClient.SqlClient
+      // oxlint-disable-next-line ren/no-comments -- The daily cleanup also asks each brain in a turn, so it goes first.
+      yield* sql`select id from cluster_messages where entity_type = 'Workflow/BrainCleanup' and processed`.pipe(
+        Effect.repeat({ until: (rows) => rows.length > 0, schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("10 seconds"),
+      )
+      const paused = Effect.fnUntraced(function* (pulledAt: Date) {
+        const subject = yield* awake(() => new Response(null, { status: 502 }))
+        yield* Seed.updateMachine(subject.brainId, { keep_alive_until: ago(10) })
+        yield* database.db
+          .update(Database.Schema.brain)
+          .set({ last_pulled_at: pulledAt })
+          .where(eq(Database.Schema.brain.id, subject.brainId))
+        yield* database.db.insert(Database.Schema.opencode_session).values({
+          ...Struct.omit(SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }), ["id"]),
+          session_id: subject.sessionId,
+        })
+        return subject.brainId
+      })
+      const stuck = yield* paused(ago(10))
+      const cutOff = yield* paused(ago(30))
+      yield* rowOf(cutOff).pipe(
+        Effect.repeat({ until: (row) => row.phase !== "ready", schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("10 seconds"),
+      )
+      expect(yield* rowOf(stuck)).toMatchObject({ phase: "ready", attempt: 0 })
+    }).pipe(
+      Effect.provide(
+        stackWith({ BRAIN_PULL_TIMEOUT: "300 millis" }, [providerWith({ status: () => Effect.succeed("paused") })]),
+      ),
+    ),
   )
 })
 
