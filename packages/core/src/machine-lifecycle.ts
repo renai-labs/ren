@@ -242,6 +242,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       const provider = yield* definition.providerOf(row)
       return Boolean(row.binding) && (yield* provider.status(row.binding)) === "paused"
     },
+    Effect.timeout(timing.probeTimeout),
     Effect.orElseSucceed(() => false),
   )
 
