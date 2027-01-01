@@ -7,7 +7,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Option, Schema } from "effect"
 import { Database, SQLiteError } from "bun:sqlite"
 import { closeSync, openSync, watchFile } from "node:fs"
-import { lstat, mkdir, mkdtemp, readdir, readlink, realpath, rename, rm, symlink } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, readdir, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { Entrypoints } from "./entrypoints.js"
@@ -201,6 +201,18 @@ const unpackMissing = async (code: string, bundle: Bundle.Download, dependencies
 const previousIn = async (home: string) =>
   Schema.decodeUnknownSync(Previous)((await readText(join(home, ".ren/current/previous"))) || "{}")
 
+const fallbackFor = async (
+  home: string,
+  before: Bundle.Versions,
+  after: Bundle.Versions,
+  options: { readonly isHand?: boolean },
+) => {
+  const kept = await previousIn(home)
+  const isTrial = options.isHand && kept.executor && !(await exists(join(home, ".ren/current/proven")))
+  const fallback = isTrial ? kept : before
+  return executorVersionOf(fallback) === executorVersionOf(after) ? {} : fallback
+}
+
 const activate = async (home: string, after: Bundle.Versions, previous: Bundle.Versions) => {
   const ren = join(home, ".ren")
   const current = join(ren, "current")
@@ -331,7 +343,7 @@ const checkDownloads = (bundles: ReadonlyArray<Bundle.Download>) => {
 export const prepare = async (
   home: string,
   bundles: ReadonlyArray<Bundle.Download>,
-  options: { readonly keepsExecutor?: boolean } = {},
+  options: { readonly isHand?: boolean; readonly keepsExecutor?: boolean } = {},
 ) => {
   if (!bundles.length) return
   checkDownloads(bundles)
@@ -366,14 +378,14 @@ export const prepare = async (
       return selected
     })
     const changed = Bundle.kinds.some((kind) => before[kind] !== after[kind])
-    const previous = changed ? before : await previousIn(home)
-    if (changed) await activate(home, after, before)
+    const previous = changed ? await fallbackFor(home, before, after, options) : await previousIn(home)
+    if (changed) await activate(home, after, previous)
     await rm(join(ren, "executor.failed"), { force: true })
     if (!options.keepsExecutor) await stopOutdatedExecutor(home, before, after)
     await removeUnused(
       code,
       bundles.map((bundle) => bundle.kind),
-      [previous, after, { starter: fallback }],
+      [previous, before, after, { starter: fallback }],
     )
   })
 }
@@ -607,7 +619,7 @@ const spawnLogged = (
 
 const stopWithin = 10_000
 
-const provenAfter = 60_000
+const provenMsOf = (env: Readonly<Record<string, string | undefined>>) => Number(env.EXECUTOR_PROVEN_MS ?? 60_000)
 
 const failedStarts = 3
 
@@ -615,24 +627,33 @@ const readyWithin = 60_000
 
 const refusedFor = 10 * 60_000
 
-const stopUnlessReady = async (executor: Bun.Subprocess, port: string, within: number, ready: () => void) => {
-  const deadline = Date.now() + within
+const provesItself = async (executor: Bun.Subprocess, port: string, within: number, provenMs: number) => {
+  const startedAt = Date.now()
+  const deadline = startedAt + within
   while (executor.exitCode === null) {
     // oxlint-disable-next-line no-await-in-loop -- one probe after the other
     const answered = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5000) }).then(
       (response) => response.status < 500,
       () => false,
     )
-    if (answered) return ready()
-    if (Date.now() >= deadline) return executor.kill("SIGKILL")
+    if (answered)
+      return Promise.race([
+        executor.exited.then(() => false),
+        Bun.sleep(Math.max(0, startedAt + provenMs - Date.now())).then(() => true),
+      ])
+    if (Date.now() >= deadline) {
+      executor.kill("SIGKILL")
+      return false
+    }
     // oxlint-disable-next-line no-await-in-loop -- one probe after the other
     await Bun.sleep(500)
   }
+  return false
 }
 
-type Ended = (run: { readonly isProven: boolean }) => Promise<boolean>
+type Ended = () => Promise<boolean>
 
-const supervising = (home: string) => {
+const supervising = (home: string, provenMs: number) => {
   const running = new Map<string, Bun.Subprocess>()
   const isReplaced = async () => {
     if (!(await exists(join(home, ".ren/current/previous")))) return false
@@ -644,9 +665,8 @@ const supervising = (home: string) => {
     const child = await start()
     running.set(name, child)
     await Bun.write(join(home, ".ren", `${name}.exit`), String(await child.exited))
-    const isProven = Date.now() - startedAt >= provenAfter
-    if (await ended({ isProven })) return 500
-    const next = isProven ? 1000 : Math.min(delay * 2, 30_000)
+    if (await ended()) return 500
+    const next = Date.now() - startedAt >= provenMs ? 1000 : Math.min(delay * 2, 30_000)
     if (!(await isReplaced())) await Bun.sleep(next)
     return next
   }
@@ -696,7 +716,8 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   const mode = modeOf(env)
   const needed = Bundle.needs[mode === "hand" ? "hand" : "brain"]
   const bundles = decodeDownloads(env.REN_BUNDLES)
-  const supervisor = supervising(home)
+  const provenMs = provenMsOf(env)
+  const supervisor = supervising(home, provenMs)
   const forwarderFolder = env.REN_EGRESS_FORWARD
     ? await startForwarder(home, env.REN_EGRESS_FORWARD, env.REN_URL, supervisor)
     : undefined
@@ -704,6 +725,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   await prepare(
     home,
     bundles.filter((bundle) => needed.includes(bundle.kind)),
+    { isHand: mode === "hand" },
   )
   if (mode === "hand") {
     if (bundles.length) await endRequest(home, env.REN_BUNDLES)
@@ -712,7 +734,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
       if (!request) return
       const parts = decodeDownloads(request)
       if (!Bundle.complete(parts, Bundle.needs.hand) && !Bundle.complete(parts, legacyHand)) return
-      await prepare(home, parts)
+      await prepare(home, parts, { isHand: true })
       await endRequest(home, request)
     }
     const changed = () =>
@@ -723,12 +745,13 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
   const base = { ...Object.fromEntries(Object.entries(env).filter((entry) => entry[0] !== "REN_BUNDLES")), ...trusted }
   const tools = await toolsOf(home)
-  const trial = { version: "", failures: 0, isReady: false }
+  const trial = { version: "", failures: 0, isProven: false }
   const executorPort = env.EXECUTOR_PORT ?? "4100"
   const executor = async () => {
+    const release = await realpath(join(ren, "current")).catch(() => ren)
     const versions = await versionsIn(home)
     const version = executorVersionOf(versions)
-    if (trial.version !== version) Object.assign(trial, { version, failures: 0, isReady: false })
+    Object.assign(trial, { version, isProven: false, ...(trial.version !== version && { failures: 0 }) })
     const tree = versions.executor ?? ""
     const starter = versions.starter ?? ""
     const receipt = join(ren, "executor.ready")
@@ -754,13 +777,17 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     await writeAtomic(join(ren, "executor.running"), Schema.encodeSync(Running)({ pid: child.pid, tree, starter }))
     await writeAtomic(join(ren, "executor.pid"), String(child.pid))
     if (mode === "hand")
-      void stopUnlessReady(child, executorPort, Number(env.EXECUTOR_READY_MS ?? readyWithin), () => {
-        trial.isReady = true
-      })
+      void provesItself(child, executorPort, Number(env.EXECUTOR_READY_MS ?? readyWithin), provenMs).then(
+        async (isProven) => {
+          if (!isProven) return
+          trial.isProven = true
+          await writeFile(join(release, "proven"), "").catch(() => {})
+        },
+      )
     return child
   }
-  const executorEnded: Ended = async (run) => {
-    trial.failures = run.isProven && trial.isReady ? Number.NEGATIVE_INFINITY : trial.failures + 1
+  const executorEnded: Ended = async () => {
+    trial.failures = trial.isProven ? Number.NEGATIVE_INFINITY : trial.failures + 1
     return mode === "hand" && trial.failures >= failedStarts && (await goBack(home, trial.version))
   }
   const port = env.BRAIN_PORT ?? "4800"
@@ -807,7 +834,7 @@ if (import.meta.main) {
   if (command === "prepare" || command === "update") {
     const isHand = modeOf(process.env) === "hand"
     const run = async () => {
-      if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]))
+      if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]), { isHand })
       const update = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(process.argv[3])
       await runSteps(home, update, process.env)
       const failed = join(home, ".ren", "executor.failed")
@@ -818,7 +845,7 @@ if (import.meta.main) {
       if (isHand && (await readText(failed)) === wanted && Date.now() - Bun.file(failed).lastModified < refusedFor)
         throw new Error("This release did not start here just now. The hand goes on with the one from before it.")
       const request = isHand && update.parts.length ? await requestIn(home) : ""
-      await prepare(home, update.parts, { keepsExecutor: isHand })
+      await prepare(home, update.parts, { isHand, keepsExecutor: isHand })
       await endRequest(home, request)
     }
     const isPrepared = await run().then(
