@@ -894,6 +894,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       ),
     transcript: {
       stopping: (chat) => server.stoppingAbsent(chat),
+      isStopped: (chat) => server.isStopped(chat),
       addNote: (note) =>
         mutations.withPermit(
           Effect.gen(function* () {
@@ -1171,6 +1172,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         }),
       )
       const unfinished = yield* server.unfinished
+      const stopped = yield* server.stoppedTurns
       const lastEvents = yield* server.lastEvents
       const active = Object.keys(yield* client.session.active().pipe(Effect.orDie)).map((id) => Session.ID.make(id))
       const forms = yield* Effect.forEach(active, (sessionID) =>
@@ -1196,6 +1198,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           background: session.background,
           seq: lastEvents.get(session.id) ?? 0,
           unfinished: unfinished.has(session.id),
+          isStopped: stopped.has(session.id),
           questionAgeMs: questionAgesMs.reduce<number | undefined>(
             (oldest, ms) => Math.max(oldest ?? ms, ms),
             undefined,

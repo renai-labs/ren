@@ -1,7 +1,9 @@
 export * as SpaceChanges from "./space-changes.js"
 
 import { Schema } from "effect"
+import { Brain } from "./brain.js"
 import { SessionHand } from "./session-hand.js"
+import { Session } from "./session.js"
 import { Space } from "./space.js"
 
 export interface ChangeBrainInput extends Schema.Schema.Type<typeof ChangeBrainInput> {}
@@ -15,9 +17,12 @@ export const ChangeBrainInput = Schema.Struct({
     description:
       "The space’s new default hand, saved together with its new brain. Without it, only a default on the brain’s machine changes, to `ownHandTo`.",
   }),
-  files: Schema.optional(Schema.Literals(["move", "leave"])).annotate({
+  brainScope: Schema.optional(Brain.Scope).annotate({
+    description: "The space’s new brain scope, saved together with its new brain.",
+  }),
+  leaveFilesOf: Schema.optional(Schema.Array(Session.ID)).annotate({
     description:
-      "What happens to the files on the brain’s machine. Without it, `move`: a chat whose files cannot move stops the change before it starts.",
+      "The chats whose files on the brain’s machine may be deleted, from `withFiles` of the preview. While another chat has files there, the change does not start.",
   }),
 }).annotate({
   identifier: "Space.ChangeBrainInput",
@@ -31,4 +36,13 @@ export const BrainChangePreview = Schema.Struct({
   keepHand: Schema.Int.annotate({ description: "Chats that keep their hand and its files." }),
   onOwnHand: Schema.Int.annotate({ description: "Chats that use the brain’s machine, which goes with the brain." }),
   withoutHand: Schema.Int,
+  archivedOnOwnHand: Schema.Int.annotate({
+    description:
+      "Archived chats that use the brain’s machine. They need another hand too, for when a person opens them.",
+  }),
+  withFiles: Schema.Array(Session.ID).annotate({
+    description:
+      "Chats with files on the brain’s machine, archived ones too. The change deletes these files, so it needs these chats in `leaveFilesOf`.",
+  }),
+  archivedWithFiles: Schema.Int.annotate({ description: "How many of the chats in `withFiles` are archived." }),
 }).annotate({ identifier: "Space.BrainChangePreview" })

@@ -82,6 +82,7 @@ export const make = (
     | "interrupt"
     | "undo"
     | "redo"
+    | "leaveMove"
     | "models"
     | "shells"
     | "agents"
@@ -325,8 +326,13 @@ export const make = (
       ),
     interrupt: (sessionId, options) =>
       host
-        .interrupt({ sessionID: SessionID.make(sessionId), ...(options.resume && { resume: true }) })
-        .pipe(Effect.catchTags(located, Effect.die)),
+        .leaveMove(sessionId)
+        .pipe(
+          Effect.andThen(
+            host.interrupt({ sessionID: SessionID.make(sessionId), ...(options.resume && { resume: true }) }),
+          ),
+          Effect.catchTags(located, Effect.die),
+        ),
     background: (sessionId) =>
       api.session.background({ sessionID: SessionID.make(sessionId) }).pipe(Effect.catchTags(located, Effect.die)),
     rename: (sessionId, title) =>

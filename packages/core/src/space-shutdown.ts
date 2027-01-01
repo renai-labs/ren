@@ -26,7 +26,7 @@ const spaces = Database.Schema.space
 
 const failedReport = "Ren failed while it shut the space down. Machines can still run. Shut the space down again."
 
-// oxlint-disable-next-line ren/no-comments -- A shutdown run stops all brains of the space at once (each within 60 seconds, then its generation is retired and its machine destroyed), then destroys every hand machine of the space. The report names what it could not confirm.
+// oxlint-disable-next-line ren/no-comments -- A shutdown run stops all brains of the space at once (each within 60 seconds, or longer when a brain on Cloudflare could not save everything; then its generation is retired and its machine destroyed), then destroys every hand machine of the space. The report names what it could not confirm.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -48,6 +48,18 @@ export const layer = Layer.effect(
           .pipe(Effect.orDie, Effect.asVoid),
       ).pipe(DurableRunner.untilDatabaseIsBack)
 
+    // oxlint-disable-next-line ren/no-comments -- A part that waits for the database goes on when it is back. Another error in one part ends only this part, and the report names it.
+    const attempt = (part: string, work: Effect.Effect<ReadonlyArray<string>>) =>
+      work.pipe(
+        Effect.tapCause((cause) => Effect.logWarning(`${part} was not shut down yet`, cause)),
+        DurableRunner.untilDatabaseIsBack,
+        Effect.catchDefect((defect) =>
+          Effect.logError(`${part} was not shut down`, defect).pipe(
+            Effect.as([`${part} was not shut down. Shut the space down again.`]),
+          ),
+        ),
+      )
+
     const shutdown = Effect.fnUntraced(function* (payload: typeof Run.payloadSchema.Type) {
       const found = (yield* database.db
         .select({ state: spaces.shutdown_state, epoch: spaces.shutdown_epoch })
@@ -60,10 +72,22 @@ export const layer = Layer.effect(
         .from(Database.Schema.brain)
         .where(eq(Database.Schema.brain.space_id, payload.spaceId))
         .pipe(Effect.orDie)
-      const stopped = yield* Effect.forEach(brains, (brain) => brainHost.stop(brain.id, "shutdown"), {
-        concurrency: "unbounded",
-      })
-      const destroyed = yield* hands.shutdown(payload.spaceId)
+      const stopped = yield* Effect.forEach(
+        brains,
+        (brain) =>
+          attempt(
+            `Brain ${brain.id}`,
+            brainHost
+              .stop(brain.id, "shutdown")
+              .pipe(
+                Effect.catchTag("BrainUnsaved", (error) =>
+                  Effect.succeed([`${error.message}. Shut the space down again.`]),
+                ),
+              ),
+          ),
+        { concurrency: "unbounded" },
+      )
+      const destroyed = yield* attempt("A device of the space", hands.shutdown(payload.spaceId))
       yield* report(payload, [...stopped.flat(), ...destroyed])
     })
 

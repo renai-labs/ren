@@ -314,6 +314,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       ),
     end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
     stoppingAbsent: turns.stoppingAbsent,
+    isStopped: turns.isStopped,
     continuing: turns.continuing,
     restoring: turns.restoring,
     undo: (input) =>
@@ -364,6 +365,8 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       return yield* Ref.get(kept)
     }),
     keepRevert,
+    leaveMove: turns.leaveMove,
+    stoppedTurns: turns.stoppedTurns,
     // oxlint-disable-next-line ren/no-comments -- OpenCode keeps `time_suspended` from the start of a turn to its end, and rings the doorbell for work that no turn took yet. A staged revert mutes the doorbell.
     unfinished: sql<{ readonly id: string; readonly claimed: number }>`
       select id, time_suspended is not null as claimed from session_v2
@@ -509,6 +512,7 @@ export interface Instance {
   ) => Effect.Effect<boolean, Effect.Error<ReturnType<OpenCodeClient["session"]["interrupt"]>>>
   readonly end: (sessionID: SessionID) => ReturnType<OpenCodeClient["session"]["interrupt"]>
   readonly stoppingAbsent: Turns["stoppingAbsent"]
+  readonly isStopped: Turns["isStopped"]
   readonly continuing: Turns["continuing"]
   readonly restoring: Turns["restoring"]
   // oxlint-disable-next-line ren/no-comments -- Stops what the undo takes back, with its subagents, and stages it. `staged` is the snapshot of the same undo that is staged already, to undo now also the files that it left as they are. The client cannot do this: its call reaches the snapshot without what this gives it.
@@ -526,6 +530,8 @@ export interface Instance {
   ) => Effect.Effect<ReadonlyArray<string>, Effect.Error<ReturnType<Session.Interface["revert"]["clear"]>>>
   // oxlint-disable-next-line ren/no-comments -- Says that an undo is staged, without a change of the files. A revert with files and no snapshot is one whose files cannot come back.
   readonly keepRevert: (sessionID: SessionID, revert: Revert) => Effect.Effect<void>
+  readonly stoppedTurns: Turns["stoppedTurns"]
+  readonly leaveMove: Turns["leaveMove"]
   readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
   readonly lastEvents: Effect.Effect<ReadonlyMap<string, number>>
   readonly changes: Stream.Stream<unknown>

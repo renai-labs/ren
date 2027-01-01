@@ -10,6 +10,7 @@ import type { Executor } from "@ren/executor/executor"
 import { TestHand } from "@ren/executor/testing"
 import { Credential } from "@ren/schema/credential"
 import { Machine } from "@ren/schema/machine"
+import { MachineProvider } from "@ren/schema/machine-provider"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import type { SessionMessage } from "@ren/schema/session/message"
@@ -361,11 +362,12 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     .update(Database.Schema.brain)
     .set({ features: ["notes"] })
     .where(eq(Database.Schema.brain.id, session.brainId))
-  if (options.isColocated)
+  if (options.isColocated) {
+    yield* Seed.updateMachine(session.brainId, { provider: MachineProvider.ID.make("own") })
     yield* database.transaction((transaction) =>
       HandChoices.give(transaction, [session.sessionId], { placement: "colocated" }),
     )
-  else if (options.isOnLaptop) yield* Seed.onDevice(session.sessionId, laptopMachine)
+  } else if (options.isOnLaptop) yield* Seed.onDevice(session.sessionId, laptopMachine)
   else yield* Seed.bind(session, templates.first)
   const access = withRen(Hands.Service.use((hands) => hands.access(session, own, { features: [Feature.delivered] })))
   if (!options.isUnused) yield* access

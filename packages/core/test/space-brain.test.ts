@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
+import { brainTokenHeader } from "@ren/brain-api/brain-api"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Auth } from "@ren/schema/auth"
@@ -7,18 +8,37 @@ import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Session } from "@ren/schema/session"
+import { SessionFiles } from "@ren/schema/session-files"
 import { SpaceChanges } from "@ren/schema/space-changes"
-import { and, eq } from "drizzle-orm"
-import { Context, Effect, Exit, Fiber, FiberSet, Layer, Option, Redacted, Schedule, Schema, Scope } from "effect"
+import { and, eq, inArray, sql } from "drizzle-orm"
+import {
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Schedule,
+  Schema,
+  Scope,
+  Struct,
+} from "effect"
 import { SqlClient } from "effect/sql"
 import { Access } from "../src/access.js"
 import { BrainClient } from "../src/brain-client.js"
+import { BrainErase } from "../src/brain-erase.js"
+import { BrainHost } from "../src/brain-host.js"
 import { Machines } from "../src/machines.js"
 import { BrainRegistry } from "../src/brain-registry.js"
 import { Brains } from "../src/brains.js"
 import { EgressControl } from "../src/egress-control.js"
 import { HandChoices } from "../src/hand-choices.js"
 import { MachineProvider } from "../src/machine-provider.js"
+import { MachineTemplates } from "../src/machine-templates.js"
 import { Onboarding } from "../src/onboarding.js"
 import { SessionRunner } from "../src/session/runner.js"
 import { SpaceBrain } from "../src/space-brain.js"
@@ -35,6 +55,8 @@ const it = testEffect(Testing.layer)
 
 const alpha = MachineProvider.ID.make("alpha")
 const beta = MachineProvider.ID.make("beta")
+const gone = MachineProvider.ID.make("gone")
+const cloudflare = MachineProvider.ID.make("cloudflare")
 
 const tables = Database.Schema
 
@@ -42,12 +64,14 @@ type Call = {
   readonly host: string
   readonly brain: string
   readonly generation: number
-  readonly call: "start" | "send" | "stop"
+  readonly call: "start" | "send" | "stop" | "erase"
   readonly session?: string
   readonly message?: string
 }
 
 const Sent = Schema.Struct({ messageId: Schema.String })
+
+const Claims = Schema.Struct({ brain: Schema.String, gen: Schema.Int })
 
 const Started = Schema.Struct({ sessionId: Schema.String })
 
@@ -63,6 +87,8 @@ const fakeHost = Effect.fnUntraced(function* (
   const state = {
     isFull: false,
     isDrained: true,
+    isDestroying: true,
+    isGone: false,
     onCreate: (): Promise<void> => Promise.resolve(),
     onStop: (): Promise<void> => Promise.resolve(),
     destroyed: [] as Array<string>,
@@ -141,12 +167,49 @@ const fakeHost = Effect.fnUntraced(function* (
               }),
             ),
       resume: (binding) => Effect.succeed({ url: `${server.url.origin}/${binding.brain}/${binding.generation}` }),
-      destroy: (binding) => Effect.sync(() => void state.destroyed.push(`${binding.brain}/${binding.generation}`)),
+      destroy: (binding) =>
+        state.isDestroying
+          ? Effect.sync(() => void state.destroyed.push(`${binding.brain}/${binding.generation}`))
+          : Effect.fail(new MachineProvider.Failed({ message: "the provider does not answer" })),
       list: Effect.succeed([]),
-      status: () => Effect.succeed("running" as const),
+      status: () => Effect.sync(() => (state.isGone ? "gone" : "running")),
     },
   })
   return { state, provider, origin: server.url.origin }
+})
+
+// oxlint-disable-next-line ren/no-comments -- Cloudflare as Ren sees it: one address for every brain, which the token of each call names.
+const fakeObjects = Effect.fnUntraced(function* (calls: Array<Call>, state = { isDrained: true }) {
+  const server = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => {
+          const [, claims = ""] = (request.headers.get(brainTokenHeader) ?? "").split(".")
+          const token = Schema.decodeUnknownSync(Claims)(JSON.parse(Buffer.from(claims, "base64url").toString()))
+          const at = { host: cloudflare, brain: token.brain, generation: token.gen }
+          const [, call, sessionId = ""] = new URL(request.url).pathname.split("/").slice(1)
+          if (call === "stop") {
+            calls.push({ ...at, call })
+            return Response.json({ drained: state.isDrained })
+          }
+          if (call === "erase") {
+            calls.push({ ...at, call })
+            return new Response(null, { status: 204 })
+          }
+          if (call === "sessions" && sessionId) {
+            const body = Schema.decodeUnknownSync(Sent)(await request.json())
+            calls.push({ ...at, call: "send", session: sessionId, message: body.messageId })
+            return Response.json({ messageId: body.messageId })
+          }
+          return new Response(null, { status: 202 })
+        },
+      }),
+    ),
+    (running) => Effect.promise(() => running.stop(true)),
+  )
+  return server.url.origin
 })
 
 const hosts = Effect.gen(function* () {
@@ -165,29 +228,40 @@ const hosts = Effect.gen(function* () {
 type Hosts = Effect.Success<typeof hosts>
 
 // oxlint-disable-next-line ren/no-comments -- One Ren on the test's database. Closing its scope is a stop of Ren: what it stored is all that the next one has.
-const startRen = Effect.fnUntraced(function* (world: Hosts, options: { readonly hasStandardMachine?: boolean } = {}) {
+const startRen = Effect.fnUntraced(function* (
+  world: Hosts,
+  options: {
+    readonly hasStandardMachine?: boolean
+    readonly objects?: string
+    readonly config?: Record<string, string>
+    readonly limits?: Partial<SpaceBrain.Limits>
+  } = {},
+) {
   const scope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
   const context = yield* Layer.build(
     Layer.fresh(
-      Layer.merge(SpaceBrain.layer, SessionRunner.layer).pipe(
+      Layer.merge(SpaceBrain.layerWith({ ...SpaceBrain.defaults, ...options.limits }), SessionRunner.layer).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             BrainRegistry.layer,
             Space.layer.pipe(Layer.provide([Onboarding.layer, Access.layer, EgressControl.layerNone])),
+            MachineTemplates.layer.pipe(Layer.provide(Access.layer)),
           ),
         ),
         Layer.provideMerge(
           Host.stack({
             port: 1,
             root: "/nonexistent",
-            config: {},
+            config: { ...options.config, ...(options.objects && { CELL_URL: options.objects }) },
+            each: options.objects !== undefined,
             models: Configured.models,
             hands: Host.noTemplates,
             keepBrains: true,
             sandbox: Machines.layer([
               Effect.succeed(world.alpha.provider),
               Effect.succeed(world.beta.provider),
+              ...(options.objects ? [Host.cloudflare] : []),
               ...(options.hasStandardMachine
                 ? [Effect.map(TestProvider.make({ stepsBetween: () => Option.none() }), (each) => each.provider)]
                 : []),
@@ -213,10 +287,12 @@ const startRen = Effect.fnUntraced(function* (world: Hosts, options: { readonly 
     )
   return {
     brains,
+    host: Context.get(context, BrainHost.Service),
     client: Context.get(context, BrainClient.Service),
     registry: Context.get(context, BrainRegistry.Service),
     spaces: Context.get(context, Space.Service),
     changes: Context.get(context, SpaceBrain.Service),
+    templates: Context.get(context, MachineTemplates.Service),
     sessions: Context.get(context, SessionRunner.Service),
     stop: Scope.close(scope, Exit.void),
   }
@@ -245,6 +321,19 @@ const seeded = Effect.gen(function* () {
 })
 
 type Seeded = Effect.Success<typeof seeded>
+
+const keptMachine = (subject: Seeded, work: Pick<Machine.Previous, "held" | "arrived">): Machine.Previous => ({
+  provider: alpha,
+  binding: { brain: subject.shared, generation: 1 },
+  generation: 1,
+  hasOldId: false,
+  epoch: 0,
+  triedMs: 0,
+  beatAt: null,
+  moving: [],
+  until: new Date(Date.now() + 86_400_000).toISOString(),
+  ...work,
+})
 
 const suspended = Effect.fnUntraced(function* (sessionId: Session.ID, options: { readonly isBusy: boolean }) {
   const database = yield* Database.Service
@@ -398,6 +487,344 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("a brain goes from a machine to Cloudflare and back, and each host only gets the calls of its own time", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const [chat, other] = subject.chats
+      const brain = Brain.ofSession(chat)
+      yield* send(ren, chat)
+      yield* change(ren, subject, to(cloudflare))
+      yield* settled(subject)
+      expect(world.alpha.state.destroyed).toEqual([`${subject.shared}/1`])
+      yield* send(ren, chat)
+      yield* suspended(chat, { isBusy: true })
+      const fresh = yield* Seed.session(subject.owner)
+      yield* suspended(fresh, { isBusy: true })
+      const unused = Brain.ID.create()
+      const managed = yield* Seed.owner()
+      yield* Seed.brain(
+        { organizationId: managed.organizationId, spaceId: managed.spaceId, brainId: unused, scope: "space" },
+        { provider: alpha, binding: { brain: unused, generation: 1 }, phase: "ready" },
+      )
+      yield* database.db
+        .update(tables.brain)
+        .set({ created_at: new Date(0) })
+        .where(eq(tables.brain.id, unused))
+      const unstarted = Brain.ofSession(yield* Seed.session(managed))
+      yield* database.db.delete(tables.brain).where(eq(tables.brain.id, unstarted))
+      yield* database.db.delete(tables.machine).where(eq(tables.machine.id, Machine.ofBrain(unstarted)))
+      yield* ren.host.cleanup
+      yield* until(database.db.$count(tables.brain_erase, BrainErase.isWaiting), (left) => left === 0)
+      yield* until(
+        Effect.sync(() => world.alpha.state.destroyed),
+        (all) => all.includes(`${unused}/1`),
+      )
+      expect(yield* database.db.$count(tables.brain, eq(tables.brain.id, unused))).toBe(1)
+      expect(yield* ren.host.isManaged(brain)).toBe(false)
+      expect((yield* brainOf(chat)).machine).toMatchObject({ provider: cloudflare, binding: null, phase: "ready" })
+      expect((yield* brainOf(fresh)).machine).toMatchObject({ binding: null, phase: "creating" })
+
+      const erases = Effect.sync(() => world.calls.filter((each) => each.call === "erase" && each.brain === brain))
+      world.calls.length = 0
+      yield* change(ren, subject, to(alpha))
+      yield* settled(subject)
+      yield* suspended(chat, { isBusy: false })
+      const [erased] = yield* until(erases, (found) => found.length > 0)
+      expect(
+        world.calls.filter((each) => each.host === cloudflare && each.brain === brain && each.call !== "erase"),
+      ).toEqual([{ host: cloudflare, brain, generation: 1, call: "stop" }])
+      expect(erased).toMatchObject({ brain, generation: 2 })
+      expect(yield* database.db.select().from(tables.brain_erase).where(BrainErase.isWaiting)).toEqual([])
+      yield* until(
+        Effect.sync(() => sendsOf(world, chat)),
+        (sent) => sent.length > 0,
+      )
+      expect(sendsOf(world, chat)).toMatchObject([{ host: alpha, brain: subject.shared }])
+
+      yield* change(ren, subject, to(cloudflare))
+      yield* settled(subject)
+      world.calls.length = 0
+      yield* send(ren, chat)
+      yield* send(ren, other)
+      expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, brain, generation: 2 }])
+      expect(sendsOf(world, other)).toMatchObject([{ host: cloudflare, brain: Brain.ofSession(other) }])
+    }),
+  )
+
+  for (const from of [cloudflare, beta])
+    it.live(
+      `a change ends with a reason when a brain on ${from} cannot save, deletes nothing, and can be made again`,
+      () =>
+        Effect.gen(function* () {
+          const world = yield* hosts
+          const objects = { isDrained: false }
+          world.beta.state.isDrained = false
+          const ren = yield* startRen(world, {
+            objects: yield* fakeObjects(world.calls, objects),
+            config: { BRAIN_SAVE_TIMEOUT: "1 second" },
+          })
+          const subject = yield* seeded
+          const [chat] = subject.chats
+          yield* change(ren, subject, to(from))
+          yield* settled(subject)
+          yield* send(ren, chat)
+          yield* change(ren, subject, to(alpha))
+          const space = yield* settled(subject)
+          expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+            from,
+            {
+              isChanged: false,
+              problems: [expect.stringContaining("The brain of 1 chat could not save"), expect.any(String)],
+            },
+          ])
+          expect(world.calls.filter((each) => each.call === "erase")).toEqual([])
+          expect(world.beta.state.destroyed).toEqual([])
+          const generation = (yield* brainOf(chat)).machine.generation
+          world.calls.length = 0
+          yield* send(ren, chat)
+          expect(sendsOf(world, chat)).toMatchObject([{ host: from, generation }])
+          objects.isDrained = true
+          world.beta.state.isDrained = true
+          yield* change(ren, subject, to(alpha))
+          expect(yield* settled(subject)).toMatchObject({ brain_provider: alpha })
+        }),
+    )
+
+  it.live("a space says when a stop waits for a brain that could not save, and not while a stop is young", () =>
+    Effect.gen(function* () {
+      const ren = yield* startRen(yield* hosts)
+      const subject = yield* seeded
+      const waits = Effect.fnUntraced(function* (minutes: number) {
+        yield* Seed.updateMachine(subject.shared, {
+          stopping: "shutdown",
+          stopping_since: new Date(Date.now() - minutes * 60_000),
+        })
+        return (yield* ren.spaces.get(subject.actor, subject.owner.spaceId)).compute.waitsForSave
+      })
+      expect([yield* waits(0), yield* waits(2)]).toEqual([false, true])
+    }),
+  )
+
+  it.live("a chat that an older server made on Cloudflare stays there under a new default that has machines", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const chat = yield* Seed.session(yield* Seed.owner())
+      const brain = Brain.ofSession(chat)
+      yield* Seed.updateMachine(brain, { provider: cloudflare })
+      yield* suspended(chat, { isBusy: true })
+      yield* ren.host.cleanup
+      yield* send(ren, chat)
+      expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, brain }])
+      expect((yield* brainOf(chat)).machine).toMatchObject({ provider: cloudflare, binding: null })
+    }),
+  )
+
+  it.live("a change to the provider that a space has already brings back a brain that names Cloudflare", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      const [onMachine] = subject.chats
+      const away = yield* Seed.session(subject.owner)
+      const brain = Brain.ofSession(away)
+      yield* Seed.updateMachine(brain, { provider: cloudflare })
+      yield* send(ren, onMachine)
+      yield* send(ren, away)
+      expect(sendsOf(world, away)).toMatchObject([{ host: cloudflare, brain }])
+      yield* change(ren, subject, to(alpha))
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({ isChanged: true, problems: [] })
+      expect(world.calls).toContainEqual({ host: cloudflare, brain, generation: 2, call: "erase" })
+      expect(yield* database.db.$count(tables.machine, eq(tables.machine.provider, cloudflare))).toBe(0)
+      yield* send(ren, away)
+      expect(sendsOf(world, away).at(-1)).toMatchObject({ host: alpha })
+      const epoch = (yield* spaceOf(subject)).brain_change_epoch
+      yield* change(ren, subject, to(alpha))
+      expect((yield* spaceOf(subject)).brain_change_epoch).toBe(epoch)
+    }),
+  )
+
+  it.live("a server without the new provider leaves the change to one that has it", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const refused = Promise.withResolvers<void>()
+      const logger = Logger.make((entry) => {
+        if (String(entry.message).includes("waits: this Ren has no provider")) refused.resolve()
+      })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* database.db
+        .update(tables.space)
+        .set({
+          brain_change_state: "running",
+          brain_change_step: "files",
+          brain_change_epoch: 1,
+          brain_change_input: Schema.encodeSync(SpaceChanges.ChangeBrainInput)(to(cloudflare)),
+        })
+        .where(eq(tables.space.id, subject.owner.spaceId))
+      const old = yield* startRen(world).pipe(Effect.provide(Logger.layer([logger])))
+      yield* Effect.promise(() => refused.promise)
+      expect((yield* spaceOf(subject)).brain_provider).toBe(alpha)
+      yield* old.stop
+      yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      expect((yield* settled(subject)).brain_provider).toBe(cloudflare)
+      expect((yield* brainOf(chat)).chat.brain_id).toBe(Brain.ofSession(chat))
+    }),
+  )
+
+  it.live("a server without the provider that a space has now leaves the change, and makes no chat in that space", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const refused = Promise.withResolvers<void>()
+      const logger = Logger.make((entry) => {
+        if (String(entry.message).includes("waits: this Ren has no provider")) refused.resolve()
+      })
+      const objects = yield* fakeObjects(world.calls)
+      const first = yield* startRen(world, { objects })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* send(first, chat)
+      yield* change(first, subject, to(cloudflare))
+      yield* settled(subject)
+      yield* send(first, chat)
+      yield* first.stop
+      world.calls.length = 0
+
+      const older = yield* startRen(world).pipe(Effect.provide(Logger.layer([logger])))
+      const created = Session.ID.create()
+      const placement = { organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId }
+      const assigned = yield* Effect.flip(
+        database.transaction((transaction) => older.registry.assign(transaction, { ...placement, sessionId: created })),
+      )
+      expect(assigned._tag).toBe("Primitive.Conflict")
+      yield* change(older, subject, to(alpha))
+      yield* Effect.promise(() => refused.promise)
+      expect((yield* brainOf(chat)).machine).toMatchObject({ provider: cloudflare, generation: 1 })
+      yield* older.stop
+
+      yield* startRen(world, { objects })
+      expect((yield* settled(subject)).brain_provider).toBe(alpha)
+      const brain = Brain.ofSession(chat)
+      expect(world.calls).toContainEqual({ host: cloudflare, brain, generation: 2, call: "erase" })
+    }),
+  )
+
+  for (const step of ["files", "switch"] as const)
+    it.live(`a change in the step ${step} leaves a provider that Ren no longer has, when no brain runs there`, () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const stopped = yield* Seed.session(subject.owner)
+        yield* Seed.updateMachine(Brain.ofSession(stopped), { provider: gone, phase: "stopped" })
+        yield* database.db
+          .update(tables.space)
+          .set({
+            brain_provider: gone,
+            brain_change_state: "running",
+            brain_change_step: step,
+            brain_change_epoch: 1,
+            brain_change_input: Schema.encodeSync(SpaceChanges.ChangeBrainInput)(to(beta)),
+          })
+          .where(eq(tables.space.id, subject.owner.spaceId))
+        const ren = yield* startRen(world)
+        const space = yield* settled(subject)
+        expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+          beta,
+          { isChanged: true, problems: [] },
+        ])
+        yield* send(ren, subject.chats[0])
+        expect(sendsOf(world, subject.chats[0])).toMatchObject([{ host: beta }])
+      }),
+    )
+
+  it.live(
+    "a change that waits too long for the provider of a running brain ends, and its report names the provider",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world, { limits: { missingProvider: Duration.seconds(1) } })
+        const subject = yield* seeded
+        yield* Seed.updateMachine(subject.shared, {
+          provider: gone,
+          binding: { brain: subject.shared, generation: 1 },
+          phase: "ready",
+        })
+        yield* change(ren, subject, to(beta))
+        const space = yield* settled(subject)
+        expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+          alpha,
+          {
+            isChanged: false,
+            problems: [
+              expect.stringContaining("no provider gone"),
+              "Nothing has changed, and all chats work as before.",
+            ],
+          },
+        ])
+        expect((yield* brainOf(subject.chats[0])).machine).toMatchObject({
+          provider: gone,
+          generation: 1,
+          phase: "ready",
+        })
+      }),
+  )
+
+  it.live(
+    "a chat that gets its own brain in a change starts after the generation that an erase waits for or ended",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const [waiting, ended] = subject.chats
+        const database = yield* Database.Service
+        const erase = {
+          organization_id: subject.owner.organizationId,
+          provider: cloudflare,
+          next_generation: 4,
+        }
+        yield* database.db.insert(tables.brain_erase).values([
+          { ...erase, brain_id: Brain.ofSession(waiting), next_try_at: new Date(Date.now() + 3_600_000) },
+          { ...erase, brain_id: Brain.ofSession(ended), next_try_at: sql`'infinity'` },
+        ])
+        yield* change(ren, subject, to(beta))
+        yield* settled(subject)
+        expect((yield* brainOf(waiting)).machine).toMatchObject({ generation: 4 })
+        expect((yield* brainOf(ended)).machine).toMatchObject({ generation: 4 })
+      }),
+  )
+
+  it.live("the daily run erases a brain that Cloudflare still holds, also after its empty space named a machine", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { objects: yield* fakeObjects(world.calls) })
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const brain = Brain.ID.create()
+      yield* Seed.brain(
+        { organizationId: owner.organizationId, spaceId: owner.spaceId, brainId: brain, scope: "session" },
+        { provider: cloudflare },
+      )
+      yield* database.db
+        .update(tables.brain)
+        .set({ created_at: new Date(0) })
+        .where(eq(tables.brain.id, brain))
+      yield* database.db.update(tables.space).set({ brain_provider: alpha }).where(eq(tables.space.id, owner.spaceId))
+      yield* ren.host.cleanup
+      expect(yield* database.db.$count(tables.brain, eq(tables.brain.id, brain))).toBe(0)
+      // oxlint-disable-next-line ren/no-comments -- The sweep of each minute can take the brain first, and then makes the call.
+      yield* until(database.db.$count(tables.brain_erase, BrainErase.isWaiting), (left) => left === 0)
+      expect(world.calls).toMatchObject([{ host: cloudflare, brain, call: "erase" }])
+    }),
+  )
+
   for (const step of ["files", "stop", "switch"] as const)
     it.live(`Ren stops in the step ${step}: the next Ren ends the change, and the working chat continues once`, () =>
       Effect.gen(function* () {
@@ -443,6 +870,84 @@ describe("a change of a space's brain", () => {
         ).toBe(1)
       }),
     )
+
+  it.live("a chat that moves to another device keeps its move: the change is refused and names the chat", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* send(ren, chat)
+      yield* suspended(chat, { isBusy: false })
+      yield* database.db.update(tables.opencode_session).set({ title: "Plot the sales" })
+      yield* database.db.update(tables.session_hand).set({ placement: "colocated" })
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      const move = Effect.gen(function* () {
+        const from = (yield* database.db
+          .select()
+          .from(tables.session_hand)
+          .where(eq(tables.session_hand.session_id, chat))).at(0)
+        if (!from) return yield* Effect.die(new Error("The chat has no hand"))
+        yield* database.db.insert(tables.session_move).values({
+          id: SessionFiles.MoveID.create(),
+          session_id: chat,
+          from_hand_id: from.id,
+          to_hand: { placement: "remote", machineTemplateId },
+          files: "move",
+          asker: { type: "person", userId: subject.owner.createdBy },
+        })
+      })
+      yield* move
+      const agreed = to(beta, { leaveFilesOf: subject.chats })
+      const refused = yield* Effect.flip(change(ren, subject, agreed))
+      expect(refused).toMatchObject({
+        _tag: "Primitive.Conflict",
+        message: expect.stringContaining("“Plot the sales” is moving"),
+      })
+      yield* database.db.delete(tables.session_move)
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, agreed)
+      // oxlint-disable-next-line ren/no-comments -- As an older Ren does, which knows nothing of the change.
+      yield* move
+      yield* ren.changes.start(subject.owner.spaceId)
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({
+        isChanged: false,
+        chatsNotCopied: 0,
+        problems: [expect.stringContaining("1 chat is moving"), "Nothing has changed, and all chats work as before."],
+      })
+      expect(yield* database.db.$count(tables.session_move)).toBe(1)
+      expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
+    }),
+  )
+
+  it.live("a template that a running change names cannot be archived", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+      const ownHandTo = { placement: "remote", machineTemplateId } as const
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta, { ownHandTo }))
+      const archived = yield* Effect.flip(ren.templates.archive(subject.actor, machineTemplateId))
+      expect(archived._tag).toBe("Primitive.Conflict")
+    }),
+  )
+
+  it.live("the scope of a change is saved with the new brain, and not when the change does not start", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* send(ren, subject.chats[0])
+      yield* database.db.update(tables.session_hand).set({ placement: "colocated" })
+      const input = to(beta, { brainScope: "session" })
+      expect((yield* Effect.flip(change(ren, subject, input)))._tag).toBe("Primitive.Conflict")
+      expect((yield* spaceOf(subject)).brain_scope).toBe("space")
+      yield* change(ren, subject, Struct.assign(input, { leaveFilesOf: subject.chats }))
+      expect(yield* settled(subject)).toMatchObject({ brain_provider: beta, brain_scope: "session" })
+    }),
+  )
 
   it.live("the old brain can neither save nor reach a hand after the switch", () =>
     Effect.gen(function* () {
@@ -536,35 +1041,288 @@ describe("a change of a space's brain", () => {
     }),
   )
 
-  it.live("a chat whose files are on the machine of its brain stops the change before anything stops", () =>
+  it.live(
+    "a change deletes only the files that a person agreed to lose, archived chats count, and nothing stops before",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        yield* database.db
+          .update(tables.space)
+          .set({ hand_placement: "colocated" })
+          .where(eq(tables.space.id, subject.owner.spaceId))
+        yield* send(ren, subject.chats[0])
+        const without = yield* Effect.flip(change(ren, subject, to(beta)))
+        expect(without).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
+        const none = yield* Effect.flip(change(ren, subject, to(beta, { ownHandTo: { placement: "none" } })))
+        expect(none).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
+        const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
+        const ownHandTo = { placement: "remote", machineTemplateId } as const
+        const [open, archived] = subject.chats
+        yield* database.db
+          .update(tables.agent_session)
+          .set({ archived_at: new Date() })
+          .where(eq(tables.agent_session.id, archived))
+        const preview = ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)
+        expect(yield* preview).toMatchObject({ onOwnHand: 1, archivedOnOwnHand: 1, archivedWithFiles: 1 })
+        expect(new Set((yield* preview).withFiles)).toEqual(new Set(subject.chats))
+        for (const leaveFilesOf of [undefined, [], [open]]) {
+          const refused = yield* Effect.flip(
+            change(ren, subject, to(beta, { ownHandTo, ...(leaveFilesOf && { leaveFilesOf }) })),
+          )
+          expect(refused).toMatchObject({ _tag: "Primitive.Conflict", message: expect.stringContaining("1 archived") })
+        }
+        const agreed = (yield* preview).withFiles
+        const later = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+        expect((yield* Effect.flip(change(ren, subject, to(beta, { ownHandTo, leaveFilesOf: agreed }))))._tag).toBe(
+          "Primitive.Conflict",
+        )
+        expect((yield* spaceOf(subject)).brain_change_state).toBeNull()
+        expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
+        yield* change(ren, subject, to(beta, { ownHandTo, leaveFilesOf: (yield* preview).withFiles }))
+        const changed = yield* settled(subject)
+        expect([changed.brain_provider, changed.hand_placement]).toEqual([beta, "remote"])
+        expect(yield* handsOf([...subject.chats, later])).toEqual(["remote", "remote", "remote"])
+      }),
+  )
+
+  it.live("a chat that gets files after the request ends the change before anything stops, and says so", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* send(ren, subject.chats[0])
+      const left = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta))
+      yield* database.transaction((transaction) =>
+        Effect.gen(function* () {
+          yield* transaction
+            .update(tables.session_hand)
+            .set({ placement: "colocated" })
+            .where(eq(tables.session_hand.session_id, subject.chats[1]))
+          yield* HandChoices.give(transaction, [left], { placement: "colocated" })
+          // oxlint-disable-next-line ren/no-comments -- This chat works elsewhere now, and was told that its files are still here.
+          yield* transaction
+            .update(tables.session_hand)
+            .set({ state: "leaving", reserved_until: new Date(Date.now() + 60_000) })
+            .where(eq(tables.session_hand.session_id, left))
+          yield* HandChoices.give(transaction, [left], { placement: "standard" })
+        }),
+      )
+      yield* ren.changes.start(subject.owner.spaceId)
+      const space = yield* settled(subject)
+      expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+        alpha,
+        {
+          isChanged: false,
+          chatsNotCopied: 2,
+          problems: [expect.stringContaining("2 chats have"), "Nothing has changed, and all chats work as before."],
+        },
+      ])
+      expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
+    }),
+  )
+
+  it.live("a machine that Ren keeps for the work of a chat goes only when a person agreed to lose that work", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      yield* send(ren, chat)
+      // oxlint-disable-next-line ren/no-comments -- The next machine of the brain could not start, and the chat uses another device by now.
+      yield* Seed.updateMachine(subject.shared, {
+        generation: 2,
+        phase: "failed",
+        binding: null,
+        kept: [keptMachine(subject, { held: [chat] })],
+      })
+      expect(yield* ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)).toMatchObject({ withFiles: [chat] })
+      expect((yield* Effect.flip(change(ren, subject, to(beta))))._tag).toBe("Primitive.Conflict")
+      yield* change(ren, subject, to(beta, { leaveFilesOf: [chat] }))
+      expect((yield* settled(subject)).brain_provider).toBe(beta)
+    }),
+  )
+
+  for (const isAnswering of [true, false])
+    it.live(
+      `a change ${isAnswering ? "waits until the earlier machines of its brains are gone" : "names an earlier machine that its provider did not destroy, and goes on"}`,
+      () =>
+        Effect.gen(function* () {
+          const world = yield* hosts
+          const ren = yield* startRen(world, {
+            hasStandardMachine: true,
+            limits: { earlierMachines: Duration.seconds(3) },
+          })
+          const subject = yield* seeded
+          const database = yield* Database.Service
+          yield* change(ren, subject, to(beta))
+          yield* settled(subject)
+          const [chat] = subject.chats
+          const brain = Brain.ofSession(chat)
+          yield* send(ren, chat)
+          yield* suspended(chat, { isBusy: true })
+          const kept = Struct.assign(keptMachine(subject, { held: [chat] }), {
+            provider: beta,
+            binding: { brain: "kept", generation: 1 },
+          })
+          const { generation } = (yield* brainOf(chat)).machine
+          yield* Seed.updateMachine(brain, { generation: generation + 1, kept: [kept] })
+          world.beta.state.isDestroying = isAnswering
+          const starting = held()
+          world.alpha.state.onCreate = starting.wait
+          yield* change(ren, subject, to(alpha, { brainScope: "session", leaveFilesOf: [chat] }))
+          const { brain_change_report: report } = yield* settled(subject)
+          const after = (yield* brainOf(chat)).machine
+          expect(after).toMatchObject({ id: Machine.ofBrain(brain), provider: alpha })
+          expect(report?.problems.filter((each) => each.includes(`${after.id}/1`))).toHaveLength(isAnswering ? 0 : 1)
+          if (isAnswering) {
+            expect(world.beta.state.destroyed.filter((each) => each === "kept/1")).toHaveLength(1)
+            expect(after.kept).toEqual([])
+          }
+          const told = yield* database.db
+            .select({ note: tables.session_note.note })
+            .from(tables.session_note)
+            .where(eq(tables.session_note.session_id, chat))
+          expect(told.filter((each) => each.note.type === "handReplaced")).toHaveLength(1)
+          yield* starting.release
+          yield* until(
+            Effect.sync(() => sendsOf(world, chat).filter((each) => each.host === alpha)),
+            (sent) => sent.length > 0,
+          )
+        }),
+    )
+
+  it.live("work that arrived on a machine that is gone since counts as files that a change would delete", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      yield* send(ren, chat)
+      const arrivedOn = (generation: number) =>
+        Seed.updateMachine(subject.shared, {
+          generation: 3,
+          phase: "failed",
+          binding: null,
+          kept: [keptMachine(subject, { held: [], arrived: [{ sessionId: chat, generation }] })],
+        })
+      yield* arrivedOn(3)
+      expect(yield* ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)).toMatchObject({ withFiles: [] })
+      yield* arrivedOn(2)
+      expect(yield* ren.spaces.previewBrain(subject.actor, subject.owner.spaceId)).toMatchObject({ withFiles: [chat] })
+      expect((yield* Effect.flip(change(ren, subject, to(beta))))._tag).toBe("Primitive.Conflict")
+    }),
+  )
+
+  it.live("a change that ends after the brains stopped does not say that nothing happened", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* send(ren, subject.chats[0])
+      yield* database.db.update(tables.session_hand).set({ placement: "colocated" })
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta, { leaveFilesOf: subject.chats }))
+      // oxlint-disable-next-line ren/no-comments -- Ren stopped in this step, and an older Ren started a chat before the next one came.
+      yield* database.db.update(tables.space).set({ brain_change_step: "stop" })
+      const later = yield* Seed.session({ ...subject.owner, brainId: subject.shared })
+      yield* database.transaction((transaction) => HandChoices.give(transaction, [later], { placement: "colocated" }))
+      yield* ren.changes.start(subject.owner.spaceId)
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({
+        isChanged: false,
+        chatsNotCopied: 1,
+        problems: [
+          expect.stringContaining("1 chat has"),
+          "Ren had stopped the brains by then. Each one starts again at its next message, but the files that this change was allowed to delete can be gone.",
+        ],
+      })
+    }),
+  )
+
+  it.live("a sleeping chat of an older Ren keeps the machine that its brain gave it, not today's default", () =>
     Effect.gen(function* () {
       const world = yield* hosts
       const ren = yield* startRen(world)
       const subject = yield* seeded
       const database = yield* Database.Service
+      const [first, second] = [
+        yield* Seed.machineTemplate(subject.owner.organizationId),
+        yield* Seed.machineTemplate(subject.owner.organizationId),
+      ]
+      yield* send(ren, subject.chats[0])
+      yield* database.db.delete(tables.session_hand).where(inArray(tables.session_hand.session_id, [...subject.chats]))
+      const version = yield* database.transaction((transaction) => HandChoices.versionOf(transaction, first))
+      yield* database.db
+        .update(tables.brain)
+        .set({
+          hand: {
+            placement: "remote",
+            version: { ...Struct.omit(version, ["machineTemplateId"]), environmentTemplateId: first },
+          },
+        })
+        .where(eq(tables.brain.id, subject.shared))
       yield* database.db
         .update(tables.space)
-        .set({ hand_placement: "colocated" })
+        .set({ hand_placement: "remote", hand_template_id: second })
         .where(eq(tables.space.id, subject.owner.spaceId))
-      yield* send(ren, subject.chats[0])
-      const without = yield* Effect.flip(change(ren, subject, to(beta)))
-      expect(without).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
-      const none = yield* Effect.flip(change(ren, subject, to(beta, { ownHandTo: { placement: "none" } })))
-      expect(none).toMatchObject({ _tag: "Primitive.Invalid", field: "ownHandTo" })
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      const rows = yield* database.db.select().from(tables.session_hand)
+      expect(rows.map((row) => row.template_id)).toEqual([first, first])
+    }),
+  )
+
+  it.live("a machine for the chats of the old brain that cannot work is refused, also beside a default that can", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const database = yield* Database.Service
       const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
-      const ownHandTo = { placement: "remote", machineTemplateId } as const
-      yield* change(ren, subject, to(beta, { ownHandTo }))
-      const refused = yield* settled(subject)
-      expect([refused.brain_provider, refused.brain_change_report]).toMatchObject([
-        alpha,
-        { isChanged: false, chatsNotCopied: 2 },
-      ])
-      expect(world.calls.filter((each) => each.call === "stop")).toEqual([])
-      yield* send(ren, subject.chats[0])
-      yield* change(ren, subject, to(beta, { ownHandTo, files: "leave" }))
-      const changed = yield* settled(subject)
-      expect([changed.brain_provider, changed.hand_placement]).toEqual([beta, "remote"])
-      expect(yield* handsOf(subject.chats)).toEqual(["remote", "remote"])
+      const hand = { placement: "remote", machineTemplateId } as const
+      const gone = { placement: "remote", machineTemplateId: MachineTemplate.ID.create() } as const
+      expect(yield* Effect.flip(change(ren, subject, to(beta, { hand, ownHandTo: gone })))).toMatchObject({
+        _tag: "Primitive.Invalid",
+        field: "ownHandTo",
+      })
+      yield* database.transaction((transaction) =>
+        HandChoices.give(transaction, [subject.chats[0]], { placement: "colocated" }),
+      )
+      expect(yield* Effect.flip(change(ren, subject, to(beta, { hand })))).toMatchObject({
+        _tag: "Primitive.Invalid",
+        field: "ownHandTo",
+      })
+      expect((yield* spaceOf(subject)).brain_change_state).toBeNull()
+      expect(world.calls).toEqual([])
+    }),
+  )
+
+  it.live("another machine for the chats of the old brain does not take the default that a person picked", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world, { hasStandardMachine: true })
+      const subject = yield* seeded
+      const database = yield* Database.Service
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      const deviceId = yield* Seed.device(
+        { organizationId: subject.owner.organizationId, userId: subject.owner.createdBy },
+        { name: "Mac mini", spaceIds: [subject.owner.spaceId] },
+      )
+      yield* database.db
+        .update(tables.space)
+        .set({ hand_placement: "device", hand_device_id: deviceId })
+        .where(eq(tables.space.id, subject.owner.spaceId))
+      yield* change(ren, subject, to(alpha, { ownHandTo: { placement: "colocated" } }))
+      expect(yield* settled(subject)).toMatchObject({
+        brain_provider: alpha,
+        hand_placement: "device",
+        hand_device_id: deviceId,
+      })
     }),
   )
 
@@ -692,6 +1450,47 @@ describe("a change of a space's brain", () => {
       }),
     )
 
+  it.live(
+    "a start that read the old brain just before the switch goes to the new one, and does not wake the old one",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world)
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const locked = held()
+        const sessionId = Session.ID.create()
+        // oxlint-disable-next-line ren/no-comments -- A start reads the brain of its chat first, and then whether the creator is still a member.
+        const lock = yield* database
+          .transaction((transaction) =>
+            transaction
+              .select({ id: tables.member.id })
+              .from(tables.member)
+              .where(eq(tables.member.userId, subject.owner.createdBy))
+              .for("update")
+              .pipe(Effect.andThen(Effect.promise(() => locked.wait()))),
+          )
+          .pipe(Effect.forkScoped)
+        yield* locked.entered
+        yield* ren.sessions.create(subject.owner, { sessionId, harness: "opencode", interactive: true })
+        yield* until(lockWaits, (waiting) => waiting > 0)
+        yield* change(ren, subject, to(beta))
+        yield* settled(subject)
+        yield* locked.release
+        yield* Fiber.join(lock)
+        const starts = yield* until(
+          Effect.sync(() => world.calls.filter((each) => each.call === "start")),
+          (found) => found.length > 0,
+        )
+        expect(starts).toMatchObject([{ host: beta, brain: Brain.ofSession(sessionId), session: sessionId }])
+        const old = (yield* database.db
+          .select({ phase: tables.machine.phase })
+          .from(tables.machine)
+          .where(eq(tables.machine.id, Machine.ofBrain(subject.shared)))).at(0)
+        expect(old?.phase).toBe("stopped")
+      }),
+  )
+
   it.live("a chat that is created while the switch commits gets the new brain, not the one of before", () =>
     Effect.gen(function* () {
       const world = yield* hosts
@@ -727,6 +1526,11 @@ describe("a change of a space's brain", () => {
       yield* Fiber.join(changing)
       yield* settled(subject)
       expect((yield* brainOf(sessionId)).chat.brain_id).toBe(Brain.ofSession(sessionId))
+      const starts = yield* until(
+        Effect.sync(() => world.calls.filter((each) => each.call === "start")),
+        (found) => found.length > 0,
+      )
+      expect(starts).toMatchObject([{ host: beta, brain: Brain.ofSession(sessionId), session: sessionId }])
     }),
   )
 
@@ -751,12 +1555,36 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("an idle chat still opens after a second change that did not start", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const ren = yield* startRen(world)
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      const database = yield* Database.Service
+      yield* send(ren, chat)
+      yield* change(ren, subject, to(beta))
+      yield* settled(subject)
+      yield* change(ren, subject, to(alpha))
+      yield* settled(subject)
+      const later = yield* Seed.session(subject.owner)
+      yield* Seed.updateMachine(Brain.ofSession(later), { provider: alpha, binding: { brain: "x", generation: 1 } })
+      yield* ren.spaces.changeBrain(subject.actor, subject.owner.spaceId, to(beta))
+      yield* database.transaction((transaction) => HandChoices.give(transaction, [later], { placement: "colocated" }))
+      yield* ren.changes.start(subject.owner.spaceId)
+      expect((yield* settled(subject)).brain_change_report).toMatchObject({ isChanged: false })
+      const member = { userId: subject.owner.createdBy, memberId: Auth.MemberID.create() }
+      expect(yield* ren.brains.access(chat, member)).toMatchObject({ status: "starting" })
+    }),
+  )
+
   it.live("the report of a change names what an old brain could not confirm", () =>
     Effect.gen(function* () {
       const world = yield* hosts
       const ren = yield* startRen(world)
       const subject = yield* seeded
       yield* send(ren, subject.chats[0])
+      world.alpha.state.isGone = true
       world.alpha.state.isDrained = false
       yield* change(ren, subject, to(beta))
       expect((yield* settled(subject)).brain_change_report).toMatchObject({
@@ -792,9 +1620,10 @@ describe("a change of a space's brain", () => {
       yield* database.transaction((transaction) => HandChoices.give(transaction, [later], { placement: "colocated" }))
       yield* send(ren, later)
       const machineTemplateId = yield* Seed.machineTemplate(subject.owner.organizationId)
-      yield* change(ren, subject, to(beta, { hand: { placement: "remote", machineTemplateId } }))
-      const refused = yield* settled(subject)
-      expect([refused.brain_provider, refused.hand_placement]).toEqual([alpha, "colocated"])
+      const hand = { placement: "remote", machineTemplateId } as const
+      const refused = yield* Effect.flip(change(ren, subject, to(beta, { hand, ownHandTo: hand })))
+      expect(refused._tag).toBe("Primitive.Conflict")
+      expect(yield* spaceOf(subject)).toMatchObject({ brain_provider: alpha, hand_placement: "colocated" })
     }),
   )
 

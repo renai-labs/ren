@@ -261,6 +261,10 @@ export const PullReply = Schema.Struct({
     description:
       "Only for a brain with the feature `egress`, which calls the egress’s forward entry itself. Omitted without an egress.",
   }),
+  isStopping: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Whether Ren stops this brain now. A brain that stopped takes work again when this is false: Ren gave up the stop, because the brain could not save its chats. Omitted by an older Ren.",
+  }),
 }).annotate({ identifier: "RenApi.PullReply" })
 
 const SessionParams = { id: Session.ID }

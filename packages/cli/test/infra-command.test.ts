@@ -61,8 +61,9 @@ describe("InfraCommand.render", () => {
     expect(InfraCommand.render(plan([{ ...update, consequences: [switches] }])).at(1)).toBe(
       "    32 chats switch from E2B to Cloudflare. 2 are working and pause for a moment.",
     )
-    expect(InfraCommand.render(plan([{ ...update, consequences: [{ ...switches, withFiles: 3 }] }])).at(1)).toBe(
-      "    The brain does not switch from E2B to Cloudflare: 3 chats have files on its machine. Switch in the app, where you can agree to lose them.",
+    const withFiles = { ...switches, withFiles: 3, archivedWithFiles: 1 }
+    expect(InfraCommand.render(plan([{ ...update, consequences: [withFiles] }])).at(1)).toBe(
+      "    The brain does not switch from E2B to Cloudflare: 3 chats have files on its machine (1 archived). Switch in the app, where you can agree to lose them.",
     )
   })
 

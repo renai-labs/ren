@@ -46,11 +46,12 @@ export const storedFor = (
     ? { placement: "colocated" }
     : hand
 
-const unusable = ["none", "colocated"] as const
+// oxlint-disable-next-line ren/no-comments -- What a brain that needs a hand cannot use.
+export const unusable = ["none", "colocated"] as const
 
 const batch = 500
 
-// oxlint-disable-next-line ren/no-comments -- Stores the standard machine for each chat whose brain needs a hand and that has none, or names the brain's own machine, and for each such space that names its provider (`storedFor`). Ren reads them that way already, so this can stop anywhere and run on several servers. A chat whose brain still runs on a machine of its own keeps it, with its files.
+// oxlint-disable-next-line ren/no-comments -- Stores the standard machine for each chat whose brain needs a hand and that has none, or names the brain's own machine, and for each such space that names its provider (`storedFor`). Ren reads them that way already, so this can stop anywhere and run on several servers. A chat that an older server next to this one starts later gets its machine at the next pull of its brain (`SpaceCompute.giveHands`). A chat whose brain still runs on a machine of its own keeps it, with its files.
 export const store = Effect.gen(function* () {
   const database = yield* Database.Service
   const registry = yield* Machines.Registry
@@ -103,9 +104,13 @@ export const store = Effect.gen(function* () {
           const locked = yield* transaction
             .select({ id: hands.id })
             .from(hands)
-            .where(and(inArray(hands.id, [...found]), inArray(hands.placement, unusable)))
+            .innerJoin(chats, eq(chats.id, hands.session_id))
+            .innerJoin(spaces, eq(spaces.id, chats.space_id))
+            .innerJoin(brains, eq(brains.id, chats.brain_id))
+            .innerJoin(machines, eq(machines.id, brains.machine_id))
+            .where(and(inArray(hands.id, [...found]), isWaitingChat))
             .orderBy(hands.id)
-            .for("no key update")
+            .for("no key update", { of: hands })
           if (locked.length === 0) return 0
           yield* transaction
             .update(hands)

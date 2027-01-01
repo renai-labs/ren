@@ -8,6 +8,7 @@ import { SessionMessage } from "@ren/schema/session/message"
 import { SessionNote } from "@ren/schema/session-note"
 import { asc, eq } from "drizzle-orm"
 import { Effect, Layer, Schema, Struct } from "effect"
+import { HandChoices } from "../src/hand-choices.js"
 import { PendingWork } from "../src/pending-work.js"
 import { SessionNotes } from "../src/session-notes.js"
 import { DurableRunner } from "../src/durable-runner.js"
@@ -123,6 +124,33 @@ describe("SessionNotes", () => {
       ])
       yield* interrupt(caller, "interrupted")
       expect((yield* notesOf(rootId)).map((row) => row.note)).toEqual([{ ...replaced, turn: asked[1] }])
+    }),
+  )
+
+  it.live("only a chat that works on the brain's own machine reads that its files are lost", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const { owner, rootId, caller } = yield* tree()
+      const elsewhere = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      yield* database.transaction((transaction) =>
+        Effect.andThen(
+          HandChoices.give(transaction, [rootId], { placement: "colocated" }),
+          HandChoices.give(transaction, [elsewhere], { placement: "standard" }),
+        ),
+      )
+      yield* Effect.forEach([rootId, elsewhere], (id) => saved(caller, id, { isBusy: true }))
+      const lost = Effect.forEach([rootId, elsewhere], (id) =>
+        Effect.map(notesOf(id), (rows) => rows.map((row) => row.note)),
+      )
+      yield* Effect.forEach(
+        ["colocated", "none"] as const,
+        Effect.fnUntraced(function* (placement) {
+          yield* database.db.delete(Database.Schema.session_note)
+          yield* database.db.update(Database.Schema.brain).set({ hand: { placement } })
+          yield* database.transaction((transaction) => SessionNotes.noteBusyChats(transaction, caller.brainId))
+          expect(yield* lost).toMatchObject([[replaced], [{ ...replaced, isFilesLost: false }]])
+        }),
+      )
     }),
   )
 
@@ -252,6 +280,35 @@ describe("SessionNotes", () => {
       expect(yield* SessionNotes.waiting(database.db, caller)).toEqual([])
       yield* Seed.updateMachine(caller.brainId, { stopping: null, stopping_since: null })
       expect(yield* SessionNotes.waiting(database.db, caller)).toHaveLength(2)
+    }),
+  )
+
+  it.live("a note that still waits from before a move stays, also when the brain does not name its chat", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const { owner, rootId, caller } = yield* tree()
+      const stopped = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      const cutOffBefore = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      const left = Effect.map(Effect.forEach([rootId, stopped, cutOffBefore], notesOf), (rows) =>
+        rows.map((each) => each.length),
+      )
+      const move = (named: ReadonlyArray<Session.ID>) =>
+        database.transaction((transaction) =>
+          SessionNotes.noteBusyChats(transaction, caller.brainId).pipe(
+            Effect.andThen(SessionNotes.noteBusyChats(transaction, caller.brainId)),
+            Effect.andThen(SessionNotes.continueOnly(transaction, caller.brainId, named)),
+          ),
+        )
+      yield* saved(caller, rootId, { isBusy: true })
+      yield* saved(caller, stopped, { isBusy: true })
+      yield* saved(caller, cutOffBefore, { isBusy: false })
+      yield* add(cutOffBefore, replaced, { continues: true })
+      yield* move([rootId])
+      expect(yield* left).toEqual([1, 0, 1])
+      yield* saved(caller, rootId, { isBusy: false })
+      yield* saved(caller, stopped, { isBusy: false })
+      yield* move([])
+      expect(yield* left).toEqual([1, 0, 1])
     }),
   )
 

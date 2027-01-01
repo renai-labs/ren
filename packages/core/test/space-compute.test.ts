@@ -8,9 +8,10 @@ import { Brain } from "@ren/schema/brain"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
-import { Context, Effect, Equal, Fiber, Latch, Layer } from "effect"
+import { Context, Effect, Equal, Fiber, Latch, Layer, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { SqlClient, Statement } from "effect/sql"
+import { BrainPlace } from "../src/brain-place.js"
 import { Machines } from "../src/machines.js"
 import { Bundles } from "../src/bundles.js"
 import { MachineNetwork } from "../src/machine-network.js"
@@ -29,6 +30,7 @@ const it = testEffect(Testing.layer)
 const computeWith = Effect.fnUntraced(function* (
   brains: ReadonlyArray<Parameters<typeof TestProvider.make>[0]>,
   hands: Parameters<typeof TestProvider.make>[0] = {},
+  platforms: ReadonlyArray<string> = [],
 ) {
   const probe = yield* TestProvider.make(hands)
   const context = yield* Layer.build(
@@ -42,9 +44,10 @@ const computeWith = Effect.fnUntraced(function* (
         ),
       ),
       Layer.provide(
-        Machines.layer(
-          [...brains, hands].map((options) => Effect.map(TestProvider.make(options), (made) => made.provider)),
-        ),
+        Machines.layer([
+          ...[...brains, hands].map((options) => Effect.map(TestProvider.make(options), (made) => made.provider)),
+          ...platforms.map(TestProvider.platform),
+        ]),
       ),
     ),
   )
@@ -124,6 +127,72 @@ describe("the chats that an older Ren started, with Ren's standard machine", () 
           ])
         }),
       )
+    }),
+  )
+
+  it.live("a brain that names a platform gives them the standard machine, also when the default has machines", () =>
+    Effect.gen(function* () {
+      const service = yield* computeWith([own], standard, ["platform"])
+      const subject = yield* seeded({ provider: "platform" })
+      yield* subject.desire({ placement: "colocated" })
+      yield* service.applySettings(subject.brainId, { machine: "none" })
+      expect((yield* subject.state).hands).toEqual([
+        ["standard", null],
+        ["standard", null],
+      ])
+    }),
+  )
+
+  it.live("a chat that an older server started since the start of this one gets the standard machine too", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const service = yield* computeWith([own], standard, ["platform"])
+      const subject = yield* seeded({ provider: "platform" })
+      const [first, second] = subject.chats
+      yield* database.transaction((transaction) =>
+        Effect.gen(function* () {
+          yield* HandChoices.give(transaction, [first], { placement: "none" })
+          yield* HandChoices.give(transaction, [second], { placement: "colocated" })
+        }),
+      )
+      const onMachine = yield* seeded({ provider: own.id, hands: "colocated" })
+      yield* service.giveHands(onMachine.brainId)
+      expect((yield* onMachine.state).hands).toEqual([
+        ["colocated", null],
+        ["colocated", null],
+      ])
+      yield* service.giveHands(subject.brainId)
+      expect((yield* subject.state).hands).toEqual([
+        ["standard", null],
+        ["standard", null],
+      ])
+    }),
+  )
+
+  it.live("a chat on a platform does not take the machines of the other chats of its space", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* seeded({ provider: own.id, applied: () => ({ placement: "colocated" }) })
+      yield* subject.desire({ placement: "colocated" })
+      yield* Seed.updateMachine(subject.brainId, { binding: { machineId: "one" } })
+      const older = yield* Seed.session(Struct.omit(subject, ["brainId"]))
+      yield* Seed.updateMachine(Brain.ofSession(older), { provider: null })
+      yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({ started_at: new Date() })
+        .where(eq(Database.Schema.agent_session.id, older))
+      const machine = Effect.map(TestProvider.make(own), (probe) => probe.provider)
+      yield* BrainPlace.settle.pipe(Effect.provide(Machines.layer([machine, TestProvider.platform("platform")])))
+      const provider = Effect.map(
+        database.db
+          .select({ provider: Database.Schema.space.brain_provider })
+          .from(Database.Schema.space)
+          .where(eq(Database.Schema.space.id, subject.spaceId)),
+        (rows) => rows.at(0)?.provider,
+      )
+      expect(yield* provider).toBeNull()
+      const service = yield* computeWith([own], standard, ["platform"])
+      expect((yield* service.check(subject.brainId))._tag).toBe("Apply")
     }),
   )
 

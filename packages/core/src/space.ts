@@ -11,13 +11,14 @@ import { SpaceMember } from "@ren/schema/space-member"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
-import { Context, DateTime, Effect, Equal, Layer, Option, Schema } from "effect"
+import { Context, DateTime, Effect, Equal, Layer, Option, Schema, Struct } from "effect"
 import { Access } from "./access.js"
 import { CredentialOffboarding } from "./credential/offboarding.js"
 import { DeviceRemoval } from "./device/removal.js"
 import { EgressControl } from "./egress-control.js"
 import { HandChoices } from "./hand-choices.js"
 import { AppQueries } from "./app/queries.js"
+import { BrainPlace } from "./brain-place.js"
 import { Machines } from "./machines.js"
 import { Actor } from "./actor.js"
 import { AgentQueries } from "./agent/queries.js"
@@ -75,6 +76,16 @@ const isComputePending = sql<boolean>`exists (
       or (${Database.Schema.machine_template.image} is not null and ${Database.Schema.machine.image} is distinct from ${Database.Schema.machine_template.image}))
 )`
 
+// oxlint-disable-next-line ren/no-comments -- A brain that a platform starts itself has no binding. Only its stop waits longer than a minute: until the brain saved its chats.
+const waitsForSave = sql<boolean>`exists (
+  select 1 from ${Database.Schema.machine}
+  where ${Database.Schema.machine.space_id} = ${Database.Schema.space.id}
+    and ${Database.Schema.machine.kind} = 'brain'
+    and ${Database.Schema.machine.binding} is null
+    and ${Database.Schema.machine.stopping} is not null
+    and ${Database.Schema.machine.stopping_since} < (now() at time zone 'utc') - interval '1 minute'
+)`
+
 const select = (transaction: Database.Transaction, actor: Actor.Info) =>
   transaction
     .select({
@@ -89,6 +100,7 @@ const select = (transaction: Database.Transaction, actor: Actor.Info) =>
           and ${Database.Schema.space_join_request.status} = 'pending'
       )`,
       isComputePending,
+      waitsForSave,
       isDefaultDeviceGone: SpaceQueries.isDefaultDeviceGone,
       usable: AgentQueries.factoryOrder,
     })
@@ -193,15 +205,43 @@ const brainChangeOf = (space: typeof Database.Schema.space.$inferSelect): Space.
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- The hand that a changed space gives the chats of its brains' machines. A brain that needs a hand gives them Ren's standard machine when nobody picks another one.
-const checkOwnHand = Effect.fnUntraced(function* (
+// oxlint-disable-next-line ren/no-comments -- What a changed space gives in place of the brain's machine, if it has to: to its archived chats too, because a person can open them again. This is what the space and its chats stored, not how it reads now: chats without tools lose none.
+const placementForOwnHand = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  space: typeof Database.Schema.space.$inferSelect,
+  input: SpaceChanges.ChangeBrainInput,
+) {
+  if (input.ownHandTo) return input.ownHandTo.placement
+  if (!input.hand && space.hand_placement === "colocated") return "colocated"
+  const onOwnHand = yield* transaction
+    .select({ id: Database.Schema.agent_session.id })
+    .from(Database.Schema.agent_session)
+    .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, Database.Schema.agent_session.brain_id))
+    .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.agent_session.space_id))
+    .leftJoin(Database.Schema.session_hand, SpaceQueries.handOfChat)
+    .where(and(SpaceQueries.isChatOf([space.id]), sql`${SpaceQueries.placementOf} = 'colocated'`))
+    .limit(1)
+  return onOwnHand.length > 0 ? "colocated" : undefined
+})
+
+// oxlint-disable-next-line ren/no-comments -- The default of a changed space, and the hand that it gives the chats of its brains' machines. A brain that needs a hand gives them Ren's standard machine when nobody picks another one.
+const checkChange = Effect.fnUntraced(function* (
   registry: Machines.Registry["Service"],
   transaction: Database.Transaction,
   actor: Actor.Info,
   input: SpaceChanges.ChangeBrainInput,
   space: typeof Database.Schema.space.$inferSelect,
 ) {
-  yield* checkBrain(registry, transaction, actor, SpaceQueries.brainMachineOf(input.brain))
+  if (!input.brain.provider)
+    return yield* new Primitive.Invalid({ message: "Pick where the brain runs.", field: "brain" })
+  const brain = SpaceQueries.brainMachineOf(input.brain)
+  if (input.hand)
+    yield* checkMachines(registry, transaction, actor, space.id, {
+      brain,
+      hand: Space.choiceOf(input.hand),
+      isHandPicked: true,
+    })
+  else yield* checkBrain(registry, transaction, actor, brain)
   const kind = StandardHand.brainKindOf(registry, input.brain.provider)
   const wanted = input.ownHandTo
   if (
@@ -213,12 +253,23 @@ const checkOwnHand = Effect.fnUntraced(function* (
       message: "Pick Ren’s standard machine or a machine of a template for the chats that use the brain’s machine.",
       field: "ownHandTo",
     })
-  // oxlint-disable-next-line ren/no-comments -- What the space stored, not how it reads now: chats without tools lose none.
-  const needsOne = wanted?.placement ?? (space.hand_placement === "colocated" ? "colocated" : undefined)
+  const needsOne = yield* placementForOwnHand(transaction, space, input)
   if (needsOne && StandardHand.placementFor(kind, needsOne) === "standard" && !StandardHand.isAvailable(registry))
     return yield* new Primitive.Invalid({ message: StandardHand.missing, field: "ownHandTo" })
   if (wanted?.placement === "remote")
     yield* HandChoices.checkTemplate(transaction, actor.organizationId, wanted.machineTemplateId, "ownHandTo")
+})
+
+const checkChats = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  id: Space.ID,
+  input: SpaceChanges.ChangeBrainInput,
+  options: { readonly isNamed: boolean },
+) {
+  const losing = yield* SpaceQueries.chatsThatLoseFiles(transaction, id, input)
+  if (losing.length > 0) return yield* new Primitive.Conflict({ message: SpaceQueries.fileLoss(losing) })
+  const moving = yield* SpaceQueries.movingChats(transaction, id)
+  if (moving.length > 0) return yield* new Primitive.Conflict({ message: SpaceQueries.stillMoving(moving, options) })
 })
 
 export const layer = Layer.effect(
@@ -286,9 +337,10 @@ export const layer = Layer.effect(
             },
             brainChange: brainChangeOf(row.space),
             lastBrainChange: row.space.brain_change_report && {
-              ...row.space.brain_change_report,
+              ...Struct.omit(row.space.brain_change_report, ["stoppedAt"]),
               finishedAt: DateTime.makeUnsafe(row.space.brain_change_report.finishedAt),
             },
+            waitsForSave: row.waitsForSave,
           },
           memberCount: row.memberCount,
           membershipId: row.membershipId,
@@ -529,35 +581,42 @@ export const layer = Layer.effect(
               return yield* new Primitive.Conflict({
                 message: "This space is shutting down. Change its brain when that has finished.",
               })
-            if (!input.brain.provider)
-              return yield* new Primitive.Invalid({ message: "Pick where the brain runs.", field: "brain" })
             const current = SpaceQueries.brainMachine(space, deploymentProvider)
             const brain = SpaceQueries.brainMachineOf(input.brain)
-            if (input.hand)
-              yield* checkMachines(registry, transaction, actor, id, {
-                brain,
-                hand: Space.choiceOf(input.hand),
-                isHandPicked: true,
-              })
-            else yield* checkOwnHand(registry, transaction, actor, input, space)
-            if (space.brain_change_state || current.provider !== brain.provider)
+            const isNewMachine = current.machineTemplateId !== brain.machineTemplateId
+            yield* checkChange(registry, transaction, actor, input, space)
+            // oxlint-disable-next-line ren/no-comments -- A brain can name a platform that its space does not. A change to the provider that the space has already brings it back.
+            const platforms = BrainPlace.onDemandIds(registry).filter((provider) => provider !== brain.provider)
+            const elsewhere = yield* transaction.$count(
+              Database.Schema.machine,
+              and(
+                eq(Database.Schema.machine.space_id, id),
+                eq(Database.Schema.machine.kind, "brain"),
+                isNull(Database.Schema.machine.binding),
+                inArray(Database.Schema.machine.provider, platforms),
+              ),
+            )
+            if (space.brain_change_state || current.provider !== brain.provider || elsewhere > 0) {
+              yield* checkChats(transaction, id, input, { isNamed: Boolean(visible.row.membershipId) })
               yield* transaction
                 .update(Database.Schema.space)
                 .set({
                   brain_change_state: "running",
                   brain_change_epoch: sql`${Database.Schema.space.brain_change_epoch} + 1`,
-                  brain_change_step: "files",
+                  // oxlint-disable-next-line ren/no-comments -- The change that this one replaces can have stopped some brains already.
+                  brain_change_step: ["stop", "switch"].includes(space.brain_change_step ?? "") ? "stop" : "files",
                   brain_change_input: encoded,
                   brain_change_started_at: sql`now()`,
                   updated_at: sql`now()`,
                 })
                 .where(eq(Database.Schema.space.id, id))
-            else if (current.machineTemplateId !== brain.machineTemplateId)
+            } else if (isNewMachine || input.brainScope)
               yield* transaction
                 .update(Database.Schema.space)
                 .set({
                   ...SpaceQueries.brainColumns(brain),
-                  compute_revision: sql`${Database.Schema.space.compute_revision} + 1`,
+                  brain_scope: input.brainScope,
+                  compute_revision: sql`${Database.Schema.space.compute_revision} + ${Number(isNewMachine)}`,
                   updated_at: sql`now()`,
                 })
                 .where(eq(Database.Schema.space.id, id))

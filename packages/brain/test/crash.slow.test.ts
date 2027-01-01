@@ -255,7 +255,13 @@ describe("crash recovery", () => {
     const stop = async () => (await opened.brain("/ren/stop?reason=move", {})).json()
     expect(await stop()).toMatchObject({ interrupted: [opened.id] })
     expect(await stop()).toMatchObject({ interrupted: [opened.id] })
-    expect((await opened.brain(`/ren/sessions/${opened.id}/messages`, {})).status).toBe(503)
+    const send = {
+      messageId: Session.MessageID.create(),
+      prompt: { text: "too late" },
+      delivery: "steer",
+      sender: { userId: "user_1" },
+    }
+    expect((await opened.brain(`/ren/sessions/${opened.id}/messages`, send)).status).toBe(503)
     script.release()
     await restart()
   })

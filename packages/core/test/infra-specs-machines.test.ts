@@ -280,7 +280,7 @@ describe("InfraSpecs machines", () => {
   )
 
   it.live(
-    "a folder that changes a space's brain provider says how many chats switch, and apply starts the change",
+    "a folder that changes a space's brain provider changes it with its scope and hand, or none of them while chats have files there",
     () =>
       Effect.gen(function* () {
         const infra = yield* InfraSpecs.Service
@@ -291,18 +291,23 @@ describe("InfraSpecs machines", () => {
         yield* Seed.session({ ...chat, brainId: shared })
         const wanted = yield* InfraFixture.current(
           o.admin,
-          folder(o, { home: { name: "Home", brain: { provider: "cloud" } } }, {}),
+          folder(o, { home: { name: "Home", brainScope: "session", brain: { provider: "cloud" } } }, {}),
         )
         const planned = yield* infra.plan(o.admin, wanted)
         expect(planned.problems).toEqual([])
         expect(planned.changes).toMatchObject([
           {
             path: "spaces/home",
-            fields: ["brain", "hand"],
+            fields: ["brainScope", "brain", "hand"],
             consequences: [{ type: "brainSwitches", from: "Test", to: "Test", chats: 1, working: 0 }],
           },
         ])
         yield* Seed.session(chat)
+        const archived = yield* Seed.session({ ...chat, brainId: shared })
+        yield* database.db
+          .update(Database.Schema.agent_session)
+          .set({ archived_at: new Date() })
+          .where(eq(Database.Schema.agent_session.id, archived))
         yield* database.db
           .update(Database.Schema.brain)
           .set({ hand: { placement: "colocated" } })
@@ -313,19 +318,27 @@ describe("InfraSpecs machines", () => {
           .where(eq(Database.Schema.machine.id, Machine.ofBrain(shared)))
         const later = yield* infra.plan(o.admin, wanted)
         expect([later.changes[0]?.consequences, later.digest]).toMatchObject([
-          [{ chats: 2, withFiles: 1 }],
+          [{ chats: 2, withFiles: 2, archivedWithFiles: 1 }],
           planned.digest,
         ])
+        const space = Effect.map(
+          database.db.select().from(Database.Schema.space).where(eq(Database.Schema.space.id, o.home.id)),
+          (rows) => rows.at(0),
+        )
+        const before = { brain_provider: null, brain_scope: "space", hand_placement: "colocated" }
         yield* infra.apply(o.admin, { ...wanted, digest: planned.digest })
-        const space = (yield* database.db
-          .select()
-          .from(Database.Schema.space)
-          .where(eq(Database.Schema.space.id, o.home.id))).at(0)
-        expect(space).toMatchObject({
+        expect(yield* space).toMatchObject({ ...before, brain_change_state: null })
+        yield* Seed.updateMachine(shared, { binding: null })
+        yield* infra.apply(o.admin, { ...wanted, digest: planned.digest })
+        expect(yield* space).toMatchObject({
+          ...before,
           brain_change_state: "running",
           brain_change_step: "files",
-          brain_change_input: { brain: { provider: "cloud" }, hand: { placement: "standard" } },
-          hand_placement: "colocated",
+          brain_change_input: {
+            brain: { provider: "cloud" },
+            brainScope: "session",
+            hand: { placement: "standard" },
+          },
         })
       }),
   )

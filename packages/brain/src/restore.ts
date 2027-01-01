@@ -1,6 +1,7 @@
 export * as Restore from "./restore.js"
 
-import { BrainRejectedError } from "@ren/brain-api/errors"
+import { BrainRejectedError, type SyncUnavailableError } from "@ren/brain-api/errors"
+import type { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import type { Session } from "@ren/schema/session"
 import { Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { Brain } from "./brain.js"
@@ -17,11 +18,16 @@ export interface Interface {
     chat: Session.ID,
     options?: { readonly isStarting?: boolean; readonly stopping?: Session.ID; readonly isReading?: boolean },
   ) => Effect.Effect<void, Unavailable | BrainRejectedError>
+  // oxlint-disable-next-line ren/no-comments -- Adds the notes that wait for a chat, after the harness kept a person's stop of it. They start no turn then. The save of the stop confirms them, so the next brain, which knows nothing of the stop, does not continue the chat with them.
+  readonly addNotesOfStopped: (
+    harness: Harness.Instance,
+    chat: Session.ID,
+  ) => Effect.Effect<void, Unavailable | OpenCodeSync.SyncError | SyncUnavailableError>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/Restore") {}
 
-// oxlint-disable-next-line ren/no-comments -- A chat comes back from Ren on its first request, with its whole group, parents first. Ren unreachable: Unavailable, and the restore flag stays for the next request. A chat that brain.start is starting is left to that start, which has the whole start input from Ren. A root with no saved settings waits for a pull first, so it never runs without its agent, instructions and permission rules. A stop (`stopping` is the chat or the subagent that a person stops) adds no note: the harness keeps the stop first, and a note that comes after it starts no turn.
+// oxlint-disable-next-line ren/no-comments -- A chat comes back from Ren on its first request, with its whole group, parents first. Ren unreachable: Unavailable, and the restore flag stays for the next request. A chat that brain.start is starting is left to that start, which has the whole start input from Ren. A root with no saved settings waits for a pull first, so it never runs without its agent, instructions and permission rules. A stop (`stopping` is the chat or the subagent that a person stops) adds no note before the harness kept the stop.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -35,9 +41,14 @@ export const layer = Layer.effect(
     const activity = yield* Brain.Activity
     const fence = yield* Fence.Service
     // oxlint-disable-next-line ren/no-comments -- Before the request that opens the chat, so the agent reads a note before the message that comes with it. A closed brain leaves the notes to the next process: a note that it saved without its turn would never continue the chat.
-    const addNotes = Effect.fnUntraced(function* (harness: Harness.Instance, chat: Session.ID) {
+    const addNotes = Effect.fnUntraced(function* (
+      harness: Harness.Instance,
+      chat: Session.ID,
+      options: { readonly isStopped?: boolean } = {},
+    ) {
       const found = (yield* Ref.get(activity.notes)).filter((note) => note.sessionId === chat)
-      if (found.length === 0 || Option.isSome(yield* fence.closed) || !(yield* harness.transcript.has(chat))) return
+      if (found.length === 0 || !(yield* harness.transcript.has(chat))) return
+      if (!options.isStopped && Option.isSome(yield* fence.closed)) return
       // oxlint-disable-next-line ren/no-comments -- A note can start a turn, and a read can get here before Ren said whether this disk is old.
       if (!(yield* sync.check)) return
       yield* settled(chat)
@@ -49,6 +60,8 @@ export const layer = Layer.effect(
       Brain.Info | Brain.Activity | Harness.Service | Scheduler.Service | Brain.CheckUp
     >()
     return Service.of({
+      addNotesOfStopped: (harness, chat) =>
+        addNotes(harness, chat, { isStopped: true }).pipe(Effect.scoped, Effect.provide(context)),
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,
         options: { readonly isStarting?: boolean; readonly stopping?: Session.ID; readonly isReading?: boolean } = {},

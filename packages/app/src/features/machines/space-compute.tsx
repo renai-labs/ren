@@ -62,21 +62,17 @@ const useMachines = (selected: string | null) => {
   ].filter((each) => Boolean(each.image) || each.buildStatus === "ready")
 }
 
-const changingEvery = 2000
-
 function BrainSection(props: { space: SpaceInfo; save: Save }) {
   const { api } = RouterContext.useRouterContext()
   const providers = useQuery(api.machineProvider.brains.queryOptions())
-  const space = useQuery({
-    ...api.space.get.queryOptions({ idOrSlug: props.space.id }),
-    initialData: props.space,
-    refetchInterval: (query) => (query.state.data?.compute.brainChange ? changingEvery : false),
-  }).data
+  const space = props.space
   const brain = space.brain
   const all = useMachines(brain.machineTemplateId)
   const machines = all.filter((each) => each.provider === brain.provider)
   const [to, setTo] = useState<MachineProviderInfo>()
   const canChange = space.canUpdate && !space.compute.brainChange
+  const current = providers.data?.find((each) => each.id === brain.provider)
+  const isAlwaysPerChat = current?.brain === "NeedsHand"
   const titleOf = (provider: string | null) => providers.data?.find((each) => each.id === provider)?.title ?? "Ren"
   return (
     <Section title="Brain" description="Where the agent runs.">
@@ -86,7 +82,11 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
           <Row
             key="scope"
             title="Brain scope"
-            description="Applies to new chats only. Existing chats keep their brain."
+            description={
+              isAlwaysPerChat
+                ? `${current.title} runs one brain for each chat.`
+                : "Applies to new chats only. Existing chats keep their brain."
+            }
           >
             <Choice
               label="Brain scope"
@@ -94,8 +94,8 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
                 { value: "space", label: "Per space" },
                 { value: "session", label: "Per chat" },
               ]}
-              value={props.space.brainScope}
-              disabled={!props.space.canUpdate}
+              value={isAlwaysPerChat ? "session" : space.brainScope}
+              disabled={!space.canUpdate || isAlwaysPerChat}
               onChange={(scope) => void props.save({ brainScope: scope === "session" ? "session" : "space" })}
             />
           </Row>,
@@ -132,14 +132,7 @@ function BrainSection(props: { space: SpaceInfo; save: Save }) {
           </Row>,
         ]}
       </Rows>
-      {to ? (
-        <ChangeBrainDialog
-          space={space}
-          to={to}
-          machines={all.map((each) => ({ value: each.id, label: `${each.name}, separate machine` }))}
-          onClose={() => setTo(undefined)}
-        />
-      ) : null}
+      {to ? <ChangeBrainDialog space={space} to={to} onClose={() => setTo(undefined)} /> : null}
     </Section>
   )
 }
@@ -148,7 +141,7 @@ const offerLabel = (offer: SessionHandOffer) =>
   [offer.name, offer.ownerName, offer.isOnline ? undefined : "offline"].filter(Boolean).join(" · ")
 
 function HandSection(props: { space: SpaceInfo; save: Save }) {
-  const devices = useOffers(props.space.id)
+  const devices = useOffers(props.space.id, { isFresh: true })
   const canAdminister = useCanAdminister()
   const hand = props.space.defaultHand
   const current = Offers.find(devices.offers, hand)
@@ -199,12 +192,17 @@ function HandSection(props: { space: SpaceInfo; save: Save }) {
   )
 }
 
-const refreshEvery = 5000
-
 const statusOf = (compute: SpaceInfo["compute"]): { tone: StatusTone; label: string } | undefined => {
   if (compute.shutdown === "running") return { tone: "warn", label: "Shutting down" }
   if (compute.isPending) return { tone: "neutral", label: "Change pending" }
   return undefined
+}
+
+const descriptionOf = (compute: SpaceInfo["compute"]) => {
+  if (compute.brainChange) return "The brain is changing. You can shut the space down when that has finished."
+  if (compute.shutdown && compute.waitsForSave)
+    return "A brain can’t save its chats right now, so Ren tries again for up to 10 minutes. Nothing is deleted before they are saved."
+  return "Stops all work now. Each brain starts again with the space’s settings, and each chat on its own device, at the next message."
 }
 
 // oxlint-disable-next-line ren/no-comments -- A change of the brain waits for its next wake; a shutdown applies it now, at the cost of the work and files on the space's machines.
@@ -212,11 +210,7 @@ function ShutdownSection(props: { space: SpaceInfo }) {
   const { api } = RouterContext.useRouterContext()
   const [confirming, setConfirming] = useState(false)
   const shutdown = useMutation(api.space.shutdown.mutationOptions())
-  const space = useQuery({
-    ...api.space.get.queryOptions({ idOrSlug: props.space.id }),
-    initialData: props.space,
-    refetchInterval: (query) => (query.state.data?.compute.shutdown ? refreshEvery : false),
-  }).data
+  const space = props.space
   const compute = space.compute
   const isRunning = compute.shutdown === "running"
   const status = statusOf(compute)
@@ -229,12 +223,12 @@ function ShutdownSection(props: { space: SpaceInfo }) {
             key="shutdown"
             title="Shut down space"
             badge={status ? <StatusBadge tone={status.tone}>{status.label}</StatusBadge> : undefined}
-            description="Stops all work now. Each brain starts again with the space’s settings, and each chat on its own device, at the next message."
+            description={descriptionOf(compute)}
           >
             <Button
               variant="outline"
               size="sm"
-              disabled={!space.canUpdate || isRunning || shutdown.isPending}
+              disabled={!space.canUpdate || isRunning || Boolean(compute.brainChange) || shutdown.isPending}
               onClick={() => setConfirming(true)}
             >
               {isRunning ? <Spinner data-icon="inline-start" /> : null}
@@ -278,11 +272,24 @@ function ShutdownSection(props: { space: SpaceInfo }) {
   )
 }
 
+const changePollIntervalMs = 2000
+
+const shutdownPollIntervalMs = 5000
+
+const pollIntervalOf = (compute: SpaceInfo["compute"] | undefined) => {
+  if (compute?.brainChange) return changePollIntervalMs
+  return compute?.shutdown ? shutdownPollIntervalMs : false
+}
+
 export function SpaceComputeTab(props: { space: SpaceInfo }) {
   const { api } = RouterContext.useRouterContext()
   const queryClient = useQueryClient()
   const update = useMutation(api.space.update.mutationOptions())
-  const space = props.space
+  const space = useQuery({
+    ...api.space.get.queryOptions({ idOrSlug: props.space.id }),
+    initialData: props.space,
+    refetchInterval: (query) => pollIntervalOf(query.state.data?.compute),
+  }).data
   const save: Save = (change) =>
     update.mutateAsync(
       { id: space.id, ...change },
@@ -295,7 +302,8 @@ export function SpaceComputeTab(props: { space: SpaceInfo }) {
   return (
     <div className="flex flex-col gap-10">
       <BrainSection space={space} save={save} />
-      <HandSection space={space} save={save} />
+      {/* oxlint-disable-next-line ren/no-comments -- Another brain can use other devices, so the end of a change reads them again. */}
+      <HandSection key={`${space.brain.provider}:${space.compute.brainChange?.to}`} space={space} save={save} />
       <ShutdownSection space={space} />
     </div>
   )

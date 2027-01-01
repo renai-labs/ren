@@ -9,6 +9,8 @@ export interface Interface {
   readonly isRetired: Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- A shutdown of the space: the brain takes no new turn and no Chat API change from then, and still syncs.
   readonly close: (reason: string) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Ren gave up the stop, so the brain takes work again. A retired one stays closed.
+  readonly reopen: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Why the brain takes no new work: it is closed for a shutdown, or Ren retired its generation.
   readonly closed: Effect.Effect<Option.Option<string>>
 }
@@ -33,6 +35,9 @@ export const make = Effect.gen(function* () {
       ),
     isRetired: Deferred.isDone(retired),
     close: (reason) => Ref.set(closing, Option.some(reason)).pipe(Effect.andThen(dispatch.withPermit(Effect.void))),
+    reopen: Effect.flatMap(Deferred.isDone(retired), (isRetired) =>
+      isRetired ? Effect.void : Ref.set(closing, Option.none()),
+    ),
     closed: Ref.get(closing),
   })
 })

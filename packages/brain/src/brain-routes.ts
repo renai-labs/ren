@@ -46,9 +46,11 @@ const prefix = "/ren"
 
 export const owns = (pathname: string) => pathname === prefix || pathname.startsWith(`${prefix}/`)
 
-// oxlint-disable-next-line ren/no-comments -- A brain that stops starts no new turn. Ren keeps the message and sends it to the next brain, or tells the person why it does not.
+// oxlint-disable-next-line ren/no-comments -- A brain that stops starts no new turn. Ren keeps the message and sends it to the next brain, or tells the person why it does not. Ren can have given up the stop, and then its answer to a pull opens the brain again.
 const admitted = Effect.gen(function* () {
   const fence = yield* Fence.Service
+  const hotReload = yield* HotReload.Service
+  if (Option.isSome(yield* fence.closed)) yield* hotReload.pull
   const closed = yield* fence.closed
   if (Option.isSome(closed)) return yield* new SyncUnavailableError({ message: closed.value })
 })
