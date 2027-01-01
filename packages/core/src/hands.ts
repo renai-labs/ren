@@ -852,7 +852,7 @@ export const layer = Layer.effect(
         const at = new Date(yield* Clock.currentTimeMillis)
         yield* MachineRows.writeHands(database, (transaction) =>
           Effect.gen(function* () {
-            yield* MachineRows.lockHands(transaction, sessionIds)
+            yield* MachineRows.lockHands(transaction, sessionIds, { noWait: sessionIds.length > 1 })
             yield* transaction
               .update(sessions)
               .set({ reserved_until: MachineLifecycle.later(at, reservation) })

@@ -31,15 +31,19 @@ export const workloadId = (row: Pick<typeof table.$inferSelect, "id" | "old_id">
 
 export const isWorkload = (id: Hand.ID | Machine.ID) => or(sql`${table.old_id} = ${id}`, sql`${table.id} = ${id}`)
 
-// oxlint-disable-next-line ren/no-comments -- The chat survives an unbind. A batch cannot wait on one chat while shutdown holds another in the opposite order.
-export const lockHands = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) => {
+// oxlint-disable-next-line ren/no-comments -- The chat survives an unbind. An assignment locks its chat and then the template, so a transaction that holds the template or another chat must not wait here: it uses `noWait` inside writeHands.
+export const lockHands = (
+  transaction: Database.Transaction,
+  sessionIds: ReadonlyArray<Session.ID>,
+  options: { readonly noWait: boolean },
+) => {
   const chats = Database.Schema.agent_session
   return transaction
     .select({ id: chats.id })
     .from(chats)
     .where(inArray(chats.id, [...sessionIds]))
     .orderBy(chats.id)
-    .for("no key update", sessionIds.length > 1 ? { noWait: true } : {})
+    .for("no key update", options.noWait ? { noWait: true } : {})
 }
 
 // oxlint-disable-next-line ren/no-comments -- NOWAIT on chats or a template can fail with 55P03. Release every lock before retrying the transaction.

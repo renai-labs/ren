@@ -119,9 +119,9 @@ BEGIN
   PERFORM 1 FROM machine m WHERE m.id = ren_lock_machine.machine FOR NO KEY UPDATE;
 END $$;
 --> statement-breakpoint
-CREATE OR REPLACE FUNCTION ren_lock_session_hands(sessions text[]) RETURNS void LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION ren_lock_session_hands(sessions text[], no_wait boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  IF cardinality(sessions) > 1 THEN
+  IF no_wait THEN
     PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) ORDER BY s.id FOR NO KEY UPDATE NOWAIT;
   ELSE
     PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) FOR NO KEY UPDATE;

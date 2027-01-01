@@ -211,7 +211,7 @@ test("the previous server retries a batch when a chat with no hand is locked", a
         )
         .pipe(Effect.forkChild)
       yield* held.await
-      const batch = sql`select ren_lock_session_hands('{ses_a,ses_c}'::text[])`
+      const batch = sql`select ren_lock_session_hands('{ses_a,ses_c}'::text[], true)`
       const failure = yield* batch.pipe(Effect.flip, Effect.ensuring(release.open))
       yield* Fiber.join(bind)
       expect(failure.reason._tag).toBe("LockTimeoutError")
