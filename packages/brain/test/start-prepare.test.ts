@@ -142,6 +142,18 @@ const prepare = (home: string, bundles: ReadonlyArray<Bundle.Download>) =>
     () => false,
   )
 
+// oxlint-disable-next-line ren/no-comments -- Ends when a prepare or an update says that it waits, or when it ends.
+const waits = async (stderr: ReadableStream<Uint8Array>) => {
+  const reader = stderr.getReader()
+  const decoder = new TextDecoder()
+  const read = async (text: string): Promise<void> => {
+    if (text.includes("waits")) return
+    const chunk = await reader.read()
+    if (!chunk.done) return read(text + decoder.decode(chunk.value))
+  }
+  await read("")
+}
+
 const versionIn = (home: string, kind: string) => readFile(join(home, ".ren", `${kind}.version`), "utf8")
 
 const dependencies = await bundle("dependencies", "d1", { "node_modules/shared/index.js": "export const shared = 1" })
@@ -324,15 +336,7 @@ describe("start.js prepare", () => {
       stdout: "ignore",
       stderr: "pipe",
     })
-    const reader = second.stderr.getReader()
-    const decoder = new TextDecoder()
-    // oxlint-disable-next-line ren/no-comments -- Ends when the second prepare says that it waits, or when it ends.
-    const waits = async (text: string): Promise<void> => {
-      if (text.includes("waits")) return
-      const chunk = await reader.read()
-      if (!chunk.done) return waits(text + decoder.decode(chunk.value))
-    }
-    await Promise.race([waits(""), arrived[1].promise])
+    await Promise.race([waits(second.stderr), arrived[1].promise])
     released.resolve()
     expect(await first).toBe(true)
     expect(await second.exited).toBe(0)
@@ -567,6 +571,42 @@ describe("start.js update", () => {
     expect(await versionIn(home, "executor")).toBe(newer.tree)
     expect(await updating(home, { parts: [dependencies, older] }).exited).toBe(0)
     expect(await versionIn(home, "executor")).toBe(older.tree)
+  })
+
+  test("a retry waits for the step that the update before it still runs, and does not run it again", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const gate = holding("running")
+    const steps = [`echo start >>ran; ${gate.command}; echo end >>ran`]
+    const first = updating(home, { steps })
+    await gate.arrived[0].promise
+    const retry = updating(home, { steps })
+    await Promise.race([waits(retry.stderr), gate.arrived[1].promise])
+    gate.release()
+    await first.exited
+    expect(await retry.exited).toBe(0)
+    expect(await Bun.file(join(home, "ran")).text()).toBe("start\nend\n")
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- macOS has neither `flock` nor `timeout`, which every machine has.
+  describe.skipIf(process.platform !== "linux")("a step on Linux", () => {
+    test("a step that a killed update left running ends before a retry starts it again", async () => {
+      const home = await mkdtemp(join(work, "home-"))
+      const gate = holding("orphan")
+      const steps = [`echo start >>ran; ${gate.command}; echo end >>ran`]
+      const first = updating(home, { steps })
+      await gate.arrived[0].promise
+      first.kill("SIGKILL")
+      await first.exited
+      const retry = updating(home, { steps })
+      const queued = async (): Promise<void> => {
+        const waiting = Processes.matching(join(home, ".ren/steps.lock")).length
+        if (waiting < 2 && retry.exitCode === null) return Bun.sleep(20).then(queued)
+      }
+      await Promise.race([queued(), gate.arrived[1].promise])
+      gate.release()
+      expect(await retry.exited).toBe(0)
+      expect(await Bun.file(join(home, "ran")).text()).toBe("start\nend\nstart\nend\n")
+    })
   })
 
   test("runs each step one time, before the new parts, and never shows it the variables that Ren hides", async () => {

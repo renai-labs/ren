@@ -58,7 +58,7 @@ export const UpdateBody = Schema.Struct({
   ),
   image: Schema.optionalKey(Schema.String).annotate({
     description:
-      "The image that the machine counts as before these steps. A step that ran for it does not run again; for another image, all steps run.",
+      "The image that the machine counts as before these steps. A step that ran for it does not run again, unless the machine could not note that it ended, such as after a crash. For another image, all steps run.",
   }),
 }).annotate({ identifier: "Brain.UpdateBody" })
 

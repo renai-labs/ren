@@ -24853,7 +24853,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Machines that run the added steps at their next wake and keep their files."
+            "description": "Machines that run the added steps at their next wake and keep their files. After a crash, a step can run a second time."
           },
           "replaced": {
             "type": "integer",
