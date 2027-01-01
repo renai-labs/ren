@@ -1023,6 +1023,11 @@ const notebook = Effect.gen(function* () {
       const inbox = yield* opened.host.client.session.inbox.list({ sessionID }).pipe(Effect.orDie)
       return inbox.flatMap((item) => (item.type === "synthetic" ? [item.payload.description] : []))
     }),
+    keep: (revert: Parameters<typeof opened.host.keepRevert>[1]) => opened.host.keepRevert(sessionID, revert),
+    staged: opened.host.client.session.get({ sessionID }).pipe(
+      Effect.orDie,
+      Effect.map((info) => info.revert),
+    ),
     content: text(file),
   }
 })
@@ -1194,6 +1199,39 @@ it.live(
       expect(yield* chat.content).toBe("person\n")
     }),
   20_000,
+)
+
+it.live(
+  "a redo without the snapshots says so and changes nothing, and the next one brings back only the messages",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* notebook
+      yield* chat.undo(yield* chat.write("chat\n"))
+      yield* Effect.promise(() => rm(join(String(process.env.XDG_DATA_HOME), "ren", "snapshot"), { recursive: true }))
+      expect(yield* Effect.flip(chat.redo)).toMatchObject({ _tag: "Harness.Conflict" })
+      const kept = yield* chat.staged
+      expect([kept?.snapshot, kept?.files?.map((diff) => diff.file)]).toEqual([undefined, ["notes.txt"]])
+      yield* chat.redo
+      expect([yield* chat.staged, yield* chat.content]).toEqual([undefined, "first\n"])
+    }),
+)
+
+it.live("a revert that grows from one without a snapshot still names the files that a redo cannot bring back", () =>
+  Effect.gen(function* () {
+    const chat = yield* notebook
+    const first = yield* chat.write("chat\n")
+    const last = yield* chat.write("made\n", "made.txt")
+    yield* chat.undo(last)
+    const staged = yield* chat.staged
+    yield* chat.keep({ messageID: last, files: staged?.files ?? [] })
+    yield* chat.undo(first)
+    const grown = yield* chat.staged
+    expect([grown?.messageID, grown?.snapshot, grown?.files?.map((diff) => diff.file).toSorted()]).toEqual([
+      first,
+      undefined,
+      ["made.txt", "notes.txt"],
+    ])
+  }),
 )
 
 it.live("a redo leaves a file that a person made since the undo, also when git ignores it", () =>

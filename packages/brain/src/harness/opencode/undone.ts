@@ -5,6 +5,7 @@ import type { Session } from "@opencode/core/session"
 import type { Snapshot } from "@opencode/core/snapshot"
 import { SessionID } from "@opencode/schema/session-id"
 import type { SessionMessage } from "@opencode/schema/session-message"
+import type { Revert } from "@opencode/schema/session-revert"
 import { DateTime, Effect, Option, Order, Schema } from "effect"
 
 const Call = Schema.Struct({ sessionID: SessionID })
@@ -64,6 +65,10 @@ export const since = (sessions: Session.Interface, sessionID: SessionID, message
       return withSubagents(sessions, sessionID, at < 0 ? [] : assistants(messages.slice(at)))
     }),
   )
+
+// oxlint-disable-next-line ren/no-comments -- The files of a staged undo that a redo cannot bring back.
+export const lostFiles = (revert: Revert | undefined) =>
+  revert && !revert.snapshot ? (revert.files ?? []).filter((diff) => diff.patch !== "") : []
 
 // oxlint-disable-next-line ren/no-comments -- Each file as it was before the first of these steps that changed it.
 export const filesBefore = (steps: Undone["steps"]): ReadonlyMap<RelativePath, Snapshot.ID> =>

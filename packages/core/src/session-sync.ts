@@ -53,6 +53,7 @@ export interface Interface {
       readonly deletedIds?: ReadonlyArray<string>
       readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
       readonly revertMessageId?: string | null
+      readonly revert?: Sync.StagedRevert
       readonly isAnnounced?: boolean
     },
   ) => Effect.Effect<void, ForbiddenError | StaleUploadError>
@@ -258,6 +259,7 @@ export const layer = Layer.effect(
           readonly deletedIds?: ReadonlyArray<string>
           readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
           readonly revertMessageId?: string | null
+          readonly revert?: Sync.StagedRevert
           readonly harnessVersion?: string
           readonly isAnnounced?: boolean
         },
@@ -291,6 +293,13 @@ export const layer = Layer.effect(
                 ...(input.harnessVersion && { harness_version: input.harnessVersion }),
                 // ast-grep-ignore: no-nullish-comparison, -- null clears the revert; undefined is a brain that does not send it
                 ...(input.revertMessageId !== undefined && { revert_message_id: input.revertMessageId }),
+                staged_revert: input.revert
+                  ? {
+                      snapshot: input.revert.snapshot,
+                      files: input.revert.files,
+                      updatedAt: input.session.time_updated,
+                    }
+                  : null,
               })
               .where(eq(Database.Schema.agent_session.id, sessionId))
             return owed
@@ -322,6 +331,7 @@ export const layer = Layer.effect(
                 harness: Database.Schema.agent_session.harness,
                 harnessVersion: Database.Schema.agent_session.harness_version,
                 revertMessageId: Database.Schema.agent_session.revert_message_id,
+                stagedRevert: Database.Schema.agent_session.staged_revert,
                 savedUpload: Database.Schema.agent_session.saved_upload,
                 startInput: Database.Schema.agent_session.start_input,
                 createdAt: Database.Schema.agent_session.created_at,
@@ -354,6 +364,10 @@ export const layer = Layer.effect(
                     harnessVersion: chat.harnessVersion,
                     parentId: chat.parentId,
                     revertMessageId: chat.revertMessageId,
+                    ...(chat.stagedRevert &&
+                      chat.stagedRevert.updatedAt === session?.time_updated && {
+                        revert: { snapshot: chat.stagedRevert.snapshot, files: chat.stagedRevert.files },
+                      }),
                     savedUpload: chat.savedUpload,
                     session,
                     inbox: queued.filter((row) => row.session_id === chat.id),

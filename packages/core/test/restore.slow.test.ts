@@ -627,6 +627,33 @@ it.live("a staged revert stays staged after a restore, and clearing it brings th
   }),
 )
 
+it.live("a staged revert of a file can be undone after a restore, also of its file", () =>
+  Effect.gen(function* () {
+    const first = stub.script({
+      tool: { name: "shell", input: { command: "git init -q && echo first > notes.txt" } },
+    })
+    const chat = yield* opened(`open ${first.marker}`)
+    yield* Effect.promise(() => first.called(2))
+    yield* chat.idle
+    const second = stub.script({ tool: { name: "write", input: { path: "notes.txt", content: "chat\n" } } })
+    const later = SessionMessage.ID.create()
+    yield* chat.chat("/prompt", {
+      method: "POST",
+      body: JSON.stringify({ id: later, text: second.marker, delivery: "steer" }),
+    })
+    yield* Effect.promise(() => second.called(2))
+    yield* chat.idle
+    const content = Effect.promise(() => Bun.file(join(chat.home, "workspace", chat.sessionId, "notes.txt")).text())
+    expect(yield* content).toBe("chat\n")
+    yield* chat.chat("/revert", { method: "POST", body: JSON.stringify({ messageID: later }) })
+    expect(yield* content).toBe("first\n")
+    yield* chat.synced
+    yield* Host.forgetHarness(chat.brainId)
+    yield* chat.chat("/revert", { method: "DELETE" })
+    expect([(yield* chat.read).messages.includes(later), yield* content]).toEqual([true, "chat\n"])
+  }),
+)
+
 it.live(
   "Ren's saved history of a synced chat has the same pages as the brain's Chat API, and hides a staged revert",
   () =>

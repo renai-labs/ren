@@ -14,7 +14,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import { posix } from "node:path"
 import { RenVcs } from "./vcs.js"
 
-// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. `changes.<workspace>` has the changes of one chat, each as the content before and after: `=` for a file tool of the chat, `?` for a file that changed while a step ran, by a command of the chat or by somebody else. One that ends where the file is and starts at a content that it had since is known already: a subagent or a file tool told it first. A restore writes a file only when it still has what the chat left there, and only over changes of file tools. A file that git does not see, because it is ignored or over 2 MB, can be new, so it stays too. It answers with the files that it leaves as they are. With the tree of an undo that is staged, it writes these too, if they are as they were then. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository.
+// oxlint-disable-next-line ren/no-comments -- One run on the hand per call. As OpenCode's snapshots (`snapshot.ts`, `git.ts` capture and restore): a git store of its own per repository, which borrows the repository's objects and first index, takes the repository's ignore rules and skips untracked files over 2 MB. Each run writes a copy of the store's index, so two runs never share a lock. A tree can have a name, `refs/ren/<id>`, in the order of its captures. Nothing changed the files between a name that was never captured and the next one, so `tree` gives that one. A diff of some paths is the end of a revert, which can be undone later: it keeps the tree under the name that the revert has. A restore takes only a name that was captured here, because the names of a hand that is gone say nothing about this one. `changes.<workspace>` has the changes of one chat, each as the content before and after: `=` for a file tool of the chat, `?` for a file that changed while a step ran, by a command of the chat or by somebody else. One that ends where the file is and starts at a content that it had since is known already: a subagent or a file tool told it first. A restore writes a file only when it still has what the chat left there, and only over changes of file tools. A file that git does not see, because it is ignored or over 2 MB, can be new, so it stays too. It answers with the files that it leaves as they are. With the tree of an undo that is staged, it writes these too, if they are as they were then. Output: "git" and the answer, "error" when a step failed, or nothing outside a repository and for a restore from trees that are not here.
 const script = `
 set -e
 trap '[ $? = 0 ] || printf "error\\0"' EXIT
@@ -76,6 +76,14 @@ isOfChat() {
 isAsIn() {
   [ -n "$1" ] && git --literal-pathspecs diff --quiet --no-ext-diff "$1" "$tree" -- "$2"
 }
+hasTrees() {
+  known=
+  while [ $# -gt 1 ]; do
+    [ "$2" = "$known" ] || git cat-file -e "$2^{tree}" 2>/dev/null || return 1
+    known=$2
+    shift 2
+  done
+}
 isSeen() { [ -n "$(git --literal-pathspecs ls-files -- "$1" | head -n 1)" ]; }
 putBack() {
   git --literal-pathspecs diff --quiet --no-ext-diff -- "$2" || return 1
@@ -121,6 +129,7 @@ diff)
 restore)
   staged=$([ -z "$2" ] || tree "$2")
   shift 2
+  hasTrees "$@" || exit 0
   current
   : >> "$changes"
   : > "$index.kept"
@@ -226,6 +235,10 @@ const silentMessage = "The device does not answer"
 
 const isSilent = (error: Snapshot.Error) => error.message === silentMessage
 
+const goneMessage = "The device does not have these snapshots"
+
+export const isGone = (error: { readonly message: string }) => error.message === goneMessage
+
 // oxlint-disable-next-line ren/no-comments -- OpenCode asks for a snapshot before each answer of the model, also for one with no tool. While no tool used the hand since the last snapshot, the answer is only a name, so a turn of text never wakes the hand. The next use of the hand captures the files under that name first.
 const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
   Layer.effect(
@@ -309,6 +322,8 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
         yield* captureNamed.pipe(Effect.catch(withoutSnapshot))
         const work = run(operation, [operation, ...args])
         const fields = yield* operation === "files" ? lock.withPermit(whileItAnswers(operation, work)) : work
+        if (operation === "restore" && fields.at(0) === "")
+          return yield* new Snapshot.Error({ operation, message: goneMessage })
         if (fields.at(0) !== "git") return yield* new Snapshot.Error({ operation, message: "git failed on the hand" })
         return fields.slice(1)
       })

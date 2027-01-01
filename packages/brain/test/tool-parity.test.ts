@@ -64,6 +64,7 @@ const localHarness = Effect.gen(function* () {
         lastEvents: Effect.succeed(new Map()),
         undo: () => Effect.die(new Error("The parity test undoes nothing")),
         redo: () => Effect.die(new Error("The parity test undoes nothing")),
+        keepRevert: () => Effect.void,
         interrupt: (input) => client.session.interrupt(input).pipe(Effect.as(true)),
         end: (sessionID) => client.session.interrupt({ sessionID }),
         stoppingAbsent: () => Effect.void,

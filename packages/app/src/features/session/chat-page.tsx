@@ -136,6 +136,12 @@ function UndoneAlert(props: { chat: Chat }) {
       <IconRestore />
       <AlertDescription>
         <p>Later messages are undone. Sending a message discards them.</p>
+        {chat.lostFiles.length > 0 ? (
+          <p>
+            Restoring brings back only the messages. The device no longer has their changes to these files:{" "}
+            {KeptFiles.nameOf(chat.lostFiles)}.
+          </p>
+        ) : null}
         {chat.keptFiles.length > 0 ? (
           <>
             <p>

@@ -5,6 +5,9 @@ import type { OpenCodeClient } from "@opencode/client/effect"
 import { Location } from "@opencode/schema/location"
 import { Global } from "@opencode/util/global"
 import { SessionInbox } from "@opencode/schema/session-inbox"
+import type { Revert } from "@opencode/schema/session-revert"
+import { Snapshot } from "@opencode/schema/snapshot"
+import { VcsPatch } from "@opencode/core/vcs/patch"
 import { HandConnections } from "../../hand/connections.js"
 import { BrainSettings } from "@ren/schema/brain-settings"
 import type { AppCatalog } from "@ren/schema/app-catalog"
@@ -203,6 +206,30 @@ const restoredDirectory = (
 ) => {
   if (!server.hasHandConnections) return
   return data.chat.directory ?? (data.session.workspace_id ? saved : undefined)
+}
+
+const restoredRevert = (
+  chat: Parameters<Harness.Instance["transcript"]["restore"]>[0]["chat"],
+  messages: ReadonlyArray<SessionMessage.Info>,
+  options: { readonly isLost: boolean },
+): Revert | undefined => {
+  if (!chat.revertMessageId) return
+  const messageID = SessionMessage.ID.make(chat.revertMessageId)
+  const undone = messages.flatMap((message) =>
+    message.type === "assistant" && message.id > messageID ? (message.snapshot?.files ?? []) : [],
+  )
+  const files = chat.revert?.files ?? [...new Set(undone)].map((file) => ({ file, isKept: false }))
+  return {
+    messageID,
+    ...(chat.revert?.snapshot && !options.isLost && { snapshot: Snapshot.ID.make(chat.revert.snapshot) }),
+    files: files.map((each) => ({
+      file: each.file,
+      patch: each.isKept ? "" : VcsPatch.emptyPatch(each.file),
+      additions: 0,
+      deletions: 0,
+      status: "modified",
+    })),
+  }
 }
 
 const rejectUnknownModel = Effect.fn("OpenCodeHarness.rejectUnknownModel")(function* (
@@ -1006,12 +1033,9 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                 metadata: { source: filesReset },
                 resume: false,
               })
-            // oxlint-disable-next-line ren/no-comments -- A revert that was staged, not committed, stays staged.
-            if (data.chat.revertMessageId)
-              yield* client.session.revert.stage({
-                sessionID: info.id,
-                messageID: SessionMessage.ID.make(data.chat.revertMessageId),
-              })
+            // oxlint-disable-next-line ren/no-comments -- A revert that was staged, not committed, stays staged. Its files are undone already, and the hand can be away now. Without its snapshot nobody can bring them back.
+            const revert = restoredRevert(data.chat, messages, { isLost })
+            if (revert) yield* server.keepRevert(info.id, revert)
           }).pipe(
             (restored) =>
               Effect.flatMap(findSession(client, Session.ID.make(data.chat.id)), (found) =>

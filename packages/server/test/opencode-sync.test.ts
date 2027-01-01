@@ -272,7 +272,7 @@ describe("OpenCodeSync", () => {
               fork_boundary: "A restored chat does not keep its fork lineage",
               share_url: "OpenCode sharing is not exposed by Ren",
               summary_diffs: "Whole patches are not part of the saved transcript",
-              revert: "Synced separately as revertMessageId",
+              revert: "Synced separately as revertMessageId and revert",
               time_compacting: "In-flight compaction is restarted",
               time_busy: "When the running turn started belongs to the running host",
               resume_attempts: "Retry accounting belongs to the running host",

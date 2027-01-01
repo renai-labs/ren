@@ -23,6 +23,7 @@ import type { OpenCodeServer } from "./server.js"
 import { OpenCodeEvents } from "./events.js"
 import { Translate } from "@ren/opencode-transcript/translate"
 import { OpenCodeAttachments } from "./attachments.js"
+import { RenSnapshot } from "./snapshot.js"
 import { RenVcs } from "./vcs.js"
 
 const capabilities = SessionCapabilities.of("opencode")
@@ -42,6 +43,8 @@ export const speakerOf = Schema.decodeUnknownOption(Speaker)
 const missing = (error: { readonly message: string }) => Effect.fail(new Harness.NotFound({ message: error.message }))
 const conflict = (error: { readonly message: string }) => Effect.fail(new Harness.Conflict({ message: error.message }))
 const rejected = (error: { readonly message: string }) => Effect.fail(new Harness.Rejected({ message: error.message }))
+const goneOrDie = (message: string) => (error: { readonly message: string }) =>
+  RenSnapshot.isGone(error) ? conflict({ message }) : Effect.die(error)
 const absent = () => Effect.succeed(false)
 const shellMissing = (shellId: string) =>
   Effect.fail(new Harness.NotFound({ message: `Shell ${shellId} is not running or kept` }))
@@ -343,6 +346,9 @@ export const make = (
                   "Session.NotFoundError": missing,
                   "Session.MessageNotFoundError": missing,
                   "Session.BusyError": conflict,
+                  "Snapshot.Error": goneOrDie(
+                    "The device no longer has the files from before this message, so Ren cannot undo it.",
+                  ),
                 },
                 Effect.die,
               ),
@@ -354,9 +360,18 @@ export const make = (
       clear: (sessionId) =>
         Effect.gen(function* () {
           const sessionID = SessionID.make(sessionId)
-          const kept = yield* host
-            .redo(sessionID)
-            .pipe(Effect.catchTags({ "Session.NotFoundError": missing, "Session.BusyError": conflict }, Effect.die))
+          const kept = yield* host.redo(sessionID).pipe(
+            Effect.catchTags(
+              {
+                "Session.NotFoundError": missing,
+                "Session.BusyError": conflict,
+                "Snapshot.Error": goneOrDie(
+                  "The device no longer has the undone changes to the files. Restore again to bring back only the messages.",
+                ),
+              },
+              Effect.die,
+            ),
+          )
           if (kept.length === 0) return
           yield* api.session
             .synthetic({
