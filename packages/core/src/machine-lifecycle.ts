@@ -334,6 +334,9 @@ type StepError<E> =
   | MachineEgress.ForwardUnavailable
   | CredentialCallers.Retired
 
+// oxlint-disable-next-line ren/no-comments -- Who ends the work of a machine ends its run in the same write, or that run could wait on or make the next machine. The start of a chat gives up on a failed brain and has the epoch in its key, so a new epoch lets it run again.
+const endsWork = (from: Machine.Phase, to: Machine.Phase) => from !== to && (from === "failed" || to === "stopped")
+
 type Decide = (state: MachineState.State, at: number) => MachineState.Next
 
 interface CommitOptions<Id extends string> {
@@ -349,6 +352,7 @@ interface CommitOptions<Id extends string> {
 interface Committed<R> {
   readonly before: R
   readonly state: MachineState.State
+  readonly runEpoch: number
   readonly problems: ReadonlyArray<string>
 }
 
@@ -460,7 +464,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   // oxlint-disable-next-line ren/no-comments -- One transaction moves the machine to its next state; then the actions run. Every event of this row gets a time after its phase began, also when the clocks of two servers differ.
   const commit = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, options: CommitOptions<Id> = {}) {
     const at = yield* Clock.currentTimeMillis
-    const decided: { next?: MachineState.Next } = {}
+    const decided: { next?: MachineState.Next; runEpoch: number } = { runEpoch: 0 }
     const before = yield* definition.change(
       owned,
       Effect.fnUntraced(function* (row) {
@@ -474,17 +478,15 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
             ? { state, actions: [] }
             : decision
         decided.next = next
-        // oxlint-disable-next-line ren/no-comments -- Who ends the work of a machine ends its run in the same write, or that run could wait on or make the next machine. The start of a chat gives up on a failed brain and has the epoch in its key, so a new epoch lets it run again.
-        const endsRun =
-          options.endsRun ||
-          (next.state.phase !== row.phase && (row.phase === "failed" || next.state.phase === "stopped"))
         const isStale = next.state === state
+        const isNewRun = !isStale && (options.endsRun || endsWork(row.phase, next.state.phase))
+        decided.runEpoch = row.run_epoch + (isNewRun ? 1 : 0)
         return {
           values: isStale
             ? {}
             : {
                 ...valuesOf(row, next.state, definition.kind),
-                ...(endsRun && { run_epoch: row.run_epoch + 1 }),
+                run_epoch: decided.runEpoch,
                 ...options.values,
               },
           chats: next.actions.filter(
@@ -498,6 +500,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return Option.some<Committed<R>>({
       before: before.value,
       state: decided.next.state,
+      runEpoch: decided.runEpoch,
       problems: yield* perform(before.value, decided.next.actions),
     })
   })
@@ -537,12 +540,19 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* Effect.flatMap(read(row.id), definition.start)
   })
 
-  // oxlint-disable-next-line ren/no-comments -- When Ren lost the machine, the next one starts at once only when work waits for it.
+  // oxlint-disable-next-line ren/no-comments -- For the caller whose event asks for the machine. An end of the machine since then, for example because its chat was archived, has another epoch.
+  const startIn = (id: Id, epoch: number) =>
+    Effect.flatMap(read(id), (row) => (row.run_epoch === epoch ? startRun(row) : Effect.void))
+
+  // oxlint-disable-next-line ren/no-comments -- Gives the epoch of the next machine when Ren lost this one. It starts at once only when work waits for it.
   const lose = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, reason: string) {
     const changed = yield* transition(owned, decide, { reason })
-    const isLost = Option.exists(changed, (found) => found.state.generation > found.before.generation)
-    if (isLost && (yield* definition.isNeeded(owned.id))) yield* Effect.flatMap(read(owned.id), startRun)
-    return { isLost, unansweredSince: Option.getOrNull(Option.map(changed, (found) => found.state.unansweredSince)) }
+    const lost = Option.filter(changed, (found) => found.state.generation > found.before.generation)
+    if (Option.isSome(lost) && (yield* definition.isNeeded(owned.id))) yield* startIn(owned.id, lost.value.runEpoch)
+    return {
+      epoch: Option.map(lost, (found) => found.runEpoch),
+      unansweredSince: Option.getOrNull(Option.map(changed, (found) => found.state.unansweredSince)),
+    }
   })
 
   const loseGone = (row: R) =>
@@ -550,14 +560,27 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       row,
       (state, at) => MachineState.next(state, { _tag: "Gone", generation: row.generation, attempt: state.attempt, at }),
       "its machine is gone",
-    ).pipe(Effect.asVoid)
+    )
 
   const statusOf = Effect.fnUntraced(function* (row: R) {
     return row.binding ? yield* (yield* providerOf(row)).life.status(row.binding) : ("gone" as const)
   })
 
-  const paused = (row: R) =>
+  const pausedIn = (row: R) =>
     transition(row, (state, at) => MachineState.next(state, { _tag: "Paused", ...resultOf(row), at }))
+
+  // oxlint-disable-next-line ren/no-comments -- Nothing when the row changed meanwhile, for example because its chat was archived. Then this caller must not start the machine.
+  const paused = (row: R) =>
+    Effect.map(
+      pausedIn(row),
+      Option.filter((found) => found.state.attempt !== found.before.attempt),
+    )
+
+  const resumePaused = (row: R) =>
+    Effect.flatMap(
+      paused(row),
+      Option.match({ onNone: () => Effect.void, onSome: (found) => startIn(row.id, found.runEpoch) }),
+    )
 
   // oxlint-disable-next-line ren/no-comments -- A call that failed does not say whether the machine runs. True when its provider paused it: it has all its files, and only a resume wakes it. False also when the provider does not say, so never replace a machine for a false.
   const isPaused = (row: R) =>
@@ -602,7 +625,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catch((error) =>
         Effect.logWarning("keepAlive failed", error).pipe(
           Effect.andThen(Schema.is(MachineProvider.Paused)(error) ? Effect.succeed(true) : isPaused(row)),
-          Effect.flatMap((found) => (found ? Effect.andThen(paused(row), start(row.id)) : Effect.void)),
+          Effect.flatMap((found) => (found ? resumePaused(row) : Effect.void)),
         ),
       ),
     )
@@ -841,18 +864,25 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const provider = yield* providerOf(row)
     const check = Effect.map(
       definition.boot(yield* targetOf(row), limit, expected),
-      Option.map((reason): MachineProvider.BootError => ({ reason, isRelease: false })),
+      Option.map((reason): Effect.Effect<void, MachineProvider.Failed> => noAnswer(row, reason)),
     )
+    // oxlint-disable-next-line ren/no-comments -- A reason that can pass counts as a failure of the provider, so the next machine waits a little longer each time.
+    const saysNo = (error: MachineProvider.BootError): Effect.Effect<void, MachineProvider.Failed> =>
+      error.isRelease
+        ? cannotStart(row, error.reason)
+        : providerFailed(row, new MachineProvider.Failed({ message: error.reason }))
     const failure = yield* provider.bootError && row.binding
       ? Effect.raceFirst(
           check,
           provider
             .bootError(row.binding)
-            .pipe(Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("5 seconds") })),
+            .pipe(
+              Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("5 seconds") }),
+              Effect.map(Option.map(saysNo)),
+            ),
         )
       : check
-    if (Option.isSome(failure))
-      return yield* (failure.value.isRelease ? cannotStart : noAnswer)(row, failure.value.reason)
+    if (Option.isSome(failure)) return yield* failure.value
     yield* answered(row, expected.bundles ? { bundles: expected.bundles } : {})
   })
 
@@ -1046,7 +1076,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catchIf(Schema.is(MachineProvider.Gone), () => loseGone(row)),
       Effect.catchIf(Schema.is(MachineProvider.Paused), (error) =>
         Effect.logWarning(`${noun} ${row.id} paused at its provider`, error).pipe(
-          Effect.andThen(paused(row)),
+          Effect.andThen(pausedIn(row)),
           Effect.flatMap((changed) => waitAfter(row, changed)),
         ),
       ),
@@ -1127,7 +1157,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     )
     if (Option.isNone(status)) return false
     if (status.value === "gone") yield* loseGone(row)
-    if (status.value === "paused") yield* Effect.andThen(paused(row), start(row.id))
+    if (status.value === "paused") yield* resumePaused(row)
     return status.value === "running"
   })
 
@@ -1172,7 +1202,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       (state, at) => MachineState.next(state, { _tag: "Frozen", ...resultOf(row), unansweredSince, at }),
       reason === "unknown" ? "its machine stopped" : `its machine stopped with its ${reason} full`,
     )
-    if (!ended.isLost) return
+    if (Option.isNone(ended.epoch)) return
     const message = sample
       ? `${noun} ${row.id} does not answer, and its machine stopped at ${DateTime.formatIso(sample.at)} with ${Math.round(sample.memory * 100)}% of its memory and ${Math.round(sample.disk * 100)}% of its disk in use; Ren replaced it`
       : `${noun} ${row.id} does not answer, and its machine reports no samples; Ren replaced it`
@@ -1240,7 +1270,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.as({ _tag: "Ready", target } as const),
       Effect.catchTag("MachineProvider.Gone", () =>
         loseGone(row).pipe(
-          Effect.andThen(start(row.id)),
+          Effect.flatMap((lost) =>
+            Option.match(lost.epoch, { onNone: () => Effect.void, onSome: (epoch) => startIn(row.id, epoch) }),
+          ),
           Effect.as({ _tag: "Starting", phase: "replacing", since: at } as const),
         ),
       ),
@@ -1252,8 +1284,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
             const current = yield* read(row.id)
             return current.attempt === row.attempt ? ({ _tag: "Ready", target } as const) : yield* access(row.id)
           }
-          yield* paused(row)
-          yield* start(row.id)
+          yield* resumePaused(row)
           return { _tag: "Starting", phase: "resuming", since: at } as const
         }),
       ),

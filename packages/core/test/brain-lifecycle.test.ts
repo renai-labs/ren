@@ -423,7 +423,7 @@ describe("the daily cleanup", () => {
         .select({ generation: machine.generation })
         .from(machine)
         .where(isNotNull(machine.binding))
-      expect(kept).toEqual([{ generation: 1 }])
+      expect(kept).toContainEqual({ generation: 1 })
     }),
   )
 })

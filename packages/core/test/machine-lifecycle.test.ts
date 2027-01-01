@@ -64,6 +64,7 @@ const kindWith = (options: {
       // oxlint-disable-next-line ren/no-comments -- The machine ends by itself after each start, so its provider reports it as paused again.
       ends: false,
       startedAt: 0,
+      onUpdate: Effect.void,
       wanted: { config: {}, image: Option.none(), hosts: Option.none() } as MachineLifecycle.DesiredSetup,
       applied: Option.none<ReadonlyArray<string>>(),
       system: "system",
@@ -137,6 +138,7 @@ const kindWith = (options: {
             return Effect.fail(new MachineProvider.Capacity({ message: "no room", retryAfter: capacityFor }))
           }
           made.count += 1
+          switches.isPaused = false
           const created = {
             binding: {
               number: made.count,
@@ -235,7 +237,14 @@ const kindWith = (options: {
         }),
       )
     // oxlint-disable-next-line ren/no-comments -- What happens between the read of a row and the next write that locks it. It runs once.
-    const between: { work?: Effect.Effect<unknown> } = {}
+    const between: { work?: Effect.Effect<unknown>; read?: Effect.Effect<unknown>; run?: Effect.Effect<unknown> } = {}
+    // oxlint-disable-next-line ren/no-comments -- The same once: after a write and before the next read, and after the start of a run and before the run.
+    const once = (name: "read" | "run") =>
+      Effect.suspend(() => {
+        const work = between[name] ?? Effect.void
+        delete between[name]
+        return work
+      })
     const holder: { run?: (id: Hand.ID, epoch: number) => Effect.Effect<void, unknown> } = {}
     const machines = MachineLifecycle.make<Hand.ID, MachineLifecycle.Row<Hand.ID>, string, never>({
       kind: options.kind ?? "hand",
@@ -266,6 +275,7 @@ const kindWith = (options: {
           if (!row) return Option.none()
           const decided = yield* decide(row)
           rows.set(owned.id, { ...row, ...decided.values })
+          yield* once("read")
           return Option.some(row)
         }),
       isNeeded: () => Effect.succeed(options.isNeeded ?? true),
@@ -276,6 +286,7 @@ const kindWith = (options: {
         return !holder.run || running.has(key)
           ? Effect.void
           : Effect.sync(() => running.add(key)).pipe(
+              Effect.andThen(once("run")),
               Effect.andThen(holder.run(row.id, row.run_epoch)),
               Effect.ignore,
               Effect.ensuring(Effect.sync(() => running.delete(key))),
@@ -313,7 +324,7 @@ const kindWith = (options: {
           applied: ReadonlyArray<MachineProvider.Step>,
         ) =>
           Option.match(switches.held, {
-            onNone: () => Effect.void,
+            onNone: () => switches.onUpdate,
             onSome: (held) =>
               Deferred.succeed(held.entered, undefined).pipe(Effect.andThen(Deferred.await(held.release))),
           }).pipe(
@@ -448,6 +459,25 @@ describe("MachineLifecycle", () => {
       expect(memory.images).toHaveLength(2)
     }),
   )
+  it.effect("a machine that could not get its starter is followed by another one after a short wait", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.fatal = Option.some({ reason: "The storage did not answer", isRelease: false })
+      const id = memory.add()
+      const run = yield* memory.machines.run(id, 0).pipe(Effect.forkChild)
+      const pass = TestClock.adjust(Duration.millis(100)).pipe(Effect.repeat({ times: 8 }))
+      yield* pass
+      expect(yield* memory.read(id)).toMatchObject({ generation: 2, failures: 1 })
+      expect(memory.images).toHaveLength(1)
+      memory.switches.fatal = Option.none()
+      memory.switches.boots = true
+      yield* pass
+      yield* Fiber.join(run)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", failures: 0 })
+      expect(memory.images).toHaveLength(2)
+    }),
+  )
+
   it.effect("on create replay a machine is recorded with its original launch, never the release of the retry", () =>
     Effect.gen(function* () {
       const memory = yield* kind
@@ -1369,7 +1399,7 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
   )
 
   for (const phase of ["booting", "waking"] as const)
-    it.effect(`one that paused right after it answered in ${phase} is not ready before it wakes`, () =>
+    it.effect(`one that paused right after it answered in ${phase} is not ready then`, () =>
       Effect.gen(function* () {
         const found = yield* awake
         yield* found.memory.update({ id: found.id }, { phase })
@@ -1378,7 +1408,9 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
         const run = yield* found.memory.machines.ensure(found.id).pipe(Effect.forkChild)
         yield* TestClock.adjust(Duration.seconds(30))
         yield* Fiber.join(run)
-        yield* isSame(found)
+        if (phase === "waking") return yield* isSame(found)
+        expect(yield* found.memory.read(found.id)).toMatchObject({ phase: "ready", generation: 2 })
+        expect(found.memory.destroyed).toHaveLength(1)
       }),
     )
 
@@ -1478,6 +1510,82 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
       yield* isSame(found)
     }),
   )
+
+  it.effect("a machine that pauses at each update is not resumed for ever", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      yield* TestClock.adjust(Duration.minutes(11))
+      const tries = { count: 0 }
+      found.memory.switches.changeAtWake = "update"
+      found.memory.switches.onUpdate = Effect.suspend(() => {
+        tries.count++
+        found.memory.switches.isPaused = tries.count < 20
+        return Effect.void
+      })
+      const waking = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.minutes(2))
+      yield* Fiber.join(waking)
+      expect(yield* found.memory.read(found.id)).toMatchObject({ generation: 1, binding: { number: 1 } })
+      expect(tries.count).toBeLessThanOrEqual(3)
+      expect(found.memory.destroyed).toEqual([])
+    }),
+  )
+
+  for (const entry of ["access", "gone", "keepAwake", "check", "samples"] as const)
+    it.effect(`${entry}: a machine that nobody needs any more gets no next one, although Ren just asked for it`, () =>
+      Effect.gen(function* () {
+        const memory = yield* kindWith({ canUpdateInPlace: true, canSample: true, kind: "brain" })
+        memory.switches.boots = true
+        const id = memory.add()
+        yield* memory.machines.access(id)
+        yield* TestClock.adjust(Duration.minutes(6))
+        yield* memory.update({ id }, { last_progress_at: new Date(yield* Clock.currentTimeMillis) })
+        const row = yield* memory.read(id)
+        const archive = memory.machines.destroyIdle(row)
+        const pause = Effect.sync(() => {
+          memory.switches.isPaused = true
+          memory.between.work = archive
+        })
+        memory.switches.answers = false
+        if (entry === "samples") memory.switches.onSample = pause
+        else yield* pause
+        if (entry === "gone") memory.switches.alive = false
+        const calls = {
+          access: memory.machines.access(id),
+          gone: memory.machines.access(id),
+          keepAwake: memory.machines.keepAwake(row, { isBusy: true, hasBackground: false }),
+          check: memory.machines.check(id),
+          samples: memory.machines.check(id),
+        }
+        yield* calls[entry]
+        expect(memory.between.work).toBeUndefined()
+        expect(yield* memory.read(id)).toMatchObject({ phase: "creating", generation: 2, binding: null })
+        expect(memory.images).toHaveLength(1)
+      }),
+    )
+
+  for (const moment of ["read", "run"] as const)
+    it.effect(
+      `a machine released after its pause was found gets no next one until new work: before the ${moment}`,
+      () =>
+        Effect.gen(function* () {
+          const memory = yield* kindWith({ canUpdateInPlace: true, kind: "brain" })
+          memory.switches.boots = true
+          const id = memory.add()
+          yield* memory.machines.access(id)
+          const row = yield* memory.read(id)
+          memory.switches.isPaused = true
+          memory.switches.answers = false
+          memory.between[moment] = Effect.suspend(() => memory.machines.destroyIdle({ ...row, generation: 1 }))
+          yield* memory.machines.check(id)
+          expect(memory.between[moment]).toBeUndefined()
+          expect(yield* memory.read(id)).toMatchObject({ phase: "creating", generation: 2, binding: null })
+          expect(memory.images).toHaveLength(1)
+          memory.switches.isPaused = false
+          yield* memory.machines.access(id)
+          expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2, binding: { number: 2 } })
+        }),
+    )
 
   it.effect("a silent machine is kept while its provider cannot say whether it exists", () =>
     Effect.gen(function* () {

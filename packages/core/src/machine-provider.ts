@@ -43,7 +43,7 @@ export interface Labels {
   readonly spaceId: Space.ID
 }
 
-// oxlint-disable-next-line ren/no-comments -- Why a machine says that it cannot start. With `isRelease`, the release is the reason, so the next machine would fail in the same way.
+// oxlint-disable-next-line ren/no-comments -- Why a machine says that it cannot start. With `isRelease`, the release is the reason, so the next machine would fail in the same way. Otherwise the reason can pass, such as a storage that did not answer.
 export interface BootError {
   readonly reason: string
   readonly isRelease: boolean

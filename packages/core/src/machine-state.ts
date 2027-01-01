@@ -315,9 +315,9 @@ const starting = (state: State, event: Event): Next => {
   if (event._tag === "Created" && state.phase === "creating")
     return { state: enterPhase(state, "booting", at, { isBound: true }), actions: [] }
   if (event._tag === "Answered" && state.phase === "booting") return answered(state, at)
-  if (event._tag === "Paused" && state.phase === "booting") return startAgain(state, at)
   if (event._tag === "NoRoom") return noRoom(state, at, event.retryAfterMs)
-  return lost(state, event) ? startFailed(state, event) : unchanged(state)
+  // oxlint-disable-next-line ren/no-comments -- A machine that pauses in its first start has no files yet. It counts as a failed start, so machines that all pause there end after the usual tries.
+  return event._tag === "Paused" || lost(state, event) ? startFailed(state, event) : unchanged(state)
 }
 
 const afterFailure = (state: State, event: Event): Next =>
@@ -331,11 +331,10 @@ const afterFailure = (state: State, event: Event): Next =>
       })
     : unchanged(state)
 
+// oxlint-disable-next-line ren/no-comments -- The failures count on, so a machine that pauses in each update gives up after the usual tries. A wait after failed updates always runs to its end.
 const resumed = (state: State, change: "none" | "update" | "replace", at: number): Next => {
-  const waits = change === "update" && (state.retryAt ?? 0) > at
-  if (change === "update" && !waits)
-    // oxlint-disable-next-line ren/no-comments -- The failures stay, so a machine that pauses in each of its updates fails after the last try too. Only its answer ends the count.
-    return { state: enterPhase(state, "updating", at), actions: [] }
+  const waits = (state.retryAt ?? 0) > at
+  if (change === "update" && !waits) return { state: enterPhase(state, "updating", at), actions: [] }
   if (change !== "replace" || state.hasPrevious)
     return {
       state: enterPhase(state, "waking", at, waits ? {} : { retries: 0, retryAt: null }),
