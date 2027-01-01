@@ -60,6 +60,7 @@ import { Credentials } from "./credentials.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
+import { MachineState } from "./machine-state.js"
 import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
@@ -237,7 +238,12 @@ export const layer = Layer.effect(
     const brainRow = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = Option.getOrUndefined(yield* MachineRows.ofBrain(database.db, brainId).pipe(Effect.orDie))
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      return { runEpoch: row.machine.run_epoch }
+      return {
+        runEpoch: row.machine.run_epoch,
+        phase: row.machine.phase,
+        retryAt: row.machine.retry_at,
+        retries: row.machine.retries,
+      }
     })
 
     const brainOf = Effect.fnUntraced(function* (sessionId: Session.ID) {
@@ -517,7 +523,21 @@ export const layer = Layer.effect(
             lte(startAttemptCount, attempt),
           ),
         )
-        .pipe((write) => DurableRunner.supervise(`refuse:${sessionId}`, Effect.asVoid(write)))
+        .returning({ id: Database.Schema.agent_session.id })
+        .pipe(
+          Effect.flatMap((refused) => (refused.length > 0 ? Ref.get(rejectedListeners) : Effect.succeed([]))),
+          Effect.flatMap((listeners) =>
+            Effect.forEach(
+              listeners,
+              (listener) =>
+                listener(sessionId).pipe(
+                  Effect.catchCause((cause) => Effect.logError("A start rejection could not be reported", cause)),
+                ),
+              { discard: true },
+            ),
+          ),
+          (run) => DurableRunner.supervise(`refuse:${sessionId}`, run),
+        )
 
     const nextAttempt = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement) {
       const sessionId = input.sessionId
@@ -570,25 +590,25 @@ export const layer = Layer.effect(
         startNow(payload.input, payload.placement).pipe(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
           Effect.catchTag("BrainFailed", (error) =>
-            Effect.logWarning(
-              `The brain of ${payload.input.sessionId} failed; the start waits until it runs again: ${error.reason}`,
-            ),
+            Effect.flatMap(brainRow(payload.placement.brainId), (machine) => {
+              if (machine.phase === "stopped")
+                return Effect.fail(
+                  new BrainRejectedError({ message: "The space was shut down before the chat started" }),
+                )
+              const isFinal =
+                machine.phase === "failed" &&
+                (!machine.retryAt || machine.retries > MachineState.limitsMs.retries.length)
+              return Effect.fail(
+                isFinal
+                  ? new BrainRejectedError({ message: error.reason })
+                  : new BrainHost.BrainUnavailable({ cause: error }),
+              )
+            }),
           ),
           Effect.catchTag("BrainRejectedError", (error) =>
             Effect.logError("The brain rejected a start").pipe(
               Effect.annotateLogs({ "ren.session.id": payload.input.sessionId, reason: error.message }),
               Effect.andThen(refuseStart(payload.input.sessionId, payload.attempt ?? 0, error.message)),
-              Effect.andThen(Ref.get(rejectedListeners)),
-              Effect.flatMap((listeners) =>
-                Effect.forEach(
-                  listeners,
-                  (listener) =>
-                    listener(payload.input.sessionId).pipe(
-                      Effect.catchCause((cause) => Effect.logError("A start rejection could not be reported", cause)),
-                    ),
-                  { discard: true },
-                ),
-              ),
             ),
           ),
           Effect.catchTag("BrainUnavailable", (error) =>

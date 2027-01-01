@@ -371,12 +371,6 @@ describe("brain runs", () => {
       host.access(found.sessionId, { userId: found.creatorId, memberId: Auth.MemberID.create() }),
     )
     await current.runPromise(Brains.Service.use((host) => host.start(input, placement)))
-    await current.runPromise(
-      Brains.StartRun.poll(await Effect.runPromise(Brains.StartRun.executionId({ input, placement, epoch: 1 }))).pipe(
-        Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("100 millis") }),
-        Effect.timeout("20 seconds"),
-      ),
-    )
     expect(await current.runPromise(access)).toMatchObject({ status: "failed" })
     await runs.update(found.brainId, { retry_at: new Date(Date.now() - 1000) })
     await current.runPromise(

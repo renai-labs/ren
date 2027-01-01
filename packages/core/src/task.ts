@@ -11,7 +11,7 @@ import type { PullRequest as PullRequestSchema } from "@ren/schema/pull-request"
 import { Task } from "@ren/schema/task"
 import type { TaskEvent } from "@ren/schema/task-event"
 import { TaskLink } from "@ren/schema/task-link"
-import { and, asc, count, eq, gt, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { alias } from "drizzle-orm/pg-core"
 import { Array, Context, DateTime, Effect, Layer, Option, Predicate, Schema } from "effect"
@@ -267,6 +267,51 @@ export const layer = Layer.effect(
     const read = (actor: Actor.Info, id: Task.ID) =>
       database.transaction((transaction) => reread(transaction, actor, id))
 
+    const startRefused = Effect.fnUntraced(function* (sessionId: Session.ID) {
+      const refused = sql<string | null>`${Database.Schema.agent_session.start_input} #>> '{startAttempt,refused}'`
+      const reviews = yield* database.transaction((transaction) =>
+        Effect.gen(function* () {
+          const rows = yield* transaction
+            .select({ task: Database.Schema.task, agent: Database.Schema.agent.name, refused })
+            .from(Database.Schema.task)
+            .innerJoin(
+              Database.Schema.task_session,
+              and(
+                eq(Database.Schema.task_session.task_id, Database.Schema.task.id),
+                eq(Database.Schema.task_session.agent_id, Database.Schema.task.agent_id),
+              ),
+            )
+            .innerJoin(
+              Database.Schema.agent_session,
+              eq(Database.Schema.agent_session.id, Database.Schema.task_session.session_id),
+            )
+            .innerJoin(Database.Schema.agent, eq(Database.Schema.agent.id, Database.Schema.task.agent_id))
+            .where(
+              and(
+                eq(Database.Schema.agent_session.id, sessionId),
+                isNotNull(refused),
+                inArray(Database.Schema.task.status, Task.actionable),
+                eq(Database.Schema.task.human_review, false),
+                isNull(Database.Schema.task.archived_at),
+              ),
+            )
+            .for("update", { of: Database.Schema.task })
+          return yield* Effect.filter(
+            rows.map((row) => ({ task: row.task, reason: `${row.agent} could not start: ${row.refused}` })),
+            (row) => TaskFactory.requestReview(transaction, row.task, row.reason),
+          )
+        }),
+      )
+      yield* Effect.forEach(
+        reviews,
+        (row) =>
+          notices
+            .review({ organizationId: row.task.organization_id, taskId: row.task.id, reason: row.reason })
+            .pipe(Effect.andThen(cards.refresh(row.task.id))),
+        { discard: true },
+      )
+    })
+
     const launch = Effect.fnUntraced(function* (
       actor: Actor.Info,
       id: Task.ID,
@@ -337,7 +382,7 @@ export const layer = Layer.effect(
               }),
               Effect.onError(() => release),
             )
-      return yield* database.transaction((transaction) =>
+      yield* database.transaction((transaction) =>
         Effect.gen(function* () {
           const locked = yield* TaskQueries.lockForWrite(transaction, access, actor, where, actions.start)
           const row = options.once ? { ...locked, task: { ...locked.task, status: planned.task.status } } : locked
@@ -354,9 +399,10 @@ export const layer = Layer.effect(
             { _tag: "started", agentId: planned.plan.agentId, sessionId, mode },
             ...(notStarted(from) ? [{ _tag: "status", from, to: "in_progress" } as const] : []),
           ])
-          return yield* reread(transaction, actor, id)
         }),
       )
+      if (!planned.plan.sessionId) yield* startRefused(sessionId)
+      return yield* read(actor, id)
     })
 
     const launchAfterCommit = (actor: Actor.Info, id: Task.ID, mode: Task.StartMode, review?: TaskStart.Review) =>
@@ -1245,6 +1291,11 @@ export const layer = Layer.effect(
             { discard: true },
           )
         : Effect.void,
+    )
+    yield* runner.onStartRejected((sessionId) =>
+      startRefused(sessionId).pipe(
+        Effect.catchCause((cause) => Effect.logError(`The task of ${sessionId} got no review`, cause)),
+      ),
     )
     return service
   }),

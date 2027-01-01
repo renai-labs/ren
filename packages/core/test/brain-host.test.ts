@@ -1087,6 +1087,8 @@ describe("BrainHost hands", () => {
       const context = yield* hostWith(recording.url)
       const subject = yield* seeded
       const brain = Context.get(context, Brains.Service)
+      const rejected: Array<Session.ID> = []
+      yield* brain.onStartRejected((id) => Effect.sync(() => void rejected.push(id)))
       const { input, placement } = yield* startOn(context, subject, { placement: "none" })
       const access = brain.access(subject.sessionId, {
         userId: subject.owner.createdBy,
@@ -1108,6 +1110,10 @@ describe("BrainHost hands", () => {
       expect(recording.starts.map((start) => start.initialMessage?.messageId)).toEqual(
         Array.from({ length: 3 }, () => input.initialMessage.messageId),
       )
+      expect(rejected).toEqual([subject.sessionId, subject.sessionId])
+      recording.answer.status = 422
+      yield* Brains.StartRun.execute({ input, placement, epoch: 1 }).pipe(Effect.provideContext(context))
+      expect(rejected).toHaveLength(2)
     }),
   )
 

@@ -156,7 +156,7 @@ export const layer = Layer.effect(
         .update(brains)
         .set({ last_pulled_at: yield* now })
         .from(table)
-        .where(and(eq(brains.id, target.brainId), ownMachine, eq(table.generation, target.generation)))
+        .where(and(eq(brains.id, target.brainId), MachineRows.ownedByBrain, eq(table.generation, target.generation)))
         .pipe(Effect.orDie)
     })
 
