@@ -266,16 +266,58 @@ const Steps = Schema.fromJsonString(
   Schema.Struct({ image: Schema.optionalKey(Schema.String), ran: Schema.Array(Schema.String) }),
 )
 
+// oxlint-disable-next-line ren/no-comments -- From the time that the request came. Ren waits 10 minutes for the answer, and has to hear which step took too long.
 const updateWithin = 9 * 60_000
 
-// oxlint-disable-next-line ren/no-comments -- Runs the steps that the template added, one update at a time. A step also holds its own lock, because it can outlive an update that was killed. The record has the image that the machine counted as, and the steps that ran for it, in order: the same update goes on after them, also when it got longer meanwhile. Any other update runs from its start, so a command that repeats runs again.
+interface StepOptions {
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly within: number
+  readonly endsAt: number
+}
+
+const stopGroup = async (pid: number) => {
+  // oxlint-disable-next-line no-await-in-loop -- until the last process of the group is gone
+  while (Bun.spawnSync(["kill", "-KILL", "--", `-${pid}`]).exitCode === 0) await Bun.sleep(10)
+}
+
+// oxlint-disable-next-line ren/no-comments -- A step can outlive an update that was killed, so it holds its own lock while it runs, and ends with its whole process group when its time is over.
+const runStep = async (home: string, step: HandApi.UpdateInput["steps"][number], options: StepOptions) => {
+  const left = options.endsAt - Date.now()
+  // oxlint-disable-next-line ren/no-comments -- The next try begins with this step, and gives it all the time.
+  if (left < options.within / 2) throw new Error(`There was no time left for the step ${step.command}`)
+  const seconds = String(Math.ceil(left / 1000))
+  const guard =
+    process.platform === "linux"
+      ? ["timeout", "-s", "KILL", seconds, "flock", "-o", join(home, ".ren", "steps.lock")]
+      : []
+  const child = Bun.spawn([...(step.user === "root" ? ["sudo", "-n"] : []), ...guard, "sh", "-c", step.command], {
+    env: options.env,
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: "pipe",
+  })
+  // oxlint-disable-next-line ren/no-comments -- `timeout` has its own process group, which a stop of this update does not reach.
+  const stopping: { done?: Promise<never> } = {}
+  const stop = () => {
+    stopping.done = stopGroup(child.pid).then(() => process.exit(1))
+  }
+  process.once("SIGTERM", stop)
+  const error = lastOf(child.stderr)
+  const code = await child.exited
+  process.off("SIGTERM", stop)
+  await stopping.done
+  if (code === 0) return
+  if (Date.now() >= options.endsAt)
+    throw new Error(`The step ${step.command} did not end in time, so the machine stopped it`)
+  // oxlint-disable-next-line ren/no-comments -- A program that the step left running can hold stderr open.
+  throw new Error(`The step ${step.command} failed: ${await Promise.race([error, Bun.sleep(1000).then(() => "")])}`)
+}
+
+// oxlint-disable-next-line ren/no-comments -- Runs the steps that the template added, one update at a time. The record has the image that the machine counted as, and the steps that ran for it, in order: the same update goes on after them, also when it got longer meanwhile. Any other update runs from its start, so a command that repeats runs again.
 const runSteps = async (
   home: string,
   update: HandApi.UpdateInput,
-  options: {
-    readonly env: Readonly<Record<string, string | undefined>>
-    readonly checkNewest: () => Promise<void>
-  },
+  options: StepOptions & { readonly checkNewest: () => Promise<void> },
 ) => {
   const record = join(home, ".ren", "steps.json")
   const hashes = update.steps.map((step) =>
@@ -292,21 +334,8 @@ const runSteps = async (
     if (index < ran) continue
     // oxlint-disable-next-line no-await-in-loop -- a newer update can come during any step
     await options.checkNewest()
-    const alone =
-      process.platform === "linux"
-        ? ["flock", "-o", "-w", String(updateWithin / 1000), join(home, ".ren", "steps.lock")]
-        : []
-    const child = Bun.spawn([...(step.user === "root" ? ["sudo", "-n"] : []), ...alone, "sh", "-c", step.command], {
-      env: visible,
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "pipe",
-    })
-    const error = lastOf(child.stderr)
-    // oxlint-disable-next-line ren/no-comments, no-await-in-loop -- A step can need the ones before it. A program that it left running can hold stderr open.
-    if ((await child.exited) !== 0)
-      // oxlint-disable-next-line no-await-in-loop -- the first failed step ends the update
-      throw new Error(`The step ${step.command} failed: ${await Promise.race([error, Bun.sleep(1000).then(() => "")])}`)
+    // oxlint-disable-next-line no-await-in-loop -- a step can need the ones before it, and the first that failed ends the update
+    await runStep(home, step, { ...options, env: visible })
     // oxlint-disable-next-line no-await-in-loop -- each step counts as soon as it ran
     await writeAtomic(
       record,
@@ -895,11 +924,14 @@ if (import.meta.main) {
       if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]), { isHand })
       const update = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(process.argv[3])
       const checkNewest = await accept(home, update)
+      const within = Number(process.env.EXECUTOR_UPDATE_MS ?? updateWithin)
+      const endsAt = Number(process.argv[4] ?? Date.now()) + within
       if (update.steps.length)
-        await withLock(join(home, ".ren", "code"), () => runSteps(home, update, { env: process.env, checkNewest }), {
-          name: "steps",
-          within: updateWithin,
-        })
+        await withLock(
+          join(home, ".ren", "code"),
+          () => runSteps(home, update, { env: process.env, checkNewest, within, endsAt }),
+          { name: "steps", within: endsAt - Date.now() },
+        )
       const failed = join(home, ".ren", "executor.failed")
       const wanted = Bundle.executorVersion(
         Bundle.treeOf(update.parts, "executor"),
