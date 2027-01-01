@@ -59,6 +59,8 @@ const earlierName = (machine: { readonly id: string }, earlier: Machine.Previous
 export interface Limits {
   // oxlint-disable-next-line ren/no-comments -- How long a change waits until the providers destroyed the earlier machines that Ren kept for the work of chats. The chats of the space wait that long too.
   readonly earlierMachines: Duration.Duration
+  // oxlint-disable-next-line ren/no-comments -- How long a change waits for a provider that this Ren lacks. During a deploy, the run can be on a server that does not have the new or the old one until the next server takes it.
+  readonly missingProvider: Duration.Duration
 }
 
 // oxlint-disable-next-line ren/no-comments -- What becomes of a hand with the new brain, if it changes. What the new brain cannot use becomes Ren's standard machine.
@@ -388,8 +390,10 @@ const make = (limits: Limits) =>
       yield* Effect.forEach(waiting, (brain) => service.continueChats(brain.id), { discard: true })
     })
 
+    const isMissing = (provider: string) => Option.isNone(Machines.brain(registry, provider))
+
     // oxlint-disable-next-line ren/no-comments -- Counts the chats that would lose files under the same locks as the step from which Ren holds the messages of the space. False when the change ended here: nothing is deleted that nobody agreed to.
-    const begin = (payload: Payload, input: SpaceChanges.ChangeBrainInput) =>
+    const begin = (payload: Payload, input: SpaceChanges.ChangeBrainInput, missing: ReadonlyArray<string>) =>
       database.transaction((transaction) =>
         Effect.gen(function* () {
           const { space } = yield* lock(transaction, payload)
@@ -399,6 +403,11 @@ const make = (limits: Limits) =>
           const moving = yield* SpaceQueries.movingChats(transaction, space.id)
           const hasStopped = space.brain_change_step !== "files"
           const reasons = [
+            ...(missing.length > 0
+              ? [
+                  `This Ren has no provider ${missing.join(", ")}, which the change needs. Ask whoever runs this Ren to add it, or choose another one.`,
+                ]
+              : []),
             ...(losing.length > 0 ? [SpaceQueries.fileLoss(losing)] : []),
             ...(moving.length > 0 ? [SpaceQueries.stillMoving(moving, { isNamed: false })] : []),
           ]
@@ -418,32 +427,60 @@ const make = (limits: Limits) =>
                   ),
             )
             .where(eq(spaces.id, space.id))
+          // oxlint-disable-next-line ren/no-comments -- These brains have no machine, so nothing of them runs. Only their space names where the next one would be, and Ren cannot ask a provider that it lacks.
+          if (reasons.length === 0 && space.brain_provider && isMissing(space.brain_provider))
+            yield* transaction
+              .update(machines)
+              .set({
+                phase: "stopped",
+                phase_since: sql`now()`,
+                generation: sql`${machines.generation} + 1`,
+                attempt: sql`${machines.attempt} + 1`,
+              })
+              .where(
+                and(
+                  eq(machines.space_id, space.id),
+                  eq(machines.kind, "brain"),
+                  ne(machines.phase, "stopped"),
+                  isNull(machines.provider),
+                  isNull(machines.binding),
+                ),
+              )
           return reasons.length === 0
         }),
       )
 
-    const providersOf = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
-      const from = yield* database.db
-        .selectDistinct({ machine: machines.provider, space: spaces.brain_provider })
-        .from(spaces)
-        .leftJoin(
-          machines,
-          and(eq(machines.space_id, spaces.id), eq(machines.kind, "brain"), ne(machines.phase, "stopped")),
-        )
-        .where(eq(spaces.id, payload.spaceId))
+    // oxlint-disable-next-line ren/no-comments -- Without the new provider, the brains would get the wrong scope. Without the one of a brain that runs, Ren could not stop it.
+    const missingProviders = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
+      if (Option.isNone(yield* inputOf(payload))) return []
+      const running = yield* database.db
+        .selectDistinct({ provider: machines.provider })
+        .from(machines)
+        .where(and(eq(machines.space_id, payload.spaceId), eq(machines.kind, "brain"), ne(machines.phase, "stopped")))
         .pipe(Effect.orDie)
-      const all = [input.brain.provider, ...from.flatMap((row) => [row.machine, row.space])]
-      return [...new Set(all.filter(Predicate.isNotNull))]
+      const needed = [input.brain.provider, ...running.map((row) => row.provider)].filter(Predicate.isNotNull)
+      return [...new Set(needed)].filter(isMissing)
     })
 
     const apply = Effect.fnUntraced(function* (payload: Payload, input: SpaceChanges.ChangeBrainInput) {
-      // oxlint-disable-next-line ren/no-comments -- During a deploy, the run can be on a server that does not have the new or the old provider. It would give the brains the wrong scope, or not stop the old ones, so it tries again until a server that has both takes it.
-      const missing = (yield* providersOf(payload, input)).filter((id) => Option.isNone(Machines.brain(registry, id)))
-      if (missing.length > 0)
-        return yield* Effect.die(new Error(`This Ren has no provider ${missing.join(", ")} for brains`))
+      const missing = yield* missingProviders(payload, input).pipe(
+        Effect.tap((found) =>
+          found.length > 0
+            ? Effect.logWarning(
+                `The brain change of ${payload.spaceId} waits: this Ren has no provider ${found.join(", ")}`,
+              )
+            : Effect.void,
+        ),
+        Effect.repeat({
+          until: (found) => found.length === 0,
+          schedule: Schedule.spaced(Duration.min(Duration.minutes(1), limits.missingProvider)).pipe(
+            Schedule.upTo({ duration: limits.missingProvider }),
+          ),
+        }),
+      )
       const problems = yield* Ref.make<ReadonlyArray<string>>([])
       yield* Effect.gen(function* () {
-        if (!(yield* begin(payload, input).pipe(Effect.orDie))) return true
+        if (!(yield* begin(payload, input, missing).pipe(Effect.orDie))) return true
         yield* giveMissingHands(payload)
         yield* stopAll(payload, problems)
         const stays = yield* dropEarlier(payload, problems)
@@ -486,4 +523,6 @@ const make = (limits: Limits) =>
 
 export const layerWith = (limits: Limits) => Layer.effect(Service, make(limits)).pipe(Layer.provide(SpaceCompute.layer))
 
-export const layer = layerWith({ earlierMachines: Duration.minutes(1) })
+export const defaults: Limits = { earlierMachines: Duration.minutes(1), missingProvider: Duration.minutes(10) }
+
+export const layer = layerWith(defaults)

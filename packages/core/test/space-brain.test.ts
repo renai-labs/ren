@@ -55,6 +55,7 @@ const it = testEffect(Testing.layer)
 
 const alpha = MachineProvider.ID.make("alpha")
 const beta = MachineProvider.ID.make("beta")
+const gone = MachineProvider.ID.make("gone")
 const cloudflare = MachineProvider.ID.make("cloudflare")
 
 const tables = Database.Schema
@@ -231,19 +232,14 @@ const startRen = Effect.fnUntraced(function* (
   options: {
     readonly hasStandardMachine?: boolean
     readonly objects?: string
-    readonly earlierMachines?: Duration.Input
+    readonly limits?: Partial<SpaceBrain.Limits>
   } = {},
 ) {
   const scope = yield* Scope.make()
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
   const context = yield* Layer.build(
     Layer.fresh(
-      Layer.merge(
-        options.earlierMachines
-          ? SpaceBrain.layerWith({ earlierMachines: Duration.fromInputUnsafe(options.earlierMachines) })
-          : SpaceBrain.layer,
-        SessionRunner.layer,
-      ).pipe(
+      Layer.merge(SpaceBrain.layerWith({ ...SpaceBrain.defaults, ...options.limits }), SessionRunner.layer).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             BrainRegistry.layer,
@@ -601,8 +597,7 @@ describe("a change of a space's brain", () => {
       const world = yield* hosts
       const refused = Promise.withResolvers<void>()
       const logger = Logger.make((entry) => {
-        if (String(entry.message).includes("brain-change") && String(entry.message).includes("failed"))
-          refused.resolve()
+        if (String(entry.message).includes("waits: this Ren has no provider")) refused.resolve()
       })
       const subject = yield* seeded
       const [chat] = subject.chats
@@ -631,8 +626,7 @@ describe("a change of a space's brain", () => {
       const world = yield* hosts
       const refused = Promise.withResolvers<void>()
       const logger = Logger.make((entry) => {
-        if (String(entry.message).includes("brain-change") && String(entry.message).includes("it retries"))
-          refused.resolve()
+        if (String(entry.message).includes("waits: this Ren has no provider")) refused.resolve()
       })
       const objects = yield* fakeObjects(world.calls)
       const first = yield* startRen(world, { objects })
@@ -663,6 +657,67 @@ describe("a change of a space's brain", () => {
       const brain = Brain.ofSession(chat)
       expect(world.calls).toContainEqual({ host: cloudflare, brain, generation: 2, call: "erase" })
     }),
+  )
+
+  for (const step of ["files", "switch"] as const)
+    it.live(`a change in the step ${step} leaves a provider that Ren no longer has, when no brain runs there`, () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const stopped = yield* Seed.session(subject.owner)
+        yield* Seed.updateMachine(Brain.ofSession(stopped), { provider: gone, phase: "stopped" })
+        yield* database.db
+          .update(tables.space)
+          .set({
+            brain_provider: gone,
+            brain_change_state: "running",
+            brain_change_step: step,
+            brain_change_epoch: 1,
+            brain_change_input: Schema.encodeSync(SpaceChanges.ChangeBrainInput)(to(beta)),
+          })
+          .where(eq(tables.space.id, subject.owner.spaceId))
+        const ren = yield* startRen(world)
+        const space = yield* settled(subject)
+        expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+          beta,
+          { isChanged: true, problems: [] },
+        ])
+        yield* send(ren, subject.chats[0])
+        expect(sendsOf(world, subject.chats[0])).toMatchObject([{ host: beta }])
+      }),
+    )
+
+  it.live(
+    "a change that waits too long for the provider of a running brain ends, and its report names the provider",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* hosts
+        const ren = yield* startRen(world, { limits: { missingProvider: Duration.seconds(1) } })
+        const subject = yield* seeded
+        yield* Seed.updateMachine(subject.shared, {
+          provider: gone,
+          binding: { brain: subject.shared, generation: 1 },
+          phase: "ready",
+        })
+        yield* change(ren, subject, to(beta))
+        const space = yield* settled(subject)
+        expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+          alpha,
+          {
+            isChanged: false,
+            problems: [
+              expect.stringContaining("no provider gone"),
+              "Nothing has changed, and all chats work as before.",
+            ],
+          },
+        ])
+        expect((yield* brainOf(subject.chats[0])).machine).toMatchObject({
+          provider: gone,
+          generation: 1,
+          phase: "ready",
+        })
+      }),
   )
 
   it.live(
@@ -1042,7 +1097,10 @@ describe("a change of a space's brain", () => {
       () =>
         Effect.gen(function* () {
           const world = yield* hosts
-          const ren = yield* startRen(world, { hasStandardMachine: true, earlierMachines: "3 seconds" })
+          const ren = yield* startRen(world, {
+            hasStandardMachine: true,
+            limits: { earlierMachines: Duration.seconds(3) },
+          })
           const subject = yield* seeded
           const database = yield* Database.Service
           yield* change(ren, subject, to(beta))
