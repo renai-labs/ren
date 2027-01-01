@@ -1,6 +1,6 @@
 import { expect, setDefaultTimeout } from "bun:test"
 import { SessionFiles } from "@ren/schema/session-files"
-import { Effect, Layer, Struct } from "effect"
+import { Duration, Effect, Layer, Struct } from "effect"
 import { existsSync } from "node:fs"
 import { chmod, mkdir, readdir, rename, rm, symlink } from "node:fs/promises"
 import { join } from "node:path"
@@ -395,6 +395,7 @@ it.live("ignored files are cut to a number, and other names and ignored reposito
       await chat.git(chat.chat, "init", "--quiet")
       await Chat.put(join(chat.chat, ".gitignore"), "*.log\nzz/\n")
       await chat.git(join(chat.chat, "zz"), "init", "--quiet")
+      await Chat.put(join(chat.chat, "zz/a.txt"), "work\n")
       await Promise.all(
         Array.from({ length: 210 }, (_, index) => index + 100).flatMap((index) => [
           Chat.put(join(chat.chat, `${index}.log`), ""),
@@ -404,8 +405,47 @@ it.live("ignored files are cut to a number, and other names and ignored reposito
     })
     const left = (yield* chat.hand.inspect({ folder: chat.chat })).leftBehind
     expect(left.filter((name) => name.endsWith("/.env")).length).toBe(210)
-    expect(left).toContain("the repository zz, which . ignores")
-    expect(left.at(-1)).toBe("10 more ignored files")
+    expect(left).toContain("the repository zz, which is ignored")
+    expect(left.at(-1)).toBe("11 more ignored files")
+  }),
+)
+
+it.live(
+  "a repository with work in a folder that stays is named at any depth, and one that is all on its remote is not",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* Chat.make
+      const app = yield* Effect.promise(() => chat.clone("app", { ".gitignore": "sandbox/\n" }))
+      yield* Effect.promise(async () => {
+        await chat.clone("pushed", { "a.txt": "a\n" }, join(app, "sandbox/deep/pushed"))
+        await chat.clone("edited", { "a.txt": "a\n" }, join(app, "sandbox/deep/edited"))
+        await Chat.put(join(app, "sandbox/deep/edited/a.txt"), "edited\n")
+        await chat.clone("stashed", { "a.txt": "a\n" }, join(app, "sandbox/deep/stashed"))
+        await Chat.put(join(app, "sandbox/deep/stashed/a.txt"), "set aside\n")
+        await chat.git(join(app, "sandbox/deep/stashed"), "stash")
+        await Chat.put(join(app, "sandbox/deep/stashed/src/inner/new.txt"), "")
+        await chat.git(join(app, "sandbox/deep/stashed/src/inner"), "init", "--quiet")
+        await chat.clone("tool", { "a.txt": "a\n" }, join(chat.chat, "tools/node_modules/tool"))
+        await chat.git(join(chat.chat, "tools/node_modules/tool"), "commit", "--quiet", "--allow-empty", "-m", "mine")
+      })
+      const named = [
+        "app/sandbox/deep/edited",
+        "app/sandbox/deep/stashed",
+        "app/sandbox/deep/stashed/src/inner",
+        "tools/node_modules/tool",
+      ].map((path) => `the repository ${path}, which is ignored`)
+      const packed = yield* chat.hand.pack(chat.pack)
+      expect(packed.onlyHere).toEqual(named)
+      expect(packed.leftBehind).toEqual(expect.arrayContaining(named))
+    }),
+)
+
+it.live("a folder that Ren has no time to search counts as work, because it can have a repository", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(() => Chat.put(join(chat.chat, "node_modules/left/index.js"), "installed\n"))
+    const packed = yield* chat.handWith({ searchFor: Duration.zero }).pack(chat.pack)
+    expect(packed.onlyHere).toEqual(["the folder node_modules, which Ren could not search for repositories"])
   }),
 )
 

@@ -2,7 +2,7 @@ export * as Chat from "./chat.js"
 
 import { BunServices } from "@effect/platform-bun"
 import { SessionFiles } from "@ren/schema/session-files"
-import { Effect } from "effect"
+import { type Duration, Effect, Struct } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -91,11 +91,15 @@ export const make = Effect.gen(function* () {
     (served) => Effect.promise(() => served.server.stop(true)),
   )
 
-  const handWith = (own: { readonly PATH?: string; readonly maxUnpackedBytes?: number }) =>
+  const handWith = (own: {
+    readonly PATH?: string
+    readonly maxUnpackedBytes?: number
+    readonly searchFor?: Duration.Duration
+  }) =>
     SessionFilesHand.make({
       spawner,
       variables: () => ({ ...home, ...(own.PATH && { PATH: own.PATH }) }),
-      ...(own.maxUnpackedBytes && { maxUnpackedBytes: own.maxUnpackedBytes }),
+      ...Struct.omit(own, ["PATH"]),
     })
   const hand = handWith({})
   const chat = join(root, "old/ses_1")

@@ -31,10 +31,11 @@ export const make = (hand: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
   readonly variables: () => Readonly<Record<string, string>>
   readonly maxUnpackedBytes?: number
+  readonly searchFor?: Duration.Duration
 }) => {
   const git = Git.make(hand)
-  const survey = Survey.make(git)
-  const pack = Pack.make(git)
+  const survey = Survey.make(git, hand)
+  const pack = Pack.make(git, hand)
   const prepare = Prepare.make(git)
   const unpack = Unpack.make(git, { maxUnpackedBytes: hand.maxUnpackedBytes ?? defaultMaxUnpackedBytes })
   const locks = new Map<string, Semaphore.Semaphore>()
@@ -57,7 +58,8 @@ export const make = (hand: {
     inspect: Effect.fn("SessionFiles.inspect")(function* (input: { readonly folder: string }) {
       const limit = limitOf("sessionFiles.inspect")
       const folder = yield* realFolder(input.folder)
-      const found = yield* survey(folder).pipe(
+      const found = yield* survey.files(folder).pipe(
+        Effect.flatMap((files) => survey.withHidden(folder, files)),
         Effect.mapError((failure) => new SessionFilesApi.SessionFilesError({ message: failure.message })),
         Effect.timeoutOrElse({
           duration: limit,

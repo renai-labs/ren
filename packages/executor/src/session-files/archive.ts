@@ -44,7 +44,7 @@ export interface Reading {
   readonly copies: string
 }
 
-const isGone = (failure: Failure.Failed) => failure.code === "ENOENT"
+export const isGone = (failure: Failure.Failed) => failure.code === "ENOENT"
 
 const zeros = (length: number) =>
   Stream.unfold(length, (left) =>

@@ -38,8 +38,8 @@ const entriesIn = (found: Survey.Found) => [
 const historyOf = (found: Survey.Found) =>
   JSON.stringify(found.repositories.map((repository) => [repository.identity, repository.references]))
 
-export const make = (git: Git.Run) => {
-  const survey = Survey.make(git)
+export const make = (git: Git.Run, options: Survey.Options) => {
+  const survey = Survey.make(git, options)
 
   // oxlint-disable-next-line ren/no-comments -- The bundle is made in a repository of its own that borrows the objects, so nothing is written to the chat's repository or to the repository of a worktree.
   const collect = Effect.fnUntraced(function* (
@@ -118,7 +118,7 @@ export const make = (git: Git.Run) => {
     restless: ReadonlySet<string>,
   ) {
     const startedAt = yield* Clock.currentTimeMillis
-    const found = yield* survey(folder)
+    const found = yield* survey.files(folder)
     if (input.mustExist && found.isMissing)
       return yield* new SessionFilesApi.PackFailedError({ reason: "noFolder", message: `${folder} does not exist` })
     const size = Survey.sizeOf(found)
@@ -168,6 +168,7 @@ export const make = (git: Git.Run) => {
     }
     if (input.unless === fingerprint) return { packed }
 
+    const known = yield* survey.withHidden(folder, found)
     const archive = join(outgoing, "pack.tar.gz")
     const manifest = Schema.encodeSync(Schema.fromJsonString(SessionFiles.PackFormat))({
       format: SessionFiles.packFormat,
@@ -211,12 +212,12 @@ export const make = (git: Git.Run) => {
       Archive.compress,
       (bytes) => Archive.save(archive, bytes),
     )
-    const after = yield* survey(folder)
+    const after = yield* survey.files(folder)
     const surveyed = new Set(entriesIn(found).map((entry) => entry.source))
     const isMissed = (entry: Folder.Entry) =>
       surveyed.has(entry.source) ? reading.gone.has(entry.source) : entry.changedAt < startedAt
     return {
-      packed,
+      packed: { ...packed, leftBehind: Survey.leftBehindOf(known), onlyHere: known.onlyHere },
       archive,
       unsettled: reading.unsettled,
       // oxlint-disable-next-line ren/no-comments -- A file with a new name is in the archive under neither. A file made since the start is not of this archive, and the next one has it. A file that is gone at the end too was deleted.
