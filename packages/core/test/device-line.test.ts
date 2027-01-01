@@ -250,6 +250,36 @@ it.live("a removal reaches the relay, also when the relay does not answer at fir
   }),
 )
 
+it.live("a removal goes to the relay that the device still uses, and does not wait for ever for one that is gone", () =>
+  Effect.gen(function* () {
+    const line = yield* DeviceLine.Service
+    const service = yield* Device.Service
+    const database = yield* Database.Service
+    const isBehind = Effect.fnUntraced(function* (id: DeviceSchema.ID) {
+      yield* database.db
+        .update(devices)
+        .set({ relay_behind_since: new Date(Date.now() - 17 * 60_000) })
+        .where(eq(devices.id, id))
+      yield* line.catchUp(id)
+      return Boolean((yield* rowOf(id)).device.relay_behind_since)
+    })
+    const [before, now] = [yield* paired, yield* paired]
+    yield* line.connect(before.id, input)
+    yield* line.connect(now.id, input)
+    yield* database.db
+      .update(machines)
+      .set({ url: `http://127.0.0.1:${relay.port}/before/devices/${before.id}` })
+      .where(eq(machines.id, before.machineId))
+    answers.status = 503
+    heard.length = 0
+    expect(yield* service.archive(before.owner, before.id)).toMatchObject({ isRelayBehind: true })
+    expect(heard.map((call) => call.path)).toEqual([`/before${RelayApi.paths.disconnect(before.id)}`])
+    yield* service.archive(now.owner, now.id)
+    expect([yield* isBehind(before.id), yield* isBehind(now.id)]).toEqual([false, true])
+    answers.status = 204
+  }),
+)
+
 it.live("a space that loses a device has its brains refused there, and no other brain", () =>
   Effect.gen(function* () {
     const line = yield* DeviceLine.Service
@@ -372,38 +402,41 @@ it.live("a line that was open for longer than its token lives can still say that
   }),
 )
 
-it.live("a server that starts forgets the lines of a relay that Ren does not use any more", () =>
-  Effect.gen(function* () {
-    const inServer = yield* DeviceLine.Service
-    const built = yield* Layer.build(
-      Layer.fresh(DeviceLine.layer).pipe(
-        Layer.provide(Layer.fresh(DeviceRelay.layer)),
-        Layer.provide([Layer.fresh(Signer.layerLocal), FetchHttpClient.layer]),
-        Layer.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({
-              DEVICE_RELAY: "cloudflare",
-              DEVICE_RELAY_URL: "https://relay.example",
-              HAND_KEYS: Schema.encodeSync(Signature.PrivateKeys)([key.privateKey]),
-            }),
+it.live(
+  "a server that starts forgets the lines of a server, and keeps those of a relay outside, also of one from before",
+  () =>
+    Effect.gen(function* () {
+      const inServer = yield* DeviceLine.Service
+      const built = yield* Layer.build(
+        Layer.fresh(DeviceLine.layer).pipe(
+          Layer.provide(Layer.fresh(DeviceRelay.layer)),
+          Layer.provide([Layer.fresh(Signer.layerLocal), FetchHttpClient.layer]),
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                DEVICE_RELAY: "cloudflare",
+                DEVICE_RELAY_URL: "https://relay.example",
+                HAND_KEYS: Schema.encodeSync(Signature.PrivateKeys)([key.privateKey]),
+              }),
+            ),
           ),
         ),
-      ),
-    )
-    const elsewhere = Context.get(built, DeviceLine.Service)
-    const onlineAt = Effect.fnUntraced(function* (line: DeviceLine.Interface) {
-      const { id } = yield* paired
-      const { reportToken } = yield* line.connect(id, input)
-      yield* line.report(Redacted.value(reportToken), { isOnline: true, at: at("10:00") })
-      return id
-    })
-    const kept = yield* onlineAt(elsewhere)
-    const lost = yield* onlineAt(inServer)
-    yield* elsewhere.forgetLines
-    const rows = [yield* rowOf(kept), yield* rowOf(lost)]
-    expect(rows.map((row) => row.machine.phase)).toEqual(["ready", "offline"])
-    expect(rows.map((row) => row.device.online_since?.toISOString())).toEqual(["2026-12-30T10:00:00.000Z", undefined])
-  }),
+      )
+      const elsewhere = Context.get(built, DeviceLine.Service)
+      const onlineAt = Effect.fnUntraced(function* (line: DeviceLine.Interface) {
+        const { id } = yield* paired
+        const { reportToken } = yield* line.connect(id, input)
+        yield* line.report(Redacted.value(reportToken), { isOnline: true, at: at("10:00") })
+        return id
+      })
+      const kept = yield* onlineAt(elsewhere)
+      const lost = yield* onlineAt(inServer)
+      yield* elsewhere.forgetLines
+      yield* inServer.forgetLines
+      const rows = [yield* rowOf(kept), yield* rowOf(lost)]
+      expect(rows.map((row) => row.machine.phase)).toEqual(["ready", "offline"])
+      expect(rows.map((row) => row.device.online_since?.toISOString())).toEqual(["2026-12-30T10:00:00.000Z", undefined])
+    }),
 )
 
 it.live("a Ren without a relay says so to a device", () =>

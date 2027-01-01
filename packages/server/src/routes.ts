@@ -139,7 +139,7 @@ import { LinkHandler } from "./handlers/api/link.js"
 import { TaskActivityHandler } from "./handlers/api/task-activity.js"
 import { TaskCommentHandler } from "./handlers/api/task-comment.js"
 import { DeviceRelayRoutes } from "./device-relay-routes.js"
-import { DeviceLinkHandler, DevicePresenceHandler } from "./handlers/device-api.js"
+import { DeviceKeysHandler, DeviceLinkHandler, DevicePresenceHandler } from "./handlers/device-api.js"
 import { SyncHandler } from "./handlers/sync.js"
 import { BillingChangedHandler, InferenceHandler, UsageAuthenticationLayer, UsageHandler } from "./handlers/usage.js"
 import { ActiveOrganizationLayer } from "./middleware/active-organization.js"
@@ -366,7 +366,7 @@ export const layer = Layer.mergeAll(
       Layer.provide(Artifacts.layer),
     ),
     HttpApiBuilder.layer(DeviceApi.Api).pipe(
-      Layer.provide([DeviceLinkHandler, DevicePresenceHandler]),
+      Layer.provide([DeviceLinkHandler, DevicePresenceHandler, DeviceKeysHandler]),
       Layer.provide(DeviceAuthenticationLayer),
       Layer.provide(Device.layer),
     ),

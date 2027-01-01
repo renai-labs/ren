@@ -4,33 +4,18 @@ import { BunServices, BunSocket } from "@effect/platform-bun"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { DeviceProcess } from "@ren/schema/device-process"
 import { Machine } from "@ren/schema/machine"
-import {
-  Config,
-  ConfigProvider,
-  Deferred,
-  Duration,
-  Effect,
-  Equal,
-  Layer,
-  Option,
-  type Redacted,
-  Schedule,
-  Schema,
-} from "effect"
+import { Config, ConfigProvider, Deferred, Effect, Equal, Layer, Option, type Redacted, Schedule, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Executor } from "../executor.js"
 import { DeviceExecutor } from "./device.js"
+import { DeviceQuiet } from "./quiet.js"
 
 declare const REN_DEVICE_PROGRAM_VERSION: string | undefined
 
 export const version = typeof REN_DEVICE_PROGRAM_VERSION === "string" ? REN_DEVICE_PROGRAM_VERSION : "0.0.0"
-
-const watchEvery = Duration.seconds(1)
-
-const updateWithin = Duration.hours(24)
 
 const Stored = Schema.fromJsonString(DeviceProcess.StoredDevice)
 
@@ -95,16 +80,8 @@ const makeTeller = Effect.gen(function* () {
       // oxlint-disable-next-line ren/no-comments -- Before the brain hears of the command: this program can die at any time after that.
       spawn: (caller, input) => Effect.tap(executor.spawn(caller, input), tell),
     }),
-    everySecond: Effect.repeat(tell, Schedule.spaced(watchEvery)),
+    everySecond: Effect.repeat(tell, Schedule.spaced(DeviceQuiet.watchEvery)),
   }
-})
-
-const quiet = Effect.gen(function* () {
-  const executor = yield* Executor.Service
-  yield* executor.activity.pipe(
-    Effect.repeat({ until: (activity) => activity.isIdle, schedule: Schedule.spaced(watchEvery) }),
-    Effect.timeoutOption(updateWithin),
-  )
 })
 
 const run = Effect.fn("DeviceProgram.run")(function* (options: {
@@ -121,7 +98,7 @@ const run = Effect.fn("DeviceProgram.run")(function* (options: {
       Effect.as(0),
     ),
     wanted.stop.pipe(Effect.as(0)),
-    wanted.update.pipe(Effect.andThen(quiet), Effect.as(DeviceProcess.updateExitCode)),
+    wanted.update.pipe(Effect.andThen(DeviceQuiet.wait), Effect.as(DeviceProcess.updateExitCode)),
   ])
 }, Effect.scoped)
 

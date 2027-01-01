@@ -13,7 +13,7 @@ import { Context, Deferred, Effect, Fiber, Layer, ManagedRuntime, Queue, Schema,
 import { FetchHttpClient } from "effect/http"
 import { join } from "node:path"
 import { Agent } from "./agent.js"
-import type { RelayHost } from "./host.js"
+import { RelayHost } from "./host.js"
 import { Laptop } from "./laptop.js"
 import { RawDevice } from "./raw-device.js"
 import { TestRen } from "./ren.js"
@@ -337,6 +337,154 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
         { discard: true },
       )
       expect(yield* Queue.size(computer.reports)).toBe(0)
+    }),
+  )
+
+  it(
+    "the code of the relay says that it runs, for as long as a line is open",
+    Effect.gen(function* () {
+      const { computer, advance } = yield* newComputer
+      const device = yield* RawDevice.open(computer)
+      yield* device.hello
+      expect(yield* Queue.take(device.frames)).toMatchObject({ type: "welcome", features: ["alive"] })
+      yield* Effect.forEach(
+        Array.from({ length: 2 }),
+        Effect.fnUntraced(function* () {
+          yield* advance(60_000)
+          yield* device.ping
+          yield* advance(35_000)
+          expect(yield* Queue.take(device.frames)).toEqual({ type: "alive" })
+          yield* device.ping
+        }),
+        { discard: true },
+      )
+    }),
+  )
+
+  it(
+    "a device gets a new key of Ren when a call first uses it, and asks for it at most once a minute",
+    Effect.gen(function* () {
+      const { host, computer } = yield* newComputer
+      const laptop = yield* laptopOnline(computer)
+      const callWith = Effect.fnUntraced(function* (key: typeof TestRen.keys) {
+        const token = yield* TestRen.handToken(computer, Brain.ID.create(), {}, key.privateKey)
+        return (yield* post(`${host.url}${RelayApi.paths.call(computer.device)}`, token)).status
+      })
+      expect(yield* callWith(TestRen.newKeys)).toBe(401)
+      yield* laptop.online
+      expect(laptop.reasons).toEqual(["Ren has a new key"])
+      expect(yield* callWith(TestRen.newKeys)).toBe(401)
+      expect(yield* callWith(TestRen.keys)).toBe(200)
+      expect(computer.connects).toBe(2)
+      computer.publicKeys = [TestRen.newKeys.publicKey, TestRen.keys.publicKey]
+      yield* Effect.forEach(
+        Array.from({ length: 3 }),
+        () => Effect.andThen(laptop.advance(20_000), callWith(TestRen.keys)),
+        { discard: true },
+      )
+      expect(yield* callWith(TestRen.newKeys)).toBe(401)
+      yield* laptop.online
+      expect(yield* callWith(TestRen.newKeys)).toBe(200)
+      expect(yield* callWith(TestRen.keys)).toBe(200)
+    }),
+  )
+
+  it(
+    "a device moves to another relay of Ren and back, but only when no command runs",
+    Effect.gen(function* () {
+      const { host, computer, advance } = yield* newComputer
+      const other = yield* RelayHost.server(computer.renUrl)
+      const laptop = yield* laptopOnline(computer)
+      const { client } = yield* brainOn(host, computer)
+      const pass = (ms: number) =>
+        advance(ms).pipe(Effect.andThen(other.advance(computer.device, ms)), Effect.andThen(laptop.advance(ms)))
+      const passes = <E, R>(times: number, ms: number, use: Effect.Effect<unknown, E, R>) =>
+        Effect.forEach(Array.from({ length: times }), () => Effect.andThen(pass(ms), use), { discard: true })
+      // oxlint-disable-next-line ren/no-comments -- The last step makes the device ask. No step comes after it, because the device then connects over the real network, with limits on its own clock.
+      const hour = <E, R>(use: Effect.Effect<unknown, E, R>, stepMs = 20_000) =>
+        Effect.andThen(passes(3_600_000 / stepMs - 1, stepMs, use), pass(stepMs + 1000))
+      const movesTo = Effect.fnUntraced(function* (from: RelayHost.Host, to: RelayHost.Host) {
+        yield* laptop.online
+        expect(laptop.reasons.at(-1)).toBe("Ren uses another relay now")
+        expect((yield* call(to, computer)).status).toBe(200)
+        expect(refusalOf(yield* call(from, computer))).toMatchObject({ reason: "deviceOffline" })
+      })
+
+      const spawned = yield* client["process.spawn"](waitsForFile)
+      computer.relayUrl = other.url
+      const heartbeat = client["process.heartbeat"]({ id: spawned.id })
+      // oxlint-disable-next-line ren/no-comments -- While a command runs the device looks for a silent line more often, and an answer cannot come within a step.
+      yield* hour(heartbeat, 5000)
+      yield* passes(3, 5000, heartbeat)
+      expect((yield* call(host, computer)).status).toBe(200)
+      expect(laptop.reasons).toEqual([])
+      yield* Effect.promise(() => Bun.write(join(laptop.root, "go"), ""))
+      const events = yield* client["process.output"]({ id: spawned.id }).pipe(Stream.runCollect)
+      expect(outputOf(events)).toBe("first\nsecond\n")
+      yield* pass(20_000)
+      yield* call(host, computer)
+      yield* pass(26_000)
+      yield* movesTo(host, other)
+
+      computer.relayUrl = host.url
+      yield* hour(call(other, computer))
+      yield* movesTo(other, host)
+      expect(laptop.reasons).toHaveLength(2)
+    }),
+  )
+
+  it(
+    "a command that starts while a device asks where its line belongs keeps that line until it ends",
+    Effect.gen(function* () {
+      const { host, computer, advance } = yield* newComputer
+      const other = yield* RelayHost.server(computer.renUrl)
+      const laptop = yield* laptopOnline(computer)
+      const { client } = yield* brainOn(host, computer)
+      const step = (ms: number) => Effect.andThen(advance(ms), laptop.advance(ms))
+      const idle = Effect.forEach(Array.from({ length: 179 }), () => Effect.andThen(step(20_000), call(host, computer)))
+      const spawned = yield* Deferred.make<HandApi.SpawnResult>()
+      const asked = { count: 0 }
+      computer.relayUrl = other.url
+      computer.onAsk = Effect.suspend(() => {
+        asked.count += 1
+        if (asked.count !== 2) return Effect.void
+        return client["process.spawn"](waitsForFile).pipe(
+          Effect.orDie,
+          Effect.flatMap((result) => Deferred.succeed(spawned, result)),
+          Effect.asVoid,
+        )
+      })
+      yield* idle
+      yield* step(21_000)
+      const { id } = yield* Deferred.await(spawned)
+      const output = yield* follow(client, id, "first")
+      yield* step(2000)
+      expect(laptop.reasons).toEqual([])
+      yield* Effect.promise(() => Bun.write(join(laptop.root, "go"), ""))
+      expect((yield* output.ended)._tag).toBe("Success")
+      expect(output.seen.text).toBe("first\nsecond\n")
+    }),
+  )
+
+  it(
+    "a line that goes silent while a command runs is replaced before the command counts as left alone",
+    Effect.gen(function* () {
+      const { host, computer } = yield* newComputer
+      const proxy = yield* behindProxy(host, computer)
+      const laptop = yield* laptopOnline(computer)
+      const { client } = yield* brainOn(host, computer)
+      const spawned = yield* client["process.spawn"](waitsForFile)
+      yield* Stream.runHead(client["process.output"]({ id: spawned.id }))
+      yield* proxy.freeze
+      yield* Effect.forEach(Array.from({ length: 3 }), () => laptop.advance(5000), { discard: true })
+      expect(yield* Queue.take(laptop.statuses)).toEqual({ type: "offline", reason: "The relay did not answer" })
+      yield* laptop.advance(1000)
+      yield* laptop.online
+      yield* client["process.heartbeat"]({ id: spawned.id })
+      yield* laptop.advance(10_000)
+      yield* Effect.promise(() => Bun.write(join(laptop.root, "go"), ""))
+      const events = yield* client["process.output"]({ id: spawned.id }).pipe(Stream.runCollect)
+      expect(outputOf(events)).toBe("first\nsecond\n")
     }),
   )
 

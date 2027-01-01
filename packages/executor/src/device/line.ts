@@ -27,10 +27,13 @@ const welcomeWithin = Duration.seconds(30)
 
 const readWithin = Duration.millis(RelayFrames.limits.offlineAfterMs)
 
-const pingEvery = Duration.millis(RelayFrames.limits.pingEveryMs)
+const lookEvery = Duration.seconds(5)
 
-// oxlint-disable-next-line ren/no-comments -- Checked at each ping, so a line with one unanswered ping is dead at the next one, and a computer that slept finds its dead line at the first ping after it wakes.
-const silentAfterMs = RelayFrames.limits.pingEveryMs * 1.5
+// oxlint-disable-next-line ren/no-comments -- A quiet line with one unanswered ping is dead. A computer that slept finds its dead line at the first look after it wakes. While a command runs, its brain says so every 5 seconds, and without that the command ends after 30: a line that is silent then must be found early enough to open another one. The last word of the brain can be 5 seconds older than the last answer of the relay, and the next look can come 5 seconds late, so 5 are left.
+const silence = {
+  quiet: { pingAfterMs: RelayFrames.limits.pingEveryMs, goneAfterMs: RelayFrames.limits.pingEveryMs * 1.5 },
+  busy: { pingAfterMs: 5000, goneAfterMs: 15_000 },
+} as const
 
 export class Ended extends Data.TaggedError("DeviceLine.Ended")<{
   readonly because: "replaced" | "removed" | "dropped"
@@ -59,7 +62,7 @@ const knownTypes: ReadonlySet<string> = new Set(
   RelayFrames.FromRelay.members.map((member) => member.fields.type.literal),
 )
 
-const dropped = (reason: string) => new Ended({ because: "dropped", reason })
+export const dropped = (reason: string) => new Ended({ because: "dropped", reason })
 
 const endedBy = (error: Socket.SocketError) => {
   if (error.reason._tag !== "SocketCloseError") return dropped("The relay can't be reached")
@@ -85,6 +88,7 @@ export const run = Effect.fnUntraced(function* (options: {
   readonly server: DeviceServer.Interface
   readonly executorVersion: string
   readonly abilities: Machine.Abilities
+  readonly isBusy: Effect.Effect<boolean>
   readonly onOnline: Effect.Effect<void>
 }) {
   const connection = options.connection
@@ -100,7 +104,10 @@ export const run = Effect.fnUntraced(function* (options: {
   const answering = yield* FiberMap.make<number>()
   const calls = new Map<number, Call>()
   const welcomed = yield* Deferred.make<void>()
-  const line = { heardAtMs: yield* Clock.currentTimeMillis }
+  const outdated = yield* Deferred.make<never, Ended>()
+  const openedAtMs = yield* Clock.currentTimeMillis
+  // oxlint-disable-next-line ren/no-comments -- A pong only says that the way to the relay's host is open. Every other frame comes from the relay's own code.
+  const line = { heardAtMs: openedAtMs, provedAtMs: openedAtMs, pingedAtMs: openedAtMs, provesItself: false }
 
   const send = (frame: RelayFrames.FromDevice) => Effect.ignore(writer.write(JSON.stringify(frame)))
 
@@ -125,7 +132,10 @@ export const run = Effect.fnUntraced(function* (options: {
     if (Option.isSome(refused)) {
       yield* send({ type: "response", call: id, status: 401, headers: { "content-type": "application/json" } })
       yield* sendBody(id, call, new TextEncoder().encode(encodeRefusal(refused.value)))
-      return yield* send({ type: "end", call: id })
+      yield* send({ type: "end", call: id })
+      if (yield* options.server.needsNewKeys(headers.authorization))
+        yield* Deferred.fail(outdated, dropped("Ren has a new key"))
+      return
     }
     yield* Deferred.await(call.ended)
     // oxlint-disable-next-line ren/no-comments -- A call such as files.unpack answers after minutes. The status is known now, so the relay does not wait for the result.
@@ -181,9 +191,12 @@ export const run = Effect.fnUntraced(function* (options: {
     return true
   })
 
-  const receivedFrame = Effect.fnUntraced(function* (frame: RelayFrames.FromRelay) {
+  const receivedFrame = Effect.fnUntraced(function* (
+    frame: Exclude<RelayFrames.FromRelay, { readonly type: "alive" }>,
+  ) {
     switch (frame.type) {
       case "welcome":
+        line.provesItself = frame.features.includes(RelayFrames.features.alive)
         yield* Deferred.succeed(welcomed, undefined)
         yield* options.onOnline
         return true
@@ -219,21 +232,26 @@ export const run = Effect.fnUntraced(function* (options: {
     if (!knownTypes.has(type.value.type)) return true
     const frame = decodeFrame(text)
     if (Option.isNone(frame)) return false
-    return yield* receivedFrame(frame.value)
+    return frame.value.type === "alive" || (yield* receivedFrame(frame.value))
   })
 
   const received = Effect.fnUntraced(function* (frame: string | Uint8Array) {
     line.heardAtMs = yield* Clock.currentTimeMillis
     if (frame === RelayFrames.pong) return
+    line.provedAtMs = line.heardAtMs
     const isValid = typeof frame === "string" ? yield* receivedText(frame) : yield* receivedBody(frame)
     if (isValid) return
     yield* Effect.ignore(writer.write(new Socket.CloseEvent(RelayFrames.closeCodes.badFrame, "A frame is broken")))
     return yield* dropped("The relay sent a frame that this device cannot read")
   })
 
-  const ping = Effect.gen(function* () {
-    if ((yield* Clock.currentTimeMillis) - line.heardAtMs >= silentAfterMs)
-      return yield* dropped("The relay did not answer")
+  const look = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const limits = (yield* options.isBusy) ? silence.busy : silence.quiet
+    const isGone = line.provesItself && now - line.provedAtMs >= RelayFrames.limits.aliveWithinMs
+    if (isGone || now - line.heardAtMs >= limits.goneAfterMs) return yield* dropped("The relay did not answer")
+    if (now - line.pingedAtMs < limits.pingAfterMs) return
+    line.pingedAtMs = now
     yield* Effect.ignore(writer.write(RelayFrames.ping))
   })
 
@@ -250,7 +268,8 @@ export const run = Effect.fnUntraced(function* (options: {
       Effect.flatMap(Effect.forEach(received, { discard: true })),
       Effect.forever,
     ),
-    ping.pipe(Effect.delay(pingEvery), Effect.repeat(Schedule.forever), Effect.andThen(Effect.never)),
+    Deferred.await(outdated),
+    look.pipe(Effect.delay(lookEvery), Effect.repeat(Schedule.forever), Effect.andThen(Effect.never)),
     Deferred.await(welcomed).pipe(
       Effect.timeoutOrElse({
         duration: welcomeWithin,

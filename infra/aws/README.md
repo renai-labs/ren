@@ -27,7 +27,7 @@ egress ──mTLS server.<name>.internal:4443──▶ server        server ─�
 | `inference.tf`       | The inference service: task, service, target groups, rules, records, its deploy role    |
 | `server.tf`          | ECS cluster, ECR repository, server secret, roles, task definition, service             |
 | `egress.tf`          | Egress instance, fixed address, artifacts bucket, egress secret, release SSM document   |
-| `waf.tf`             | Load balancer firewall: rate limit (skips brain requests), blocked IPs, AWS rules       |
+| `waf.tf`             | Load balancer firewall: rate limit (skips brains and the relay), blocked IPs, AWS rules |
 | `app.tf`             | Site and app bucket and CloudFront distribution                                         |
 | `app-function.js`    | The CloudFront function that sends each path to the site, the app or a file             |
 | `drives.tf`          | Drives bucket, CORS for the app's uploads, the server's access, the `drive-access` role |
@@ -73,11 +73,11 @@ Writers create archives with a single `PutObject` and `If-None-Match: *`. Multip
 
 ## Secrets
 
-| Secret          | Keys                                                                                                                                                                                                |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<name>/server` | Each key in `server_secret_keys`. PEM values (`EGRESS_*`, `NODE_EXTRA_CA_CERTS`) become files at start                                                                                              |
-| `<name>/egress` | `ca_cert`, `cert`, `key` (mTLS with the server), `mitm_ca_cert`, `mitm_ca_key` (the sandbox CA); optional `passthrough_hosts`, a JSON array of host names whose tunnels the egress does not decrypt |
-| `<name>/deploy` | `E2B_API_KEY`, for the template build; `POSTHOG_CLI_API_KEY`, for the app's source maps (optional)                                                                                                  |
+| Secret          | Keys                                                                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<name>/server` | Each key in `server_secret_keys`. PEM values (`EGRESS_*`, `NODE_EXTRA_CA_CERTS`) become files at start                                                                                                  |
+| `<name>/egress` | `ca_cert`, `cert`, `key` (mTLS with the server), `mitm_ca_cert`, `mitm_ca_key` (the sandbox CA); optional `passthrough_hosts`, a JSON array of host names whose tunnels the egress does not decrypt     |
+| `<name>/deploy` | `E2B_API_KEY`, for the template build; `POSTHOG_CLI_API_KEY`, for the app's source maps (optional); for a relay on Cloudflare, `CLOUDFLARE_API_TOKEN` (see [Relay on Cloudflare](#relay-on-cloudflare)) |
 
 The mTLS certificates: one CA signs a server certificate for `server.<name>.internal` and an egress certificate for `egress.<name>.internal`, both with `serverAuth` and `clientAuth`. The sandbox CA is separate. `repos/iron-proxy/script/certificates.ts` shows the commands.
 
@@ -130,22 +130,44 @@ Each artifact is served at `https://<label>.<domain>/`. Switching configuration
 does not migrate existing artifacts between providers, accounts, namespaces or
 domains.
 
+## Relay on Cloudflare
+
+People's own computers keep a line open to a relay (`packages/relay`). The `relay` job of the deploy workflow puts it on Cloudflare when the running server has `DEVICE_RELAY=cloudflare`. Without that setting nobody can connect a computer, and the job only says so.
+
+1. Create a Cloudflare token with Workers Scripts Edit for the one account. Store it as `CLOUDFLARE_API_TOKEN` in `<name>/deploy`.
+2. Set the variable `CLOUDFLARE_ACCOUNT_ID` in the GitHub environment.
+3. Add to `server_environment`, then apply and run the deploy workflow. `REN_URL` must be there too, with an address that Cloudflare can reach.
+
+   ```hcl
+   DEVICE_RELAY     = "cloudflare"
+   DEVICE_RELAY_URL = "https://ren-relay.<account subdomain>.workers.dev"
+   ```
+
+For another address, connect a custom domain to the worker `ren-relay` one time, and use it as `DEVICE_RELAY_URL`. The job ends red when no relay answers there.
+
+The job asks Ren for its public keys, compares the built worker and its settings with the live one, and deploys only a difference. A deploy leaves a quiet computer connected. Cloudflare closes the line of a computer in use about 5 minutes later. It connects again by itself in about 2 seconds, and a command that runs goes on; its output pauses for about 15 seconds.
+
+**A new signing key.** Ren signs with the first key in `HAND_KEYS` (before: `ENVIRONMENT_KEYS`), and the relay must know a key before that. So add the new key as the second one, start the server again (`aws ecs update-service --cluster <name> --service server --force-new-deployment`), because a changed secret counts only from then, and run the deploy workflow. Wait 10 minutes: some of Cloudflare's locations change later, and an object in use keeps its old settings for up to 5 minutes. Then put the new key first and start the server again. A connected computer gets the new key at the first call that uses it: it answers that call with 401 and connects again.
+
+**Another relay.** Change `DEVICE_RELAY` or `DEVICE_RELAY_URL` and deploy the server. This works in each direction, also back. From `server` the computers move at once. From Cloudflare each one asks Ren once an hour, and moves when no command runs, or after 24 hours. Until then it works through the old relay, so keep the old worker for 25 hours before you delete it. A computer notices a deleted worker after about 5 minutes and connects to the new relay; a command that runs then can be lost.
+
 ## GitHub environment
 
 The deploy workflow runs in the environment that `github_environment` names:
 
-| Kind     | Name                  | Value                                                                                         |
-| -------- | --------------------- | --------------------------------------------------------------------------------------------- |
-| Secret   | `AWS_DEPLOY_ROLE_ARN` | output `deploy_role_arn`                                                                      |
-| Variable | `AWS_REGION`          | `region`                                                                                      |
-| Variable | `DEPLOY_NAME`         | `name`                                                                                        |
-| Variable | `APP_DISTRIBUTION_ID` | output `app_distribution_id`                                                                  |
-| Variable | `EGRESS_INSTANCE_ID`  | output `egress_instance_id`                                                                   |
-| Variable | `REN_API_URL`         | `https://api.<domain>`                                                                        |
-| Variable | `REN_HOST_URL`        | CLI release origin, currently `https://useren.ai`                                             |
-| Variable | `E2B_TEMPLATE_NAME`   | the brain template's name                                                                     |
-| Variable | `E2B_OWNER`           | the owner tag, the same as `E2B_OWNER` of the server                                          |
-| Variable | `POSTHOG_PROJECT_KEY` | the PostHog project's `phc_` token, which is public; unset, the site and the app send nothing |
-| Variable | `POSTHOG_API_HOST`    | `https://<posthog_proxy.name>.<domain>`                                                       |
-| Variable | `POSTHOG_UI_HOST`     | `https://us.posthog.com`, or `https://eu.posthog.com`                                         |
-| Variable | `POSTHOG_PROJECT_ID`  | the PostHog project's ID, for the source map upload                                           |
+| Kind     | Name                    | Value                                                                                         |
+| -------- | ----------------------- | --------------------------------------------------------------------------------------------- |
+| Secret   | `AWS_DEPLOY_ROLE_ARN`   | output `deploy_role_arn`                                                                      |
+| Variable | `AWS_REGION`            | `region`                                                                                      |
+| Variable | `DEPLOY_NAME`           | `name`                                                                                        |
+| Variable | `APP_DISTRIBUTION_ID`   | output `app_distribution_id`                                                                  |
+| Variable | `EGRESS_INSTANCE_ID`    | output `egress_instance_id`                                                                   |
+| Variable | `CLOUDFLARE_ACCOUNT_ID` | the account of the relay on Cloudflare (optional)                                             |
+| Variable | `REN_API_URL`           | `https://api.<domain>`                                                                        |
+| Variable | `REN_HOST_URL`          | CLI release origin, currently `https://useren.ai`                                             |
+| Variable | `E2B_TEMPLATE_NAME`     | the brain template's name                                                                     |
+| Variable | `E2B_OWNER`             | the owner tag, the same as `E2B_OWNER` of the server                                          |
+| Variable | `POSTHOG_PROJECT_KEY`   | the PostHog project's `phc_` token, which is public; unset, the site and the app send nothing |
+| Variable | `POSTHOG_API_HOST`      | `https://<posthog_proxy.name>.<domain>`                                                       |
+| Variable | `POSTHOG_UI_HOST`       | `https://us.posthog.com`, or `https://eu.posthog.com`                                         |
+| Variable | `POSTHOG_PROJECT_ID`    | the PostHog project's ID, for the source map upload                                           |
