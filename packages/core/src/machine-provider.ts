@@ -429,11 +429,12 @@ export const proxyEnv = (proxy: Proxy, caPath: string): Readonly<Record<string, 
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- Daily: destroys each machine of this kind that no row knows at its generation: a row that is gone or replaced, or a create that half worked. A provider that cannot list is skipped and logged.
 export const destroyStray = Effect.fnUntraced(function* (
   providers: ReadonlyArray<Provider>,
   kind: Labels["kind"],
-  knownGenerations: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, number>>,
+  knownMachines: (
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyMap<string, { readonly generation: number; readonly provider: string | null }>>,
 ) {
   const listed = (yield* Effect.forEach(
     providers.flatMap((provider) =>
@@ -441,17 +442,20 @@ export const destroyStray = Effect.fnUntraced(function* (
     ),
     (provider) =>
       provider.life.list.pipe(
-        Effect.map((all) => all.flatMap((each) => (each.kind === kind ? [{ ...each, life: provider.life }] : []))),
+        Effect.map((all) => all.flatMap((each) => (each.kind === kind ? [{ ...each, provider }] : []))),
         Effect.catch((error) =>
           Effect.logWarning(`Cleanup could not list the machines of ${provider.id}`, error).pipe(Effect.as([])),
         ),
       ),
   )).flat()
-  const known = yield* knownGenerations(listed.map((each) => each.id))
+  const known = yield* knownMachines(listed.map((each) => each.id))
   yield* Effect.forEach(
-    listed.filter((each) => known.get(each.id) !== each.generation),
+    listed.filter((each) => {
+      const row = known.get(each.id)
+      return row?.generation !== each.generation || (row.provider ?? each.provider.id) !== each.provider.id
+    }),
     (each) =>
-      each.life
+      each.provider.life
         .destroy(each.binding)
         .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of a machine of ${each.id} failed`, error))),
     { discard: true },
