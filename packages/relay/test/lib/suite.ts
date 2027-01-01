@@ -580,9 +580,9 @@ export const run = (name: string, makeHost: (renUrl: string) => Effect.Effect<Re
     Effect.gen(function* () {
       const { host, computer } = yield* newComputer
       yield* laptopOnline(computer, { clockIsAheadMs: 3_600_000 })
-      const refused = yield* call(host, computer)
-      expect(refused.status).toBe(401)
-      expect(refused.text).toContain("The clock of this device says")
+      const { client } = yield* brainOn(host, computer)
+      const refused = yield* Effect.flip(client["executor.hello"]())
+      expect(refused._tag).toBe("TokenExpiredError")
       const behind = yield* newComputer
       yield* laptopOnline(behind.computer, { clockIsAheadMs: -3_600_000 })
       expect((yield* call(host, behind.computer)).status).toBe(200)

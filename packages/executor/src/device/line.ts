@@ -1,6 +1,7 @@
 export * as DeviceLine from "./line.js"
 
 import type { DeviceApi } from "@ren/hand-api/device-api"
+import { HandApi } from "@ren/hand-api/hand-api"
 import { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Machine } from "@ren/schema/machine"
 import {
@@ -49,6 +50,10 @@ interface Call {
 const decodeType = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ type: Schema.String })))
 
 const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(RelayFrames.FromRelay))
+
+const encodeRefusal = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Union([HandApi.TokenExpiredError, HandApi.UnauthorizedError])),
+)
 
 const knownTypes: ReadonlySet<string> = new Set(
   RelayFrames.FromRelay.members.map((member) => member.fields.type.literal),
@@ -119,8 +124,7 @@ export const run = Effect.fnUntraced(function* (options: {
     const refused = yield* options.server.authenticate(headers.authorization).pipe(Effect.flip, Effect.option)
     if (Option.isSome(refused)) {
       yield* send({ type: "response", call: id, status: 401, headers: { "content-type": "application/json" } })
-      const body = { _tag: refused.value._tag, message: refused.value.message }
-      yield* sendBody(id, call, new TextEncoder().encode(JSON.stringify(body)))
+      yield* sendBody(id, call, new TextEncoder().encode(encodeRefusal(refused.value)))
       return yield* send({ type: "end", call: id })
     }
     yield* Deferred.await(call.ended)

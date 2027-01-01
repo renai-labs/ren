@@ -44,19 +44,19 @@ export const make = Effect.gen(function* () {
     const token = authorization?.replace(/^bearer /iu, "").trim() ?? ""
     if (Option.isNone(state.identity)) return yield* unauthorized("Authentication required")
     const identity = state.identity.value
-    const verify = (tolerance: number) =>
-      Signature.verify(identity.publicKeys, HandToken.Claims, token, { toleranceSeconds: tolerance })
-    const found = yield* verify(toleranceSeconds)
-    if (Option.isNone(found)) {
-      const isExpired = Option.isSome(yield* verify(Number.MAX_SAFE_INTEGER))
-      return yield* unauthorized(
-        isExpired
-          ? `The token expired. The clock of this device says ${DateTime.formatIso(yield* DateTime.now)}.`
-          : "Authentication required",
-      )
-    }
-    if (found.value.machine !== identity.machineId || found.value.generation !== identity.generation)
-      return yield* unauthorized("Authentication required")
+    const isForThis = (claims: HandToken.Claims) =>
+      claims.machine === identity.machineId && claims.generation === identity.generation
+    const found = yield* Signature.verify(identity.publicKeys, HandToken.Claims, token, {
+      toleranceSeconds,
+      onExpired: (claims, now) =>
+        isForThis(claims)
+          ? new HandApi.TokenExpiredError({
+              message: `The token expired. The clock of this device says ${DateTime.formatIso(now)}.`,
+              now,
+            })
+          : undefined,
+    })
+    if (Option.isNone(found) || !isForThis(found.value)) return yield* unauthorized("Authentication required")
     return found.value
   })
 
@@ -84,8 +84,9 @@ export const make = Effect.gen(function* () {
   )
 
   const authentication = Layer.succeed(HandApi.Authentication)((next, request) =>
-    Effect.flatMap(verified(Option.getOrUndefined(Headers.get(request.headers, "authorization"))), (claims) =>
-      Server.asCaller(executor, claims, next),
+    verified(Option.getOrUndefined(Headers.get(request.headers, "authorization"))).pipe(
+      Effect.catchTag("TokenExpiredError", (error) => unauthorized(error.message)),
+      Effect.flatMap((claims) => Server.asCaller(executor, claims, next)),
     ),
   )
 
