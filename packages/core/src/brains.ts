@@ -361,6 +361,13 @@ export const layer = Layer.effect(
       )
     })
 
+    const markStarted = (sessionId: Session.ID) =>
+      database.db
+        .update(Database.Schema.agent_session)
+        .set({ started_at: sql`now()` })
+        .where(and(eq(Database.Schema.agent_session.id, sessionId), isNull(Database.Schema.agent_session.started_at)))
+        .pipe(Effect.orDie, Effect.asVoid)
+
     const startNow = Effect.fn("Brains.startNow")(function* (input: Session.StartInput, placement: Placement) {
       const subject = { sessionId: input.sessionId, organizationId: placement.organizationId }
       if (!(yield* creatorSees(input.sessionId, placement)))
@@ -393,18 +400,7 @@ export const layer = Layer.effect(
       } satisfies StartBody
       const api = yield* client.brain(target)
       yield* call(api.brain["brain.start"]({ payload })).pipe(
-        Effect.andThen(
-          database.db
-            .update(Database.Schema.agent_session)
-            .set({ started_at: sql`now()` })
-            .where(
-              and(
-                eq(Database.Schema.agent_session.id, input.sessionId),
-                isNull(Database.Schema.agent_session.started_at),
-              ),
-            )
-            .pipe(Effect.orDie),
-        ),
+        Effect.andThen(markStarted(input.sessionId)),
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(placement.brainId)),
         Effect.tapErrorTag("BrainRejectedError", () =>
@@ -432,6 +428,7 @@ export const layer = Layer.effect(
       return yield* call(
         api.brain["brain.send"]({ params: { id: input.sessionId }, payload: Struct.omit(input, ["sessionId"]) }),
       ).pipe(
+        Effect.tap(session.startedAt ? Effect.void : markStarted(input.sessionId)),
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(session.brainId)),
       )

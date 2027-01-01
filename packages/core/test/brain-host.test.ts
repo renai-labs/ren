@@ -993,6 +993,27 @@ describe("BrainHost hands", () => {
     }),
   )
 
+  it.live("a chat whose start was refused is ready once its brain takes a message", () =>
+    Effect.gen(function* () {
+      const messageId = Session.MessageID.create()
+      const brainServer = yield* serve((request) =>
+        request.url.endsWith("/messages")
+          ? Response.json({ messageId })
+          : Response.json({ _tag: "BrainRejectedError", message: "the brain refused" }, { status: 422 }),
+      )
+      const context = yield* hostWith(brainServer.url.origin)
+      const subject = yield* seeded
+      const access = Context.get(context, Brains.Service).access(subject.sessionId, {
+        userId: subject.owner.createdBy,
+        memberId: Auth.MemberID.create(),
+      })
+      yield* startOn(context, subject, { placement: "none" })
+      expect(yield* access).toMatchObject({ status: "failed" })
+      yield* sendTo(subject.sessionId, "a follow-up", messageId).pipe(Effect.provideContext(context))
+      expect(yield* access).toMatchObject({ status: "ready" })
+    }),
+  )
+
   it.live("a remote hand gives the brain the chat's folder on it at every start; no hand gives none", () =>
     Effect.gen(function* () {
       const recording = yield* recordingBrain()
