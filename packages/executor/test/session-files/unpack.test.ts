@@ -308,8 +308,8 @@ it.live("files that stay aside change nothing of the chat until the call that pu
     const input = unpackOf(chat)
     yield* chat.hand.prepare({ ...input, repositories: packed.repositories, variables: chat.variables })
     const aside = chat.hand.unpack({ ...input, staysAside: true })
-    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [] })
-    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [] })
+    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [], leftBehind: [] })
+    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [], leftBehind: [] })
     expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "own.txt": "of the person" })
     const unpacked = yield* chat.hand.unpack(input)
     expect(yield* aside).toEqual(unpacked)
@@ -332,7 +332,11 @@ it.live("a move after one that stopped between its two renames says where the pe
     const first = yield* chat.move()
     yield* Effect.promise(() => rename(chat.arrived, `${chat.arrived}.incoming-${SessionFiles.MoveID.create()}`))
     const second = yield* chat.move()
-    expect(second.unpacked).toEqual({ renamedFolder: null, olderFolders: [first.unpacked.renamedFolder ?? ""] })
+    expect(second.unpacked).toEqual({
+      renamedFolder: null,
+      olderFolders: [first.unpacked.renamedFolder ?? ""],
+      leftBehind: [],
+    })
   }),
 )
 

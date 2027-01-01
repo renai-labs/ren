@@ -60,6 +60,14 @@ export const memberOf = Effect.fn("Actor.memberOf")(function* (
   return Auth.MemberID.make(found.id)
 })
 
+// oxlint-disable-next-line ren/no-comments -- Who sends a message. The mark keeps a message that an agent sends in the name of a person apart from the person's own.
+export const senderOf = (db: Database.Interface["db"], actor: Info) =>
+  Effect.map(memberOf(db, actor), (memberId) => ({
+    userId: actor.userId,
+    memberId,
+    ...(actor.agent && { byAgent: true as const }),
+  }))
+
 export interface Interface {
   readonly fromSession: (session: SessionRef) => Effect.Effect<AgentInfo, Primitive.Forbidden>
 }

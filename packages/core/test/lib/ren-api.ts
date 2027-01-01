@@ -6,6 +6,8 @@ import {
   ArtifactInvalidError,
   ArtifactNotFoundError,
   legacyHandError,
+  LinkRefusedError,
+  MoveRefusedError,
 } from "@ren/brain-api/errors"
 import { FilesApi } from "@ren/brain-api/files-api"
 import { CallingBrain, RenApi } from "@ren/brain-api/ren-api"
@@ -46,6 +48,10 @@ const handlers = (around: Around) =>
                 }),
               ),
             ),
+          )
+          .handle("hands.offers", () => Effect.succeed([]))
+          .handle("hands.move", () =>
+            Effect.fail(new MoveRefusedError({ message: "This Ren moves no chats", reason: "notInMenu" })),
           )
           .handle("hands.renew", (request) =>
             around(
@@ -150,6 +156,15 @@ const handlers = (around: Around) =>
           .handle("files.list", () => Effect.fail(noDevice))
           .handle("files.link", () => Effect.fail(noDevice))
           .handle("files.remove", () => Effect.fail(noDevice)),
+      ),
+    ),
+    HttpApiBuilder.group(RenApi, "checkpoints", (group) =>
+      Effect.succeed(
+        group
+          .handle("checkpoints.start", () =>
+            Effect.fail(new LinkRefusedError({ message: "This Ren keeps no copies", reason: "notAllowed" })),
+          )
+          .handle("checkpoints.finish", () => Effect.void),
       ),
     ),
     HttpApiBuilder.group(RenApi, "token", (group) =>

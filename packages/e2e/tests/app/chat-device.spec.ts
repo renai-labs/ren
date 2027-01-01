@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { Session } from "@ren/schema/session"
 import { Schema } from "effect"
 import { appOrigin, createOrganization, createSpace, serverURL } from "../lib/servers.js"
 
@@ -91,4 +92,62 @@ test("a pick is for one new chat, and one that the space can no longer use start
   await message.press("Enter")
   await expect(page).toHaveURL(/\/sessions\/ses_\w+$/)
   expect(created.at(-1)).toEqual({ placement: "colocated" })
+})
+
+test("a chat whose laptop was removed from Ren goes on with a device that the person picks", async ({ page }) => {
+  test.setTimeout(120_000)
+  const headers = { origin: appOrigin }
+  const idOf = async (answer: { json: () => Promise<unknown> }) =>
+    Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(await answer.json()).id
+  await createOrganization(page.request, { name: "Ada Lovelace" })
+  const spaceId = await createSpace(page.request, "Research")
+  const me = await page.request.get(`${serverURL}/me`)
+  const organizationId = Schema.decodeUnknownSync(
+    Schema.Struct({ organization: Schema.Struct({ id: Schema.String }) }),
+  )(await me.json()).organization.id
+  const pairing = await idOf(
+    await page.request.post(`${serverURL}/device-pairings`, {
+      headers,
+      data: { name: "Lab laptop", os: "linux", arch: "x64" },
+    }),
+  )
+  const deviceId = await idOf(
+    await page.request.post(`${serverURL}/device-pairings/${pairing}/approve`, {
+      headers,
+      data: { isOwnComputer: true, organizationId, keepsCheckpoints: true, letsAgentsMove: true },
+    }),
+  )
+  const device = `${serverURL}/devices/${deviceId}`
+  const hand = { placement: "device", deviceId }
+  expect((await page.request.patch(device, { headers, data: { spaceIds: [spaceId] } })).status()).toBe(200)
+  expect((await page.request.patch(`${serverURL}/spaces/${spaceId}`, { headers, data: { hand } })).status()).toBe(200)
+  const sessionId = Session.ID.create()
+  const made = await page.request.post(`${serverURL}/sessions`, {
+    headers,
+    data: { id: sessionId, spaceId, model: { providerID: "ren", id: "stub/stub-model" } },
+  })
+  expect(made.status()).toBe(200)
+
+  await page.goto(`/sessions/${sessionId}`)
+  const message = page.getByRole("main").getByRole("textbox", { name: "Message" })
+  await message.fill("Hello")
+  await message.press("Enter")
+  await expect(page.getByText("stub reply").first()).toBeVisible({ timeout: 60_000 })
+  expect((await page.request.delete(device, { headers })).ok()).toBe(true)
+
+  const line = page.getByRole("alert").filter({ hasText: "This chat can no longer use Lab laptop." })
+  await expect(line).toBeVisible({ timeout: 30_000 })
+  await line.getByRole("button", { name: "Move chat" }).click()
+  await page.getByRole("menuitem", { name: /Space device/ }).click()
+  const dialog = page.getByRole("dialog", { name: "Move this chat to Space device?" })
+  await expect(dialog).toContainText("They stay there, and this chat goes on without them on Space device.")
+  await dialog.getByRole("button", { name: "Move without files" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(line).toBeHidden({ timeout: 60_000 })
+  await expect
+    .poll(async () => (await page.request.get(`${serverURL}/sessions/${sessionId}/state`)).json(), { timeout: 60_000 })
+    .toMatchObject({ hand: { placement: "colocated" }, move: null, failedMove: null })
+  await message.fill("Are you there?")
+  await message.press("Enter")
+  await expect(page.getByText("stub reply")).toHaveCount(2, { timeout: 60_000 })
 })

@@ -26,6 +26,7 @@ import { ChatSettings } from "../src/chat-settings.js"
 import { CurrentToken } from "../src/current-token.js"
 import { DurableObjectScheduler } from "../src/durable-object/scheduler.js"
 import { Fence } from "../src/fence.js"
+import { HandConnections } from "../src/hand/connections.js"
 import { Harness } from "../src/harness/harness.js"
 import { Holds } from "../src/holds.js"
 import { OpenCodeChat } from "../src/harness/opencode/chat.js"
@@ -47,7 +48,7 @@ const it = testEffect(Layer.empty)
 
 const restart = Effect.fnUntraced(function* (
   times: Readonly<Record<string, number>>,
-  options: { readonly keepsHarnessOpen?: boolean } = {},
+  options: { readonly keepsHarnessOpen?: boolean; readonly keepAwake?: HandConnections.Interface["keepAwake"] } = {},
 ) {
   const events: Array<string> = []
   const current: {
@@ -134,6 +135,21 @@ const restart = Effect.fnUntraced(function* (
               () => Effect.sync(() => events.push("close")),
             ),
           ),
+          options.keepAwake
+            ? Layer.succeed(
+                HandConnections.Service,
+                HandConnections.Service.of({
+                  connect: () => refused("connect to a hand"),
+                  answers: () => refused("ask a hand"),
+                  release: () => refused("release a hand"),
+                  drop: () => refused("drop a hand"),
+                  checkpoint: () => refused("copy files"),
+                  reset: refused("reset the hands"),
+                  keepAwake: options.keepAwake,
+                  lost: HandConnections.makeLost(),
+                }),
+              )
+            : Layer.empty,
           Layer.effect(
             Sync.Service,
             Sync.make(
@@ -275,6 +291,29 @@ it.effect("a process boot holder keeps the harness open without polling for an i
     yield* brain.checkUp
     expect(yield* Context.get(brain.services, Brain.CheckUp).checkUp).toBe(Scheduler.whenTriggered)
     expect((yield* brain.harness.state).isOpen).toBe(true)
+  }),
+)
+
+it.effect("while a command runs on a person's computer after its turn, the check-up comes again, and then stops", () =>
+  Effect.gen(function* () {
+    const chat = Session.ID.create()
+    const asked: Array<number> = []
+    const brain = yield* restart(
+      {},
+      {
+        keepsHarnessOpen: true,
+        keepAwake: (working) =>
+          Effect.sync(() => asked.push(working.background.size)).pipe(Effect.as(working.background.size > 0)),
+      },
+    )
+    yield* brain.harness.get.pipe(Scope.provide(Context.get(brain.services, Brain.Activity).boot))
+    brain.current.snapshots = [brain.session({ id: chat, background: true })]
+    yield* brain.checkUp
+    yield* Effect.repeat(brain.alarm, { times: 4 })
+    expect(asked).toEqual([1, 1, 1, 1, 1, 1])
+    brain.current.snapshots = [brain.session({ id: chat })]
+    yield* brain.alarm
+    expect(yield* Context.get(brain.services, Brain.CheckUp).checkUp).toBe(Scheduler.whenTriggered)
   }),
 )
 

@@ -99,12 +99,25 @@ const liveLines = (live: Live, now: number): ReadonlyArray<Line> => {
   ]
 }
 
-const moveLine = (move: NonNullable<SessionHandInfo["move"]>): Line => ({
-  state: "moving",
-  name: move.name,
-  folder: move.folder,
-  canCancel: move.canCancel,
-})
+const copiedAtOf = (info: SessionHandInfo) => (info.checkpoint?.at ? new Date(info.checkpoint.at) : null)
+
+const moveLine = (info: SessionHandInfo): Line | undefined => {
+  if (info.move)
+    return {
+      state: "moving",
+      name: info.move.name,
+      folder: info.move.folder,
+      offline: info.state.status === "offline" ? { name: info.name, copiedAt: copiedAtOf(info) } : null,
+    }
+  return info.failedMove
+    ? { state: "moveFailed", name: info.failedMove.name, reason: info.failedMove.reason }
+    : undefined
+}
+
+const copyLine = (info: SessionHandInfo): Line | undefined =>
+  info.checkpoint?.failure
+    ? { state: "copyFailed", name: info.name, reason: info.checkpoint.failure, copiedAt: copiedAtOf(info) }
+    : undefined
 
 export const line = (input: Input): Line | null => {
   const found = [
@@ -112,7 +125,8 @@ export const line = (input: Input): Line | null => {
     input.connection && reconnectingLine(input.connection, input.now),
     input.unread ? ({ state: "unread", reason: input.unread } as const) : undefined,
     input.hand && handLine(input.hand, input),
-    input.hand?.move && moveLine(input.hand.move),
+    input.hand && moveLine(input.hand),
+    input.hand && copyLine(input.hand),
     ...(input.live ? liveLines(input.live, input.now) : []),
   ]
   const byState = new Map(found.flatMap((each) => (each ? [[each.state, each] as const] : [])))
@@ -175,8 +189,21 @@ export const describe = (
         tone: "busy",
         text: `Moving to ${each.name}`,
         ...(each.folder && { detail: each.folder }),
+        ...(each.offline && {
+          detail: `${each.offline.name} is offline.${
+            each.offline.copiedAt ? ` Its last copy is from ${time(each.offline.copiedAt)}.` : ""
+          }`,
+        }),
       }),
+      moveFailed: (each) => ({ tone: "error", text: `Couldn’t move to ${each.name}.`, detail: each.reason }),
       claudeFailed: (each) => ({ tone: "error", text: `Claude couldn’t start.${again(each.retryAt)}` }),
+      copyFailed: (each) => ({
+        tone: "warn",
+        text: each.copiedAt
+          ? `The last copy of this chat’s files is from ${time(each.copiedAt)}.`
+          : "Ren has no copy of this chat’s files.",
+        detail: `Ren tries again after a later turn. The last try on ${each.name} failed: ${each.reason}`,
+      }),
     }),
   )
 }

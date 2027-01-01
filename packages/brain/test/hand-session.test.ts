@@ -523,7 +523,10 @@ it.live("stops with SIGKILL a command that ignores SIGTERM when its scope closes
 )
 
 const opening = (open: HandAccess.Interface["open"]) =>
-  Layer.succeed(HandAccess.Service, HandAccess.Service.of({ open, renew: () => Effect.void }))
+  Layer.succeed(
+    HandAccess.Service,
+    HandAccess.Service.of({ open, ...TestAccess.withoutCheckpoints, renew: () => Effect.void }),
+  )
 
 const isStopped = (handle: ChildProcessSpawner.ChildProcessHandle) =>
   handle.isRunning.pipe(Effect.map((isRunning) => !isRunning))

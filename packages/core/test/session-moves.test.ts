@@ -5,7 +5,7 @@ import { SessionMessage } from "@ren/schema/session/message"
 import { Duration, Effect, Layer, Ref, Schedule, Struct } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
-import { appendFile, mkdir, readFile, rm } from "node:fs/promises"
+import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { Hands } from "../src/hands.js"
 import { ObjectStorage } from "../src/object-storage.js"
@@ -36,6 +36,14 @@ const working = Effect.gen(function* () {
   })
   return { chat, turn: yield* chat.turn }
 })
+
+const agentOf = (chat: MovingChat.MovingChat) =>
+  ({
+    type: "agent",
+    userId: chat.owner.createdBy,
+    messageId: SessionMessage.ID.create(),
+    reason: "asked",
+  }) as const
 
 const packsOf = (chat: MovingChat.MovingChat, moveId: string) =>
   chat
@@ -217,6 +225,54 @@ describe("a chat that moves", () => {
   )
 
   it.live(
+    "a chat that its agent moves goes on at the new machine, also when the agent ended its turn before the chat was held",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* turn.ends
+        yield* chat.move("second", "move", agentOf(chat))
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* turn.next).toContain("This chat now runs on")
+        yield* chat.ended
+        expect(yield* turn.count).toBe(2)
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that its agent moved does not go on when the person wrote again in between",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* turn.ends
+        const agent = agentOf(chat)
+        yield* chat.saves([agent.messageId, SessionMessage.ID.create()])
+        yield* chat.move("second", "move", agent)
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        yield* chat.ended
+        expect(yield* turn.count).toBe(1)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that a person stopped moves for its agent, but does not go on",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* chat.stops
+        yield* chat.move("second", "move", agentOf(chat))
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+        yield* chat.ended
+        expect(yield* turn.count).toBe(1)
+      }),
+    limit,
+  )
+
+  it.live(
     "an agent that asks for a second move while one goes on is refused, and the first one ends as it began",
     () =>
       Effect.gen(function* () {
@@ -224,12 +280,7 @@ describe("a chat that moves", () => {
         const stopped = chat.stopAt("prepare")
         const moveId = yield* chat.move("second")
         yield* stopped.entered
-        const agent = {
-          type: "agent",
-          userId: chat.owner.createdBy,
-          messageId: SessionMessage.ID.create(),
-          reason: "asked",
-        } as const
+        const agent = agentOf(chat)
         expect(yield* Effect.flip(chat.move("third", "move", agent))).toMatchObject({ reason: "running" })
         expect((yield* chat.row)?.id).toBe(moveId)
         yield* turn.goOn
@@ -241,17 +292,65 @@ describe("a chat that moves", () => {
   )
 
   it.live(
-    "a move that a person ends just before the switch leaves the chat at work on its old machine",
+    "an agent that asks again after a lost answer gets the same move, and another message does not",
     () =>
       Effect.gen(function* () {
         const { chat, turn } = yield* working
-        const stopped = chat.stopAt("hold", 2)
+        const agent = agentOf(chat)
+        const stopped = chat.stopAt("prepare")
+        const moveId = yield* chat.move("second", "move", agent)
+        yield* stopped.entered
+        expect(yield* chat.move("second", "move", agent)).toBe(moveId)
+        expect(yield* Effect.flip(chat.move("second", "move", agentOf(chat)))).toMatchObject({ reason: "running" })
+        yield* turn.goOn
+        yield* stopped.pass
+        expect(yield* chat.settled).toBeUndefined()
+      }),
+    limit,
+  )
+
+  const cancel = (chat: MovingChat.MovingChat, moveId: SessionFiles.MoveID) =>
+    chat.ren(SessionMoves.Service.use((moves) => moves.cancel(chat.session.sessionId, moveId)))
+
+  it.live(
+    "from the switch on nobody can end the move, and before it the progress says that they can",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const unpacking = chat.stopAt("unpack")
+        const switching = chat.stopAt("hold", 2)
+        const moveId = yield* chat.move("second")
+        yield* turn.goOn
+        yield* unpacking.entered
+        expect((yield* chat.progress).move).toMatchObject({ id: moveId, canCancel: true })
+        yield* unpacking.pass
+        yield* switching.entered
+        expect((yield* chat.progress).move).toMatchObject({ id: moveId, canCancel: false })
+        expect(yield* Effect.flip(cancel(chat, moveId))).toMatchObject({ reason: "ended" })
+        expect(yield* Effect.flip(chat.move("third"))).toMatchObject({ reason: "running" })
+        expect(yield* chat.move("second")).toBe(moveId)
+        yield* switching.pass
+        expect(yield* chat.settled).toBeUndefined()
+        yield* isOnSecond(chat)
+      }),
+    limit,
+  )
+
+  it.live(
+    "a move that a person ends after its files arrived changes nothing on either machine, and the chat works on",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* write(join(chat.folderOn("second"), "own.txt"), "of the person\n")
+        const stopped = chat.stopAt("unpack")
         const moveId = yield* chat.move("second")
         yield* stopped.entered
         yield* turn.goOn
-        yield* chat.ren(SessionMoves.Service.use((moves) => moves.cancel(chat.session.sessionId, moveId)))
+        yield* cancel(chat, moveId)
         yield* stopped.pass
         yield* turn.next
+        expect(yield* read(join(chat.folderOn("second"), "own.txt"))).toBe("of the person\n")
+        expect(yield* read(join(chat.folderOn("second"), "work.txt"))).toBe("missing")
         yield* chat.ended
         expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
         expect((yield* chat.access).directory).toBe(chat.folder)
@@ -304,6 +403,90 @@ describe("a chat that moves", () => {
         })
         yield* chat.ren(SessionMoves.Service.use((moves) => moves.removePacks(Duration.zero)))
         expect(yield* left).toEqual([0, 0])
+      }),
+    limit,
+  )
+
+  it.live(
+    "an agent that ended its turn for a move that fails goes on once, and reads why",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const stopped = chat.stopAt("prepare")
+        yield* chat.move("second", "move", agentOf(chat))
+        yield* stopped.entered
+        yield* turn.ends
+        yield* stopped.fail()
+        expect(yield* chat.settled).toMatchObject({ step: "prepare" })
+        expect(yield* turn.next).toContain("This chat could not move to")
+        yield* chat.ended
+        expect(yield* turn.count).toBe(2)
+        expect(yield* chat.noted).toHaveLength(1)
+        expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+      }),
+    limit,
+  )
+
+  it.live(
+    "a chat that a person stopped does not go on when the move of its agent fails",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        yield* chat.stops
+        const stopped = chat.stopAt("prepare")
+        yield* chat.move("second", "move", agentOf(chat))
+        yield* stopped.entered
+        yield* stopped.fail()
+        expect(yield* chat.settled).toMatchObject({ step: "prepare" })
+        expect(yield* chat.noted).toMatchObject([{ type: "moveEnded", reason: expect.any(String) }])
+        yield* chat.ended
+        expect(yield* turn.count).toBe(1)
+      }),
+    limit,
+  )
+
+  for (const how of ["cancels it", "picks the machine that the chat has", "sends the chat somewhere else"] as const)
+    it.live(
+      `an agent hears that a person ended its move, when the person ${how}`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* working
+          const stopped = chat.stopAt("prepare")
+          const moveId = yield* chat.move("second", "move", agentOf(chat))
+          yield* stopped.entered
+          yield* turn.ends
+          if (how === "cancels it") yield* cancel(chat, moveId)
+          else if (how === "picks the machine that the chat has") yield* chat.stays
+          else yield* chat.move("third")
+          expect(yield* chat.noted).toMatchObject([{ type: "moveEnded", reason: null }])
+          yield* stopped.pass
+          yield* chat.settled
+          expect(yield* turn.count).toBe(1)
+        }),
+      limit,
+    )
+
+  it.live(
+    "work that Ren cannot copy is named, and its machine stays for 7 days",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* working
+        const notebook = join(chat.folder, "a.nb")
+        yield* Effect.promise(async () => {
+          await writeFile(join(chat.folder, ".gitattributes"), "*.nb filter=strip\n")
+          await writeFile(notebook, "one\n")
+          await chat.git(chat.folder, "init", "--quiet")
+          await chat.git(chat.folder, "config", "filter.strip.clean", "cat")
+          await chat.git(chat.folder, "add", "--all")
+          await chat.git(chat.folder, "commit", "--quiet", "--message", "first")
+          await writeFile(notebook, "edited\n")
+        })
+        yield* chat.move("second")
+        yield* turn.goOn
+        expect(yield* chat.settled).toBeUndefined()
+        expect(yield* turn.next).toContain("work that Ren cannot copy: a.nb")
+        const [left] = yield* chat.left
+        expect(left?.reservedUntil?.getTime()).toBeGreaterThan(Date.now() + Duration.toMillis("6 days"))
       }),
     limit,
   )

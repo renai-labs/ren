@@ -111,6 +111,7 @@ export const Offer = Schema.Struct({
 }).annotate({ identifier: "SessionHand.Offer", description: "One row of the device menu." })
 
 export const Offers = Schema.Array(Offer).annotate({ identifier: "SessionHand.Offers" })
+export type Offers = typeof Offers.Type
 
 export interface SetInput extends Schema.Schema.Type<typeof SetInput> {}
 export const SetInput = Schema.Struct({

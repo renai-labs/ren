@@ -4,6 +4,7 @@ import { BrainTest } from "@ren/brain/testing/brain"
 import { Shared } from "@ren/brain/testing"
 import { Feature } from "@ren/brain-api/ren-api"
 import { Database } from "@ren/db/database"
+import { HandClient } from "@ren/hand-api/hand-client"
 import { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Executor } from "@ren/executor/executor"
 import { TestHand } from "@ren/executor/testing"
@@ -11,8 +12,21 @@ import { Credential } from "@ren/schema/credential"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
+import type { SessionMessage } from "@ren/schema/session/message"
 import { and, eq, sql } from "drizzle-orm"
-import { ConfigProvider, type Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema, Scope } from "effect"
+import {
+  ConfigProvider,
+  type Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect"
 import { FetchHttpClient } from "effect/http"
 import BunSqlite from "bun:sqlite"
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
@@ -21,6 +35,7 @@ import { join } from "node:path"
 import { BrainClient } from "../../src/brain-client.js"
 import { BrainHost } from "../../src/brain-host.js"
 import { Bundles } from "../../src/bundles.js"
+import { Checkpoints } from "../../src/checkpoints.js"
 import { CredentialEnv } from "../../src/credential-env.js"
 import { Credentials } from "../../src/credentials.js"
 import { DurableRunner } from "../../src/durable-runner.js"
@@ -29,6 +44,7 @@ import { Hands } from "../../src/hands.js"
 import { MachineEgress } from "../../src/machine-egress.js"
 import { MachineNetwork } from "../../src/machine-network.js"
 import { Machines } from "../../src/machines.js"
+import { MoveProgress } from "../../src/move-progress.js"
 import { ObjectStorage } from "../../src/object-storage.js"
 import { SessionMoves } from "../../src/session-moves.js"
 import { Signer } from "../../src/signer.js"
@@ -37,6 +53,7 @@ import { TestDrives } from "./drives.js"
 import { TestProvider } from "./hand-provider.js"
 import { Host } from "./host.js"
 import { Seed } from "./seed.js"
+import { SyncFixture } from "./sync-fixture.js"
 
 // oxlint-disable-next-line ren/no-comments -- One call of Ren to a brain or a hand, in the order of a move. `hold` comes twice: at the stop and before the switch.
 export type Call = "inspect" | "prepare" | "hold" | "pack" | "unpack" | "release"
@@ -92,6 +109,17 @@ const doors = Effect.gen(function* () {
 })
 
 const patience = "15 seconds"
+
+const dropped = () =>
+  Response.json(
+    {
+      _tag: "RelayRefusal",
+      reason: "lineDropped",
+      wasSent: true,
+      offlineSince: null,
+    } satisfies RelayFrames.Refusal,
+    { status: RelayFrames.refusalStatus.lineDropped },
+  )
 
 const refused = (status: number) =>
   new Response(JSON.stringify({ _tag: "BrainRejectedError", message: "It cannot." }), { status })
@@ -253,6 +281,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
 
   const layer = Layer.fresh(SessionMoves.layer).pipe(
     Layer.provide(Layer.succeed(SessionMoves.OfflineWait, "2 seconds")),
+    Layer.provideMerge(Checkpoints.layer),
     Layer.provideMerge(SpaceCompute.layer),
     Layer.provideMerge(brainHost),
     Layer.provideMerge(
@@ -406,23 +435,64 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
             await Effect.runPromise(
               laptopPhase("ready").pipe(Effect.delay(backAfter), Effect.forkDetach, Effect.asVoid),
             )
-          return Response.json(
-            {
-              _tag: "RelayRefusal",
-              reason: "lineDropped",
-              wasSent: true,
-              offlineSince: null,
-            } satisfies RelayFrames.Refusal,
-            { status: RelayFrames.refusalStatus.lineDropped },
-          )
+          return dropped()
         }),
       sleeps: laptopPhase("offline"),
       wakes: laptopPhase("ready"),
+      // oxlint-disable-next-line ren/no-comments -- Its program starts again with another folder for the chats. The machine is the same one.
+      hasOtherRoot: Effect.gen(function* () {
+        const root = join(laptopFolder, "other")
+        yield* Effect.promise(() => mkdir(root, { recursive: true }))
+        yield* database.db.update(Database.Schema.device).set({ root }).where(eq(Database.Schema.device.id, laptop.id))
+        return root
+      }),
       isRefused: database.db
         .delete(Database.Schema.device_space)
         .where(eq(Database.Schema.device_space.device_id, laptop.id)),
     },
     sent: door.sent,
+    // oxlint-disable-next-line ren/no-comments -- The line to the device that gets this call drops, and `also` happens at the same time.
+    dropsAt: (call: Call, nth: number, also: Effect.Effect<unknown> = Effect.void) =>
+      door.meet(call, nth, async () => {
+        await Effect.runPromise(also)
+        return dropped()
+      }),
+    // oxlint-disable-next-line ren/no-comments -- What the brain does after a turn: the laptop packs the chat's folder, and Ren keeps it as the last copy. The copy is with Ren when the effect inside runs.
+    copyArrives: Effect.gen(function* () {
+      const machine = Database.Schema.machine
+      const caller = {
+        brainId: session.brainId,
+        organizationId: session.organizationId,
+        spaceId: session.spaceId,
+        generation: 1,
+      }
+      const started = yield* withRen(Checkpoints.Service.use((copies) => copies.start(caller, session.sessionId)))
+      const opened = yield* access
+      const { url } =
+        (yield* database.db.select({ url: machine.url }).from(machine).where(eq(machine.id, laptopMachine))).at(0) ?? {}
+      const client = yield* HandClient.make({
+        url: new URL(url ?? ""),
+        token: Effect.succeed(Redacted.value(opened.token)),
+      }).pipe(Effect.provide(FetchHttpClient.layer))
+      const packed = yield* client["sessionFiles.pack"]({
+        folder: opened.directory,
+        link: started.link,
+        maxBytes: started.maxBytes,
+        withinMs: 60_000,
+        mustExist: true,
+      })
+      return withRen(
+        Checkpoints.Service.use((copies) =>
+          copies.finish(caller, session.sessionId, {
+            type: "saved",
+            key: started.key,
+            sizeBytes: packed.sizeBytes,
+            fingerprint: packed.fingerprint,
+            repositories: packed.repositories,
+          }),
+        ),
+      ).pipe(Effect.andThen(Effect.sync(() => seen.clear())))
+    }).pipe(Effect.scoped),
     // oxlint-disable-next-line ren/no-comments -- Ren replaces the second machine: it is empty, and its generation is one more.
     replaceSecond: Effect.gen(function* () {
       yield* Effect.promise(() => rm(join(root, "second", session.sessionId), { recursive: true, force: true }))
@@ -510,6 +580,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     ren: withRen,
     row,
     settled,
+    progress: MoveProgress.find(database, session.sessionId),
     // oxlint-disable-next-line ren/no-comments -- Waits until the call reaches the door, and gives what lets it through.
     stopAt: (call: Call, nth = 1) => {
       const entered = Promise.withResolvers<void>()
@@ -562,6 +633,11 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
       const calls = Shared.stub().calls
       return {
         goOn: Effect.sync(() => script.set({ reply: "continued" })),
+        // oxlint-disable-next-line ren/no-comments -- The model answers the held call, so the turn ends by itself before any move stops it.
+        ends: Effect.sync(() => {
+          script.release()
+          script.set({ reply: "continued" })
+        }).pipe(Effect.andThen(Effect.flatMap(brain, (current) => current.driver.wait(session.sessionId)))),
         count: Effect.sync(() => calls.filter(isOurs).length),
         // oxlint-disable-next-line ren/no-comments -- What the model reads when the turn goes on.
         next: Effect.promise(() => {
@@ -574,12 +650,29 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
       }
     }),
     ended: Effect.flatMap(brain, (current) => current.driver.wait(session.sessionId)),
+    // oxlint-disable-next-line ren/no-comments -- A person presses Stop. This brain does not save to Ren, so the test writes what the save of the stopped turn leaves.
+    stops: Effect.gen(function* () {
+      yield* (yield* brain).driver.interrupt(session.sessionId)
+      const { id, ...row } = SyncFixture.session(session.sessionId, { idle_outcome: "interrupted" })
+      yield* database.db.insert(Database.Schema.opencode_session).values({ ...row, session_id: id })
+    }),
+    // oxlint-disable-next-line ren/no-comments -- The messages of the person in this order, as the saves of a brain leave them.
+    saves: (ids: ReadonlyArray<SessionMessage.ID>) =>
+      database.db.insert(Database.Schema.opencode_message).values(
+        ids.map((id, seq) => ({
+          id,
+          session_id: session.sessionId,
+          type: "user",
+          seq,
+          data: JSON.stringify({ text: "please" }),
+        })),
+      ),
     isActive: Effect.flatMap(brain, (current) =>
       Effect.map(current.opencode.session.active(), (active) => Object.keys(active).includes(session.sessionId)),
     ),
     move: (
       to: "own" | "second" | "third" | "laptop",
-      files: SessionHand.Files = "move",
+      files: SessionHand.Files | "best" = "move",
       asker: SessionHand.Asker = { type: "person", userId: owner.createdBy },
     ) =>
       withRen(
@@ -587,11 +680,21 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
           moves.start({
             sessionId: session.sessionId,
             to: choiceOf(to),
-            files,
+            ...(files !== "best" && { files }),
             asker,
           }),
         ),
       ).pipe(Effect.map(Option.getOrThrow)),
+    // oxlint-disable-next-line ren/no-comments -- A person picks the first machine, which the chat has already.
+    stays: withRen(
+      SessionMoves.Service.use((moves) =>
+        moves.start({
+          sessionId: session.sessionId,
+          to: { placement: "remote", machineTemplateId: templates.first },
+          asker: { type: "person", userId: owner.createdBy },
+        }),
+      ),
+    ),
     current: Effect.map(
       database.db
         .select({

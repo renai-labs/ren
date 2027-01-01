@@ -125,6 +125,29 @@ test("a message whose id comes from a client clock 1 s ahead gets exactly one re
     }),
   ))
 
+test("a message that an agent sends in the name of a person is marked in the harness, and a person's is not", () =>
+  live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const sent = yield* Effect.forEach([{ sub: "user_1", byAgent: true }, { sub: "user_1" }], (member) =>
+        Effect.gen(function* () {
+          const id = SessionMessage.ID.create()
+          const chat = yield* brain.chatAs(member)
+          yield* chat.session["session.prompt"]({
+            params: { sessionID: brain.id },
+            payload: { id, text: stub.script().marker, delivery: "steer" },
+          })
+          yield* brain.opencode.experimental.session.wait({ sessionID: SessionID.make(brain.id) })
+          return id
+        }),
+      )
+      const messages = (yield* brain.opencode.message.list({ sessionID: SessionID.make(brain.id) })).data
+      const marks = new Map(messages.map((message) => [String(message.id), message.metadata?.byAgent]))
+      expect(sent.map((id) => marks.get(id))).toEqual([true, undefined])
+    }),
+  ))
+
 test("the model learns who speaks when another member sends a message, and the transcript keeps what each typed", () =>
   live(
     Effect.gen(function* () {

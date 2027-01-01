@@ -16,7 +16,7 @@ import { Loading } from "@ren/ui/loading"
 import { IconBan, IconCheck, IconChevronDown, IconCpu, IconCube, IconDeviceDesktop } from "@tabler/icons-react"
 import { RelativeTime } from "@ren/util/relative-time"
 import { cn } from "cn"
-import { Fragment } from "react"
+import { Fragment, type ReactElement } from "react"
 import { Offers } from "../lib/offers.js"
 
 const icons = {
@@ -156,12 +156,13 @@ const groups = [
   { key: "shared", title: "Shared with you" },
 ] as const
 
-// oxlint-disable-next-line ren/no-comments -- The menu of a new chat: a pick moves nothing, because the chat has no work yet. “No device” is only there when it is the default of the space.
+// oxlint-disable-next-line ren/no-comments -- “No device” is only there when it is the default of the space. `trigger`: the button that opens the menu, in place of the one with the current device.
 export function DeviceMenu(props: {
   offers: ReadonlyArray<SessionHandOffer>
   current: SessionHandOffer | undefined
   loading: boolean
   disabled: boolean
+  trigger?: ReactElement
   onOpen: () => void
   onChange: (hand: SessionHandChoice) => void
 }) {
@@ -185,7 +186,11 @@ export function DeviceMenu(props: {
   const none = online.filter((offer) => offer.group === "none" && offer.isDefault)
   return (
     <DropdownMenu onOpenChange={(open) => (open ? props.onOpen() : undefined)}>
-      <DeviceTrigger current={current} disabled={props.disabled} />
+      {props.trigger ? (
+        <DropdownMenuTrigger disabled={props.disabled} render={props.trigger} />
+      ) : (
+        <DeviceTrigger current={current} disabled={props.disabled} />
+      )}
       <DropdownMenuContent side="top" align="end" className="w-76">
         {shown.map((group, index) => (
           <Fragment key={group.key}>

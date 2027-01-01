@@ -8,7 +8,7 @@ import { TestHand, Processes } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
-import { Context, Duration, Effect, Layer, Option, Ref, Schedule, Schema } from "effect"
+import { Context, Duration, Effect, Layer, Option, Queue, Ref, Schedule, Schema } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -71,9 +71,12 @@ export const open = Effect.fnUntraced(function* (confinement?: RenPlugin.Confine
   const context = yield* Layer.build(TestAccess.memory(new Map()))
   const memory = Context.get(context, TestAccess.Memory)
   const opens = yield* Ref.make(0)
+  const copied = yield* Queue.unbounded<Session.ID>()
   const counted = Layer.succeed(
     HandAccess.Service,
     HandAccess.Service.of({
+      startCheckpoint: (sessionId) => Queue.offer(copied, sessionId).pipe(Effect.andThen(Effect.succeedNone)),
+      finishCheckpoint: () => Effect.void,
       renew: () => Effect.void,
       open: (sessionId, options) =>
         Ref.update(opens, (count) => count + 1).pipe(
@@ -96,6 +99,7 @@ export const open = Effect.fnUntraced(function* (confinement?: RenPlugin.Confine
     harness: yield* OpenCodeHarness.make(host, endpoints),
     memory,
     opens: Ref.get(opens),
+    copied,
     hands,
   }
 })

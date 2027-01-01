@@ -1,6 +1,6 @@
 export * as SessionNote from "./session-note.js"
 
-import { DateTime, Option, Schema } from "effect"
+import { DateTime, Option, Predicate, Schema } from "effect"
 import { SessionMessage } from "./session/message.js"
 
 export const source = "ren.note"
@@ -61,6 +61,12 @@ export const Info = Schema.Union([
     appsNotAvailable: Schema.Array(Schema.String),
     by: Schema.Literals(["person", "agentAsked", "agentOffline", "ren"]),
     person: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("moveEnded"),
+    name: Schema.String.annotate({ description: "The device that the chat did not reach." }),
+    from: Schema.String.annotate({ description: "The device that the chat still has." }),
+    reason: Schema.NullOr(Schema.String).annotate({ description: "Null: a person ended the move." }),
   }),
 ]).annotate({
   identifier: "SessionNote.Info",
@@ -123,6 +129,17 @@ const replacedHandText = (note: Extract<Info, { readonly type: "handReplaced" }>
   ].join(" ")
 }
 
+const movedNotText = (note: Extract<Info, { readonly type: "moveEnded" }>) =>
+  [
+    Predicate.isNull(note.reason)
+      ? `A person ended the move of this chat to ${quoted(note.name)}.`
+      : `This chat could not move to ${quoted(note.name)}: ${note.reason}`,
+    `It is still on ${quoted(note.from)}, with its files.`,
+    Predicate.isNull(note.reason)
+      ? "Do not start the move again unless a person asks for it."
+      : "Do not start the same move again by yourself. Continue here if you can, or tell the person what is in the way.",
+  ].join(" ")
+
 const namesInText = 30
 
 // oxlint-disable-next-line ren/no-comments -- A path must arrive whole, or nobody finds the folder.
@@ -134,6 +151,15 @@ const listed = (names: ReadonlyArray<string>) =>
     ...names.slice(0, namesInText).map((name) => JSON.stringify(name.slice(0, longestName))),
     ...(names.length > namesInText ? [`and ${names.length - namesInText} more`] : []),
   ].join(", ")
+
+const utcText = (at: DateTime.Utc) =>
+  `${DateTime.formatUtc(at, { locale: "en-GB", dateStyle: "medium", timeStyle: "short" })} UTC`
+
+const afterCopy = "what changed on "
+
+// oxlint-disable-next-line ren/no-comments -- An entry of `leftBehind` for a chat that moved with the last copy of its files.
+export const changedAfterCopy = (name: string, copiedAt: DateTime.Utc) =>
+  `${afterCopy}${name} after ${utcText(copiedAt)}`
 
 const changedText = (note: Extract<Info, { readonly type: "handChanged" }>) =>
   [
@@ -151,6 +177,12 @@ const changedText = (note: Extract<Info, { readonly type: "handChanged" }>) =>
     ...(note.appsNotAvailable.length > 0 ? [`These apps do not work there: ${listed(note.appsNotAvailable)}.`] : []),
   ].join(" ")
 
+const changedSummary = (note: Extract<Info, { readonly type: "handChanged" }>) => {
+  if (!note.folder) return "This chat has no device now"
+  const stayed = note.leftBehind.find((entry) => entry.startsWith(afterCopy))
+  return `This chat now runs on ${note.name} in ${note.folder}${stayed ? `, without ${stayed}` : ""}`
+}
+
 // oxlint-disable-next-line ren/no-comments -- `text` is for the agent, `description` for the person.
 export const describe = (note: Info): { readonly text: string; readonly description: string } => {
   if (note.type === "brainReplaced")
@@ -159,30 +191,27 @@ export const describe = (note: Info): { readonly text: string; readonly descript
       description: note.isFilesLost ? "Ren replaced the device" : "Ren restarted this chat",
     }
   if (note.type === "messagesLost") {
-    const after = `${DateTime.formatUtc(note.after, { locale: "en-GB", dateStyle: "medium", timeStyle: "short" })} UTC`
+    const after = utcText(note.after)
     return {
       text: `Your device was lost before Ren saved your last messages. Messages after ${after} were lost. ${checkFirst}`,
       description: `Messages after ${after} were lost.`,
     }
   }
+  if (note.type === "moveEnded")
+    return {
+      text: movedNotText(note),
+      description: `This chat did not move to ${note.name}: ${note.reason ?? "a person ended the move"}`,
+    }
   if (note.type === "deviceIsBack")
     return {
       text: `${note.name} is online again. A command that failed when it went offline may have run, completely or in part. ${checkFirst}`,
       description: `${note.name} is online again`,
     }
-  if (note.type === "handReplaced" && note.from) {
-    const text = `The files that this chat left on ${quoted(note.from)} are gone.`
-    return { text, description: text }
-  }
   if (note.type === "handReplaced") {
-    const text = replacedHandText(note)
+    const text = note.from ? `The files that this chat left on ${quoted(note.from)} are gone.` : replacedHandText(note)
     return { text, description: text }
   }
-  if (note.type === "handChanged")
-    return {
-      text: changedText(note),
-      description: note.folder ? `This chat now runs on ${note.name} in ${note.folder}` : "This chat has no device now",
-    }
+  if (note.type === "handChanged") return { text: changedText(note), description: changedSummary(note) }
   if (note.reason === "tooManyTries")
     return {
       text: "Your turn was interrupted too many times, so Ren stopped it. Commands may have run. Check what is there before you continue.",

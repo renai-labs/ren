@@ -175,7 +175,10 @@ export const open = Effect.fnUntraced(function* (
     ),
     read: host.client.session.get({ sessionID: SessionID.make(sessionId) }).pipe(Effect.orDie),
     directory,
-    pull: (next: ReadonlyArray<Reference.Info>, chat: Pick<PullChat, "hasHand" | "directory" | "hand"> = {}) =>
+    pull: (
+      next: ReadonlyArray<Reference.Info>,
+      chat: Pick<PullChat, "hasHand" | "directory" | "hand" | "canMove"> = {},
+    ) =>
       Effect.gen(function* () {
         const chats = [{ id: sessionId, agent: null, archived: false, ...chat }]
         yield* settings.save(TestSettings.layers({ ren: { references: next } }), chats)

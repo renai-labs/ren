@@ -39,6 +39,7 @@ export interface Interface {
       readonly sub: Auth.UserID
       readonly member: typeof Auth.MemberID.Type
       readonly name?: string
+      readonly byAgent?: true
     },
   ) => Effect.Effect<{ readonly token: string; readonly exp: number }>
   readonly verify: (token: string) => Effect.Effect<Option.Option<BrainToken.Claims>>
@@ -121,6 +122,7 @@ export const layer = Layer.effect(
                 sub: claims.sub,
                 member: claims.member,
                 ...(claims.name && { name: claims.name }),
+                ...(claims.byAgent && { byAgent: claims.byAgent }),
                 exp,
               },
               { holders: target.keyIds },

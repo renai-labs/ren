@@ -8,6 +8,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { SessionHand } from "@ren/schema/session-hand"
+import { SessionMessage } from "@ren/schema/session/message"
 import { Signature } from "@ren/schema/signature"
 import { eq } from "drizzle-orm"
 import { Clock, Duration, Effect, Layer, Option, Schema } from "effect"
@@ -115,6 +116,64 @@ describe("Ren API: brain token checks", () => {
       expect((yield* link(chat.sessionId, "wrong", file)).status).toBe(401)
       expect((yield* link(chat.sessionId, token, { ...file, path: "../other/a.txt" })).status).toBe(400)
       expect((yield* link(chat.sessionId, token, { ...file, kind: "org" })).status).toBe(422)
+    }),
+  )
+
+  it.live("an agent whose laptop sleeps moves its chat with the last copy, and the owner's switch stops it", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const http = yield* HttpClient.HttpClient
+      const owner = yield* Seed.owner()
+      const sessionId = yield* Seed.session(owner)
+      const laptop = yield* Seed.laptop(owner, { url: "http://127.0.0.1:9", root: "/chats", spaceIds: [owner.spaceId] })
+      yield* Seed.onDevice(sessionId, laptop.machineId)
+      const machines = Database.Schema.machine
+      yield* database.db
+        .update(machines)
+        .set({ phase: "offline", offline_since: new Date() })
+        .where(eq(machines.id, laptop.machineId))
+      const hands = Database.Schema.session_hand
+      const [hand] = yield* database.db.select({ id: hands.id }).from(hands).where(eq(hands.session_id, sessionId))
+      if (!hand) return yield* Effect.die(new Error("The chat has no hand"))
+      yield* database.db.insert(Database.Schema.session_checkpoint).values({
+        session_id: sessionId,
+        hand_id: hand.id,
+        storage_key: "checkpoints/a",
+        taken_at: new Date("2026-12-30T07:00:00.000Z"),
+      })
+      const to = {
+        placement: "remote",
+        machineTemplateId: yield* Seed.machineTemplate(owner.organizationId, { provider: "docker" }),
+      } as const
+      const token = yield* brainToken(Brain.ofSession(sessionId), owner.organizationId)
+      const ask = HttpClientRequest.post(`/host/sessions/${sessionId}/hand/move`).pipe(
+        HttpClientRequest.bearerToken(token),
+        HttpClientRequest.bodyJsonUnsafe({ to, reason: "offline", messageId: SessionMessage.ID.create() }),
+        http.execute,
+        Effect.flatMap((response) => Effect.map(response.json, (body) => ({ status: response.status, body }))),
+      )
+      const switched = (isOn: boolean) =>
+        database.db
+          .update(Database.Schema.device)
+          .set({ lets_agents_move: isOn })
+          .where(eq(Database.Schema.device.id, laptop.id))
+      yield* switched(false)
+      expect(yield* ask).toMatchObject({ status: 422, body: { reason: "agentMovesOff" } })
+      yield* switched(true)
+      expect(yield* ask).toMatchObject({
+        status: 200,
+        body: { to, canCancel: true, checkpoint: { at: "2026-12-30T07:00:00.000Z" } },
+      })
+      const moves = Database.Schema.session_move
+      expect(
+        yield* database.db
+          .select({ files: moves.files, pack: moves.pack_key, asker: moves.asker })
+          .from(moves)
+          .where(eq(moves.session_id, sessionId)),
+      ).toMatchObject([
+        // oxlint-disable-next-line ren/no-comments -- An older Ren knows only `move` and `leave`, and would report a value that it does not know as moved.
+        { files: "move", pack: expect.stringMatching(/^checkpoints\//u), asker: { type: "agent", reason: "offline" } },
+      ])
     }),
   )
 

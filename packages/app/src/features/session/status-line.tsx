@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { IconAlertCircle, IconClock, IconInfoCircle } from "@tabler/icons-react"
 import { cn } from "cn"
@@ -14,6 +14,10 @@ import { toast } from "@ren/ui/sonner"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useNow } from "../../lib/use-now.js"
+import { DeviceMenu } from "../../components/device-menu.js"
+import { Offers } from "../../lib/offers.js"
+import { useOffers } from "../../lib/use-offers.js"
+import { MoveDialog, type MoveTarget } from "./move-dialog.js"
 
 const icons: Record<SessionState.Shown["tone"], ReactNode> = {
   busy: <Spinner />,
@@ -67,7 +71,11 @@ function RetryDevice(props: { root: Session.ID }) {
   )
 }
 
-function CancelMove(props: { root: Session.ID; moveId: NonNullable<SessionHandInfo["move"]>["id"] }) {
+function EndMove(props: {
+  root: Session.ID
+  moveId: NonNullable<SessionHandInfo["move"]>["id"]
+  label: "Cancel move" | "Dismiss"
+}) {
   const { api, queryClient } = RouterContext.useRouterContext()
   const cancel = useMutation({
     ...api.chat.cancelMove.mutationOptions(),
@@ -82,14 +90,37 @@ function CancelMove(props: { root: Session.ID; moveId: NonNullable<SessionHandIn
       onClick={() =>
         cancel.mutate(
           { id: props.root, moveId: props.moveId },
-          { onError: (error) => toast.error("Couldn’t cancel the move", { description: errorMessage(error) }) },
+          { onError: (error) => toast.error("Couldn’t end the move", { description: errorMessage(error) }) },
         )
       }
     >
-      Cancel move
+      {props.label}
     </Button>
   )
 }
+
+function MoveChat(props: { spaceId: string; hand: SessionHandInfo; onMove: (target: MoveTarget) => void }) {
+  const devices = useOffers(props.spaceId)
+  const current = Offers.find(devices.offers, props.hand.hand)
+  if (devices.loading) return null
+  return (
+    <DeviceMenu
+      offers={devices.offers.filter((offer) => offer !== current)}
+      current={undefined}
+      loading={false}
+      disabled={false}
+      trigger={
+        <Button variant="outline" size="sm">
+          Move chat
+        </Button>
+      }
+      onOpen={devices.refresh}
+      onChange={(hand) => props.onMove({ hand, name: Offers.find(devices.offers, hand)?.name ?? "the new device" })}
+    />
+  )
+}
+
+const canMoveAway = new Set<string>(["deviceOffline", "deviceRemoved", "handFailed", "noCapacity"])
 
 interface Actions {
   readonly onNew: (() => void) | undefined
@@ -98,7 +129,47 @@ interface Actions {
   readonly onReadAgain: () => void
 }
 
-function LineActions(props: Actions & { line: NonNullable<ReturnType<typeof SessionState.line>>; root: Session.ID }) {
+type ShownLine = NonNullable<ReturnType<typeof SessionState.line>>
+
+function DeviceActions(props: {
+  line: ShownLine
+  root: Session.ID
+  spaceId: string
+  hand: SessionHandInfo
+  onMove: (target: MoveTarget) => void
+}) {
+  const failedMove = props.hand.failedMove
+  if (props.line.state === "moveFailed" && failedMove)
+    return (
+      <>
+        <EndMove root={props.root} moveId={failedMove.id} label="Dismiss" />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => props.onMove({ hand: failedMove.to, name: failedMove.name })}
+        >
+          Try again
+        </Button>
+      </>
+    )
+  if (!canMoveAway.has(props.line.state)) return null
+  return (
+    <>
+      {props.line.state === "handFailed" && props.line.retryAt ? <RetryDevice root={props.root} /> : null}
+      <MoveChat spaceId={props.spaceId} hand={props.hand} onMove={props.onMove} />
+    </>
+  )
+}
+
+function LineActions(
+  props: Actions & {
+    line: ShownLine
+    root: Session.ID
+    spaceId: string | undefined
+    hand: SessionHandInfo | undefined
+    onMove: (target: MoveTarget) => void
+  },
+) {
   const line = props.line
   if (line.state === "cannotStart" && props.onNew)
     return (
@@ -127,18 +198,51 @@ function LineActions(props: Actions & { line: NonNullable<ReturnType<typeof Sess
         Retry
       </Button>
     )
-  return line.state === "handFailed" && line.retryAt ? <RetryDevice root={props.root} /> : null
+  return props.hand && props.spaceId ? (
+    <DeviceActions line={line} root={props.root} spaceId={props.spaceId} hand={props.hand} onMove={props.onMove} />
+  ) : null
 }
 
-export function StatusLine(
-  props: Actions & {
-    root: Session.ID
-    boot: ChatSession.Boot | undefined
-    hand: SessionHandInfo | undefined
-    unread: string | undefined
-    working: boolean
-  },
-) {
+interface Status {
+  readonly root: Session.ID
+  readonly spaceId: string | undefined
+  readonly boot: ChatSession.Boot | undefined
+  readonly hand: SessionHandInfo | undefined
+  readonly unread: string | undefined
+  readonly working: boolean
+}
+
+// oxlint-disable-next-line ren/no-comments -- The dialog is beside the line, so it stays when the state of the device changes behind it.
+export function StatusLine(props: Actions & Status) {
+  const { api } = RouterContext.useRouterContext()
+  const look = useMutation(api.chat.previewHand.mutationOptions())
+  const [target, setTarget] = useState<MoveTarget>()
+  const [isMoveOpen, setIsMoveOpen] = useState(false)
+  return (
+    <>
+      <Line
+        {...props}
+        onMove={(next) => {
+          setTarget(next)
+          setIsMoveOpen(true)
+          look.mutate({ id: props.root, hand: next.hand })
+        }}
+      />
+      {target ? (
+        <MoveDialog
+          root={props.root}
+          from={props.hand?.name ?? "its device"}
+          target={target}
+          look={look}
+          open={isMoveOpen}
+          onOpenChange={setIsMoveOpen}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function Line(props: Actions & Status & { onMove: (target: MoveTarget) => void }) {
   const now = useNow(1000)
   const line = SessionState.line({
     boot: props.boot,
@@ -167,12 +271,17 @@ export function StatusLine(
           <LineActions
             line={line}
             root={props.root}
+            spaceId={props.spaceId}
+            hand={props.hand}
+            onMove={props.onMove}
             onNew={props.onNew}
             onRetry={props.onRetry}
             onRetryNow={props.onRetryNow}
             onReadAgain={props.onReadAgain}
           />
-          {props.hand?.move?.canCancel ? <CancelMove root={props.root} moveId={props.hand.move.id} /> : null}
+          {props.hand?.move?.canCancel ? (
+            <EndMove root={props.root} moveId={props.hand.move.id} label="Cancel move" />
+          ) : null}
         </div>
       </div>
     </Alert>

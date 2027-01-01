@@ -206,12 +206,21 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     located(sessionId, Location.Service).pipe(
       Effect.flatMap((location) => api.permission.saved.list({ projectID: location.project.id }).pipe(Effect.orDie)),
     )
-  const userMessages = (sessionId: string) =>
+  const newestMessages = (sessionId: string) =>
     Stream.paginate(undefined, (cursor: string | undefined) =>
       api.message
         .list({ sessionID: SessionID.make(sessionId), limit: 50, ...(cursor ? { cursor } : { order: "desc" }) })
         .pipe(Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const)),
-    ).pipe(Stream.filter((message) => message.type === "user"))
+    )
+  const userMessages = (sessionId: string) =>
+    newestMessages(sessionId).pipe(Stream.filter((message) => message.type === "user"))
+  const isStartedByNotice = (sessionId: string) =>
+    newestMessages(sessionId).pipe(
+      Stream.filter((message) => message.type === "user" || message.type === "synthetic"),
+      Stream.runHead,
+      Effect.map(Option.exists((message) => message.type === "synthetic")),
+      Effect.orElseSucceed(() => true),
+    )
   const lastSpeaker = (sessionId: string) =>
     userMessages(sessionId).pipe(
       Stream.map((message) => OpenCodeChat.speakerOf(message.metadata)),
@@ -259,7 +268,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
         ...access,
         lastSpeaker,
       })),
-      { egress: options.egress ?? false, lastUserMessage },
+      { egress: options.egress ?? false, lastUserMessage, isStartedByNotice },
     ),
   )
   yield* plugins.register(videos.plugin)

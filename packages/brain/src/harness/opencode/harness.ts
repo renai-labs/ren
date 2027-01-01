@@ -547,6 +547,7 @@ const send = Effect.fn("OpenCodeHarness.send")(function* (
         ...attachments.metadata,
         userID: input.sender.userId,
         ...(input.sender.memberId && { memberID: input.sender.memberId }),
+        ...(input.sender.byAgent && { byAgent: true }),
         ...(input.channel && { channel: input.channel }),
         ...(input.schedule && { schedule: input.schedule }),
         ...(input.webhook && { webhook: input.webhook }),
@@ -795,6 +796,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             hasHand: hand.hasTools,
             hand: chat.hand,
             deviceDrives: chat.deviceDrives,
+            canMove: chat.canMove,
           },
           chatModelLookup,
         )

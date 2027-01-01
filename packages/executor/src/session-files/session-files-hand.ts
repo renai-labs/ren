@@ -128,7 +128,11 @@ export const make = (hand: {
             Effect.fail(new SessionFilesApi.UnpackFailedError({ reason: "tooSlow", message: tooSlow(limit) })),
         }),
       )
-      return { renamedFolder: mark.renamedFolder, olderFolders: mark.olderFolders ?? [] }
+      return {
+        renamedFolder: mark.renamedFolder,
+        olderFolders: mark.olderFolders ?? [],
+        leftBehind: mark.leftBehind ?? [],
+      }
     }),
   }
 }

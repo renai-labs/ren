@@ -169,6 +169,7 @@ function ChatStatus(props: { chat: Chat }) {
   return (
     <StatusLine
       root={chat.root}
+      spaceId={chat.spaceId}
       boot={chat.boot}
       hand={chat.hand.info}
       unread={chat.unread}

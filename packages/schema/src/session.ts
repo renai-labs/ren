@@ -126,6 +126,9 @@ export const Sender = Schema.Struct({
     description:
       "The sender’s membership in the organization. Ren sets it on every send; older stored messages lack it.",
   }),
+  byAgent: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description: "An agent sent it in the name of this person.",
+  }),
 }).annotate({ identifier: "Session.Sender" })
 
 export interface Synthetic extends Schema.Schema.Type<typeof Synthetic> {}

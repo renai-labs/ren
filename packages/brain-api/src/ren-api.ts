@@ -11,11 +11,22 @@ import { Memory } from "@ren/schema/memory"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { SessionNote } from "@ren/schema/session-note"
+import { SessionFiles } from "@ren/schema/session-files"
+import { SessionHand } from "@ren/schema/session-hand"
+import { SessionMessage } from "@ren/schema/session/message"
 import { SessionSettings } from "@ren/schema/session/settings"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
 import { Context, Effect, Schema } from "effect"
-import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
+import {
+  HttpApi,
+  HttpApiEndpoint,
+  HttpApiGroup,
+  HttpApiMiddleware,
+  HttpApiSchema,
+  HttpApiSecurity,
+  OpenApi,
+} from "effect/http-api"
 import { BrainToken } from "./brain-token.js"
 import { FilesApi } from "./files-api.js"
 import {
@@ -33,6 +44,8 @@ import {
   SessionMovingError,
   ForbiddenError,
   GenerationRetiredError,
+  LinkRefusedError,
+  MoveRefusedError,
   ModelsUnavailableError,
   UnauthorizedError,
 } from "./errors.js"
@@ -173,6 +186,9 @@ export const PullChat = Schema.Struct({
     description:
       "False when the brain’s applied hand gives the chat no file and shell tools. It changes only at the brain’s start or wake. Omitted by an older Ren: true.",
   }),
+  canMove: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "True when Ren can move the chat to another device, so the agent gets the tool for it.",
+  }),
   directory: Schema.optionalKey(Hand.Directory).annotate({
     description:
       "The chat’s folder on its applied hand. A chat with tools and no workspace gets one there. Omitted when the chat has no tools, and by an older Ren.",
@@ -280,6 +296,23 @@ const HandQuery = Schema.Struct({
   ),
 })
 
+export interface AgentMove extends Schema.Schema.Type<typeof AgentMove> {}
+export const AgentMove = Schema.Struct({
+  to: SessionHand.Choice,
+  reason: Schema.Literals(["asked", "offline"]),
+  messageId: SessionMessage.ID.annotate({
+    description: "The message that started this turn. Ren checks that a person sent it.",
+  }),
+}).annotate({ identifier: "Ren.AgentMove" })
+
+export interface AgentMoved extends Schema.Schema.Type<typeof AgentMoved> {}
+export const AgentMoved = Schema.Struct({
+  ...SessionHand.Move.fields,
+  checkpoint: Schema.NullOr(SessionHand.Checkpoint).annotate({
+    description: "The copy that moves, when the old device is offline. Null: the files move as they are.",
+  }),
+}).annotate({ identifier: "Ren.AgentMoved" })
+
 const HandsGroup = HttpApiGroup.make("hands")
   .add(
     HttpApiEndpoint.post("environments.access", "/host/sessions/:id/environment/access", {
@@ -314,8 +347,109 @@ const HandsGroup = HttpApiGroup.make("hands")
       }),
     ),
   )
+  .add(
+    HttpApiEndpoint.get("hands.offers", "/host/sessions/:id/hand/offers", {
+      params: SessionParams,
+      success: SessionHand.Offers,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "hands.offers",
+        summary: "List the devices that a session can move to",
+        description: "The device menu of the session, without the device that it uses now.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("hands.move", "/host/sessions/:id/hand/move", {
+      params: SessionParams,
+      payload: AgentMove,
+      success: AgentMoved,
+      error: MoveRefusedError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "hands.move",
+        summary: "Move a session to another device for its agent",
+        description:
+          "An agent moves its chat because a person asked in this turn, or because the chat’s device is offline and Ren has a copy of its files. Ren refuses it when the owner of a device turned moves by agents off.",
+      }),
+    ),
+  )
   .middleware(BrainAuthentication)
   .annotateMerge(OpenApi.annotations({ title: "hands" }))
+
+export interface FileLink extends Schema.Schema.Type<typeof FileLink> {}
+export const FileLink = Schema.Struct({
+  url: Schema.String,
+  headers: Schema.Record(Schema.String, Schema.String),
+  expiresAt: Schema.DateTimeUtc,
+  saveAs: Schema.optionalKey(Drive.Path),
+}).annotate({ identifier: "Ren.FileLink" })
+
+export interface CheckpointStarted extends Schema.Schema.Type<typeof CheckpointStarted> {}
+export const CheckpointStarted = Schema.Struct({
+  key: Schema.String,
+  link: FileLink,
+  unless: Schema.NullOr(Schema.String).annotate({
+    description: "The fingerprint of the copy that Ren has. The hand sends nothing when its files still have it.",
+  }),
+  last: Schema.optionalKey(FileLink).annotate({
+    description:
+      "A download of the copy that Ren has. The hand takes a file from it that never stands still, because the new copy replaces it.",
+  }),
+  maxBytes: Schema.Int,
+}).annotate({ identifier: "Ren.CheckpointStarted" })
+
+export const CheckpointResult = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("saved"),
+    key: Schema.String,
+    sizeBytes: Schema.Int,
+    fingerprint: Schema.String,
+    repositories: Schema.Array(SessionFiles.Repository),
+  }),
+  Schema.Struct({ type: Schema.Literal("unchanged"), key: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("failed"), key: Schema.String, reason: Schema.String }),
+]).annotate({ identifier: "Ren.CheckpointResult" })
+export type CheckpointResult = typeof CheckpointResult.Type
+
+const CheckpointsGroup = HttpApiGroup.make("checkpoints")
+  .add(
+    HttpApiEndpoint.post("checkpoints.start", "/host/sessions/:id/checkpoint", {
+      params: SessionParams,
+      query: Schema.Struct({
+        machineId: Schema.optional(
+          Machine.ID.annotate({
+            description: "The machine that will send the copy. Ren refuses it when the chat is on another one now.",
+          }),
+        ),
+      }),
+      success: CheckpointStarted,
+      error: LinkRefusedError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "checkpoints.start",
+        summary: "Start a copy of a session's files",
+        description:
+          "Give a short-lived URL that takes one PUT of the session’s unpushed work. Only a person’s own device sends copies, while its owner allows it. A later start replaces an earlier one.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("checkpoints.finish", "/host/sessions/:id/checkpoint/finish", {
+      params: SessionParams,
+      payload: CheckpointResult,
+      success: HttpApiSchema.NoContent,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "checkpoints.finish",
+        summary: "Finish a copy of a session's files",
+        description:
+          "Say how the upload of `key` ended. A complete copy replaces the one before it. A key that a later start replaced changes nothing.",
+      }),
+    ),
+  )
+  .middleware(BrainAuthentication)
+  .annotateMerge(OpenApi.annotations({ title: "checkpoints" }))
 
 const ArtifactParams = { id: Artifact.ID }
 
@@ -425,6 +559,7 @@ export const RenApi = HttpApi.make("ren")
   .add(PullGroup)
   .add(ModelsGroup)
   .add(HandsGroup)
+  .add(CheckpointsGroup)
   .add(ArtifactsGroup)
   .add(FilesApi.Group.middleware(BrainAuthentication))
   .add(TokenGroup)
@@ -433,6 +568,6 @@ export const RenApi = HttpApi.make("ren")
       title: "Ren API",
       version: "0.0.0",
       description:
-        "Internal API a brain calls with its brain token: to pull its settings and models, to refresh its model keys and brain token, to get access to a session’s hand, and to publish artifacts.",
+        "Internal API a brain calls with its brain token: to pull its settings and models, to refresh its model keys and brain token, to get access to a session’s hand, to save copies of its files, and to publish artifacts.",
     }),
   )

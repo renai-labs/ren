@@ -94,6 +94,7 @@ export const layer = Layer.effect(
       checkUp: Effect.gen(function* () {
         const before = yield* Ref.getAndUpdate(activity.usage, (usage) => ({ ...usage, checkUp: "timed" as const }))
         if (before.checkUp === "asked") return interval
+        const awake = yield* Ref.make(false)
         const isIdle = yield* Effect.scoped(
           Effect.gen(function* () {
             const opened = Option.isSome(yield* fence.closed) ? yield* harness.getIfOpen : Option.some(yield* open)
@@ -111,7 +112,8 @@ export const layer = Layer.effect(
               { discard: true },
             )
             const sessions = yield* instance.sessions
-            if (Option.isSome(connections)) yield* connections.value.keepAwake(workingOf(sessions))
+            if (Option.isSome(connections))
+              yield* Ref.set(awake, yield* connections.value.keepAwake(workingOf(sessions)))
             const found = yield* Effect.forEach(sessions, (session) =>
               fence.dispatch(
                 Effect.gen(function* () {
@@ -147,7 +149,8 @@ export const layer = Layer.effect(
             : [false, usage],
         )
         if (!isDone) return interval
-        if (info.keepsHarnessOpen && !retired) return Scheduler.whenTriggered
+        // oxlint-disable-next-line ren/no-comments -- The chats are idle, but a command or a copy on a person's computer goes on, and the computer sleeps two minutes after the last check-up.
+        if (info.keepsHarnessOpen && !retired) return (yield* Ref.get(awake)) ? interval : Scheduler.whenTriggered
         yield* harness.close
         if ((yield* harness.state).isOpen) return interval
         if (retired) return Scheduler.whenTriggered
