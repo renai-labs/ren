@@ -333,7 +333,9 @@ const afterFailure = (state: State, event: Event): Next =>
 
 const resumed = (state: State, change: "none" | "update" | "replace", at: number): Next => {
   const waits = change === "update" && (state.retryAt ?? 0) > at
-  if (change === "update" && !waits) return { state: enterPhase(state, "updating", at, { failures: 0 }), actions: [] }
+  if (change === "update" && !waits)
+    // oxlint-disable-next-line ren/no-comments -- The failures stay, so a machine that pauses in each of its updates fails after the last try too. Only its answer ends the count.
+    return { state: enterPhase(state, "updating", at), actions: [] }
   if (change !== "replace" || state.hasPrevious)
     return {
       state: enterPhase(state, "waking", at, waits ? {} : { retries: 0, retryAt: null }),
