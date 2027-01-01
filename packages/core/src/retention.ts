@@ -7,6 +7,7 @@ import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm"
 import { Clock, Context, DateTime, Duration, Effect, Layer, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { WorkflowEngine } from "effect/workflow"
+import { DevicePairing } from "./device/pairing.js"
 import { Drives } from "./drives.js"
 import { DurableRunner } from "./durable-runner.js"
 import { ObjectStorage } from "./object-storage.js"
@@ -81,6 +82,7 @@ export const layer = Layer.effect(
         .delete(Database.Schema.webhook_request)
         .where(lt(Database.Schema.webhook_request.received_at, cutoff))
         .pipe(Effect.orDie)
+      yield* DevicePairing.removeUnfinished(database, new Date(now))
       yield* database.db
         .delete(Database.Schema.device_pairing)
         .where(lt(Database.Schema.device_pairing.expires_at, new Date(now)))

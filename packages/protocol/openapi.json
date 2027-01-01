@@ -3343,6 +3343,55 @@
         }
       }
     },
+    "/device-program": {
+      "get": {
+        "tags": ["devicePairingStart"],
+        "operationId": "devicePairingStart.program",
+        "parameters": [
+          {
+            "name": "os",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Device.Os"
+            },
+            "required": true
+          },
+          {
+            "name": "arch",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Device.Arch"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The executor for one computer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device.Program"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return the version that Ren wants now, a download link that works for an hour, and the SHA-256 that the computer checks before it starts the file. The computer asks at each connection and once an hour.",
+        "summary": "Find the program for a computer"
+      }
+    },
     "/space-settings/{idOrSlug}": {
       "get": {
         "tags": ["space-settings"],
@@ -23028,6 +23077,33 @@
         "required": ["id", "code", "name", "os", "arch", "address", "expiresAt"],
         "additionalProperties": false,
         "description": "What the approval page shows."
+      },
+      "Device.Program": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "isRequired": {
+            "type": "boolean",
+            "description": "An older executor cannot connect any more."
+          }
+        },
+        "required": ["version", "url", "sha256", "sizeBytes", "isRequired"],
+        "additionalProperties": false,
+        "description": "The executor for one computer."
       },
       "Device.StartPairingInput": {
         "type": "object",

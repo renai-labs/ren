@@ -58,3 +58,19 @@ bun run start
 bun run test
 bun typecheck
 ```
+
+## The program for a person's computer
+
+`src/device/main.ts` is the executor as one file, for macOS and Linux on arm64 and x64. `ren device connect` (`packages/cli/src/device`) downloads it, starts it and talks to it over Bun's IPC (`@ren/schema/device-process`). It opens no port and stops when `ren` is gone.
+
+- **Build**: `script/device-program.ts <folder> <macos|linux> <arm64|x64>`. The version is a hash of the code, of Bun's version and of the kind of computer, so a deploy that changes none of them gives no computer a new download. The deploy builds each file on a runner of its kind, because a file for macOS must be signed on macOS.
+- **Publish**: `packages/core/script/publish-device-programs.ts` uploads the files to `bundles/device/` and names them in `bundles/current.json`. A file never changes under its name.
+- **Checksum**: a computer gets the version and the SHA-256 from Ren, and the file from the storage. `ren` checks the file after the download and before each start, and downloads it again if it is gone or changed. The checksum is in `current.json` of the same storage, so whoever can write there decides what computers run.
+- **Update**: `ren` asks Ren at each connection and once an hour. If Ren goes back to the version that runs, the new one does not start. It downloads the new version, then the program ends when no command runs and no brain reads its output, or after 24 hours. A new version has to connect within a minute and stay online for a whole minute without a break. After three failed tries it gives way to the one before, which stays on the disk until then, and gets another chance an hour later. A crash never stops a download.
+- **Files**: `~/.ren/bin/ren-device-<version>`, `~/.ren/device-program.json`, `~/.ren/device.json` (the device token, mode 0600) and `~/.ren/device.lock`. The folders have mode 0700.
+
+### macOS
+
+Gatekeeper checks a file that has the flag `com.apple.quarantine`. Browsers set it. `curl` and `ren` do not, so a Mac starts the program without a question.
+
+The files are signed ad hoc, without a developer certificate. On a Mac whose administrator allows only known programs, they have no team ID that a rule could name, and the hash changes with each version. There the administrator has to allow the path `~/.ren/bin/`, if the management software can do that. Otherwise these Macs need files that are signed with a Developer ID.

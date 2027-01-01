@@ -38,6 +38,7 @@ jobs:
       site: ${{ steps.diff.outputs.site }}
       egress: ${{ steps.diff.outputs.egress }}
       bundles: ${{ steps.diff.outputs.bundles }}
+      devices: ${{ steps.diff.outputs.devices }}
     steps:
       # A retry of just the failed jobs skips this job. Check again in each job that can deploy.
       - &check-main
@@ -69,7 +70,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RELEASE" = legacy ]; then
-            printf '%s=false\n' template server app site egress bundles >>"$GITHUB_OUTPUT"
+            printf '%s=false\n' template server app site egress bundles devices >>"$GITHUB_OUTPUT"
             exit 0
           fi
           # A manual run may have restored the previous server. The next push must go forward in full.
@@ -77,7 +78,7 @@ jobs:
             | jq -r --arg run "$GITHUB_RUN_ID" 'map(select((.databaseId | tostring) != $run)) | .[0] | select(.conclusion == "success" and .event == "push") | .headSha')
           if [ "$EVENT" != "push" ] || [ "$GITHUB_RUN_ATTEMPT" != 1 ] || [ -z "$base" ] || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA" \
             || ! git diff --quiet "$base" "$GITHUB_SHA" -- .github/workflows/deploy.yml; then
-            printf '%s=true\n' template server app site egress bundles >>"$GITHUB_OUTPUT"
+            printf '%s=true\n' template server app site egress bundles devices >>"$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Last successful deploy: $base"
@@ -91,10 +92,12 @@ jobs:
           # which is the same program as the egress.
           bundles=$(affected @ren/brain @ren/executor)
           if [ "$egress" = true ]; then bundles=true; fi
+          # The executor as one file for a person's computer (executor/script/device-program.ts).
+          devices=$(affected @ren/executor)
           server=$(affected @ren/server)
           app=$(affected @ren/app)
           site=$(affected @ren/site)
-          printf '%s\n' "template=$template" "server=$server" "app=$app" "site=$site" "egress=$egress" "bundles=$bundles" \
+          printf '%s\n' "template=$template" "server=$server" "app=$app" "site=$site" "egress=$egress" "bundles=$bundles" "devices=$devices" \
             | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -124,6 +127,51 @@ jobs:
         with:
           name: bundles-${{ github.run_attempt }}
           path: ${{ runner.temp }}/bundles
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  # A runner of each kind starts the program it built: a file for macOS must be signed on macOS.
+  device-build:
+    name: build the device program for ${{ matrix.os }}-${{ matrix.arch }}
+    needs: changes
+    if: needs.changes.outputs.devices == 'true'
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-15, os: macos, arch: arm64 }
+          - { runner: macos-15-intel, os: macos, arch: x64 }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
+          - { runner: ubuntu-24.04, os: linux, arch: x64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Build and start it
+        env:
+          OUT: ${{ runner.temp }}/device-programs
+          NAME: ${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          bun packages/executor/script/device-program.ts "$OUT" "${NAME%-*}" "${NAME#*-}"
+          version=$(jq -er .version "$OUT/device-$NAME.json")
+          test "$("$OUT/device/$NAME/$version" --version)" = "$version"
+          if [ "${NAME%-*}" = macos ]; then codesign --verify --strict "$OUT/device/$NAME/$version"; fi
+
+      - name: Save the program
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: device-program-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/device-programs
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -429,6 +477,47 @@ jobs:
           BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
           export BUNDLE_BUCKET
           bun packages/core/script/publish-bundles.ts "$RUNNER_TEMP/bundles"
+
+  # Only when the new server runs, and after the machines' downloads: both write bundles/current.json.
+  devices:
+    name: device programs
+    needs: [changes, device-build, server, bundles]
+    if: ${{ !cancelled() && needs.changes.outputs.devices == 'true' && needs.device-build.result == 'success' && needs.server.result == 'success' && needs.bundles.result != 'failure' }}
+    runs-on: ubuntu-latest
+    environment: v2-prod
+    timeout-minutes: 20
+    steps:
+      - *check-main
+
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Download the programs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: device-program-*
+          path: ${{ runner.temp }}/device-programs
+          merge-multiple: true
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Upload and make current
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          BUNDLE_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -euo pipefail
+          BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+          export BUNDLE_BUCKET
+          bun packages/core/script/publish-device-programs.ts "$RUNNER_TEMP/device-programs"
 
   app:
     name: app

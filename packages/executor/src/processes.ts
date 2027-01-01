@@ -257,5 +257,11 @@ export const make = Effect.fnUntraced(function* (options: {
   const stop = (refusal: HandApi.RefuseInput) =>
     releaseAll((entry) => entry.brain === refusal.brain && entry.iat <= refusal.before)
 
-  return { spawn, output, writeStdin, heartbeat, kill, stop, stopAll: releaseAll(() => true) }
+  // oxlint-disable-next-line ren/no-comments -- A command that ended stays until its brain had time to read the rest of its output.
+  const running = Effect.sync(() => ({
+    pids: [...processes.values()].flatMap((entry) => (entry.log.exit ? [] : [Number(entry.handle.pid)])),
+    isIdle: processes.size === 0,
+  }))
+
+  return { spawn, output, writeStdin, heartbeat, kill, stop, stopAll: releaseAll(() => true), running }
 })

@@ -41,6 +41,7 @@ import type {
   DevicePairingDenyInput,
   DevicePairingStartStartInput,
   DevicePairingStartClaimInput,
+  DevicePairingStartProgramInput,
   SpaceSettingsGetInput,
   SpaceSettingsUpdateInput,
   OrganizationSettingsGetInput,
@@ -631,6 +632,17 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["devicePairingStart", "claim"] as const,
             mutationFn: (input: DevicePairingStartClaimInput) => client["devicePairingStart"]["claim"](input),
+          }),
+      },
+      program: {
+        queryKey: (input?: DevicePairingStartProgramInput) =>
+          input === undefined
+            ? (["devicePairingStart", "program"] as const)
+            : (["devicePairingStart", "program", input] as const),
+        queryOptions: (input: DevicePairingStartProgramInput) =>
+          queryOptions({
+            queryKey: ["devicePairingStart", "program", input] as const,
+            queryFn: (context) => client["devicePairingStart"]["program"](input, { signal: context.signal }),
           }),
       },
     },

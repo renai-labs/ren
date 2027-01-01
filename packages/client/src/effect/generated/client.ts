@@ -516,9 +516,21 @@ const EndpointDevicePairingStartClaim =
       Effect.mapError(mapClientError),
     )
 
+type DevicePairingStartProgramRequest = Parameters<RawClient["devicePairingStart"]["devicePairingStart.program"]>[0]
+type DevicePairingStartProgramInput = {
+  readonly os: DevicePairingStartProgramRequest["query"]["os"]
+  readonly arch: DevicePairingStartProgramRequest["query"]["arch"]
+}
+const EndpointDevicePairingStartProgram =
+  (raw: RawClient["devicePairingStart"]) => (input: DevicePairingStartProgramInput) =>
+    raw["devicePairingStart.program"]({ query: { os: input["os"], arch: input["arch"] } }).pipe(
+      Effect.mapError(mapClientError),
+    )
+
 const adaptGroupDevicePairingStart = (raw: RawClient["devicePairingStart"]) => ({
   start: EndpointDevicePairingStartStart(raw),
   claim: EndpointDevicePairingStartClaim(raw),
+  program: EndpointDevicePairingStartProgram(raw),
 })
 
 type SpaceSettingsGetRequest = Parameters<RawClient["space-settings"]["space-settings.get"]>[0]

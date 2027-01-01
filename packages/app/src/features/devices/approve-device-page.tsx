@@ -60,7 +60,15 @@ function Outcome(props: { title: string; description: string; children?: ReactNo
   )
 }
 
-function Approval(props: { request: DevicePairingRequest; onDone: () => void }) {
+function CodeIsOver(props: { onRetry: () => void }) {
+  return (
+    <Outcome title="This code no longer works" description={`Run ${command} again for a new one.`}>
+      <Button onClick={props.onRetry}>Enter a code</Button>
+    </Outcome>
+  )
+}
+
+function Approval(props: { request: DevicePairingRequest; onRetry: () => void; onDone: () => void }) {
   const { api } = RouterContext.useRouterContext()
   const organization = useMe().organization
   const approve = useMutation(api.devicePairing.approve.mutationOptions())
@@ -80,6 +88,7 @@ function Approval(props: { request: DevicePairingRequest; onDone: () => void }) 
   if (deny.isSuccess)
     return <Outcome title={`${request.name} was denied`} description="It is not connected. You can close this tab." />
   const failure = approve.error ?? deny.error
+  if (failure && errorStatus(failure) === 404) return <CodeIsOver onRetry={props.onRetry} />
   return (
     <main className="flex min-h-svh flex-col items-center justify-center bg-background px-6 py-12">
       <div className="flex w-full max-w-100 flex-col gap-6 text-sm">
@@ -164,12 +173,10 @@ function FindRequest(props: { code: string; onRetry: () => void; onDone: () => v
   const { client } = RouterContext.useRouterContext()
   const found = useQuery(DevicePairing.options(client, props.code))
   if (found.isPending) return <AuthSkeleton title="Connect a device" fields={[]} action="Approve" />
-  if (found.isSuccess) return <Approval request={found.data} onDone={props.onDone} />
+  if (found.isSuccess) return <Approval request={found.data} onRetry={props.onRetry} onDone={props.onDone} />
+  if (errorStatus(found.error) === 404) return <CodeIsOver onRetry={props.onRetry} />
   return (
-    <Outcome
-      title={errorStatus(found.error) === 404 ? "This code no longer works" : "Couldn’t check this code"}
-      description={errorStatus(found.error) === 404 ? `Run ${command} again for a new one.` : errorMessage(found.error)}
-    >
+    <Outcome title="Couldn’t check this code" description={errorMessage(found.error)}>
       <Button onClick={props.onRetry}>Enter a code</Button>
     </Outcome>
   )
