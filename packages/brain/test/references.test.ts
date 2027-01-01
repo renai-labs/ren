@@ -8,7 +8,7 @@ import type { Drive } from "@ren/schema/drive"
 import type { Reference } from "@ren/schema/reference"
 import { Session } from "@ren/schema/session"
 import { Sync } from "@ren/schema/sync"
-import { Effect, Fiber, Schema } from "effect"
+import { DateTime, Effect, Fiber, Schema } from "effect"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -44,6 +44,17 @@ const open = (
       options,
     ),
   )
+
+const handOn = (placement: string, folder: string | null) => ({
+  placement,
+  name: "Sandbox",
+  machineId: placement === "none" ? null : machineId,
+  generation: placement === "none" ? null : 1,
+  folder: folder && Hand.Directory.make(folder),
+  canGetKeys: true,
+  status: "ready",
+  changedAt: DateTime.makeUnsafe(0),
+})
 
 const result = (call: StubModel.Call) =>
   JSON.stringify(call.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
@@ -150,6 +161,47 @@ it.live("a subagent of a restored chat works on the chat's hand, in the chat's f
   }),
 )
 
+it.live("a restored chat is told that its files are gone only when they were on the brain's own machine", () =>
+  Effect.gen(function* () {
+    const folder = yield* Effect.acquireRelease(
+      Effect.promise(() => mkdtemp(join(tmpdir(), "ren-restore-"))),
+      (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+    )
+    const database = join(folder, "opencode.db")
+    const github = yield* fresh()
+    const source = yield* open(github, [], undefined, { database })
+    yield* source.turn(stub.script(), 1)
+    const told = Effect.fnUntraced(function* (placement: string) {
+      yield* Effect.promise(() => rm(source.directory, { recursive: true, force: true }))
+      const target = yield* open(github, [], undefined, {
+        restore: saved(database, source),
+        hand: handOn(placement, source.directory),
+      })
+      return JSON.stringify((yield* target.turn(stub.script(), 1)).body).includes("files from before the move are gone")
+    })
+    expect(yield* Effect.forEach(["colocated", "remote"], told)).toEqual([true, false])
+  }),
+)
+
+it.live("a chat is told where its own hand is, also a kind of hand that this brain does not know", () =>
+  Effect.gen(function* () {
+    const chat = yield* open(yield* fresh(), [])
+    const lastToldAt = Effect.fnUntraced(function* (placement: string) {
+      yield* chat.pull([], { hand: handOn(placement, placement === "none" ? null : chat.directory) })
+      const request = JSON.stringify((yield* chat.turn(stub.script(), 1)).body)
+      return ["tools run in ", "tools run on a separate machine", "no file or shell tools"]
+        .map((told) => ({ told, at: request.lastIndexOf(told) }))
+        .reduce((last, each) => (each.at > last.at ? each : last)).told
+    })
+    expect(yield* Effect.forEach(["remote", "colocated", "none", "laptop"], lastToldAt)).toEqual([
+      "tools run on a separate machine",
+      "tools run in ",
+      "no file or shell tools",
+      "tools run on a separate machine",
+    ])
+  }),
+)
+
 it.live(
   "a chat that had a turn without a hand, restored onto a new machine with a hand, is told last that its tools are back",
   () =>
@@ -191,6 +243,20 @@ it.live(
         keepsHistory: JSON.stringify(after.body.messages).includes(first.marker),
       }).toEqual({ before: [], after: ["read", "shell"], keepsHistory: true })
     }),
+)
+
+it.live("a chat whose hand is another machine now works in its folder there, which the brain does not have", () =>
+  Effect.gen(function* () {
+    const chat = yield* open(yield* fresh(), [])
+    yield* chat.tool("shell", { command: "echo first > here.txt" })
+    const elsewhere = join(workspace, "elsewhere", chat.sessionId)
+    yield* chat.moveTo(elsewhere)
+    yield* chat.pull([], { hand: handOn("remote", elsewhere) })
+    const call = yield* chat.tool("shell", { command: "pwd; ls" })
+    expect(result(call)).toContain(elsewhere)
+    expect(result(call)).not.toContain("here.txt")
+    expect(JSON.stringify(call.body)).toContain(`on a separate machine, in ${elsewhere}`)
+  }),
 )
 
 it.live("a chat reads a file of a public reference with the read tool, at a path with the commit", () =>

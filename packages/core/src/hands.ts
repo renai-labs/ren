@@ -82,6 +82,7 @@ export interface Hand {
   readonly generation: number
   readonly hasOldId: boolean
   readonly url: string
+  readonly readySince: Date
   readonly workspace: Hand.Directory
   readonly egress: boolean
   readonly canMount: boolean
@@ -98,6 +99,17 @@ export interface Capability {
   readonly egress: boolean
 }
 
+export interface ChatHand {
+  readonly placement: Space.AppliedHand["placement"]
+  readonly name: string
+  readonly machineId: Machine.ID | null
+  readonly generation: number | null
+  readonly folder: Hand.Directory | null
+  readonly status: string
+  readonly changedAt: Date
+  readonly capability: Option.Option<Capability>
+}
+
 interface Bound {
   readonly directory: Hand.Directory
   readonly handId: SessionHand.ID
@@ -110,12 +122,12 @@ export interface Interface {
     placement: Subject & Placement,
     version: Machine.OldVersion,
   ) => Effect.Effect<Bound, NotFound | Changed | MachineRows.Contended>
-  readonly findDirectory: (subject: Subject, applied: Applied) => Effect.Effect<Option.Option<Hand.Directory>>
-  readonly capabilities: (
+  // oxlint-disable-next-line ren/no-comments -- Where the tools of each chat run now. A chat with a hand of its own uses it; the others use the hand that their brain applied.
+  readonly ofChats: (
     organizationId: Auth.OrganizationID,
     sessionIds: ReadonlyArray<Session.ID>,
     applied: Applied,
-  ) => Effect.Effect<ReadonlyMap<Session.ID, Capability>>
+  ) => Effect.Effect<ReadonlyMap<Session.ID, ChatHand>>
   // oxlint-disable-next-line ren/no-comments -- Undoes one bind. The chat keeps a hand that it got since then.
   readonly unbind: (subject: Subject, handId: SessionHand.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- In the transaction that applies a brain's hand: binds each of its top chats to the hand's template version, or unbinds them for the brain's own machine or none. A chat whose version changes gets a machine of the new version at its next access.
@@ -241,6 +253,43 @@ interface Target {
   readonly egress: boolean
 }
 
+const handDirectory = (hand: Hand, sessionId: Session.ID) => `${hand.workspace}/${sessionId}`
+
+const abilitiesOf = (canMount: boolean): Machine.Abilities => [
+  Machine.Ability.shell,
+  Machine.Ability.files,
+  Machine.Ability.setup,
+  ...(canMount ? [Machine.Ability.drivesMount] : []),
+]
+
+const handWithoutRow = (
+  applied: Applied,
+  chat: { readonly sessionId: Session.ID; readonly createdAt: Date },
+): ChatHand => {
+  const none = {
+    machineId: null,
+    generation: null,
+    folder: null,
+    changedAt: chat.createdAt,
+    capability: Option.none(),
+  }
+  if (applied._tag === "None") return { ...none, placement: "none", name: "No device", status: "ready" }
+  if (applied._tag === "Remote") return { ...none, placement: "remote", name: "Removed device", status: "removed" }
+  return Option.match(applied.hand, {
+    onNone: (): ChatHand => ({ ...none, placement: "colocated", name: "Space device", status: "starting" }),
+    onSome: (hand) => ({
+      placement: "colocated",
+      name: "Space device",
+      machineId: Machine.ofBrain(hand.brainId),
+      generation: hand.generation,
+      folder: handDirectory(hand, chat.sessionId),
+      status: "ready",
+      changedAt: hand.readySince,
+      capability: Option.some({ canMount: hand.canMount, egress: hand.egress }),
+    }),
+  })
+}
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -347,8 +396,6 @@ export const layer = Layer.effect(
           return { token: Redacted.make(token), expiresAt: DateTime.makeUnsafe(exp * 1000) }
         }),
       )
-
-    const handDirectory = (hand: Hand, sessionId: Session.ID) => `${hand.workspace}/${sessionId}`
 
     const checkAvailable = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
@@ -1076,6 +1123,9 @@ export const layer = Layer.effect(
         generation: hand.generation,
         egress: hand.egress,
         sharedDirectory: `${hand.workspace}/.ren`,
+        machineId: Machine.ofBrain(hand.brainId),
+        canGetKeys: true,
+        abilities: abilitiesOf(hand.canMount),
       } satisfies Hand.Access
     })
 
@@ -1084,9 +1134,15 @@ export const layer = Layer.effect(
       applied: Applied,
       options: { readonly unreachable?: boolean } = {},
     ): Effect.fn.Return<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError> {
-      if (applied._tag === "None")
+      const templateRows = yield* database.db
+        .select({ id: templates.id })
+        .from(sessions)
+        .innerJoin(templates, eq(templates.id, sessions.template_id))
+        .where(and(current, eq(sessions.session_id, subject.sessionId)))
+        .pipe(Effect.orDie)
+      if (templateRows.length === 0 && applied._tag === "None")
         return yield* new NotFound({ reason: "noHand", message: `Session ${subject.sessionId} has no hand` })
-      if (applied._tag === "Own") {
+      if (templateRows.length === 0 && applied._tag === "Own") {
         if (Option.isNone(applied.hand))
           return yield* new NotFound({
             reason: "noHand",
@@ -1107,6 +1163,9 @@ export const layer = Layer.effect(
         egress: target.egress,
         // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the machine shares.
         sharedDirectory: `${assigned.provider.hand.root}/.ren`,
+        machineId: assigned.machineId,
+        canGetKeys: true,
+        abilities: abilitiesOf(assigned.provider.canMount),
       } satisfies Hand.Access
     })
 
@@ -1160,51 +1219,60 @@ export const layer = Layer.effect(
 
     return Service.of({
       bind,
-      findDirectory: Effect.fn("Hands.findDirectory")(function* (subject: Subject, applied: Applied) {
-        if (applied._tag === "None") return Option.none()
-        if (applied._tag === "Own") return Option.map(applied.hand, (hand) => handDirectory(hand, subject.sessionId))
-        const rows = yield* database.db
-          .select({ provider: templates.provider })
-          .from(sessions)
-          .innerJoin(templates, eq(templates.id, sessions.template_id))
-          .where(and(current, eq(sessions.session_id, subject.sessionId), isAvailable(subject.organizationId)))
-          .pipe(Effect.orDie)
-        return Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) =>
-          Option.map(handOf(row.provider), (provider) => directoryOf(provider, subject.sessionId)),
-        )
-      }),
-      capabilities: Effect.fn("Hands.capabilities")(function* (
+      ofChats: Effect.fn("Hands.ofChats")(function* (
         organizationId: Auth.OrganizationID,
         sessionIds: ReadonlyArray<Session.ID>,
         applied: Applied,
       ) {
-        if (applied._tag === "None") return new Map<Session.ID, Capability>()
-        if (applied._tag === "Own")
-          return new Map(
-            Option.match(applied.hand, {
-              onNone: () => [],
-              onSome: (hand) =>
-                sessionIds.map((sessionId) => [sessionId, { canMount: hand.canMount, egress: hand.egress }] as const),
-            }),
-          )
-        const bound =
+        const at = new Date(yield* Clock.currentTimeMillis)
+        const rows =
           sessionIds.length === 0
             ? []
             : yield* database.db
-                .select({ sessionId: sessions.session_id, provider: templates.provider })
-                .from(sessions)
+                .select({
+                  sessionId: chats.id,
+                  createdAt: chats.created_at,
+                  chosenAt: sessions.created_at,
+                  name: templates.name,
+                  provider: templates.provider,
+                  machine: {
+                    id: table.id,
+                    generation: table.generation,
+                    phase: table.phase,
+                    phase_since: table.phase_since,
+                    last_active_at: table.last_active_at,
+                    keep_alive_until: table.keep_alive_until,
+                    failures: table.failures,
+                    retry_at: table.retry_at,
+                  },
+                })
+                .from(chats)
+                .leftJoin(sessions, and(eq(sessions.session_id, chats.id), current))
                 .leftJoin(templates, and(eq(templates.id, sessions.template_id), isAvailable(organizationId)))
-                .where(and(current, inArray(sessions.session_id, [...sessionIds])))
+                .leftJoin(table, eq(table.id, sessions.machine_id))
+                .where(and(inArray(chats.id, [...sessionIds]), eq(chats.organization_id, organizationId)))
                 .pipe(Effect.orDie)
         return new Map(
-          bound.flatMap((row) =>
-            Option.match(handOf(row.provider), {
-              onNone: () => [],
-              onSome: (provider) => [
-                [row.sessionId, { canMount: provider.canMount, egress: isBehindEgress(provider) }] as const,
-              ],
-            }),
-          ),
+          rows.map((row): readonly [Session.ID, ChatHand] => {
+            if (!row.chosenAt) return [row.sessionId, handWithoutRow(applied, row)]
+            const provider = handOf(row.provider)
+            return [
+              row.sessionId,
+              {
+                placement: "remote",
+                name: row.name ?? "Removed device",
+                machineId: row.machine?.id ?? null,
+                generation: row.machine?.generation ?? null,
+                folder: Option.getOrNull(Option.map(provider, (found) => directoryOf(found, row.sessionId))),
+                status: Option.isNone(provider) ? "removed" : statusOf(row.machine ?? undefined, at).status,
+                changedAt: new Date(Math.max(row.chosenAt.getTime(), row.machine?.phase_since.getTime() ?? 0)),
+                capability: Option.map(provider, (found) => ({
+                  canMount: found.canMount,
+                  egress: isBehindEgress(found),
+                })),
+              },
+            ]
+          }),
         )
       }),
       apply: Effect.fn("Hands.apply")(function* (

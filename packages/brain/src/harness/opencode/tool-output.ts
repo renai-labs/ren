@@ -4,69 +4,56 @@ import type { EnvironmentFiles } from "@opencode/core/environment/files"
 import { Location } from "@opencode/core/location"
 import { State } from "@opencode/core/state"
 import type { Tool } from "@opencode/core/tool"
-import { DIRECTORY, MAX_BYTES, MAX_LINES, Service, fileName } from "@opencode/core/tool-output"
+import {
+  cutNote,
+  DIRECTORY,
+  type Editor,
+  fileName,
+  keepEnds,
+  MAX_BYTES,
+  MAX_LINES,
+  newlinesIn,
+  RETENTION,
+  Service,
+  ToolOutput,
+} from "@opencode/core/tool-output"
 import type { Workspace } from "@opencode/schema/workspace"
-import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
-import { Effect, Layer, Option, Predicate } from "effect"
+import { HandApi } from "@ren/hand-api/hand-api"
+import { Clock, Duration, Effect, Layer, Predicate } from "effect"
+import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import path from "node:path"
-
-const byteLength = (text: string) => new TextEncoder().encode(text).length
 
 interface Limits {
   maxLines: number
   maxBytes: number
 }
 
-// oxlint-disable-next-line ren/no-comments -- The first lines that fit in both limits, as OpenCode's ToolOutput keeps them.
-const keptLines = (lines: ReadonlyArray<string>, limits: Limits) => {
-  const kept: Array<string> = []
-  let bytes = 0
-  for (const line of lines.slice(0, limits.maxLines)) {
-    const size = byteLength(line) + (kept.length > 0 ? 1 : 0)
-    if (bytes + size > limits.maxBytes) break
-    kept.push(line)
-    bytes += size
-  }
-  return kept
+interface Hand {
+  readonly overrides: EnvironmentFiles.FilesImpl
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
 }
 
-// oxlint-disable-next-line ren/no-comments -- The result's content cut to the kept text, with the marker after the last text it keeps, as OpenCode's ToolOutput cuts it.
-const bounded = (content: ReadonlyArray<Tool.Content>, length: number, marker: string) => {
-  const items: Array<Tool.Content> = []
-  let remaining = length
-  let hasText = false
-  let isMarked = false
-  for (const item of content) {
-    if (item.type === "file") {
-      items.push(item)
-      continue
-    }
-    if (hasText && remaining > 0) remaining--
-    hasText = true
-    if (remaining >= item.text.length) {
-      items.push(item)
-      remaining -= item.text.length
-      continue
-    }
-    if (remaining > 0) items.push({ ...item, text: item.text.slice(0, remaining) })
-    if (!isMarked) items.push({ type: "text", text: marker })
-    remaining = 0
-    isMarked = true
-  }
-  return isMarked ? items : [...items, { type: "text" as const, text: marker }]
+const sweepEvery = Duration.hours(1)
+
+const join = (text: string, item: Tool.Content) => {
+  if (item.type !== "text") return text
+  return text === "" || text.endsWith("\n") ? text + item.text : `${text}\n${item.text}`
 }
 
-// oxlint-disable-next-line ren/no-comments -- Saves a long result on the remote hand, where the chat's read tool finds it.
-const layer = (filesOf: (workspaceId: Workspace.ID) => EnvironmentFiles.FilesImpl) =>
+// oxlint-disable-next-line ren/no-comments -- As OpenCode's ToolOutput, but a long result is saved on the chat's hand, where the chat's read tool finds it. A chat with no hand keeps OpenCode's own.
+const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
   Layer.effect(
     Service,
     Effect.gen(function* () {
+      const openCode = yield* Service
       const location = yield* Location.Service
-      const global = yield* Global.Service
-      const files = Option.map(Option.fromNullishOr(location.workspaceID), filesOf)
-      const state = State.create<Limits, { readonly configure: (limits: Partial<Limits>) => void }>({
+      if (!location.workspaceID) return openCode
+      const hand = handOf(location.workspaceID)
+      const directory = path.join((yield* Global.Service).data, DIRECTORY)
+      const scope = yield* Effect.scope
+      const state = State.create<Limits, Editor>({
         name: "tool-output",
         initial: () => ({ maxLines: MAX_LINES, maxBytes: MAX_BYTES }),
         editor: (editor) => ({
@@ -76,52 +63,95 @@ const layer = (filesOf: (workspaceId: Workspace.ID) => EnvironmentFiles.FilesImp
           },
         }),
       })
-      const truncate = Effect.fnUntraced(function* (result: Tool.NormalizedResult) {
-        if (Predicate.isBoolean(result.metadata?.truncated)) return result
-        const text = result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n")
-        const limits = state.get()
-        const lines = text.split("\n")
-        if (text.endsWith("\n")) lines.pop()
-        if (lines.length <= limits.maxLines && byteLength(text) <= limits.maxBytes)
-          return { ...result, metadata: { ...result.metadata, truncated: false } }
-        const kept = keptLines(lines, limits)
-        const file = path.join(global.data, DIRECTORY, fileName())
-        const saved = Option.isSome(files)
-          ? yield* files.value.write(file, new TextEncoder().encode(text)).pipe(
-              Effect.as(true),
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Saving a tool's full output on the hand failed", cause).pipe(Effect.as(false)),
-              ),
-            )
-          : false
-        const shown = kept.length > 0 ? `lines 1-${kept.length}` : "0 lines"
-        const marker = `[showing ${shown} of ${lines.length}; ${saved ? `full output saved to ${file}` : "the full output was not saved"}]`
-        return {
-          ...result,
-          content: bounded(result.content, kept.join("\n").length, marker),
-          metadata: { ...result.metadata, truncated: true, ...(saved && { outputPath: file }) },
-        }
+      const sweep = hand.spawner
+        .string(
+          ChildProcess.make("sh", [
+            "-c",
+            `find "$1" -maxdepth 1 -type f -name 'tool_*' -mmin "+$2" -delete`,
+            "ren-sweep",
+            directory,
+            String(Duration.toMinutes(RETENTION)),
+          ]),
+        )
+        .pipe(
+          Effect.asVoid,
+          Effect.catchCause((cause) => Effect.logWarning("Removing old tool output from the hand failed", cause)),
+        )
+      const swept = { nextAtMs: 0 }
+      // oxlint-disable-next-line ren/no-comments -- Only after a save: the hand is awake then, and old output alone never wakes it.
+      const sweepSometimes = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        if (now < swept.nextAtMs) return
+        swept.nextAtMs = now + Duration.toMillis(sweepEvery)
+        yield* sweep.pipe(Effect.withErrorReporting, Effect.forkIn(scope))
       })
-      const save = Effect.fnUntraced(function* (bytes: Uint8Array, extension: string) {
-        const file = path.join(global.data, DIRECTORY, fileName() + extension)
-        if (Option.isNone(files)) return yield* Effect.die(new Error("A tool's output cannot be saved without a hand"))
-        yield* files.value.write(file, bytes).pipe(Effect.orDie)
-        return file
+      const write = Effect.fnUntraced(function* (file: string, bytes: Uint8Array) {
+        yield* hand.overrides.write(file, bytes.subarray(0, HandApi.maxFileBytes))
+        yield* Effect.forEach(
+          Array.from({ length: Math.ceil(bytes.length / HandApi.maxFileBytes) - 1 }, (_, index) =>
+            bytes.subarray((index + 1) * HandApi.maxFileBytes, (index + 2) * HandApi.maxFileBytes),
+          ),
+          (part) => hand.overrides.append(file, part),
+          { discard: true },
+        )
+        yield* sweepSometimes
       })
       return Service.of({
         transform: state.transform,
         reload: state.reload,
-        truncate,
-        save,
-        cleanup: () => Effect.void,
+        truncate: Effect.fnUntraced(function* (result) {
+          if (Predicate.isNotUndefined(result.metadata?.truncated)) return result
+          // oxlint-disable-next-line typescript/no-unsafe-assignment, typescript/no-unsafe-call, typescript/no-unsafe-member-access -- the Cloudflare types declare Buffer as `any`
+          const bytes: Parameters<typeof keepEnds>[0] = Buffer.from(result.content.reduce(join, ""), "utf-8")
+          const limits = state.get()
+          const lines = newlinesIn(bytes) + (bytes.at(-1) === 10 ? 0 : 1)
+          if (lines <= limits.maxLines && bytes.length <= limits.maxBytes)
+            return { ...result, metadata: { ...result.metadata, truncated: false } }
+          const file = path.join(directory, fileName())
+          const failure = yield* write(file, bytes).pipe(
+            Effect.as(undefined),
+            Effect.catch((error) =>
+              Effect.logWarning("Saving a tool's full output on the hand failed", error).pipe(
+                Effect.as(error.cause instanceof Error ? error.cause.message.split("\n").at(0) : error.message),
+              ),
+            ),
+          )
+          const ends = keepEnds(bytes, bytes, 0, bytes.length, limits.maxBytes, limits.maxLines)
+          const saved = Predicate.isUndefined(failure)
+            ? `full output saved to ${file}`
+            : `full output could not be saved: ${failure}`
+          const shown = [ends.start.toString("utf-8"), cutNote(ends, lines, saved), ends.end.toString("utf-8")]
+            .filter((part) => part !== "")
+            .map((part) => part.replace(/\r?\n$/, ""))
+            .join("\n\n")
+          const first = result.content.findIndex((item) => item.type === "text")
+          return {
+            ...result,
+            content: result.content.flatMap((item, index): ReadonlyArray<Tool.Content> => {
+              if (item.type !== "text") return [item]
+              return index === first ? [{ ...item, text: shown }] : []
+            }),
+            metadata: {
+              ...result.metadata,
+              truncated: true,
+              ...(Predicate.isUndefined(failure) && { outputPath: file }),
+            },
+          }
+        }),
+        save: Effect.fnUntraced(function* (bytes, extension) {
+          const file = path.join(directory, fileName() + extension)
+          yield* write(file, bytes).pipe(Effect.orDie)
+          return file
+        }),
+        cleanup: () => sweep,
       })
     }),
   )
 
-export const node = (filesOf: (workspaceId: Workspace.ID) => EnvironmentFiles.FilesImpl) =>
+export const node = (handOf: (workspaceId: Workspace.ID) => Hand) =>
   LayerNode.make({
     service: Service,
-    tag: tags.values.location,
-    layer: layer(filesOf),
-    deps: [Location.node, Global.node],
+    tag: ToolOutput.node.tag,
+    layer: layer(handOf),
+    deps: [ToolOutput.node.mapLayer((own) => own), Location.node, Global.node],
   })

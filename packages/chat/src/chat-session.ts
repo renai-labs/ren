@@ -1130,6 +1130,20 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     return message ? stage(message) : Effect.succeed(Option.none<SessionMessage.User>())
   })
 
+  // oxlint-disable-next-line ren/no-comments -- Undoes also the files that the undo left as they are, because Ren cannot tell who changed them.
+  const undoKeptFiles = Effect.gen(function* () {
+    const messageID = ChatState.revertMessageID(yield* SubscriptionRef.get(state), root)
+    if (!messageID) return
+    yield* connection.wake
+    yield* send(
+      Effect.gen(function* () {
+        const api = yield* client
+        const boundary = yield* api.session.revert.stage({ sessionID: root, messageID, undoesAll: true })
+        yield* update((current) => Hydrate.revert(current, root, boundary))
+      }),
+    )
+  })
+
   const redo = Effect.gen(function* () {
     if (!ChatState.revertMessageID(yield* SubscriptionRef.get(state), root)) return
     yield* connection.wake
@@ -1292,6 +1306,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     compact,
     revert,
     undo,
+    undoKeptFiles,
     redo,
     rename,
     command,

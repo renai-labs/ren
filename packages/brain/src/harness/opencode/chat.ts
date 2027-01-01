@@ -16,13 +16,14 @@ import { SessionModel } from "@ren/schema/session/model"
 import type { SessionStatus } from "@ren/schema/session/status"
 import type { Shell } from "@ren/schema/shell"
 import { posix } from "node:path"
-import { Clock, Effect, Exit, Fiber, Option, Predicate, Schedule, Schema, Stream } from "effect"
+import { Clock, Effect, Exit, Fiber, Option, Predicate, Schedule, Schema, Stream, Struct } from "effect"
 import type { BrainStorage } from "../../brain-storage.js"
 import { Harness } from "../harness.js"
 import type { OpenCodeServer } from "./server.js"
 import { OpenCodeEvents } from "./events.js"
 import { Translate } from "@ren/opencode-transcript/translate"
 import { OpenCodeAttachments } from "./attachments.js"
+import { RenSnapshot } from "./snapshot.js"
 import { RenVcs } from "./vcs.js"
 
 const capabilities = SessionCapabilities.of("opencode")
@@ -42,6 +43,8 @@ export const speakerOf = Schema.decodeUnknownOption(Speaker)
 const missing = (error: { readonly message: string }) => Effect.fail(new Harness.NotFound({ message: error.message }))
 const conflict = (error: { readonly message: string }) => Effect.fail(new Harness.Conflict({ message: error.message }))
 const rejected = (error: { readonly message: string }) => Effect.fail(new Harness.Rejected({ message: error.message }))
+const goneOrDie = (message: string) => (error: { readonly message: string }) =>
+  RenSnapshot.isGone(error) ? conflict({ message }) : Effect.die(error)
 const absent = () => Effect.succeed(false)
 const shellMissing = (shellId: string) =>
   Effect.fail(new Harness.NotFound({ message: `Shell ${shellId} is not running or kept` }))
@@ -77,6 +80,8 @@ export const make = (
     | "fetch"
     | "client"
     | "interrupt"
+    | "undo"
+    | "redo"
     | "models"
     | "shells"
     | "agents"
@@ -326,22 +331,59 @@ export const make = (
     rename: (sessionId, title) =>
       api.session.update({ sessionID: SessionID.make(sessionId), title }).pipe(Effect.catchTags(located, Effect.die)),
     revert: {
-      stage: (sessionId, messageId) =>
+      stage: (sessionId, messageId, options) =>
         Effect.gen(function* () {
           const sessionID = SessionID.make(sessionId)
-          yield* host.interrupt({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
-          yield* api.experimental.session.wait({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
-          const staged = yield* api.session.revert
-            .stage({ sessionID, messageID: SessionMessage.ID.make(messageId) })
+          const messageID = SessionMessage.ID.make(messageId)
+          const before = options.undoesAll
+            ? (yield* api.session.get({ sessionID }).pipe(Effect.catchTags(located, Effect.die))).revert
+            : undefined
+          const staged = yield* host
+            .undo({ sessionID, messageID, ...(before?.messageID === messageID && { staged: before.snapshot }) })
             .pipe(
-              Effect.catchTags({ ...located, MessageNotFoundError: missing, SessionBusyError: conflict }, Effect.die),
+              Effect.catchTags(
+                {
+                  "Session.NotFoundError": missing,
+                  "Session.MessageNotFoundError": missing,
+                  "Session.BusyError": conflict,
+                  "Snapshot.Error": goneOrDie(
+                    "The device no longer has the files from before this message, so Ren cannot undo it.",
+                  ),
+                },
+                Effect.die,
+              ),
             )
-          return yield* readOne(staged, Translate.revert)
+          // oxlint-disable-next-line ren/no-comments -- A chat without files has no snapshot, and the schema takes no undefined.
+          const revert = { ...Struct.omit(staged, ["snapshot"]), ...(staged.snapshot && { snapshot: staged.snapshot }) }
+          return yield* readOne(revert, Translate.revert)
         }),
       clear: (sessionId) =>
-        api.session.revert
-          .clear({ sessionID: SessionID.make(sessionId) })
-          .pipe(Effect.catchTags({ ...located, SessionBusyError: conflict }, Effect.die)),
+        Effect.gen(function* () {
+          const sessionID = SessionID.make(sessionId)
+          const kept = yield* host.redo(sessionID).pipe(
+            Effect.catchTags(
+              {
+                "Session.NotFoundError": missing,
+                "Session.BusyError": conflict,
+                "Snapshot.Error": goneOrDie(
+                  "The device no longer has the undone changes to the files. Restore again to bring back only the messages.",
+                ),
+              },
+              Effect.die,
+            ),
+          )
+          if (kept.length === 0) return
+          yield* api.session
+            .synthetic({
+              sessionID,
+              text: `The messages that were undone are back. These files changed after the undo, so they do not have the changes of these messages: ${kept.join(", ")}`,
+              description: `These files changed after the undo, so they stay as they are: ${kept.join(", ")}.`,
+              // oxlint-disable-next-line ren/no-comments -- With this state the app shows the notice also to a person who hides notices.
+              metadata: { source: "ren.files-kept", state: "error" },
+              resume: false,
+            })
+            .pipe(Effect.orDie)
+        }),
       commit: (sessionId) =>
         api.session.revert
           .commit({ sessionID: SessionID.make(sessionId) })

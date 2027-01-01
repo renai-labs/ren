@@ -45,7 +45,7 @@ export const OpenCodeSessionRow = Schema.Struct({
 }).annotate({
   identifier: "Sync.OpenCodeSessionRow",
   description:
-    "The columns of an OpenCode `session_v2` row that restore and the display of a session need. Ren does not keep `fork_session_id` and `fork_boundary`, because a restored chat does not keep its fork lineage; `revert`, because it syncs as `revertMessageId`; `summary_diffs`, because it holds whole patches; or `share_url`, `time_compacting` and `resume_attempts`, because they are internal to OpenCode.",
+    "The columns of an OpenCode `session_v2` row that restore and the display of a session need. Ren does not keep `fork_session_id` and `fork_boundary`, because a restored chat does not keep its fork lineage; `revert`, because it syncs as `revertMessageId` and `revert`; `summary_diffs`, because it holds whole patches; or `share_url`, `time_compacting` and `resume_attempts`, because they are internal to OpenCode.",
 })
 export interface OpenCodeSessionRow extends Schema.Schema.Type<typeof OpenCodeSessionRow> {}
 
@@ -63,6 +63,23 @@ export const OpenCodeInboxRow = Schema.Struct({
 })
 export interface OpenCodeInboxRow extends Schema.Schema.Type<typeof OpenCodeInboxRow> {}
 
+export const StagedRevert = Schema.Struct({
+  snapshot: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The files before the undo, as the chat’s device names them. Null when that device does not have them any more.",
+  }),
+  files: Schema.Array(
+    Schema.Struct({
+      file: Schema.String,
+      isKept: Schema.Boolean.annotate({ description: "The undo left the file as it was." }),
+    }),
+  ),
+}).annotate({
+  identifier: "Sync.StagedRevert",
+  description: "What a redo needs to bring back the files of a staged revert.",
+})
+export interface StagedRevert extends Schema.Schema.Type<typeof StagedRevert> {}
+
 export const RestoredChat = Schema.Struct({
   id: Session.ID,
   harness: Session.Harness,
@@ -70,6 +87,10 @@ export const RestoredChat = Schema.Struct({
   parentId: Schema.NullOr(Session.ID),
   revertMessageId: Schema.NullOr(Schema.String).annotate({
     description: "The first message that a staged revert hides, or null.",
+  }),
+  revert: Schema.optionalKey(StagedRevert).annotate({
+    description:
+      "With `revertMessageId`. Absent when a brain or a Ren from before this field saved the chat last: nobody knows then how to bring the files back.",
   }),
   session: Schema.NullOr(OpenCodeSessionRow).annotate({ description: "Null when the chat has no transcript in Ren." }),
   start: Schema.optionalKey(Session.StartInput).annotate({

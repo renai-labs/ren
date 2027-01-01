@@ -48,6 +48,7 @@ import { FetchHttpClient, HttpEffect, HttpRouter, HttpServer } from "effect/http
 import type { ChildProcessSpawner } from "effect/process"
 import manifest from "../../../package.json"
 import { SessionID } from "@opencode/schema/session-id"
+import type { Revert } from "@opencode/schema/session-revert"
 import { Harness } from "../harness.js"
 import { OpenCodeChat } from "./chat.js"
 import { Credentials } from "./credentials.js"
@@ -59,6 +60,8 @@ import { CutOffTurns } from "./cut-off-turns.js"
 import { OpenCodeArtifacts } from "./artifacts.js"
 import { GitSources } from "../../git-sources.js"
 import { VideoJobs } from "./video-jobs.js"
+import { RenSnapshot } from "./snapshot.js"
+import { OpenCodeUndone } from "./undone.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { OpenCodeExecution } from "./execution.js"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
@@ -74,7 +77,6 @@ export interface Options {
   readonly sources?: GitSources.Interface
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
-  readonly isRemoteHand?: boolean
   readonly beforeResume?: Effect.Effect<void>
   readonly turns?: CutOffTurns.Options
 }
@@ -101,7 +103,7 @@ export const openProcess = Effect.fn("OpenCodeServer.openProcess")(function* (
           ...replacements,
           ...Option.match(connections, {
             onNone: () => [],
-            onSome: (found) => RenWorkspaceDriver.replacements(found, { isRemoteHand: options.isRemoteHand ?? false }),
+            onSome: RenWorkspaceDriver.replacements,
           }),
         ],
       ).pipe(Layer.provide(HttpServer.layerServices)),
@@ -246,6 +248,11 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       approvals,
       executions.get,
       options.directoryOf,
+      (sessionId) =>
+        located(
+          sessionId,
+          Effect.map(Environment.Service, (environment) => environment.files),
+        ),
       sources,
       Option.map(ren, (access) => ({
         ...access,
@@ -283,17 +290,67 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     select 1 where exists (select 1 from session_v2 where time_suspended is not null or doorbell = 1)
        or exists (select 1 from job) or exists (select 1 from session_inbox where wake_on_restart = 1)
   `.pipe(Effect.orDie)
+  const keepRevert: Instance["keepRevert"] = (sessionID, revert) =>
+    bus.publish(SessionEvent.RevertEvent.Staged, { sessionID, revert }).pipe(Effect.asVoid)
   return {
     fetch,
     client: api,
     interrupt: (input) =>
-      turns.stopping(input.sessionID, { keepsSteers: input.resume === true }, (options) =>
+      turns.stopping(input.sessionID, { keepsSteers: input.resume === true, endsSubagents: true }, (options) =>
         api.session.interrupt({ sessionID: input.sessionID, ...(options.resume && { resume: true }) }),
       ),
     end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
     stoppingAbsent: turns.stoppingAbsent,
     continuing: turns.continuing,
     restoring: turns.restoring,
+    undo: (input) =>
+      Effect.gen(function* () {
+        yield* turns.stopping(input.sessionID, { keepsSteers: false, endsSubagents: false }, () =>
+          sessions.interrupt(input.sessionID).pipe(Effect.orDie),
+        )
+        yield* sessions.wait(input.sessionID)
+        const subagents = (yield* OpenCodeUndone.since(sessions, input.sessionID, input.messageID)).subagents
+        const active = yield* sessions.active
+        yield* Effect.forEach(
+          subagents.filter((id) => active.has(id)),
+          (id) =>
+            turns
+              .ending(id)
+              .pipe(Effect.andThen(sessions.interrupt(id)), Effect.andThen(sessions.wait(id)), Effect.ignore),
+          { discard: true },
+        )
+        const steps = (yield* OpenCodeUndone.since(sessions, input.sessionID, input.messageID)).steps
+        const lost = OpenCodeUndone.lostFiles((yield* sessions.get(input.sessionID)).revert)
+        const staged = yield* sessions.revert
+          .stage(Struct.pick(input, ["sessionID", "messageID"]))
+          .pipe(
+            Effect.provideService(RenSnapshot.Staged, input.staged ?? ""),
+            Effect.provideService(RenSnapshot.Files, OpenCodeUndone.filesBefore(steps)),
+          )
+        if (lost.length === 0) return staged
+        // oxlint-disable-next-line ren/no-comments -- The new snapshot has the files as the earlier undo left them, so a redo from it would bring back only a part.
+        const files = [...(staged.files ?? []).filter((diff) => !lost.some((each) => each.file === diff.file)), ...lost]
+        yield* keepRevert(input.sessionID, { messageID: staged.messageID, files })
+        return { messageID: staged.messageID, files }
+      }).pipe(
+        // oxlint-disable-next-line ren/no-comments -- A subagent that stops tells the chat, which starts a turn of the chat.
+        Effect.retry({ while: (error) => error._tag === "Session.BusyError", times: 3 }),
+      ),
+    redo: Effect.fnUntraced(function* (sessionID) {
+      const kept = yield* Ref.make<ReadonlyArray<string>>([])
+      yield* sessions.revert.clear(sessionID).pipe(
+        Effect.provideService(RenSnapshot.Kept, kept),
+        Effect.tapError((error) =>
+          Effect.gen(function* () {
+            if (!RenSnapshot.isGone(error)) return
+            const revert = (yield* sessions.get(sessionID)).revert
+            if (revert) yield* keepRevert(sessionID, Struct.omit(revert, ["snapshot"]))
+          }),
+        ),
+      )
+      return yield* Ref.get(kept)
+    }),
+    keepRevert,
     // oxlint-disable-next-line ren/no-comments -- OpenCode keeps `time_suspended` from the start of a turn to its end, and rings the doorbell for work that no turn took yet. A staged revert mutes the doorbell.
     unfinished: sql<{ readonly id: string; readonly claimed: number }>`
       select id, time_suspended is not null as claimed from session_v2
@@ -384,7 +441,6 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
         ),
       ),
     hasHandConnections: Option.isSome(connections),
-    isRemoteHand: options.isRemoteHand ?? false,
     directoryOf: options.directoryOf,
     makeDirectory: options.makeDirectory ?? (() => Effect.void),
     activate: (sessionId) => located(sessionId, Effect.void),
@@ -430,6 +486,21 @@ export interface Instance {
   readonly stoppingAbsent: Turns["stoppingAbsent"]
   readonly continuing: Turns["continuing"]
   readonly restoring: Turns["restoring"]
+  // oxlint-disable-next-line ren/no-comments -- Stops what the undo takes back, with its subagents, and stages it. `staged` is the snapshot of the same undo that is staged already, to undo now also the files that it left as they are. The client cannot do this: its call reaches the snapshot without what this gives it.
+  readonly undo: (
+    input: Pick<Parameters<Session.Interface["revert"]["stage"]>[0], "sessionID" | "messageID"> & {
+      readonly staged?: string | undefined
+    },
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<Session.Interface["revert"]["stage"]>>,
+    Effect.Error<ReturnType<Session.Interface["revert"]["stage"] | Session.Interface["messages"]>>
+  >
+  // oxlint-disable-next-line ren/no-comments -- Ends the undo that is staged, and answers with its files that stay as they are. When the hand does not have them from before the undo, it changes nothing and fails, and the undo stays without its snapshot: the next redo brings back only the messages.
+  readonly redo: (
+    sessionID: SessionID,
+  ) => Effect.Effect<ReadonlyArray<string>, Effect.Error<ReturnType<Session.Interface["revert"]["clear"]>>>
+  // oxlint-disable-next-line ren/no-comments -- Says that an undo is staged, without a change of the files. A revert with files and no snapshot is one whose files cannot come back.
+  readonly keepRevert: (sessionID: SessionID, revert: Revert) => Effect.Effect<void>
   readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
   readonly lastEvents: Effect.Effect<ReadonlyMap<string, number>>
   readonly changes: Stream.Stream<unknown>
@@ -470,7 +541,6 @@ export interface Instance {
     options: { readonly isRestoredAgain: boolean },
   ) => Effect.Effect<void, Harness.NotFound>
   readonly hasHandConnections: boolean
-  readonly isRemoteHand: boolean
   readonly directoryOf: (sessionId: string) => string
   readonly makeDirectory: (directory: string) => Effect.Effect<void>
   readonly activate: (sessionId: string) => Effect.Effect<void, Harness.NotFound>

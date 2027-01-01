@@ -4,10 +4,10 @@ import { Environment } from "@opencode/core/environment/index"
 import { execDefaults, execSpawnToFile } from "@opencode/core/environment/exec-defaults"
 import { WorkspaceConnector } from "@opencode/core/environment/workspace-connector"
 import { EnvironmentFiles } from "@opencode/core/environment/files"
-import { FileSystem } from "@opencode/core/filesystem"
 import { Location } from "@opencode/core/location"
 import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
 import { Snapshot } from "@opencode/core/snapshot"
+import { SessionMove } from "@opencode/core/session/move"
 import { ToolOutput } from "@opencode/core/tool-output"
 import { Vcs } from "@opencode/core/vcs"
 import { WorkspaceDriver } from "@opencode/core/workspace/driver"
@@ -15,6 +15,7 @@ import { Workspace } from "@opencode/schema/workspace"
 import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
+import { FSUtil } from "@opencode/util/fs-util"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Signal } from "@ren/hand-api/signal"
 import type { HandConnections } from "../../hand/connections.js"
@@ -22,9 +23,8 @@ import { HandSession } from "../../hand/session.js"
 import { HandSpawner } from "../../hand/session/spawner.js"
 import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
-import { Effect, Layer } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { posix } from "node:path"
-import { RenFileSystem } from "./filesystem.js"
 import { RenSnapshot } from "./snapshot.js"
 import { RenToolOutput } from "./tool-output.js"
 import { RenVcs } from "./vcs.js"
@@ -37,7 +37,7 @@ export const sessionIdOf = (workspaceId: Workspace.ID) => Session.ID.make(`ses_$
 
 const killedBySignal = (signal: Signal.Name) => new CrossSpawnSpawner.KilledBySignal(signal)
 
-const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
+const files = (session: HandSession.Interface, writes?: RenSnapshot.Writes): EnvironmentFiles.FilesImpl => {
   const environment = session.files
   const fileError = (path: string) => (cause: unknown) =>
     new EnvironmentFiles.Failed({
@@ -68,13 +68,22 @@ const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
   return {
     read: (path, range) =>
       environment.read(path, range).pipe(
+        Effect.tap((result) => (range ? undefined : writes?.wasRead(path, result.bytes)) ?? Effect.void),
+        Effect.tapErrorTag(
+          "FileNotFoundError",
+          () => (range ? undefined : writes?.wasRead(path, undefined)) ?? Effect.void,
+        ),
         Effect.map((result) => ({
           bytes: result.bytes,
           info: { type: result.info.type, size: result.info.sizeBytes, mtimeMs: result.info.modifiedAtMs },
         })),
         Effect.mapError(fileKindError(path)),
       ),
-    write: (path, bytes) => environment.write(path, bytes).pipe(Effect.mapError(writeError(path))),
+    write: (path, bytes) =>
+      environment.write(path, bytes).pipe(
+        Effect.tap(() => writes?.wasWritten(path, bytes) ?? Effect.void),
+        Effect.mapError(writeError(path)),
+      ),
     stat: (path) =>
       environment.stat(path).pipe(
         Effect.map((info) => ({ type: info.type, size: info.sizeBytes, mtimeMs: info.modifiedAtMs })),
@@ -88,7 +97,7 @@ const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
   }
 }
 
-export const session = (connections: HandConnections.Interface, sessionId: Session.ID) => {
+export const session = (connections: HandConnections.Interface, sessionId: Session.ID, writes?: RenSnapshot.Writes) => {
   const environment = HandSession.make(connections, sessionId, killedBySignal)
   return {
     spawner: environment.spawner,
@@ -102,27 +111,62 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
           )({ ...input, command: HandSpawner.commandToRun(input.command, input.args, connection.hello.shells) }),
         ),
       ),
-    overrides: files(environment),
+    overrides: files(environment, writes),
     options: { shell: "bash" },
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode runs git and snapshots only in a local environment, and saves tool output on the brain's disk.
-export const replacements = (
-  connections: HandConnections.Interface,
-  options: { readonly isRemoteHand?: boolean } = {},
-): LayerNode.Replacements => {
+// oxlint-disable-next-line ren/no-comments -- OpenCode looks for the new folder of a chat on the brain's disk. A folder that is not there is on the chat's hand, which makes it at its first call.
+const moveNode = SessionMove.node.mapLayer((layer) =>
+  layer.pipe(
+    Layer.provide(
+      Layer.effect(
+        FSUtil.Service,
+        Effect.map(Effect.context(), (context) => {
+          const files = Option.getOrThrow(Context.getOption(context, FSUtil.Service))
+          return FSUtil.Service.of({ ...files, stat: (path) => Effect.catch(files.stat(path), () => files.stat("/")) })
+        }),
+      ),
+    ),
+  ),
+)
+
+export const replacements = (connections: HandConnections.Interface): LayerNode.Replacements => {
+  const beforeUse = new Map<Session.ID, Effect.Effect<void>>()
+  const writes = new Map<Session.ID, RenSnapshot.Writes>()
+  const writesOf = (sessionId: Session.ID) => {
+    const known = writes.get(sessionId) ?? RenSnapshot.makeWrites()
+    writes.set(sessionId, known)
+    return known
+  }
+  const forTools: HandConnections.Interface = {
+    ...connections,
+    connect: (sessionId) =>
+      connections.connect(sessionId).pipe(Effect.tap(() => beforeUse.get(sessionId) ?? Effect.void)),
+  }
   const handOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
-  const handSpawnerOf = options.isRemoteHand ? (workspaceId: Workspace.ID) => handOf(workspaceId).spawner : undefined
   return [
-    ...(options.isRemoteHand
-      ? [
-          ToolOutput.node.replace(RenToolOutput.node((workspaceId) => handOf(workspaceId).overrides)),
-          FileSystem.node.replace(RenFileSystem.node((workspaceId) => handOf(workspaceId).overrides)),
-        ]
-      : []),
-    Vcs.node.replace(RenVcs.node(handSpawnerOf)),
-    Snapshot.node.replace(RenSnapshot.node(handSpawnerOf)),
+    SessionMove.node.replace(moveNode),
+    ToolOutput.node.replace(RenToolOutput.node(handOf)),
+    Vcs.node.replace(RenVcs.node((workspaceId) => handOf(workspaceId).spawner)),
+    Snapshot.node.replace(
+      RenSnapshot.node((workspaceId) => {
+        const sessionId = sessionIdOf(workspaceId)
+        return {
+          spawner: handOf(workspaceId).spawner,
+          answers: connections.answers(sessionId),
+          writes: writesOf(sessionId),
+          beforeUse: (effect) =>
+            Effect.acquireRelease(
+              Effect.sync(() => beforeUse.set(sessionId, effect)),
+              () =>
+                Effect.sync(() => {
+                  if (beforeUse.get(sessionId) === effect) beforeUse.delete(sessionId)
+                }),
+            ),
+        }
+      }),
+    ),
     // oxlint-disable-next-line ren/no-comments -- Without a workspace there is no hand, so nothing may run on the brain's machine.
     Environment.node.replace(
       LayerNode.make({
@@ -146,7 +190,11 @@ export const replacements = (
       WorkspaceDriver.registryNode({
         [provider]: WorkspaceDriver.make({
           create: () => Effect.succeed({ binding: {} }),
-          connect: (input) => Effect.succeed(handOf(input.workspaceID)),
+          connect: (input) =>
+            Effect.sync(() => {
+              const sessionId = sessionIdOf(input.workspaceID)
+              return session(forTools, sessionId, writesOf(sessionId))
+            }),
           suspendForIdle: () => Effect.void,
           destroy: () => Effect.void,
         }),

@@ -24,7 +24,7 @@ const endKey = (id: string) => `ren:stopped-turn:${id}`
 
 const stopKey = (id: string) => `ren:stop:${id}`
 
-// oxlint-disable-next-line ren/no-comments -- The last stop of a person in a chat. It covers the turn with the claim time `claimed`, and all that the chat had at its event `seq`: only a newer message of a person starts work again. `seq` is null when the chat was not on this disk yet, and then it covers all that the restore brings. `keepsSteers`: the messages that waited to steer that turn run after it. `at` is its time: all that the chat's subagents had begun by then is stopped too. A stop of an older brain has none.
+// oxlint-disable-next-line ren/no-comments -- The last stop of a person in a chat. It covers the turn with the claim time `claimed`, and all that the chat had at its event `seq`: only a newer message of a person starts work again. `seq` is null when the chat was not on this disk yet, and then it covers all that the restore brings. `keepsSteers`: the messages that waited to steer that turn run after it. `at` is its time: all that the chat's subagents had begun by then is stopped too. A stop of an older brain has none, and an undo leaves it as it was.
 const Stop = Schema.fromJsonString(
   Schema.Struct({
     claimed: Schema.NullOr(Schema.Number),
@@ -119,9 +119,14 @@ export const make = Effect.fnUntraced(function* (
         )
       : Effect.succeed(Option.none<typeof Stop.Type>())
 
-  const keepStop = Effect.fnUntraced(function* (id: string, stop: Omit<typeof Stop.Type, "at">) {
-    const at = yield* Clock.currentTimeMillis
-    if (options) yield* Effect.promise(() => options.storage.put(stopKey(id), encodeStop({ ...stop, at })))
+  const keepStop = Effect.fnUntraced(function* (
+    id: string,
+    stop: Omit<typeof Stop.Type, "at">,
+    input: { readonly endsSubagents: boolean } = { endsSubagents: true },
+  ) {
+    const at = input.endsSubagents ? yield* Clock.currentTimeMillis : Option.getOrUndefined(yield* stopOf(id))?.at
+    if (options)
+      yield* Effect.promise(() => options.storage.put(stopKey(id), encodeStop({ ...stop, ...(at && { at }) })))
   })
 
   const positionOf = Effect.fnUntraced(function* (id: string) {
@@ -302,10 +307,10 @@ export const make = Effect.fnUntraced(function* (
       const claimed = (yield* positionOf(id)).claimed
       if (options && claimed) yield* Effect.promise(() => options.storage.put(endKey(id), String(claimed)))
     }),
-    // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop is kept before `interrupt` runs, for the same reason. OpenCode can answer before the turn ended: the result tells whether it and its subagents did, and a command that does not end holds that back only for a short time. A report of a subagent also waits to steer, but only a person's message goes on after the stop.
+    // oxlint-disable-next-line ren/no-comments -- A person stops the chat. The stop is kept before `interrupt` runs, for the same reason. OpenCode can answer before the turn ended: the result tells whether it and its subagents did, and a command that does not end holds that back only for a short time. A report of a subagent also waits to steer, but only a person's message goes on after the stop. An undo has its own rule for the subagents.
     stopping: <A, E>(
       id: string,
-      input: { readonly keepsSteers: boolean },
+      input: { readonly keepsSteers: boolean; readonly endsSubagents: boolean },
       interrupt: (options: { readonly resume: boolean }) => Effect.Effect<A, E>,
     ) =>
       Effect.gen(function* () {
@@ -317,12 +322,12 @@ export const make = Effect.fnUntraced(function* (
               select 1 from session_inbox where session_id = ${id} and delivery = 'steer' and type <> 'synthetic' limit 1
             `.pipe(Effect.orDie)
             const stopOptions = { keepsSteers: input.keepsSteers && steers.length > 0 }
-            yield* keepStop(id, { ...position, ...stopOptions })
+            yield* keepStop(id, { ...position, ...stopOptions }, input)
             // oxlint-disable-next-line ren/no-comments -- A turn that an earlier process left does not run here, so nothing else ends it before the recovery. It ends before `interrupt`, because OpenCode would start the messages that waited to steer it as this same turn.
             if (position.claimed && !(yield* services.sessions.active).has(SessionID.make(id)))
               yield* stopClaim({ id, claimed: position.claimed }, { ...position, ...stopOptions })
             yield* interrupt({ resume: stopOptions.keepsSteers })
-            const subagents = yield* stopSubagents(SessionID.make(id)).pipe(
+            const subagents = yield* (input.endsSubagents ? stopSubagents(SessionID.make(id)) : Effect.void).pipe(
               Effect.withErrorReporting,
               Effect.forkIn(scope, { startImmediately: true }),
             )

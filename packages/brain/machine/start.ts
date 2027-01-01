@@ -12,13 +12,8 @@ import { userInfo } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { Entrypoints } from "./entrypoints.js"
 
-// oxlint-disable-next-line ren/no-comments -- What a machine runs: a brain with its tools' executor, a brain whose tools run on remote hands (no executor), or a remote hand (the executor only, open to the brains).
-type Mode = "brain" | "brain-remote" | "hand"
-
-const modeOf = (env: Readonly<Record<string, string | undefined>>): Mode => {
-  if (env.REN_HAND) return "hand"
-  return env.REN_HAND_PLACEMENT === "remote" ? "brain-remote" : "brain"
-}
+// oxlint-disable-next-line ren/no-comments -- What a machine runs: a brain and the executor for the chats whose tools run on it, or a hand (the executor only, open to the brains).
+type Mode = "brain" | "hand"
 
 const exists = (path: string) => Bun.file(path).exists()
 
@@ -795,7 +790,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   const ren = join(home, ".ren")
   await mkdir(join(home, "workspace"), { recursive: true })
   await mkdir(ren, { recursive: true })
-  const mode = modeOf(env)
+  const mode: Mode = env.REN_HAND ? "hand" : "brain"
   const needed = Bundle.needs[mode === "hand" ? "hand" : "brain"]
   const bundles = decodeDownloads(env.REN_BUNDLES)
   const provenMs = provenMsOf(env)
@@ -903,7 +898,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   }
   // oxlint-disable-next-line ren/no-comments -- For a newer starter, the executor stops only after the brain ended: the brain first answers the update that brought it.
   await Promise.all([
-    ...(mode === "brain-remote" ? [] : [supervisor.run("executor", executor, executorEnded)]),
+    supervisor.run("executor", executor, executorEnded),
     ...(mode === "hand" ? [] : [supervisor.run("brain", brain).then(() => supervisor.stop("executor"))]),
   ])
   await supervisor.stop("forwarder")
@@ -919,7 +914,7 @@ if (import.meta.main) {
   const home = process.env.HOME ?? "/home/user"
   const command = process.argv[2]
   if (command === "prepare" || command === "update") {
-    const isHand = modeOf(process.env) === "hand"
+    const isHand = Boolean(process.env.REN_HAND)
     const run = async () => {
       if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]), { isHand })
       const update = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(process.argv[3])

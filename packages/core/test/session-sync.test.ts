@@ -570,6 +570,37 @@ describe("SessionSync", () => {
       }),
     )
 
+  it.live("the files of a staged revert come back with the chat, but not after a save that does not know them", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const database = yield* Database.Service
+      const { caller, rootId } = yield* tree()
+      const revert = { snapshot: "refs/ren/1", files: [{ file: "notes.txt", isKept: false }] }
+      const save = Effect.fnUntraced(function* (fields: { readonly revert?: Sync.StagedRevert }, updated: number) {
+        const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+        yield* sync.commit(caller, rootId, upload, {
+          session: SyncFixture.session(rootId, { time_updated: SyncFixture.now + updated }),
+          seq: updated,
+          ids: [],
+          revertMessageId: "msg_1",
+          ...fields,
+        })
+      })
+      const restored = Effect.map(sync.restore(caller, rootId), (chats) => chats[0]?.revert)
+      yield* save({ revert }, 1)
+      expect(yield* restored).toEqual(revert)
+      yield* save({}, 2)
+      expect(yield* restored).toBeUndefined()
+      yield* save({ revert }, 3)
+      // oxlint-disable-next-line ren/no-comments -- A Ren from before the column saves the chat and leaves the column as it is.
+      yield* database.db
+        .update(Database.Schema.opencode_session)
+        .set({ time_updated: SyncFixture.now + 4 })
+        .where(eq(Database.Schema.opencode_session.session_id, rootId))
+      expect(yield* restored).toBeUndefined()
+    }),
+  )
+
   it.live("a commit of a brain that did not write its upload down leaves no upload to compare a disk with", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service

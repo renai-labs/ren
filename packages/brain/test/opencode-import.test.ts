@@ -572,6 +572,50 @@ it.live(
     }),
 )
 
+it.live("a restored undo whose snapshot nobody saved names the files that a redo cannot bring back", () =>
+  Effect.gen(function* () {
+    const recorded = yield* Effect.fromNullishOr(OpenCodeFixtures.recordings.at(-1)?.chats.at(0))
+    const target = yield* open(recorded.session.id)
+    const session = { ...recorded.session, directory: target.directory }
+    const undone = SessionMessage.ID.create()
+    const row = (id: string, type: string, seq: number, data: object): Sync.OpenCodeMessageRow => ({
+      id,
+      session_id: session.id,
+      type,
+      seq,
+      data: JSON.stringify({ time: { created: 1, completed: 2 }, ...data }),
+    })
+    yield* target.transcript.restore({
+      session,
+      messages: [
+        ...recorded.messages,
+        row(undone, "user", 100_000, { text: "Write it" }),
+        row(SessionMessage.ID.create(), "assistant", 100_001, {
+          agent: "build",
+          model: { id: "stub-model", providerID: "stub" },
+          content: [],
+          snapshot: { start: "refs/ren/1", files: ["notes.txt"] },
+        }),
+      ],
+      chat: {
+        id: session.id,
+        harness: "opencode",
+        harnessVersion: null,
+        parentId: session.parent_id,
+        revertMessageId: undone,
+        session,
+        inbox: [],
+      },
+    })
+    const revert = (yield* target.opencode.session.get({ sessionID: SessionID.make(session.id) })).revert
+    expect([revert?.messageID, revert?.snapshot, revert?.files?.map((diff) => diff.file)]).toEqual([
+      undone,
+      undefined,
+      ["notes.txt"],
+    ])
+  }),
+)
+
 it.live(
   "a queued message comes back with its image, also in a restore that runs again, and a compaction that still ran comes back failed",
   () =>

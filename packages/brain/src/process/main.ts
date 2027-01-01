@@ -103,12 +103,9 @@ const info = Layer.succeed(
     runningVersion: Effect.promise(async () => {
       const tree = vars.REN_BRAIN_VERSION ?? manifest.version
       if (!parts.starter || !parts.claude) return tree
-      const executor =
-        vars.REN_HAND_PLACEMENT === "remote"
-          ? ""
-          : await Bun.file(join(state, "executor.ready"))
-              .text()
-              .catch(() => "pending")
+      const executor = await Bun.file(join(state, "executor.ready"))
+        .text()
+        .catch(() => "pending")
       return Bundle.brainVersion(tree, parts.starter, parts.claude, executor)
     }),
     vars,
@@ -183,8 +180,7 @@ const boot = Effect.gen(function* () {
   const scope = activity.boot
   const opened = yield* harness.get.pipe(Scope.provide(scope))
   const health = yield* MachineHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
-  if (!vars.REN_HAND_PLACEMENT)
-    yield* scheduler.job("health", health.pipe(Effect.as(Duration.millis(vars.PULL_INTERVAL_MS))))
+  yield* scheduler.job("health", health.pipe(Effect.as(Duration.millis(vars.PULL_INTERVAL_MS))))
   yield* Jobs.start.pipe(Scope.provide(scope))
   gate.open = true
   yield* Effect.logInfo(`Brain ${brainId} generation ${vars.REN_BRAIN_GENERATION} is ready on port ${port}`)

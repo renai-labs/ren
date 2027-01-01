@@ -462,7 +462,7 @@ export function make(options: ClientOptions) {
             {
               method: "POST",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/revert`,
-              body: { messageID: input["messageID"] },
+              body: { messageID: input["messageID"], undoesAll: input["undoesAll"] },
               successStatus: 200,
               declaredStatuses: [403, 404, 409, 503],
               empty: false,

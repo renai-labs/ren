@@ -409,12 +409,13 @@ export const layer = Layer.effect(
       // oxlint-disable-next-line ren/no-comments -- A chat starts with its brain's applied hand, not the space's newer setting: a brain that is awake keeps one coherent setup until its next wake. A host with no wake of its own applies the space's setting at each start.
       if (!brainHost.isManaged) yield* compute.applySettings(placement.brainId, { machine: "none" })
       const hand = (yield* compute.appliedOrApply(placement.brainId)).hand
-      const colocated =
-        hand.placement === "colocated"
-          ? yield* hands.findDirectory(subject, yield* appliedOf(placement.brainId, hand))
-          : Option.none()
+      const own = (yield* hands.ofChats(
+        placement.organizationId,
+        [input.sessionId],
+        yield* appliedOf(placement.brainId, hand),
+      )).get(input.sessionId)
       const binding =
-        hand.placement === "remote"
+        hand.placement === "remote" && !own?.folder
           ? Option.some(
               yield* hands
                 .bind({ ...subject, spaceId: placement.spaceId }, hand.version)
@@ -427,7 +428,7 @@ export const layer = Layer.effect(
           : Option.none()
       const directory = Option.orElse(
         Option.map(binding, (found) => found.directory),
-        () => colocated,
+        () => Option.fromNullishOr(own?.folder),
       )
       const payload = {
         ...Struct.omit(input, ["hand"]),
@@ -824,26 +825,16 @@ export const layer = Layer.effect(
         )
         // oxlint-disable-next-line ren/no-comments -- Every answer comes from the hand the brain applied at its start or wake, never from a newer space setting: tools, folders and drives change together at the next wake.
         const applied = yield* compute.appliedOrApply(caller.brainId)
-        const tools = yield* appliedOf(caller.brainId, applied.hand)
-        const capabilities = yield* hands.capabilities(
+        const handOf = yield* hands.ofChats(
           caller.organizationId,
           pulled.chats.map((chat) => chat.id),
-          tools,
+          yield* appliedOf(caller.brainId, applied.hand),
         )
         const channels = yield* database
           .transaction((transaction) =>
             ChannelInstallQueries.servers(transaction, caller.organizationId, caller.spaceId),
           )
           .pipe(Effect.orDie)
-        const hasHand = applied.hand.placement !== "none"
-        const directories = new Map(
-          yield* Effect.forEach(hasHand ? pulled.chats : [], (chat) =>
-            Effect.map(
-              hands.findDirectory({ sessionId: chat.id, organizationId: caller.organizationId }, tools),
-              (directory) => [chat.id, directory] as const,
-            ),
-          ),
-        )
         const takesNotes = request.features?.includes(Feature.notes) ?? false
         if (!takesNotes) yield* sendNotes(caller)
         return {
@@ -858,12 +849,21 @@ export const layer = Layer.effect(
           memory: yield* Memory.roots(database.db, caller).pipe(Effect.orDie),
           computeRevision: applied.revision,
           chats: pulled.chats.map((chat) => {
-            const capability = capabilities.get(chat.id)
-            const directory = Option.getOrUndefined(directories.get(chat.id) ?? Option.none())
-            const found = { id: chat.id, agent: chat.agent, archived: chat.archived, hasHand }
+            const found = { id: chat.id, agent: chat.agent, archived: chat.archived }
+            const hand = handOf.get(chat.id)
+            if (!hand) return found
+            const capability = Option.getOrUndefined(hand.capability)
             return Object.assign(
               found,
-              directory && { directory },
+              {
+                hasHand: hand.placement !== "none",
+                hand: {
+                  ...Struct.pick(hand, ["placement", "name", "machineId", "generation", "folder", "status"]),
+                  canGetKeys: true,
+                  changedAt: DateTime.fromDateUnsafe(hand.changedAt),
+                },
+              },
+              hand.folder && { directory: hand.folder },
               capability && { drives: drives.availability(caller, capability) },
             )
           }),
@@ -925,10 +925,12 @@ export const layer = Layer.effect(
       }),
       directoryOf: Effect.fn("Brains.directoryOf")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
         const subject = yield* inBrain(caller, sessionId)
-        return yield* hands.findDirectory(
-          subject,
+        const found = yield* hands.ofChats(
+          caller.organizationId,
+          [subject.sessionId],
           yield* appliedOf(caller.brainId, (yield* compute.appliedOrApply(caller.brainId)).hand),
         )
+        return Option.fromNullishOr(found.get(subject.sessionId)?.folder)
       }),
       renewHand: Effect.fn("Brains.renewHand")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
         // oxlint-disable-next-line ren/no-comments -- A brain calls it at the end of each turn: the turn keeps the chat's reservation on its hand.

@@ -77,6 +77,7 @@ export const make = Effect.fnUntraced(function* (
     readonly holdInitialization?: boolean
     readonly tools?: ReadonlyArray<string>
     readonly loseReply?: boolean
+    readonly content?: ReadonlyArray<unknown>
   } = {},
 ) {
   const requests = yield* Queue.unbounded<typeof RequestBody.Type>()
@@ -84,6 +85,7 @@ export const make = Effect.fnUntraced(function* (
   const streams = new Map<Request, ReadableStreamDefaultController<Uint8Array>>()
   const encoder = new TextEncoder()
   const state = { label: "first", status: 200 }
+  const content = () => options.content ?? [{ type: "text", text: state.label }]
   const headers: Array<Headers> = []
   const paths: Array<string> = []
   const calls: Array<string> = []
@@ -128,7 +130,7 @@ export const make = Effect.fnUntraced(function* (
     if (body.method === "tools/call") {
       calls.push(body.params?.name ?? "")
       await called
-      return reply({ content: [{ type: "text", text: state.label }] })
+      return reply({ content: content() })
     }
     return body.method === "ping"
       ? reply({})

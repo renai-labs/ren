@@ -3,7 +3,7 @@ export * as Hand from "./hand.js"
 import { Effect, Schema } from "effect"
 import { Brain } from "./brain.js"
 import { Identifier } from "./identifier.js"
-import type { Machine } from "./machine.js"
+import { Machine } from "./machine.js"
 
 // oxlint-disable-next-line ren/no-comments -- The id of a hand from before Machine.ID, with the same end part. Its row, its token, its labels and its egress login still use it.
 export const ID = Identifier.make("env", "Hand.ID")
@@ -34,6 +34,11 @@ export const Access = Schema.Struct({
     description:
       "The folder that every session on the hand shares, such as the copies of references (R49). Without it, `.ren` beside the session folders.",
   }),
+  machineId: Schema.optionalKey(Machine.ID),
+  canGetKeys: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "False: the brain gives this hand no `delivered` key. An older Ren leaves it out: true.",
+  }),
+  abilities: Schema.optionalKey(Machine.Abilities),
 }).annotate({ identifier: "Hand.Access" })
 
 // oxlint-disable-next-line ren/no-comments -- An older server sends no sharedDirectory; its sessions sit in one folder, so.ren beside them is shared.

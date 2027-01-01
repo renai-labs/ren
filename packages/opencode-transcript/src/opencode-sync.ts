@@ -81,6 +81,7 @@ export interface Remote {
       readonly deletedIds?: ReadonlyArray<string>
       readonly inbox: ReadonlyArray<Sync.OpenCodeInboxRow>
       readonly revertMessageId: string | null
+      readonly revert?: Sync.StagedRevert
       readonly harnessVersion: string
       readonly isAnnounced?: boolean
     },
@@ -217,7 +218,25 @@ const rootIn = (parents: ReadonlyMap<Session.ID, Session.ID | null>, id: Session
   return parent && parents.has(parent) ? rootIn(parents, parent) : id
 }
 
-const Revert = Schema.fromJsonString(Schema.Struct({ messageID: Schema.String }))
+const Revert = Schema.fromJsonString(
+  Schema.Struct({
+    messageID: Schema.String,
+    snapshot: Schema.optional(Schema.String),
+    files: Schema.optional(Schema.Array(Schema.Struct({ file: Schema.String, patch: Schema.String }))),
+  }),
+)
+
+const revertOf = (row: { readonly revert: string | null } | undefined) =>
+  Option.match(Schema.decodeUnknownOption(Revert)(row?.revert), {
+    onNone: () => ({ revertMessageId: null }),
+    onSome: (revert) => ({
+      revertMessageId: revert.messageID,
+      revert: {
+        snapshot: revert.snapshot ?? null,
+        files: (revert.files ?? []).map((diff) => ({ file: diff.file, isKept: diff.patch === "" })),
+      },
+    }),
+  })
 
 const Ids = Schema.Array(Schema.Struct({ id: Schema.String }))
 
@@ -405,10 +424,6 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       { last, until },
     )
     if (!isSent) return "late" as const
-    const revertMessageId = Schema.decodeUnknownOption(Revert)(snapshot.revert.at(0)?.revert).pipe(
-      Option.map((found) => found.messageID),
-      Option.getOrNull,
-    )
     const ids = snapshot.ids.map((message) => message.id)
     const present = new Set(ids)
     const whole = snapshot.whole.at(0)
@@ -423,7 +438,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         deletedIds: snapshot.changed.flatMap((change) => (present.has(change.id) ? [] : [change.id])),
       }),
       inbox: snapshot.inbox,
-      revertMessageId,
+      ...revertOf(snapshot.revert.at(0)),
       harnessVersion: options.version,
       isAnnounced: true,
     })

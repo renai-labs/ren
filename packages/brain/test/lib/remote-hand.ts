@@ -40,7 +40,10 @@ export const endpoints = Shared.access(undefined, stub.url).endpoints.map((endpo
   endpoint.id === "stub" ? { ...endpoint, models: [...endpoint.models, gptModel] } : endpoint,
 )
 
-export const served = TestHand.layer({ machineId, workspace })
+export const servedWith = (options: Pick<Parameters<typeof TestHand.layer>[0], "executor"> = {}) =>
+  TestHand.layer({ machineId, workspace, ...options })
+
+export const served = servedWith()
 
 export const folder = (sessionId: Session.ID) => join(workspace, sessionId)
 

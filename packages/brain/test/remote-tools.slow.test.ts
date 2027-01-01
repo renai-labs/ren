@@ -1,6 +1,10 @@
 import { expect } from "bun:test"
+import { SessionMessage } from "@opencode/client/effect"
+import { SessionID } from "@opencode/schema/session-id"
+import { Executor } from "@ren/executor/executor"
 import { TestHand, testEffect } from "@ren/executor/testing"
-import { Effect, Exit, Schedule, Scope } from "effect"
+import { Session } from "@ren/schema/session"
+import { Deferred, Effect, Exit, Layer, Schedule, Scope } from "effect"
 import { join } from "node:path"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { FrozenMachine } from "./lib/frozen-machine.js"
@@ -11,6 +15,113 @@ import { Shared } from "./lib/shared.js"
 const stub = Shared.stub()
 
 const it = testEffect(RemoteHand.served)
+
+const listing = Deferred.makeUnsafe<void>()
+
+// oxlint-disable-next-line ren/no-comments -- A machine whose answer to a listing never comes, so the call is open when the machine freezes.
+const listingForever = testEffect(
+  RemoteHand.servedWith({
+    executor: Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (executor) =>
+        Executor.Service.of({
+          ...executor,
+          list: () => Deferred.succeed(listing, undefined).pipe(Effect.andThen(Effect.never)),
+        }),
+      ),
+    ).pipe(Layer.provide(Executor.layer)),
+  }),
+)
+
+const stopped = Effect.fnUntraced(function* (opened: RemoteHand.Opened, sessionId: Session.ID) {
+  const own = (yield* opened.harness.sessions).find((state) => String(state.id) === sessionId)
+  if (!own) return yield* Effect.die(new Error("The chat is not in the brain"))
+  const client = yield* OpenCodeServer.client(opened.harness.fetch)
+  const startedAt = performance.now()
+  yield* own.interrupt.pipe(
+    Effect.andThen(client.experimental.session.wait({ sessionID: own.id }).pipe(Effect.timeout("40 seconds"))),
+  )
+  return performance.now() - startedAt
+})
+
+listingForever.live(
+  "an interrupt on a frozen sandbox does not wait for a file call that was open, or for one that comes after it",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* RemoteHand.open()
+      const frozen = yield* FrozenMachine.make
+      const session = yield* RemoteHand.begin(opened, frozen.url)
+      const pidFile = join(RemoteHand.workspace, `${crypto.randomUUID()}.pid`)
+      yield* session.send(stub.script(RemoteHand.shell(`echo $$ > ${pidFile}; exec sleep 90`)))
+      const pid = yield* Pid.read(pidFile)
+      yield* Deferred.await(listing)
+      yield* frozen.freeze
+      const took = yield* stopped(opened, session.sessionId).pipe(
+        Effect.ensuring(Effect.sync(() => void Bun.spawnSync(["kill", "-9", String(pid)]))),
+      )
+      expect(took).toBeLessThan(15_000)
+      expect(yield* RemoteHand.idle(opened, session.sessionId)).toBe(true)
+    }),
+  60_000,
+)
+
+it.live(
+  "an interrupt on a frozen sandbox, after a command ended and while a question is open, does not wait for a snapshot; the next use of the sandbox takes it first",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* RemoteHand.open()
+      const frozen = yield* FrozenMachine.make
+      const sessionId = Session.ID.create()
+      const folder = RemoteHand.folder(sessionId)
+      yield* Effect.promise(() => Bun.$`git init -q ${folder}`.quiet())
+      yield* opened.memory.set(sessionId, yield* RemoteHand.accessTo(frozen.url, sessionId))
+      yield* opened.harness.start({
+        sessionId,
+        harness: "opencode",
+        interactive: true,
+        directory: folder,
+      })
+      const question = { question: "Which one?", header: "Pick", options: [{ label: "A", description: "a" }] }
+      // oxlint-disable-next-line ren/no-comments -- The question keeps the step open after its command ended, so the command has used the machine since the last snapshot.
+      const first = yield* RemoteHand.sendTo(
+        opened.harness,
+        sessionId,
+        stub.script({
+          parallelTools: [
+            RemoteHand.shell("echo one > first.txt").tool,
+            { name: "question", input: { questions: [question] } },
+          ],
+        }),
+      )
+      const client = yield* OpenCodeServer.client(opened.harness.fetch)
+      const sessionID = SessionID.make(sessionId)
+      yield* Effect.all([client.message.list({ sessionID }), client.session.form.list({ sessionID })]).pipe(
+        Effect.repeat({
+          until: ([page, forms]) =>
+            forms.length > 0 &&
+            page.data.some(
+              (message) =>
+                message.type === "assistant" &&
+                message.content.some((part) => part.type === "tool" && part.state.status === "completed"),
+            ),
+          schedule: Schedule.spaced("20 millis"),
+        }),
+        Effect.timeout("15 seconds"),
+      )
+      yield* frozen.freeze
+      expect(yield* stopped(opened, sessionId)).toBeLessThan(7_000)
+      yield* frozen.thaw
+      const later = stub.script(RemoteHand.shell("echo two > second.txt"))
+      yield* RemoteHand.sendTo(opened.harness, sessionId, later)
+      yield* RemoteHand.answered(later)
+      yield* client.experimental.session.wait({ sessionID }).pipe(Effect.timeout("20 seconds"))
+      expect(yield* Effect.promise(() => Bun.file(join(folder, "second.txt")).text())).toBe("two\n")
+      const from = SessionMessage.ID.make(first.messageId)
+      const changed = yield* client.session.diff({ sessionID, from, to: from })
+      expect(changed.map((diff) => diff.file)).toEqual(["first.txt"])
+    }),
+  60_000,
+)
 
 it.live(
   "an interrupt during a command on a frozen sandbox ends within 15 seconds, OpenCode's stop grace and the kill's answer limit, and leaves the session idle",

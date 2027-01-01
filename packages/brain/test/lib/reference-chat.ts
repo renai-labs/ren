@@ -46,6 +46,7 @@ export const open = Effect.fnUntraced(function* (
     readonly restore?: Parameters<Harness.Instance["transcript"]["restore"]>[0]
     readonly ren?: OpenCodeMcp.RenAccess
     readonly organization?: Partial<Settings.Info>
+    readonly hand?: PullChat["hand"]
   } = {},
 ) {
   const stub = Shared.stub()
@@ -64,7 +65,15 @@ export const open = Effect.fnUntraced(function* (
   )
   yield* settings.save(
     TestSettings.layers({ ren, ...(options.organization && { organization: options.organization }) }),
-    [{ id: sessionId, agent: null, archived: false, ...(drives && { drives }) }],
+    [
+      {
+        id: sessionId,
+        agent: null,
+        archived: false,
+        ...(drives && { drives }),
+        ...(options.hand && { hand: options.hand }),
+      },
+    ],
   )
   const endpoints = Shared.access(undefined, stub.url).endpoints
   const host = yield* OpenCodeServer.make(
@@ -91,7 +100,7 @@ export const open = Effect.fnUntraced(function* (
   )
   const harness = yield* OpenCodeHarness.make(host, endpoints, Option.some(settings))
   const directory = place.directoryOf(sessionId)
-  const accessOf = (generation: number) =>
+  const accessOf = (generation: number, directory = place.directoryOf(sessionId)) =>
     TestHand.access({
       url: String(place.url),
       machineId: place.machineId,
@@ -141,6 +150,7 @@ export const open = Effect.fnUntraced(function* (
     transcript: harness.chat.messages(sessionId, {}).pipe(Effect.orDie),
     tool: (name: string, input: unknown) => turn(stub.script({ tool: { name, input } })),
     replace: (generation: number) => Effect.flatMap(accessOf(generation), (access) => memory.set(sessionId, access)),
+    moveTo: (folder: string) => Effect.flatMap(accessOf(2, folder), (access) => memory.set(sessionId, access)),
     forget: memory.remove(sessionId),
     restore: harness.transcript.restore,
     subagents: host.client.session.list({ parentID: SessionID.make(sessionId) }).pipe(
@@ -149,7 +159,7 @@ export const open = Effect.fnUntraced(function* (
     ),
     read: host.client.session.get({ sessionID: SessionID.make(sessionId) }).pipe(Effect.orDie),
     directory,
-    pull: (next: ReadonlyArray<Reference.Info>, chat: Pick<PullChat, "hasHand" | "directory"> = {}) =>
+    pull: (next: ReadonlyArray<Reference.Info>, chat: Pick<PullChat, "hasHand" | "directory" | "hand"> = {}) =>
       Effect.gen(function* () {
         const chats = [{ id: sessionId, agent: null, archived: false, ...chat }]
         yield* settings.save(TestSettings.layers({ ren: { references: next } }), chats)

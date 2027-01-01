@@ -1,6 +1,6 @@
 export * as HandClient from "./hand-client.js"
 
-import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Record, Redacted, Schema } from "effect"
+import { Clock, Context, DateTime, Deferred, Duration, Effect, Layer, Option, Record, Redacted, Schema } from "effect"
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { RpcClient, RpcClientError, RpcGroup, RpcMiddleware, RpcSerialization } from "effect/rpc"
 import { HandApi } from "./hand-api.js"
@@ -11,10 +11,12 @@ export const rpcUrl = (url: URL) => `${url.href.replace(/\/$/u, "")}${path}`
 
 export const answerWithin = Duration.seconds(30)
 
+const answerWithinKill = Duration.seconds(5)
+
 const answerWithinFor: Readonly<Record<string, Duration.Duration>> = {
   "executor.hello": Duration.seconds(10),
   "process.heartbeat": Duration.seconds(5),
-  "process.kill": Duration.seconds(5),
+  "process.kill": answerWithinKill,
   // oxlint-disable-next-line ren/no-comments -- A reference archive can have 1 GiB; the executor stops a stalled download after 60 s itself.
   "files.unpack": Duration.minutes(10),
   "files.pack": Duration.minutes(10),
@@ -66,7 +68,22 @@ const limit = (tag: string) =>
     ? Option.none()
     : Option.some(Record.get(answerWithinFor, tag).pipe(Option.getOrElse(() => answerWithin)))
 
+const noAnswerWithin = (duration: Duration.Duration) =>
+  new RpcClientError.RpcClientError({
+    reason: new RpcClientError.RpcClientDefect({
+      message: `The device did not answer within ${Duration.format(duration)}`,
+      cause: undefined,
+    }),
+  })
+
 const layer = (options: Options) => {
+  // oxlint-disable-next-line ren/no-comments -- Somebody stops a command, and the device does not even answer that. The file calls that are open then end with it: the end of a stopped turn waits for them, and their own limit is much longer.
+  const filesOpen = { end: Deferred.makeUnsafe<never, RpcClientError.RpcClientError>() }
+  const endFiles = Effect.suspend(() => {
+    const ended = filesOpen.end
+    filesOpen.end = Deferred.makeUnsafe()
+    return Deferred.fail(ended, noAnswerWithin(answerWithinKill))
+  })
   const authenticate: RpcMiddleware.RpcMiddlewareClient<
     HandApi.UnauthorizedError,
     RpcClientError.RpcClientError | HandApi.TokenExpiredError,
@@ -99,21 +116,15 @@ const layer = (options: Options) => {
       return yield* request.pipe(
         Effect.timeoutOrElse({
           duration: duration.value,
-          orElse: () =>
-            Effect.fail(
-              new RpcClientError.RpcClientError({
-                reason: new RpcClientError.RpcClientDefect({
-                  message: `The device did not answer within ${Duration.format(duration.value)}`,
-                  cause: undefined,
-                }),
-              }),
-            ),
+          orElse: () => Effect.fail(noAnswerWithin(duration.value)),
         }),
       )
     })
-    return send.pipe(
+    const isFileCall = call.rpc._tag.startsWith("files.")
+    return Effect.suspend(() => (isFileCall ? Effect.raceFirst(send, Deferred.await(filesOpen.end)) : send)).pipe(
       Effect.retry({ times: 1, while: (error): boolean => Boolean(options.onRefused) && error instanceof Refused }),
       Effect.tapError((error) => (isNoAnswer(error) && options.onNoAnswer) || Effect.void),
+      Effect.tapError((error) => (isNoAnswer(error) && call.rpc._tag === "process.kill" ? endFiles : Effect.void)),
     )
   }
   return Layer.mergeAll(

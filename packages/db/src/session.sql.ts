@@ -3,6 +3,7 @@ import { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
+import type { Sync } from "@ren/schema/sync"
 import { defineRelationsPart } from "drizzle-orm"
 import {
   type AnyPgColumn,
@@ -58,6 +59,8 @@ export const agent_session = pgTable(
     start_input: jsonb().$type<typeof Session.StartInput.Encoded>(),
     harness_version: text(),
     revert_message_id: text(),
+    // oxlint-disable-next-line ren/no-comments -- `updatedAt` is the `time_updated` of the OpenCode session in the same save. When the saved session has another one, an older Ren saved the chat since, without this column.
+    staged_revert: jsonb().$type<Sync.StagedRevert & { readonly updatedAt: number }>(),
     files_reset_at: timestamp(),
     // oxlint-disable-next-line ren/no-comments -- Only a Ren from before session_note writes it. SessionNotes.adoptMarks turns each value into a note.
     continue_message_id: text().$type<Session.MessageID>(),

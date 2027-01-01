@@ -31,6 +31,9 @@ export const Commit = Schema.Struct({
   revertMessageId: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
     description: "The first message that the session’s staged revert hides, or null.",
   }),
+  revert: Schema.optionalKey(Sync.StagedRevert).annotate({
+    description: "The files of that staged revert. An older brain leaves it out.",
+  }),
   inbox: Schema.optionalKey(Schema.Array(Sync.OpenCodeInboxRow)).annotate({
     description: "The session’s queued messages. Ren replaces the ones it has.",
   }),

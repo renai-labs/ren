@@ -163,6 +163,16 @@ export const visibleMessages = (
 
 export const revertMessageID = (state: State, sessionID: string) => state.info[sessionID]?.revert?.messageID
 
+// oxlint-disable-next-line ren/no-comments -- The files that the undo left as they are, because nobody can tell who changed them. The brain gives them with an empty patch.
+export const keptFiles = (state: State, sessionID: string) =>
+  (state.info[sessionID]?.revert?.files ?? []).filter((diff) => diff.patch === "").map((diff) => diff.file)
+
+// oxlint-disable-next-line ren/no-comments -- The files that a redo cannot bring back, because the device no longer has them from before the undo. The brain gives them without a snapshot.
+export const lostFiles = (state: State, sessionID: string) => {
+  const revert = state.info[sessionID]?.revert
+  return revert?.snapshot ? [] : (revert?.files ?? []).filter((diff) => diff.patch !== "").map((diff) => diff.file)
+}
+
 export const visible = (state: State, sessionID: string) =>
   visibleMessages(messages(state, sessionID), pending(state, sessionID), revertMessageID(state, sessionID))
 

@@ -9,6 +9,7 @@ import { Breadcrumb } from "../../components/breadcrumb.js"
 import { Button } from "@ren/ui/button"
 import { ResizeHandle } from "@ren/ui/resize-handle"
 import { ActivityPill } from "./activity-pill.js"
+import { KeptFiles } from "./kept-files.js"
 import { Queue } from "./queue.js"
 import { QueuedMessages } from "./queued-messages.js"
 import { OpenPanel } from "./open-panel.js"
@@ -133,7 +134,25 @@ function UndoneAlert(props: { chat: Chat }) {
   return (
     <Alert>
       <IconRestore />
-      <AlertDescription>Later messages are undone. Sending a message discards them.</AlertDescription>
+      <AlertDescription>
+        <p>Later messages are undone. Sending a message discards them.</p>
+        {chat.lostFiles.length > 0 ? (
+          <p>
+            Restoring brings back only the messages. The device no longer has their changes to these files:{" "}
+            {KeptFiles.nameOf(chat.lostFiles)}.
+          </p>
+        ) : null}
+        {chat.keptFiles.length > 0 ? (
+          <>
+            <p>
+              Ren cannot tell who changed these files, so they stay as they are: {KeptFiles.nameOf(chat.keptFiles)}.
+            </p>
+            <Button size="sm" variant="outline" onClick={chat.undoKeptFiles}>
+              Undo these too
+            </Button>
+          </>
+        ) : null}
+      </AlertDescription>
       <AlertAction>
         <Button size="sm" variant="outline" onClick={chat.restore}>
           Restore messages
