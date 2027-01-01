@@ -1141,8 +1141,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Effect.catch((error) =>
         Effect.gen(function* () {
           yield* Effect.logWarning("keepAlive failed", error)
-          if (!Schema.is(MachineProvider.Paused)(error) && !(yield* isPaused(row)))
-            return { _tag: "Ready", target } as const
+          if (!Schema.is(MachineProvider.Paused)(error) && !(yield* isPaused(row))) {
+            const current = yield* read(row.id)
+            return current.attempt === row.attempt ? ({ _tag: "Ready", target } as const) : yield* access(row.id)
+          }
           yield* paused(row)
           yield* start(row.id)
           return { _tag: "Starting", phase: "resuming", since: at } as const

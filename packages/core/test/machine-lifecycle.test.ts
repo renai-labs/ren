@@ -1307,6 +1307,15 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
     }),
   )
 
+  it.effect("an access does not give a machine that a shutdown destroyed while the provider answered", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      found.memory.switches.hasLeases = false
+      found.memory.switches.onStatus = found.memory.machines.stop(found.id, "shutdown")
+      expect(yield* found.memory.machines.access(found.id)).toEqual({ _tag: "Stopped" })
+    }),
+  )
+
   it.effect("a turn that must keep it awake wakes it", () =>
     Effect.gen(function* () {
       const found = yield* awake
