@@ -53,6 +53,7 @@ const providerWith = (life: Partial<MachineProvider.Managed<unknown, { readonly 
     brain: { _tag: "HasOwnHand", ownHand: () => ({ url: "http://own.test", renUrl: "http://own.test", root: "/w" }) },
     config: Schema.Struct({}),
     binding: Schema.Struct({ url: Schema.String }),
+    usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs in the test" }],
     keepAlive: () => Effect.void,
     life: {
       _tag: "Managed",

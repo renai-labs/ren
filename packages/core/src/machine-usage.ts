@@ -3,15 +3,18 @@ export * as MachineUsage from "./machine-usage.js"
 import { Database } from "@ren/db/database"
 import { Workload } from "@ren/schema/workload"
 import { desc, eq } from "drizzle-orm"
-import { Array, Clock, Context, DateTime, Duration, Effect, Layer, Option, Schema, Semaphore } from "effect"
+import { Array, Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Schema, Semaphore } from "effect"
 import { WorkflowEngine } from "effect/workflow"
+import { DeviceRelayUsage } from "./device-relay-usage.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Machines } from "./machines.js"
 import type { MachineProvider } from "./machine-provider.js"
+import { CloudflareUsage } from "./machine-provider/cloudflare-usage.js"
+import { E2BSandbox } from "./machine-provider/e2b.js"
 import { Usage } from "./usage.js"
 
 export interface Interface {
-  readonly sweep: Effect.Effect<void, MachineProvider.Failed | Usage.Unavailable>
+  readonly sweep: Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/MachineUsage") {}
@@ -28,6 +31,31 @@ const SweepRun = DurableRunner.make("SandboxUsage", {
 
 const events = Database.Schema.usage_event
 
+// oxlint-disable-next-line ren/no-comments -- A provider that this Ren no longer has gives the usage of its last hours only after that. So Ren reads it for as long as the key of its usage is set. The other settings of E2B can be gone, which must not stop the server.
+const formerMeters = Effect.fnUntraced(function* (registry: Machines.Providers) {
+  const isGone = (id: string) => !registry.providers.some((provider) => provider.id === id)
+  const e2bKey = yield* Config.String("E2B_API_KEY").pipe(Config.withDefault(""))
+  const cloudflare = isGone("cloudflare") ? yield* CloudflareUsage.brains({ isInUse: false }) : []
+  const e2b =
+    isGone("e2b") && e2bKey.trim() !== ""
+      ? yield* E2BSandbox.provider.pipe(
+          Effect.map((provider) => provider.usage),
+          Effect.tap(() =>
+            Effect.logInfo("Ren still reads the usage of E2B, which it does not use now, because its key is set"),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("The last usage of E2B is not read: its settings are not complete", error).pipe(
+              Effect.as([]),
+            ),
+          ),
+        )
+      : []
+  return [
+    ...cloudflare.map((meter) => ({ meter, provider: "cloudflare" })),
+    ...e2b.map((meter) => ({ meter, provider: "e2b" })),
+  ].filter(({ meter }) => meter._tag === "Metered")
+})
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -36,13 +64,28 @@ export const layer = Layer.effect(
     const usage = yield* Usage.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const sweeping = yield* Semaphore.make(1)
+    // oxlint-disable-next-line ren/no-comments -- The relay is no machine provider, but Ren pays for it as for one.
+    const meters = [
+      ...registry.providers.flatMap((provider) =>
+        provider.usage.map((meter) => ({ meter, provider: String(provider.info.id) })),
+      ),
+      ...(yield* DeviceRelayUsage.meters),
+      ...(yield* formerMeters(registry)),
+    ]
+    yield* Effect.forEach(
+      meters,
+      ({ meter }) =>
+        meter._tag === "Unmetered"
+          ? Effect.logInfo(`Ren records no machine cost for ${meter.part}: ${meter.reason}`)
+          : Effect.void,
+      { discard: true },
+    )
 
-    const sweepOf = Effect.fnUntraced(function* (provider: MachineProvider.Provider) {
-      if (!provider.usage) return
+    const sweepOf = Effect.fnUntraced(function* (meter: MachineProvider.Metered, provider: string) {
       const newest = yield* database.db
         .select({ time: events.time })
         .from(events)
-        .where(eq(events.source, provider.info.id))
+        .where(eq(events.source, meter.source))
         .orderBy(desc(events.time))
         .limit(1)
         .pipe(Effect.orDie)
@@ -51,13 +94,17 @@ export const layer = Layer.effect(
         onNone: () => kept,
         onSome: (row) => DateTime.max(DateTime.subtractDuration(DateTime.fromDateUnsafe(row.time), overlap), kept),
       })
-      const spans = yield* provider.usage(Option.some(since))
+      const spans = yield* meter.read(Option.some(since))
+      // oxlint-disable-next-line ren/no-comments -- The oldest first: the next sweep starts at the newest row, so a write that fails must leave nothing older behind it.
       yield* Effect.forEach(
-        Array.chunksOf(spans, 500),
+        Array.chunksOf(
+          Array.sortWith(spans, (span) => span.endedAt, DateTime.Order),
+          500,
+        ),
         (batch) =>
           usage.record(
             batch.map((span) => ({
-              source: provider.info.id,
+              source: meter.source,
               id: span.id,
               type: "machine.compute",
               time: span.endedAt,
@@ -66,7 +113,7 @@ export const layer = Layer.effect(
               ...(span.workload.kind === "brain" ? { brain: span.workload.id } : {}),
               ...(span.spaceId && { space: span.spaceId }),
               payer: "ren",
-              provider: provider.info.id,
+              provider,
               cost_micro_usd: span.costMicroUsd,
               data: span.compute,
             })),
@@ -75,13 +122,17 @@ export const layer = Layer.effect(
       )
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A provider that fails does not keep the others from their turn. The sweep still fails, so it runs again.
-    const sweep = Effect.forEach(registry.providers, (provider) => Effect.exit(sweepOf(provider))).pipe(
-      Effect.flatMap((exits) => Effect.forEach(exits, (exit) => exit, { discard: true })),
-      sweeping.withPermitsIfAvailable(1),
-      Effect.asVoid,
-      Effect.withSpan("MachineUsage.sweep"),
-    )
+    // oxlint-disable-next-line ren/no-comments -- A part that fails does not keep the others from their turn, and the next sweep reads it again. A sweep that failed would run again at once with all parts, and they share the limit of one account.
+    const sweep = Effect.forEach(
+      meters,
+      ({ meter, provider }) =>
+        meter._tag === "Unmetered"
+          ? Effect.void
+          : sweepOf(meter, provider).pipe(
+              Effect.catchCause((cause) => Effect.logWarning(`The usage of ${meter.source} was not read`, cause)),
+            ),
+      { discard: true },
+    ).pipe(sweeping.withPermitsIfAvailable(1), Effect.asVoid, Effect.withSpan("MachineUsage.sweep"))
 
     yield* DurableRunner.register(SweepRun, (payload) =>
       DurableRunner.supervise(`sandbox-usage:${payload.slot}`, sweep),

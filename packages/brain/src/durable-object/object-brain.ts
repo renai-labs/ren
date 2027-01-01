@@ -76,6 +76,7 @@ const claudeOf = (context: DurableObjectState, generation: number) => {
   return Layer.effectContext(
     ClaudeContainer.make({
       container: context.container,
+      brain,
       generation,
       models: context.exports.ClaudeModel({ props: { brain, generation } }),
     }).pipe(

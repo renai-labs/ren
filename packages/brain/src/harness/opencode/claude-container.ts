@@ -133,6 +133,7 @@ const attempt = <A>(message: string, evaluate: () => Promise<A>) =>
 
 export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
   readonly container: Machine
+  readonly brain: string
   readonly generation: number
   readonly models: Models
   readonly limits?: Partial<Limits>
@@ -171,12 +172,17 @@ export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
     state.isReady = true
   }
 
-  // oxlint-disable-next-line ren/no-comments -- A container can outlive the object, for example at a deploy. It goes on with the history files of its chats, unless it is of an older generation or has another `claude` than this code expects.
+  // oxlint-disable-next-line ren/no-comments -- A container can outlive the object, for example at a deploy. It goes on with the history files of its chats, unless it is of an older generation, has another `claude` than this code expects, or was started without the labels by which Ren finds who pays for it. Only the program's own history is lost with it: OpenCode gives a new process the chat as text.
   const adopt = yield* Effect.cached(
     Effect.gen(function* () {
       if (!container.running) return
       const found = yield* attempt("The container for Claude does not answer", () => container.inspect())
-      if (found?.labels.generation !== String(input.generation) || found.image !== container.images.claude)
+      if (
+        found?.labels.generation !== String(input.generation) ||
+        found.labels.brain !== input.brain ||
+        !found.labels.memory_mib ||
+        found.image !== container.images.claude
+      )
         return yield* stop
       yield* attempt("The container for Claude does not answer", async () => {
         await quick(container, killLeftovers, limits.execWithin)
@@ -211,7 +217,12 @@ export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
         instance,
         enableInternet: false,
         entrypoint: ["sleep", "infinity"],
-        labels: { generation: String(input.generation) },
+        // oxlint-disable-next-line ren/no-comments -- Ren finds the brain and the size of a container in Cloudflare's analytics by the last two.
+        labels: {
+          generation: String(input.generation),
+          brain: input.brain,
+          memory_mib: String(instance.memoryMib),
+        },
       })
       // oxlint-disable-next-line ren/no-comments -- A container that failed to start says why only here.
       await run(container, ["true"]).catch(async (error: unknown) => {

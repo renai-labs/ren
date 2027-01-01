@@ -15,6 +15,7 @@ it.effect("an on-demand provider gets back the binding that it gave, from its st
     const provider = MachineProvider.make({
       id: MachineProvider.ID.make("on-demand"),
       title: "On demand",
+      usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs in the test" }],
       description: "Machines that start at their first call.",
       config: Schema.Struct({}),
       binding: Schema.Struct({ made: Schema.DateFromString }),

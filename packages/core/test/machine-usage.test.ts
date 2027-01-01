@@ -2,10 +2,11 @@ import { expect } from "bun:test"
 import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
-import { asc } from "drizzle-orm"
-import { ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Option } from "effect"
+import { asc, sql } from "drizzle-orm"
+import { Array, ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Logger, Option, Schema } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { DurableRunner } from "../src/durable-runner.js"
+import { MachineProvider } from "../src/machine-provider.js"
 import { MachineUsage } from "../src/machine-usage.js"
 import { E2BSandbox } from "../src/machine-provider/e2b.js"
 import { Usage } from "../src/usage.js"
@@ -84,28 +85,25 @@ const e2b = Layer.succeed(
   ),
 )
 
-const it = testEffect(
+const usageOf = (providers: ReadonlyArray<typeof E2BSandbox.provider>) =>
   MachineUsage.layer.pipe(
     Layer.provideMerge(Usage.layer),
+    Layer.provide(Machines.layer(providers)),
+    Layer.provide(e2b),
     Layer.provide(
-      Machines.layer([E2BSandbox.provider]).pipe(
-        Layer.provide(e2b),
-        Layer.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({
-              E2B_API_KEY: "e2b_test",
-              E2B_OWNER: "ren-test-a",
-              E2B_VCPU_SECOND_MICRO_USD: "14",
-              E2B_GIB_SECOND_MICRO_USD: "4.5",
-            }),
-          ),
-        ),
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          E2B_API_KEY: "e2b_test",
+          E2B_OWNER: "ren-test-a",
+          E2B_VCPU_SECOND_MICRO_USD: "14",
+          E2B_GIB_SECOND_MICRO_USD: "4.5",
+        }),
       ),
     ),
     Layer.provideMerge(DurableRunner.layerMemory),
-    Layer.provideMerge(Testing.layer),
-  ),
-)
+  )
+
+const it = testEffect(usageOf([E2BSandbox.provider]).pipe(Layer.provideMerge(Testing.layer)))
 
 const stored = Effect.flatMap(Database.Service, (database) =>
   database.db
@@ -196,6 +194,44 @@ it.live("a run that ended before the kept usage days is not recorded, also when 
   }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(0, listed.length, ...events)))),
 )
 
+it.live("a sweep that stops between two writes leaves no older run behind, also after a restart", () =>
+  Effect.gen(function* () {
+    const usage = yield* MachineUsage.Service
+    const database = yield* Database.Service
+    const last = DateTime.makeUnsafe(`${day}T12:00:00Z`)
+    const runs = Array.makeBy(501, (minute) =>
+      run(`e-${minute}`, "paused", DateTime.formatIso(DateTime.subtractDuration(last, Duration.minutes(minute))), {
+        sandbox_metadata: tags,
+        execution: tenMinutes,
+      }),
+    )
+    listed.splice(0, listed.length, ...runs)
+    const refused = (id: string) =>
+      sql.raw(`alter table usage_event add constraint refuses check (id <> '${id}') not valid`)
+    const allow = sql`alter table usage_event drop constraint refuses`
+    for (const id of ["e-0", "e-500"]) {
+      yield* database.db.execute(refused(id))
+      yield* usage.sweep
+      yield* database.db.execute(allow)
+    }
+    yield* usage.sweep.pipe(Effect.provide(Layer.fresh(usageOf([E2BSandbox.provider]))), Effect.scoped)
+    expect(yield* stored).toHaveLength(501)
+  }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(0, listed.length, ...events)))),
+)
+
+it.live("a deployment that left E2B still records the last runs of its machines", () =>
+  Effect.gen(function* () {
+    yield* Effect.flatMap(MachineUsage.Service, (usage) => usage.sweep).pipe(
+      Effect.provide(Layer.fresh(usageOf([]))),
+      Effect.scoped,
+    )
+    expect((yield* stored).map((row) => [row.id, row.provider])).toEqual([
+      ["e-paused", "e2b"],
+      ["e-killed", "e2b"],
+    ])
+  }),
+)
+
 it.live("records a remote hand's runs as the hand's workload, with no brain", () =>
   Effect.gen(function* () {
     const usage = yield* MachineUsage.Service
@@ -228,5 +264,32 @@ it.live("a sweep that starts while another reads E2B does nothing", () =>
     yield* answer.open
     yield* Fiber.join(reading)
     expect(yield* stored).toHaveLength(2)
+  }),
+)
+
+it.live("a part without a cost is named in the log at the start, with its reason", () =>
+  Effect.gen(function* () {
+    const messages: Array<string> = []
+    const free = MachineProvider.make({
+      id: MachineProvider.ID.make("free"),
+      title: "Free",
+      description: "Machines that cost nothing.",
+      config: Schema.Struct({}),
+      binding: Schema.Struct({}),
+      life: { _tag: "Connected" },
+      egress: [],
+      canMount: false,
+      usage: [{ _tag: "Unmetered", part: "Free", reason: "Nobody pays for it" }],
+    })
+    yield* Layer.build(
+      Layer.fresh(MachineUsage.layer).pipe(
+        Layer.provide([Usage.layer, Machines.layer([Effect.succeed(free)]), e2b]),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ DEVICE_RELAY: "server" }))),
+      ),
+    ).pipe(Effect.provide(Logger.layer([Logger.make((options) => void messages.push(String(options.message)))])))
+    expect(messages).toEqual([
+      "Ren records no machine cost for Free: Nobody pays for it",
+      "Ren records no machine cost for the relay of computers: It runs in Ren’s server",
+    ])
   }),
 )

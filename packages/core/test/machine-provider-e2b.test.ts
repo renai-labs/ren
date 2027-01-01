@@ -657,13 +657,14 @@ describe("E2BSandbox metering", () => {
       const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const reads = () => seen.filter((request) => request.path === "/events/sandboxes").map((request) => request.query)
       seen.length = 0
-      const usage = Option.getOrThrow(Option.fromUndefinedOr(provider.usage))
-      expect(yield* usage(Option.none())).toHaveLength(250)
+      const meter = provider.usage[0]
+      if (meter._tag === "Unmetered") return yield* Effect.die(new Error("E2B has no usage"))
+      expect(yield* meter.read(Option.none())).toHaveLength(250)
       expect(reads().map((query) => query.get("offset"))).toEqual(["0", "100", "200"])
       expect(reads()[0]?.getAll("types")).toEqual(["sandbox.lifecycle.paused", "sandbox.lifecycle.killed"])
 
       seen.length = 0
-      const metered = yield* usage(Option.some(DateTime.makeUnsafe(newest - 150 * 60_000)))
+      const metered = yield* meter.read(Option.some(DateTime.makeUnsafe(newest - 150 * 60_000)))
       expect(metered.map((span) => span.id)).toEqual(runs.slice(0, 151).map((run) => run.id))
       expect(reads().map((query) => query.get("offset"))).toEqual(["0", "100"])
     }),

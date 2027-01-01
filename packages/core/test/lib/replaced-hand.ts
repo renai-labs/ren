@@ -195,6 +195,7 @@ export const make = Effect.fnUntraced(function* (options: {
   const provider = MachineProvider.make({
     id: MachineProvider.ID.make("test"),
     title: "Test",
+    usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs in the test" }],
     description: "Executors in this process.",
     egress: [],
     canMount: false,

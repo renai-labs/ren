@@ -663,49 +663,55 @@ export const provider = Effect.gen(function* () {
         disk: share(last.diskUsed, last.diskTotal),
       })
     }),
-    usage: Effect.fn("E2BSandbox.usage")(function* (since) {
-      const older = (run: Run) => Option.exists(since, (time) => DateTime.isLessThan(run.timestamp, time))
-      const runsFrom = (offset: number): Effect.Effect<ReadonlyArray<Run>, MachineProvider.Failed> =>
-        Effect.flatMap(page(offset), (runs) =>
-          runs.length < pageSize || runs.some(older)
-            ? Effect.succeed(runs)
-            : Effect.map(runsFrom(offset + pageSize), (rest) => [...runs, ...rest]),
-        )
-      return (yield* runsFrom(0)).flatMap((run) => {
-        const measured = Schema.decodeUnknownOption(Measured)(run.eventData)
-        if (older(run) || Option.isNone(measured) || measured.value.sandbox_metadata.owner !== owner) return []
-        const tags = measured.value.sandbox_metadata
-        // oxlint-disable-next-line ren/no-comments -- The `brain` label holds the id of any machine, and `kind` says which; a sandbox from before `kind` is a brain's.
-        const workload = Schema.decodeUnknownOption(Workload.Info)({
-          kind: tags.kind ?? "brain",
-          id: tags.brain,
-          generation: tags.generation,
-        })
-        if (Option.isNone(workload)) return []
-        const execution = measured.value.execution
-        const vcpuMs = execution.vcpu_count * execution.execution_time
-        const memoryMibMs = execution.memory_mb * execution.execution_time
-        return [
-          {
-            id: run.id,
-            workload: workload.value,
-            organizationId: tags.organization,
-            spaceId: tags.space,
-            endedAt: run.timestamp,
-            compute: {
-              machine_id: Machine.ID.make(`mch_${Identifier.suffix(workload.value.id)}`),
-              instance_id: run.sandboxId,
-              part: "machine" as const,
-              duration_ms: execution.execution_time,
-              vcpu_ms: vcpuMs,
-              memory_mib_ms: memoryMibMs,
-            },
-            costMicroUsd: Math.round(
-              (vcpuMs / 1000) * config.vcpuSecond + (memoryMibMs / 1024 / 1000) * config.gibSecond,
-            ),
-          },
-        ]
-      })
-    }),
+    usage: [
+      {
+        _tag: "Metered",
+        source: "e2b",
+        read: Effect.fn("E2BSandbox.usage")(function* (since) {
+          const older = (run: Run) => Option.exists(since, (time) => DateTime.isLessThan(run.timestamp, time))
+          const runsFrom = (offset: number): Effect.Effect<ReadonlyArray<Run>, MachineProvider.Failed> =>
+            Effect.flatMap(page(offset), (runs) =>
+              runs.length < pageSize || runs.some(older)
+                ? Effect.succeed(runs)
+                : Effect.map(runsFrom(offset + pageSize), (rest) => [...runs, ...rest]),
+            )
+          return (yield* runsFrom(0)).flatMap((run) => {
+            const measured = Schema.decodeUnknownOption(Measured)(run.eventData)
+            if (older(run) || Option.isNone(measured) || measured.value.sandbox_metadata.owner !== owner) return []
+            const tags = measured.value.sandbox_metadata
+            // oxlint-disable-next-line ren/no-comments -- The `brain` label holds the id of any machine, and `kind` says which; a sandbox from before `kind` is a brain's.
+            const workload = Schema.decodeUnknownOption(Workload.Info)({
+              kind: tags.kind ?? "brain",
+              id: tags.brain,
+              generation: tags.generation,
+            })
+            if (Option.isNone(workload)) return []
+            const execution = measured.value.execution
+            const vcpuMs = execution.vcpu_count * execution.execution_time
+            const memoryMibMs = execution.memory_mb * execution.execution_time
+            return [
+              {
+                id: run.id,
+                workload: workload.value,
+                organizationId: tags.organization,
+                spaceId: tags.space,
+                endedAt: run.timestamp,
+                compute: {
+                  machine_id: Machine.ID.make(`mch_${Identifier.suffix(workload.value.id)}`),
+                  instance_id: run.sandboxId,
+                  part: "machine" as const,
+                  duration_ms: execution.execution_time,
+                  vcpu_ms: vcpuMs,
+                  memory_mib_ms: memoryMibMs,
+                },
+                costMicroUsd: Math.round(
+                  (vcpuMs / 1000) * config.vcpuSecond + (memoryMibMs / 1024 / 1000) * config.gibSecond,
+                ),
+              },
+            ]
+          })
+        }),
+      },
+    ],
   })
 })

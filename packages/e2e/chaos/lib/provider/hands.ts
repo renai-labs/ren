@@ -19,6 +19,7 @@ const provider = Effect.gen(function* () {
   return MachineProvider.make({
     id: providerId,
     title: "Chaos",
+    usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs on the machine that runs the tests" }],
     description: "The chaos lane’s containers, behind its fault proxies.",
     egress: [],
     canMount: false,

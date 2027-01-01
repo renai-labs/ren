@@ -104,6 +104,7 @@ export const provider = (options: {
       description: "A process on the machine that runs Ren.",
       egress: ["All"],
       canMount: false,
+      usage: [{ _tag: "Unmetered", part: "Local", reason: "It runs on the machine that runs Ren" }],
       ...(options.systemImage && { systemImage: options.systemImage }),
       config: Schema.Struct({}),
       binding: Binding,

@@ -113,6 +113,7 @@ export const make = (
     const provider = MachineProvider.make({
       id: MachineProvider.ID.make(options.id ?? "test"),
       title: "Test",
+      usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs in the test" }],
       description: "Environments that live in the test’s memory.",
       egress: options.egress ? ["All"] : [],
       canMount: options.canMount ?? false,

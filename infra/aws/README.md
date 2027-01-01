@@ -145,11 +145,13 @@ People's own computers keep a line open to a relay (`packages/relay`). The `rela
 
 For another address, connect a custom domain to the worker `ren-relay` one time, and use it as `DEVICE_RELAY_URL`. The job ends red when no relay answers there.
 
+To record what the relay costs, set `RELAY_OBJECT_NAMESPACE_ID` and the settings for Cloudflare's analytics in `.env.example`.
+
 The job asks Ren for its public keys, compares the built worker and its settings with the live one, and deploys only a difference. A deploy leaves a quiet computer connected. Cloudflare closes the line of a computer in use about 5 minutes later. It connects again by itself in about 2 seconds, and a command that runs goes on; its output pauses for about 15 seconds.
 
 **A new signing key.** Ren signs with the first key in `HAND_KEYS` (before: `ENVIRONMENT_KEYS`), and the relay must know a key before that. So add the new key as the second one, start the server again (`aws ecs update-service --cluster <name> --service server --force-new-deployment`), because a changed secret counts only from then, and run the deploy workflow. Wait 10 minutes: some of Cloudflare's locations change later, and an object in use keeps its old settings for up to 5 minutes. Then put the new key first and start the server again. A connected computer gets the new key at the first call that uses it: it answers that call with 401 and connects again.
 
-**Another relay.** Change `DEVICE_RELAY` or `DEVICE_RELAY_URL` and deploy the server. This works in each direction, also back. From `server` the computers move at once. From Cloudflare each one asks Ren once an hour, and moves when no command runs, or after 24 hours. Until then it works through the old relay, so keep the old worker for 25 hours before you delete it. A computer notices a deleted worker after about 5 minutes and connects to the new relay; a command that runs then can be lost.
+**Another relay.** Change `DEVICE_RELAY` or `DEVICE_RELAY_URL` and deploy the server. This works in each direction, also back. From `server` the computers move at once. From Cloudflare each one asks Ren once an hour, and moves when no command runs, or after 24 hours. Until then it works through the old relay, so keep the old worker for 25 hours before you delete it, and the settings that record its cost for two days. A computer notices a deleted worker after about 5 minutes and connects to the new relay; a command that runs then can be lost.
 
 ## GitHub environment
 

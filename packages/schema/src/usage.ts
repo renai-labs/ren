@@ -121,7 +121,11 @@ export const MachineCompute = Schema.Struct({
   duration_ms: Count,
   vcpu_ms: Schema.optionalKey(Count),
   memory_mib_ms: Schema.optionalKey(Count),
+  disk_mib_ms: Schema.optionalKey(Count),
   requests: Schema.optionalKey(Count),
+  messages: Schema.optionalKey(Count).annotate({
+    description: "Messages that came in on a WebSocket. They are not in `requests`.",
+  }),
   rows_read: Schema.optionalKey(Count),
   rows_written: Schema.optionalKey(Count),
 }).annotate({ identifier: "Usage.MachineCompute" })

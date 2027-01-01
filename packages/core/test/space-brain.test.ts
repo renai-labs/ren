@@ -140,6 +140,7 @@ const fakeHost = Effect.fnUntraced(function* (
   const provider = MachineProvider.make({
     id,
     title: id === alpha ? "Alpha" : "Beta",
+    usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs in the test" }],
     description: "Machines that are one test server.",
     egress: [],
     canMount: false,

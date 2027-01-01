@@ -24,6 +24,7 @@ const platformWith = Effect.fnUntraced(function* (others: ReadonlyArray<MachineP
   const provider = MachineProvider.make({
     id: MachineProvider.ID.make("cloudflare"),
     title: "Objects",
+    usage: [{ _tag: "Unmetered", part: "Test", reason: "It runs in the test" }],
     description: "Brains in the test’s memory.",
     config: Schema.Struct({}),
     binding: Schema.Struct({ brainId: Brain.ID, organizationId: Auth.OrganizationID }),
