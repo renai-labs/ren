@@ -537,7 +537,10 @@ it.live(
   limit,
 )
 
-const savedClaim = Schema.Struct({ session: Schema.Struct({ time_suspended: Schema.NullOr(Schema.Number) }) })
+const savedClaim = Schema.Struct({
+  session: Schema.Struct({ time_suspended: Schema.NullOr(Schema.Number) }),
+  seq: Schema.Number,
+})
 
 const saving = Effect.gen(function* () {
   const folder = yield* Effect.acquireRelease(
@@ -546,7 +549,9 @@ const saving = Effect.gen(function* () {
   )
   const id = Session.ID.create()
   const claims = new Map<string, number | null>()
+  const seqs = new Map<string, number>()
   const held = new Map<string, PromiseWithResolvers<void>>()
+  const refused = new Set<string>()
   const answer = async (request: Request) => {
     const path = new URL(request.url).pathname
     const chat = path.split("/").at(4) ?? ""
@@ -554,9 +559,9 @@ const saving = Effect.gen(function* () {
       return Response.json({
         sessions: [...claims].map(([sessionId, timeSuspended]) => ({
           id: sessionId,
-          syncSeq: null,
+          syncSeq: seqs.get(sessionId) ?? null,
           timeSuspended,
-          savedUpload: null,
+          savedUpload: 1,
         })),
       })
     if (path === "/host/sync/restore") {
@@ -576,8 +581,10 @@ const saving = Effect.gen(function* () {
     if (request.method === "GET") return Response.json({ messages: [], next: null })
     if (path.endsWith("/commit")) {
       const body = Schema.decodeUnknownSync(savedClaim)(await request.json())
+      if (refused.has(chat)) return new Response(null, { status: 503 })
       await held.get(chat)?.promise
       claims.set(chat, body.session.time_suspended)
+      seqs.set(chat, body.seq)
     }
     return new Response(null, { status: 204 })
   }
@@ -603,6 +610,7 @@ const saving = Effect.gen(function* () {
     brain,
     id,
     claims,
+    refused,
     hold: (chat: string) => held.set(chat, Promise.withResolvers<void>()),
     release: (chat: string) => {
       held.get(chat)?.resolve()
@@ -662,6 +670,29 @@ it.live(
       ren.release(ren.id)
       yield* stop
       expect(ren.claims.get(ren.id)).toBeNull()
+    }),
+  limit,
+)
+
+it.live(
+  "a stop says so when Ren has the chat as idle, but from an earlier turn",
+  () =>
+    Effect.gen(function* () {
+      const ren = yield* saving
+      const stop = ren.brain.chat.session["session.interrupt"]({ params: { sessionID: ren.id }, query: {} })
+      yield* ren.running(ren.id)
+      yield* stop
+      expect(ren.claims.get(ren.id)).toBeNull()
+      ren.refused.add(ren.id)
+      const second = Shared.stub().script({ hold: true })
+      yield* ren.brain.driver.prompt(ren.id, second.marker)
+      yield* Effect.promise(() => second.called())
+      expect(yield* stop.pipe(Effect.result)).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "UnavailableError" },
+      })
+      ren.refused.delete(ren.id)
+      yield* stop
     }),
   limit,
 )

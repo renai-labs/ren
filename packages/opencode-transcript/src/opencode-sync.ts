@@ -743,10 +743,10 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         }),
       ),
     isTurnSaved: Effect.fn("OpenCodeSync.isTurnSaved")(function* (sessionId) {
-      const saved = (yield* fetched).get(sessionId)
-      if (!saved) return false
-      const same = "select 1 from session_v2 where id = ? and time_suspended is ?"
-      return (yield* read((query) => [...query(same, sessionId, saved.timeSuspended)])).length > 0
+      const savedSeq = (yield* fetched).get(sessionId)?.syncSeq
+      if (!Predicate.isNumber(savedSeq)) return false
+      const newer = "select 1 from session_message where session_id = ? and type = 'idle' and seq > ? limit 1"
+      return (yield* read((query) => [...query(newer, sessionId, savedSeq)])).length === 0
     }),
     restore: (input) =>
       TxReentrantLock.withReadLock(
