@@ -736,12 +736,9 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- Again for the same move: a hand that has the files answers at once, and an empty one gets them.
     const unpackOn = Effect.fnUntraced(function* (
       row: Row,
-      chat: Chat,
       target: Effect.Success<ReturnType<typeof reachNew>>,
       options: { readonly staysAside: boolean },
     ) {
-      // oxlint-disable-next-line ren/no-comments -- Again, with the repositories of the pack: the chat may have pushed or cloned after the first time.
-      yield* prepareOn(row, chat, target)
       return yield* target.client["sessionFiles.unpack"]({
         folder: target.folder,
         moveId: row.id,
@@ -752,22 +749,55 @@ export const layer = Layer.effect(
         Effect.catchTag("UnpackFailedError", (error) =>
           Effect.fail(new Failed({ reason: unpackReason(error), isOfFiles: true })),
         ),
-        Effect.catchTag(["RpcClientError", "UnauthorizedError", "TokenExpiredError"], noAnswer(target)),
+        Effect.catchTag(["RpcClientError", "UnauthorizedError", "TokenExpiredError"], (error) =>
+          Effect.catchTag(noAnswer(target)(error), "SessionMoves.Failed", ({ reason, isOffline }) =>
+            Effect.fail(new Failed({ reason, isOffline: isOffline || !options.staysAside })),
+          ),
+        ),
       )
     })
 
     // oxlint-disable-next-line ren/no-comments -- Beside the chat's folder on the new device, where a person can already have files. A move that ends before its switch changes nothing there.
     const unpack = Effect.fnUntraced(function* (row: Row, chat: Chat) {
-      yield* unpackOn(row, chat, yield* reachNew(row, chat), { staysAside: true })
+      const target = yield* reachNew(row, chat)
+      // oxlint-disable-next-line ren/no-comments -- Again, with the repositories of the pack: the chat may have pushed or cloned after the first time.
+      yield* prepareOn(row, chat, target)
+      yield* unpackOn(row, target, { staysAside: true })
       yield* advance(row, { step: "switch" })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- The files get their place. The folder is the one where they are now: a computer can have come back with another one for its chats.
+    // oxlint-disable-next-line ren/no-comments -- The folder is the one where the files are now: a computer can have come back with another one for its chats. A call without an answer can have done its work, so it is made again: a hand that has the files in their place tells what it renamed. If no answer comes, nobody knows: the reason says where to look, and the move ends, because the wait for the computer was here.
+    const putInPlace = Effect.fnUntraced(function* (row: Row, chat: Chat) {
+      const unanswered = { folder: "" }
+      const attempt = Effect.gen(function* () {
+        const target = yield* reachNew(row, chat)
+        const at = { machineId: target.machineId, generation: target.generation, folder: target.folder }
+        if (!row.pack_key) return { at, unpacked: undefined }
+        yield* prepareOn(row, chat, target)
+        const unpacked = yield* unpackOn(row, target, { staysAside: false }).pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if (error.isOffline) unanswered.folder = target.folder
+            }),
+          ),
+        )
+        return { at, unpacked }
+      })
+      return yield* whileAway(attempt.pipe(Effect.scoped), offlineWait).pipe(
+        Effect.mapError((error) => {
+          if (!(error instanceof Failed)) return error
+          const renamed = ` If this chat had a folder there before, its name can now start with ${unanswered.folder}.before-.`
+          return new Failed({
+            reason: `${error.reason}${unanswered.folder && renamed}`,
+            isOfFiles: error.isOfFiles ?? false,
+          })
+        }),
+      )
+    })
+
     const place = Effect.fnUntraced(function* (row: Row, chat: Chat) {
-      const target = yield* reachNew(row, chat)
-      const at = { machineId: target.machineId, generation: target.generation, folder: target.folder }
-      if (!row.pack_key) return { ...at, renamedFolder: null, leftBehind: row.left_behind }
-      const unpacked = yield* unpackOn(row, chat, target, { staysAside: false })
+      const { at, unpacked } = yield* putInPlace(row, chat)
+      if (!unpacked) return { ...at, renamedFolder: null, leftBehind: row.left_behind }
       // oxlint-disable-next-line ren/no-comments -- A move that Ren did not end can have renamed the person's own folder and told nobody. That one comes first: the newer ones are copies that Ren made.
       const told = new Set(
         (yield* database.db

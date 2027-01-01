@@ -212,6 +212,41 @@ describe("a chat that moves from or to a person's own computer", () => {
     limit,
   )
 
+  for (const isLost of ["one answer", "every answer"] as const)
+    it.live(
+      `a laptop that renames an older folder of the chat and loses ${isLost}: the person or the chat is told its name`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* started({})
+          const folder = chat.folderOn("laptop")
+          yield* write(join(folder, "only-here.txt"), "kept\n")
+          yield* turn.goOn
+          const placing = chat.stopAt("unpack", 2)
+          yield* chat.move("laptop")
+          yield* placing.entered
+          if (isLost === "every answer") yield* chat.laptop.sleeps
+          yield* placing.loseAnswer
+          const failed = yield* chat.settled
+          const before = yield* Effect.promise(async () =>
+            (await readdir(dirname(folder))).filter((name) => name.includes(".before-")),
+          )
+          expect(before).toHaveLength(1)
+          const renamed = join(dirname(folder), before[0] ?? "")
+          expect(yield* read(join(renamed, "only-here.txt"))).toBe("kept\n")
+          if (isLost === "one answer") {
+            expect(failed).toBeUndefined()
+            expect(yield* turn.next).toContain(renamed)
+            return
+          }
+          expect(failed).toMatchObject({
+            step: "switch",
+            failure: `Ada’s MacBook went offline. If this chat had a folder there before, its name can now start with ${folder}.before-.`,
+          })
+          expect(yield* chat.current).toMatchObject({ template: chat.templates.first })
+        }),
+      limit,
+    )
+
   it.live(
     "a laptop that gets another folder for its chats right before the switch has the chat in that one",
     () =>
