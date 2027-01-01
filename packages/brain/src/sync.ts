@@ -32,7 +32,7 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Since when Ren does not get the rows of this brain. A chat whose rows wait for the next save of a running turn is not behind.
   readonly unsavedSince: Effect.Effect<Option.Option<DateTime.Utc>>
   readonly saveSoon: (sessionId: Session.ID) => Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- Saves this chat now, and tells whether Ren then holds its turn as this disk does: as ended, or as the turn that runs. It gives up after a short time.
+  // oxlint-disable-next-line ren/no-comments -- Saves this chat now, and tells whether Ren then has the end of its last turn. It gives up after a short time.
   readonly saveTurn: (sessionId: Session.ID) => Effect.Effect<boolean>
   readonly restore: <E, R>(input: OpenCodeSync.Restore<E, R>) => Effect.Effect<void, OpenCodeSync.SyncError | E, R>
   readonly beforeMigration: Effect.Effect<void>
