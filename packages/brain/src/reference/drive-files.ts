@@ -30,16 +30,18 @@ const read = (client: HandClient.Client, path: string, size: number) =>
     ),
   )
 
-export const attach = Effect.fn("DriveFiles.attach")(function* (
+// oxlint-disable-next-line ren/no-comments -- Where each file is on the hand, and what brings it there.
+interface Places {
+  readonly pathOf: (file: { readonly path: string; readonly name: string }) => string
+  readonly prepare: Effect.Effect<void, Refused>
+}
+
+export const attachAt = Effect.fn("DriveFiles.attachAt")(function* (
   client: HandClient.Client,
-  root: string,
+  places: Places,
   files: ReadonlyArray<Session.DriveFile>,
 ) {
-  yield* Effect.forEach(
-    new Set(files.map((file) => `${root}/${file.path.slice(0, file.path.lastIndexOf("/"))}`)),
-    (folder) => client["drives.refresh"]({ path: folder }).pipe(Effect.ignore),
-    { concurrency: 4, discard: true },
-  )
+  yield* places.prepare
   const failed = (file: Session.DriveFile) => (error: { readonly _tag: string; readonly message?: string }) =>
     new Refused({
       message:
@@ -51,7 +53,7 @@ export const attach = Effect.fn("DriveFiles.attach")(function* (
     files,
     (file) =>
       Effect.gen(function* () {
-        const info = yield* client["files.stat"]({ path: `${root}/${file.path}` }).pipe(Effect.mapError(failed(file)))
+        const info = yield* client["files.stat"]({ path: places.pathOf(file) }).pipe(Effect.mapError(failed(file)))
         if (info.type !== "file")
           return yield* new Refused({ message: `${file.name} is not a file in the space’s drive at ${file.path}` })
         const mime = Drive.typeOf(file.path)
@@ -75,7 +77,7 @@ export const attach = Effect.fn("DriveFiles.attach")(function* (
       Effect.map(
         inlined.has(each.file.path)
           ? Effect.map(
-              read(client, `${root}/${each.file.path}`, each.file.size).pipe(Effect.mapError(failed(each.source))),
+              read(client, places.pathOf(each.file), each.file.size).pipe(Effect.mapError(failed(each.source))),
               Option.some,
             )
           : Effect.succeed(Option.none<Uint8Array>()),
@@ -84,6 +86,20 @@ export const attach = Effect.fn("DriveFiles.attach")(function* (
     { concurrency: 4 },
   )
 })
+
+export const attach = (client: HandClient.Client, root: string, files: ReadonlyArray<Session.DriveFile>) =>
+  attachAt(
+    client,
+    {
+      pathOf: (file) => `${root}/${file.path}`,
+      prepare: Effect.forEach(
+        new Set(files.map((file) => `${root}/${file.path.slice(0, file.path.lastIndexOf("/"))}`)),
+        (folder) => client["drives.refresh"]({ path: folder }).pipe(Effect.ignore),
+        { concurrency: 4, discard: true },
+      ),
+    },
+    files,
+  )
 
 export const show = Effect.fn("DriveFiles.show")(function* (
   client: HandClient.Client,
@@ -112,11 +128,11 @@ export const show = Effect.fn("DriveFiles.show")(function* (
   return { path, name, mime: Drive.typeOf(path), size: info.sizeBytes } satisfies SessionMessage.DriveFile
 })
 
-export const note = (root: string, files: ReadonlyArray<SessionMessage.DriveFile>) =>
+export const note = (pathOf: Places["pathOf"], files: ReadonlyArray<SessionMessage.DriveFile>) =>
   [
     "The person attached these files. Each one is in the space’s drive, on the environment:",
     ...files.map(
       (file) =>
-        `- ${file.name} (${file.mime}, ${ByteSize.format(ByteSize.bytes(file.size), { system: "decimal", precision: 1 })}) at ${root}/${file.path}`,
+        `- ${file.name} (${file.mime}, ${ByteSize.format(ByteSize.bytes(file.size), { system: "decimal", precision: 1 })}) at ${pathOf(file)}`,
     ),
   ].join("\n")

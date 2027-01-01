@@ -1,5 +1,6 @@
 export * as DeviceServer from "./server.js"
 
+import { DriveApi } from "@ren/hand-api/drive-api"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { HandToken } from "@ren/hand-api/hand-token"
@@ -8,6 +9,7 @@ import { Signature } from "@ren/schema/signature"
 import { Clock, DateTime, Duration, Effect, Layer, Option, Struct } from "effect"
 import { Headers, HttpServerRequest } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
+import { DriveOperations } from "../drive/operations.js"
 import { Executor } from "../executor.js"
 import { Server } from "../server.js"
 
@@ -23,7 +25,9 @@ const cloudOnly = [
   "setup.run",
 ] as const
 
-const Rpcs = HandApi.Rpcs.omit(...cloudOnly)
+const HandRpcs = HandApi.Rpcs.omit(...cloudOnly)
+
+const Rpcs = HandRpcs.merge(DriveApi.Rpcs)
 
 const newKeysEvery = Duration.minutes(1)
 
@@ -73,8 +77,8 @@ export const make = Effect.gen(function* () {
       Effect.catch(() => Effect.logWarning("The refusal of a brain was not saved on this device")),
     )
 
-  const handlers = Rpcs.toLayer(
-    Rpcs.of({
+  const handlers = HandRpcs.toLayer(
+    HandRpcs.of({
       ...Struct.omit(operations, cloudOnly),
       "executor.hello": () =>
         Effect.succeed(
@@ -99,7 +103,7 @@ export const make = Effect.gen(function* () {
 
   // oxlint-disable-next-line ren/no-comments -- A span of a failed call has the text of its error, which can name the command.
   const handler = yield* RpcServer.toHttpEffect(Rpcs, { disableTracing: true }).pipe(
-    Effect.provide([handlers, authentication, RpcSerialization.layerNdjson]),
+    Effect.provide([handlers, DriveOperations.layer, authentication, RpcSerialization.layerNdjson]),
   )
 
   return {

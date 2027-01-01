@@ -7,6 +7,7 @@ import {
   ArtifactNotFoundError,
   legacyHandError,
 } from "@ren/brain-api/errors"
+import { FilesApi } from "@ren/brain-api/files-api"
 import { CallingBrain, RenApi } from "@ren/brain-api/ren-api"
 import { SyncApi } from "@ren/brain-api/sync-api"
 import { Effect, Layer, Option } from "effect"
@@ -17,6 +18,11 @@ import { Brains } from "../../src/brains.js"
 import { SessionSync } from "../../src/session-sync.js"
 
 export type Around = <A, E, R>(endpoint: string, effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+
+const noDevice = new FilesApi.LinkRefusedError({
+  reason: "notAllowed",
+  message: "This chat has no device that this space can use.",
+})
 
 const handlers = (around: Around) =>
   Layer.mergeAll(
@@ -137,6 +143,14 @@ const handlers = (around: Around) =>
             ),
           )
       }),
+    ),
+    HttpApiBuilder.group(RenApi, "files", (group) =>
+      Effect.succeed(
+        group
+          .handle("files.list", () => Effect.fail(noDevice))
+          .handle("files.link", () => Effect.fail(noDevice))
+          .handle("files.remove", () => Effect.fail(noDevice)),
+      ),
     ),
     HttpApiBuilder.group(RenApi, "token", (group) =>
       Effect.map(Brains.Service, (brain) =>

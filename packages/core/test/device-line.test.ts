@@ -135,7 +135,7 @@ it.live("gives a device what it needs for one line, and each line has a greater 
     expect(yield* reported(first)).toBe(Option.getOrThrow(claims).connection)
     expect((yield* reported(yield* line.connect(id, input))) > (yield* reported(first))).toBe(true)
     const row = yield* rowOf(id)
-    expect(row.device).toMatchObject({ executor_version: "1.2.3", os: "linux", root: input.root, connection_id: null })
+    expect(row.device).toMatchObject({ executor_version: "1.2.3", os: "linux", root: input.root, connection_id: "0" })
     expect(row.machine).toMatchObject({
       url: `http://127.0.0.1:${relay.port}/relay/devices/${id}`,
       phase: "offline",
@@ -155,9 +155,57 @@ it.live("a device stays able to connect after the clock of the server went back"
     const { id } = yield* paired
     const future = "7ZZZZZZZZZZZZZZZZZZZZZZZZZ"
     yield* database.db.update(devices).set({ connection_id: future }).where(eq(devices.id, id))
-    const next = yield* line.connect(id, input)
-    yield* line.report(Redacted.value(next.reportToken), { isOnline: true, at: at("10:00") })
+    const ids = yield* Effect.forEach([1, 2, 3], () =>
+      Effect.gen(function* () {
+        const next = yield* line.connect(id, input)
+        const claims = yield* Signature.verify(
+          [key.publicKey],
+          DeviceToken.ReportClaims,
+          Redacted.value(next.reportToken),
+        )
+        return { token: Redacted.value(next.reportToken), connection: Option.getOrThrow(claims).connection }
+      }),
+    )
+    expect(new Set(ids.map((each) => each.connection)).size).toBe(3)
+    yield* Effect.forEach(ids, (each) => line.report(each.token, { isOnline: true, at: at("10:00") }))
     expect((yield* rowOf(id)).machine.phase).toBe("ready")
+    const again = yield* line.connect(id, input)
+    yield* line.report(Redacted.value(again.reportToken), { isOnline: true, at: at("10:01") })
+    expect((yield* rowOf(id)).device.connection_id?.length).toBe(52)
+  }),
+)
+
+it.live("a computer that asks for another line changes nothing of the open one until its own line is open", () =>
+  Effect.gen(function* () {
+    const line = yield* DeviceLine.Service
+    const { id } = yield* paired
+    const token = (connection: { readonly reportToken: Redacted.Redacted }) => Redacted.value(connection.reportToken)
+    const known = Effect.map(rowOf(id), (row) => ({
+      root: row.device.root,
+      version: row.device.executor_version,
+      browsers: row.device.browsers,
+      since: row.device.online_since?.getTime(),
+    }))
+    const open = yield* line.connect(id, input)
+    yield* line.report(token(open), { isOnline: true, at: at("10:00") })
+    const first = { root: input.root, version: "1.2.3", browsers: [], since: at("10:00").epochMilliseconds }
+    const other = yield* line.connect(id, {
+      ...input,
+      root: "/Users/ada/chats",
+      executorVersion: "1.3.0",
+      browsers: ["Chrome"],
+    })
+    yield* line.connect(id, { ...input, root: "/never", executorVersion: "1.4.0" })
+    expect(yield* known).toEqual(first)
+    yield* line.report(token(open), { isOnline: true, at: at("10:01") })
+    expect(yield* known).toEqual(first)
+    yield* line.report(token(other), { isOnline: true, at: at("10:02") })
+    expect(yield* known).toEqual({
+      root: "/Users/ada/chats",
+      version: "1.3.0",
+      browsers: ["Chrome"],
+      since: at("10:02").epochMilliseconds,
+    })
   }),
 )
 

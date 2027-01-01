@@ -1,5 +1,6 @@
 export * as HandConnections from "./connections.js"
 
+import type { DriveCopy } from "@ren/hand-api/drive-copy"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import type { RelayFrames } from "@ren/hand-api/relay-frames"
@@ -100,6 +101,8 @@ export interface Interface {
   readonly env?: Effect.Effect<Env>
   // oxlint-disable-next-line ren/no-comments -- Whether the chat's hand answers now. It takes a few seconds at most, and no time when the last call got no answer.
   readonly answers: (sessionId: Session.ID) => Effect.Effect<boolean>
+  // oxlint-disable-next-line ren/no-comments -- Ren’s links to the files of a chat’s drives, for a chat on a person’s own device.
+  readonly links?: (sessionId: Session.ID) => DriveCopy.Ren
   readonly release: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Closes every connection after Ren applied another hand at the brain's start or wake; the next call of each session asks Ren for its access again.
   readonly reset: Effect.Effect<void>

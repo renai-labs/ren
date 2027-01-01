@@ -4,6 +4,7 @@ import { Feature, RenApi } from "@ren/brain-api/ren-api"
 import { HandAccess } from "./hand/access.js"
 import { HandError } from "./hand/error.js"
 import { HandConnections } from "./hand/connections.js"
+import { DriveLinks } from "./hand/drive-links.js"
 import { DateTime, Duration, Effect, Layer, Option, Predicate, Schedule } from "effect"
 import { FetchHttpClient, HttpClientError, type HttpClientResponse } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
@@ -156,13 +157,15 @@ export const layer = Layer.effect(
 export const connections = Layer.unwrap(
   Effect.gen(function* () {
     const info = yield* Brain.Info
-    if (!info.vars.REN_URL) return Layer.empty
+    const url = info.vars.REN_URL
+    if (!url) return Layer.empty
     return Layer.effect(
       HandConnections.Service,
       Effect.gen(function* () {
         const connections = yield* HandConnections.Service
         const env = yield* CredentialEnv.Service
-        return HandConnections.Service.of({ ...connections, env: env.current })
+        const links = yield* DriveLinks.make(url).pipe(Effect.provide(FetchHttpClient.layer))
+        return HandConnections.Service.of({ ...connections, env: env.current, links })
       }),
     ).pipe(Layer.provide(HandConnections.layer.pipe(Layer.provide(layer), Layer.provide(FetchHttpClient.layer))))
   }),

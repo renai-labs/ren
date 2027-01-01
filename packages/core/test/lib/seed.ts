@@ -325,6 +325,8 @@ export const device = Effect.fnUntraced(function* (
     os: "macos",
     arch: "arm64",
     root: "/Users/ada/.ren/chats",
+    // oxlint-disable-next-line ren/no-comments -- Less than each id that Ren makes. A device that is offline since a time was online before it.
+    connection_id: options.offlineSince ? "0" : null,
   })
   if (options.spaceIds.length > 0)
     yield* database.db

@@ -17,7 +17,7 @@ The relay: the meeting point between a brain and a device, such as a person's la
 ## Notes
 
 - The frames, the tokens and the paths are in `@ren/hand-api` (`relay-frames`, `device-token`, `relay-api`, `device-api`).
-- The relay holds no secret of Ren. It checks tokens with Ren's public keys. It keeps the report token of the open line, the ids of the connections that were used, and for 16 minutes the brains that it must refuse. It stores and logs no command, no output and no other token.
+- The relay holds no secret of Ren. It checks tokens with Ren's public keys. It keeps the report token of the open line, with what the computer said about itself for Ren (its folder, versions and browsers), the ids of the connections that were used, and for 16 minutes the brains that it must refuse. It stores and logs no command, no output and no other token.
 - A line can carry calls after Ren took its "online" report. Until then a call gets `deviceOffline`.
 - There is no resume of a call. When the line drops, every open call ends. The process and its output stay on the device, and the brain asks for the output again from its last offset.
 - Each call has its own credit of 256 KiB in each direction. A sender without credit waits, so a call that nobody reads holds back only itself.

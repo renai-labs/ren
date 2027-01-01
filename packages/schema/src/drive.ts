@@ -40,6 +40,23 @@ export const Path = Schema.String.check(Schema.isNonEmpty({ message: "Path is re
     description: "A file’s path inside its drive, such as `reports/q3.pdf`.",
   })
 
+export const shortened = (text: string, bytes: number) => {
+  const encoded = new TextEncoder().encode(text)
+  if (encoded.length <= bytes) return text
+  // oxlint-disable-next-line ren/no-comments -- A cut inside a character leaves a replacement character at the end.
+  return new TextDecoder().decode(encoded.subarray(0, Math.max(0, bytes))).replace(/\uFFFD+$/u, "")
+}
+
+// oxlint-disable-next-line ren/no-comments -- The name of another version of a file: `report.pdf` with the mark ` (from Laptop)` gives `report (from Laptop).pdf`. A long name gets shorter, so that the result is still a name that the drive takes.
+export const markedPath = (path: string, mark: string) => {
+  const slash = path.lastIndexOf("/") + 1
+  const name = path.slice(slash)
+  const dot = name.lastIndexOf(".")
+  const end = dot > 0 ? name.slice(dot) : ""
+  const free = Math.min(maxNameBytes, maxPathBytes - bytesOf(path.slice(0, slash)))
+  return `${path.slice(0, slash)}${shortened(end ? name.slice(0, dot) : name, free - bytesOf(mark + end))}${mark}${end}`
+}
+
 export const Kind = Schema.Literals(["space", "org"]).annotate({
   identifier: "Drive.Kind",
   description:
@@ -122,6 +139,16 @@ export const Mount = Schema.Struct({
   remote: Remote,
   access: Access,
 }).annotate({ identifier: "Drive.Mount", description: "A drive that a chat’s environment mounts." })
+
+export interface OnDevice extends Schema.Schema.Type<typeof OnDevice> {}
+export const OnDevice = Schema.Struct({
+  spaceId: Space.ID,
+  drives: Schema.Array(Schema.Struct({ kind: Kind, description: Schema.NonEmptyString, access: Access })),
+}).annotate({
+  identifier: "Drive.OnDevice",
+  description:
+    "The drives of a chat that runs on a person’s own device. The device keeps a copy of them in a normal folder, and gets one link for each file. It has no mount and no key of the storage.",
+})
 
 export const UnavailableReason = Schema.Literals(["no_mount", "no_egress"]).annotate({
   identifier: "Drive.UnavailableReason",

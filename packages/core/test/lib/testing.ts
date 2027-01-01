@@ -1,5 +1,6 @@
 export { PublishDevicePrograms } from "../../script/publish-device-programs.js"
 export { TestBundles } from "./bundles.js"
+export { DeviceChat } from "./device-chat.js"
 export { TestDrives } from "./drives.js"
 export { testEffect } from "./effect.js"
 export { GitHubServer } from "./github-server.js"

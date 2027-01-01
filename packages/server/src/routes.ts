@@ -27,6 +27,8 @@ import { MachineTemplates } from "@ren/core/machine-templates"
 import { Device } from "@ren/core/device"
 import { DeviceRelay } from "@ren/core/device-relay"
 import { DeviceLine } from "@ren/core/device/line"
+import { DeviceWaiting } from "@ren/core/device/waiting"
+import { DeviceDrive } from "@ren/core/device/drive"
 import { DevicePairing } from "@ren/core/device/pairing"
 import { DeviceProgram } from "@ren/core/device/program"
 import { Feedback } from "@ren/core/feedback"
@@ -124,6 +126,7 @@ import { WebhookHandler, WebhookRequestHandler } from "./handlers/api/webhook.js
 import { BrainHandsHandler } from "./handlers/ren-api/hand.js"
 import { ArtifactHandler } from "./handlers/api/artifact.js"
 import { BrainArtifactsHandler } from "./handlers/ren-api/artifacts.js"
+import { BrainFilesHandler } from "./handlers/ren-api/files.js"
 import { BrainModelsHandler } from "./handlers/ren-api/models.js"
 import { BrainPullHandler } from "./handlers/ren-api/pull.js"
 import { BrainTokenHandler } from "./handlers/ren-api/token.js"
@@ -360,10 +363,12 @@ export const layer = Layer.mergeAll(
         BrainModelsHandler,
         BrainHandsHandler,
         BrainArtifactsHandler,
+        BrainFilesHandler,
         BrainTokenHandler,
       ]),
       Layer.provide(Brains.brainAuthentication),
       Layer.provide(Artifacts.layer),
+      Layer.provide(DeviceDrive.layer),
     ),
     HttpApiBuilder.layer(DeviceApi.Api).pipe(
       Layer.provide([DeviceLinkHandler, DevicePresenceHandler, DeviceKeysHandler]),
@@ -409,6 +414,7 @@ export const layer = Layer.mergeAll(
   ),
   DeviceRelayRoutes.layer,
   DeviceLine.layerCatchUp,
+  DeviceWaiting.layer.pipe(Layer.provide(DeviceDrive.layer)),
   Cors,
 ).pipe(
   Layer.provide(DeviceLine.layer),
