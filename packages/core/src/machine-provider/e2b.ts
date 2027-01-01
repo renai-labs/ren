@@ -355,6 +355,25 @@ export const provider = Effect.gen(function* () {
       return yield* new MachineProvider.Failed({ message: "No access to configure this sandbox" })
     return info.envdAccessToken
   })
+  const fileOf = Effect.fnUntraced(function* (binding: Binding, path: string) {
+    return yield* http.execute(
+      HttpClientRequest.get(
+        `https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?path=${encodeURIComponent(path)}&username=user`,
+      ).pipe(HttpClientRequest.setHeader("x-access-token", yield* access(binding))),
+    )
+  })
+  const connect = (binding: Binding) =>
+    send(
+      "connect",
+      HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
+      ),
+    )
+  const destroy = Effect.fn("E2BSandbox.destroy")(function* (binding: Binding) {
+    const response = yield* send("kill", HttpClientRequest.delete(`/sandboxes/${binding.sandboxId}`))
+    if (response.status === 404) return
+    yield* strict("kill", response)
+  })
   return MachineProvider.make({
     id: MachineProvider.ID.make("e2b"),
     title: "E2B",
@@ -389,22 +408,22 @@ export const provider = Effect.gen(function* () {
             : { image: existing.templateID ?? null, format: "legacy" as const, versions: {} }
           const binding = bindingOf(existing.sandboxID, config.domain, launch)
           // oxlint-disable-next-line ren/no-comments -- E2B refuses a network update of a paused sandbox, so a sandbox that paused after an earlier create resumes first.
-          if (existing.state === "paused")
-            yield* body(
-              "connect",
-              yield* send(
-                "connect",
-                HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
-                  HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
-                ),
+          if (existing.state === "paused") yield* body("connect", yield* connect(binding))
+          // oxlint-disable-next-line ren/no-comments -- The earlier create can have ended before it sent the variables. Nothing starts in such a sandbox, and this create can have other downloads than its launch record says, so another sandbox takes its place. Without an answer it stays, and its boot check decides.
+          const isComplete = yield* fileOf(binding, envFile).pipe(
+            Effect.map((file) => file.status !== 404),
+            Effect.timeout("5 seconds"),
+            Effect.orElseSucceed(() => true),
+          )
+          if (isComplete) {
+            yield* updateNetwork(binding, input.network).pipe(
+              Effect.catchTag(["MachineProvider.Gone", "MachineProvider.Paused"], (error) =>
+                Effect.fail(failed("network")(error)),
               ),
             )
-          yield* updateNetwork(binding, input.network).pipe(
-            Effect.catchTag(["MachineProvider.Gone", "MachineProvider.Paused"], (error) =>
-              Effect.fail(failed("network")(error)),
-            ),
-          )
-          return { binding, url: urlOf(binding) }
+            return { binding, url: urlOf(binding) }
+          }
+          yield* destroy(binding)
         }
         const image = Option.getOrElse(input.image, () => config.template)
         const downloads = input.variables.REN_BUNDLES
@@ -451,22 +470,13 @@ export const provider = Effect.gen(function* () {
         return { binding, url: urlOf(binding) }
       }),
       resume: Effect.fn("E2BSandbox.resume")(function* (binding, network) {
-        const response = yield* send(
-          "connect",
-          HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
-            HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
-          ),
-        )
+        const response = yield* connect(binding)
         if (response.status === 404) return yield* missing("connect", binding)
         yield* body("connect", response)
         yield* updateNetwork(binding, network)
         return { url: urlOf(binding) }
       }),
-      destroy: Effect.fn("E2BSandbox.destroy")(function* (binding) {
-        const response = yield* send("kill", HttpClientRequest.delete(`/sandboxes/${binding.sandboxId}`))
-        if (response.status === 404) return
-        yield* strict("kill", response)
-      }),
+      destroy,
       status,
       list: list({}, "running,paused").pipe(
         Effect.catchTag("MachineProvider.Capacity", (error) => Effect.fail(failed("list")(error))),
@@ -509,12 +519,7 @@ export const provider = Effect.gen(function* () {
     ),
     bootError: Effect.fn("E2BSandbox.bootError")(
       function* (binding) {
-        const token = yield* access(binding)
-        const file = yield* http.execute(
-          HttpClientRequest.get(
-            `https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?path=%2Fhome%2Fuser%2F.ren%2Fboot.error&username=user`,
-          ).pipe(HttpClientRequest.setHeader("x-access-token", token)),
-        )
+        const file = yield* fileOf(binding, "/home/user/.ren/boot.error")
         if (file.status !== 200) return Option.none<MachineProvider.BootError>()
         const reason = (yield* file.text).trim()
         switch (reason) {

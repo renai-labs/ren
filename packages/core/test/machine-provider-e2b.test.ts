@@ -93,6 +93,16 @@ const tagsOf = (name: string) => () =>
     ? Response.json((built.get(name) ?? []).map((tag) => ({ tag })))
     : new Response("not found", { status: 404 })
 
+// oxlint-disable-next-line ren/no-comments -- `isLost`: the sandbox has no start variables.
+const upload = { fails: false, isLost: false }
+
+const envFile = (method: string, url: URL) => {
+  if (method === "GET") return new Response(null, { status: upload.isLost ? 404 : 200 })
+  return upload.fails
+    ? new Response("upload interrupted", { status: 503 })
+    : Response.json([{ path: url.searchParams.get("path") }])
+}
+
 const created = () => {
   if (!full.next) return Response.json({ sandboxID: "sbx_1", domain: "e2b.test", envdAccessToken: "envd" })
   full.next = false
@@ -151,7 +161,7 @@ const e2b = Bun.serve({
       expect(request.headers.get("x-access-token")).toBe("envd")
       return new Response(bootError.text, { status: bootError.text ? 200 : 404 })
     }
-    if (url.pathname === "/files") return Response.json([{ path: url.searchParams.get("path") }])
+    if (url.pathname === "/files") return envFile(request.method, url)
     const answer = answerOf(url)
     if (answer) return answer()
     if (url.pathname === "/events/sandboxes") {
@@ -277,6 +287,30 @@ describe("E2BSandbox with an egress", () => {
         expect(posts.at(0)?.body).not.toContain("signature")
       }),
   )
+
+  it.live("a create that finds its sandbox without the start variables makes another in its place", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      seen.length = 0
+      const create = provider.life.create({
+        labels: { kind: "brain", id: Brain.ID.make("brn_replay"), generation: 1, ...owner },
+        config: {},
+        image: Option.none(),
+        network: MachineProvider.unrestricted,
+        variables: { REN_URL: "http://ren.test" },
+      })
+      Object.assign(upload, { fails: true, isLost: true })
+      yield* create.pipe(Effect.flip)
+      upload.fails = false
+      yield* create.pipe(Effect.ensuring(Effect.sync(() => (upload.isLost = false))))
+      expect(
+        seen.flatMap((request) =>
+          request.method === "DELETE" || request.method === "POST" ? [`${request.method} ${request.path}`] : [],
+        ),
+      ).toEqual(["POST /sandboxes", "POST /files", "DELETE /sandboxes/sbx_1", "POST /sandboxes", "POST /files"])
+    }),
+  )
+
   it.live("create, resume and every network update carry the proxy login (C38), and the CA reaches the sandbox", () =>
     Effect.gen(function* () {
       const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
@@ -354,7 +388,7 @@ describe("E2BSandbox with an egress", () => {
         seen
           .filter((request) => request.path.startsWith("/sandboxes"))
           .map((request) => `${request.method} ${request.path}`),
-      ).toEqual(["POST /sandboxes/sbx_1/connect", "PUT /sandboxes/sbx_1/network"])
+      ).toEqual(["POST /sandboxes/sbx_1/connect", "GET /sandboxes/sbx_1", "PUT /sandboxes/sbx_1/network"])
     }),
   )
 })
