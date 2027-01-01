@@ -3,6 +3,7 @@ import { Testing } from "@ren/db/testing"
 import { testEffect } from "@ren/executor/testing"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Effect, Ref } from "effect"
+import { SqlClient } from "effect/sql"
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { MovingChat } from "./lib/moving-chat.js"
@@ -212,6 +213,24 @@ describe("a chat that moves from or to a person's own computer", () => {
   )
 
   it.live(
+    "a laptop that gets another folder for its chats right before the switch has the chat in that one",
+    () =>
+      Effect.gen(function* () {
+        const { chat, turn } = yield* started({})
+        yield* turn.goOn
+        const placing = chat.stopAt("unpack", 2)
+        yield* chat.move("laptop")
+        yield* placing.entered
+        yield* placing.passThen(chat.laptop.hasOtherRoot.pipe(Effect.orDie))
+        expect(yield* chat.settled).toBeUndefined()
+        const folder = join(chat.folderOn("laptop"), "../other", chat.session.sessionId)
+        expect((yield* chat.access).directory).toBe(folder)
+        expect(yield* read(join(folder, "work.txt"))).toBe("unpushed\n")
+      }),
+    limit,
+  )
+
+  it.live(
     "a chat whose folder on the laptop is gone does not move as if it had no work",
     () =>
       Effect.gen(function* () {
@@ -308,6 +327,34 @@ describe("a chat that moves from or to a person's own computer", () => {
   )
 
   const newerWork = "written after the copy\n"
+
+  for (const isLastTry of [false, true])
+    it.live(
+      `a copy that arrives right before the switch ${isLastTry ? "ends a move that started again too often" : "moves, and not the older one"}`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* started({ isOnLaptop: true })
+          yield* Effect.flatten(chat.copyArrives)
+          yield* write(join(chat.folder, "later.txt"), newerWork)
+          const arrives = yield* chat.copyArrives
+          yield* chat.laptop.sleeps
+          const placing = chat.stopAt("unpack", 2)
+          yield* chat.move("second", "best")
+          yield* turn.goOn
+          yield* placing.entered
+          if (isLastTry) yield* (yield* SqlClient.SqlClient)`update session_move set restarts = 2`
+          yield* placing.passThen(arrives.pipe(Effect.orDie))
+          const failed = yield* chat.settled
+          if (!isLastTry) {
+            expect(failed).toBeUndefined()
+            expect(yield* read(join(chat.folderOn("second"), "later.txt"))).toBe(newerWork)
+            return
+          }
+          expect(failed).toMatchObject({ failure: expect.stringContaining("changed again and again") })
+          expect(yield* chat.current).toMatchObject({ placement: "device" })
+        }),
+      limit,
+    )
 
   // oxlint-disable-next-line ren/no-comments -- The laptop is back before the chat was stopped, so its newer file moves too, and the note names nothing that stayed.
   const movesNewerWork = Effect.fnUntraced(function* (found: Effect.Success<ReturnType<typeof started>>) {

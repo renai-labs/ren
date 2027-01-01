@@ -62,6 +62,8 @@ const hands = Database.Schema.session_hand
 const chats = Database.Schema.agent_session
 const brains = Database.Schema.brain
 const machines = Database.Schema.machine
+const devices = Database.Schema.device
+const copies = Database.Schema.session_checkpoint
 const notes = Database.Schema.session_note
 const messages = Database.Schema.opencode_message
 const users = Database.Schema.user
@@ -792,7 +794,9 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- The chat may have worked after its files were packed. A new move with a new id packs them again: a hand that unpacked one id does not unpack it a second time.
     const restart = Effect.fnUntraced(function* (row: Row) {
       if (row.restarts >= maxRestarts)
-        return yield* new Failed({ reason: "The chat worked again while its files were copied." })
+        return yield* new Failed({
+          reason: "The files of the chat changed again and again while Ren copied them. Try again.",
+        })
       const moveId = SessionFiles.MoveID.create()
       const isRestarted = yield* database
         .transaction((transaction) =>
@@ -901,15 +905,46 @@ export const layer = Layer.effect(
         : transaction.delete(hands).where(earlier)
     }
 
-    // oxlint-disable-next-line ren/no-comments -- The lock keeps the generation until the switch is written, so whoever replaces the machine then sees the chat there.
-    const isSameBuild = Effect.fnUntraced(function* (transaction: Database.Transaction, placed: Placed | undefined) {
-      if (!placed) return true
-      const found = yield* transaction
-        .select({ generation: machines.generation })
-        .from(machines)
-        .where(eq(machines.id, placed.machineId))
-        .for("share")
-      return found.at(0)?.generation === placed.generation
+    // oxlint-disable-next-line ren/no-comments -- A copy that was on its way when the chat stopped has arrived.
+    const hasNewerCopy = Effect.fnUntraced(function* (client: Pick<Database.Transaction, "select">, row: Row) {
+      if (!isCopy(row)) return false
+      const found = yield* client
+        .select({ key: copies.storage_key })
+        .from(copies)
+        .where(and(eq(copies.session_id, row.session_id), ne(copies.storage_key, row.pack_key ?? "")))
+      return found.length > 0
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- Whether what was placed is still what the chat must find: the newest copy, on this build of the machine, in the folder that the computer has for its chats. The locks keep all three until the switch is written. Their order is the one of the others: a computer that connects takes the device and then the machine, a save takes the machine and then the chat, and a copy that arrives takes the hand.
+    const isStillRight = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      row: Row,
+      to: SessionHand.Choice,
+      placed: Placed | undefined,
+    ) {
+      if (to.placement === "device" && placed) {
+        const root = (yield* transaction
+          .select({ path: devices.root })
+          .from(devices)
+          .where(eq(devices.id, to.deviceId))
+          .for("share")).at(0)?.path
+        if (root && placed.folder !== `${root}/${row.session_id}`) return false
+      }
+      if (placed) {
+        const build = yield* transaction
+          .select({ generation: machines.generation })
+          .from(machines)
+          .where(eq(machines.id, placed.machineId))
+          .for("share")
+        if (build.at(0)?.generation !== placed.generation) return false
+      }
+      yield* MachineRows.lockHands(transaction, [row.session_id], { noWait: false })
+      yield* transaction
+        .select({ id: hands.id })
+        .from(hands)
+        .where(and(eq(hands.session_id, row.session_id), eq(hands.state, "current")))
+        .for("no key update")
+      return !(yield* hasNewerCopy(transaction, row))
     })
 
     // oxlint-disable-next-line ren/no-comments -- An agent ends its turn after the call that moves its chat, so that turn is often over before the chat is held. It goes on all the same, but not after a person pressed Stop or wrote again.
@@ -933,18 +968,12 @@ export const layer = Layer.effect(
       return saved.at(0)?.outcome !== "interrupted" && later.length === 0
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A copy that was on its way when the chat stopped has arrived.
-    const hasNewerCopy = Effect.fnUntraced(function* (row: Row) {
-      if (!isCopy(row) || row.restarts >= maxRestarts) return false
-      return Option.exists(yield* checkpoints.pin(row.session_id), (copy) => copy.key !== row.pack_key)
-    })
-
     const change = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       const held = Option.getOrUndefined(yield* hold(row, chat))
       const heldSince = held ? DateTime.toDateUtc(held.heldSince) : null
       // oxlint-disable-next-line ren/no-comments -- Also when the brain slept at the stop and runs now: it may have written after the files were packed.
       if (hasWorkedSince(row, heldSince)) return yield* restart(row)
-      if (yield* hasNewerCopy(row)) return yield* restart(row)
+      if (yield* hasNewerCopy(database.db, row).pipe(Effect.orDie)) return yield* restart(row)
       const to = MoveProgress.decodeChoice(row.to_hand)
       const asker = decodeAsker(row.asker)
       const wasRunning =
@@ -960,9 +989,7 @@ export const layer = Layer.effect(
       const isDone = yield* database
         .transaction((transaction) =>
           Effect.gen(function* () {
-            // oxlint-disable-next-line ren/no-comments -- The machine before the chat, as a save locks them.
-            if (!(yield* isSameBuild(transaction, placed))) return false
-            yield* MachineRows.lockHands(transaction, [row.session_id], { noWait: false })
+            if (!(yield* isStillRight(transaction, row, to, placed))) return false
             const still = yield* transaction.select({ id: moves.id }).from(moves).where(isAt(row)).for("update")
             if (still.length === 0) return true
             const arrival = yield* arrivalOf(transaction, row, chat, to, name)
