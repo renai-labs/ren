@@ -53,7 +53,6 @@ export const machine = pgTable(
         ReadonlyArray<{
           readonly brain: Brain.ID
           readonly before: number
-          readonly confirmedAt: number | null
         }>
       >()
       .notNull()

@@ -204,7 +204,7 @@ describe("Hands", () => {
         keep_alive_until: new Date(Date.now() + 60_000),
       })
       yield* subject.hands.bind(chat, Seed.version(template))
-      const refusals = [{ brain: Brain.ID.create(), before: 1, confirmedAt: null }]
+      const refusals = [{ brain: Brain.ID.create(), before: 1 }]
       yield* client`update machine set refusals = ${JSON.stringify(refusals)}::jsonb,
         binding = ${JSON.stringify({ machineId: id })}::jsonb where id = ${id}`
       const answered = yield* subject.hands
@@ -336,7 +336,7 @@ describe("Hands", () => {
         const server = yield* Layer.build(
           TestHand.layer({ machineId: id, generation: 1, workspace, publicKeys: [hand.key.publicKey] }),
         )
-        const refusals = JSON.stringify([{ brain: Brain.ID.create(), before: 1, confirmedAt: null }])
+        const refusals = JSON.stringify([{ brain: Brain.ID.create(), before: 1 }])
         yield* client`update machine set url = ${yield* TestHand.url.pipe(Effect.provide(server))},
           refusals = ${refusals}::jsonb where id = ${id}`
         yield* subject.hands.bind(chat, Seed.version(template))
