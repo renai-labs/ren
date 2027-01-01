@@ -9,7 +9,7 @@ import { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
-import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists, or, type SQL } from "drizzle-orm"
+import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, lte, notExists, or, sql, type SQL } from "drizzle-orm"
 import {
   Cause,
   Clock,
@@ -630,6 +630,31 @@ export const layer = Layer.effect(
     yield* Effect.gen(function* () {
       yield* SessionNotes.adoptMarks(database)
       const at = yield* now
+      const chats = Database.Schema.agent_session
+      const pausedInTurn = and(
+        lte(table.keep_alive_until, at),
+        or(
+          isNull(brains.last_pulled_at),
+          lt(
+            brains.last_pulled_at,
+            sql`${table.keep_alive_until} - ${Duration.toMillis(pullWithin)}::float8 * interval '1 millisecond'`,
+          ),
+        ),
+        exists(
+          database.db
+            .select({ id: chats.id })
+            .from(chats)
+            .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
+            .where(
+              and(
+                eq(chats.brain_id, brains.id),
+                isNull(chats.archived_at),
+                isNull(Database.Schema.space.archived_at),
+                OpenCodeStore.isBusy(chats.id),
+              ),
+            ),
+        ),
+      )
       const before = (duration: Duration.Duration) => MachineLifecycle.earlier(at, duration)
       const silent = yield* database.db
         .select({ id: brains.id })
@@ -638,11 +663,16 @@ export const layer = Layer.effect(
         .where(
           and(
             eq(table.phase, "ready"),
-            gt(table.keep_alive_until, at),
             or(
-              isNull(brains.last_pulled_at),
-              lt(brains.last_pulled_at, before(pullWithin)),
-              gt(table.unanswered_since, before(Duration.millis(MachineState.limitsMs.silent))),
+              pausedInTurn,
+              and(
+                gt(table.keep_alive_until, at),
+                or(
+                  isNull(brains.last_pulled_at),
+                  lt(brains.last_pulled_at, before(pullWithin)),
+                  gt(table.unanswered_since, before(Duration.millis(MachineState.limitsMs.silent))),
+                ),
+              ),
             ),
           ),
         )
