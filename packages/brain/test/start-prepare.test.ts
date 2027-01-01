@@ -499,7 +499,50 @@ const startsOf = async (home: string, name: string, times: number) =>
     value: line.split(" ")[1] ?? "",
   }))
 
+const updating = (
+  home: string,
+  input: { readonly parts?: ReadonlyArray<Bundle.Download>; readonly steps?: ReadonlyArray<string> },
+  env: Readonly<Record<string, string>> = {},
+) =>
+  Bun.spawn(
+    [
+      process.execPath,
+      start,
+      "update",
+      Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+        image: "image-1",
+        parts: input.parts ?? [],
+        steps: (input.steps ?? []).map((command) => ({ command, user: "user" })),
+      }),
+    ],
+    { cwd: home, env: { HOME: home, PATH: process.env.PATH, REN_HAND: "1", ...env }, stderr: "pipe" },
+  )
+
+const isInstalled = (home: string, part: Bundle.Download) =>
+  Bun.file(join(home, ".ren/code", part.kind, part.tree, ".ready")).exists()
+
 describe("start.js update", () => {
+  test("the fallback of a hand is the last release that proved itself, until a newer one does, and never the release that it runs", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const release = (name: string) => bundle("executor", name, { "packages/executor/src/main.ts": "export {}" })
+    const first = await release("1a")
+    const second = await release("1b")
+    const third = await release("1c")
+    const install = async (part: Bundle.Download) => {
+      expect(await updating(home, { parts: [dependencies, part] }).exited).toBe(0)
+      return (await Bun.file(join(home, ".ren/current/previous")).json()).executor
+    }
+    await install(first)
+    expect(await install(second)).toBe(first.tree)
+    expect(await install(third)).toBe(first.tree)
+    expect(await isInstalled(home, first)).toBe(true)
+    await Bun.write(join(home, ".ren/current/proven"), "")
+    expect(await install(second)).toBe(third.tree)
+    expect(await isInstalled(home, first)).toBe(false)
+    expect(await install(third)).toBeUndefined()
+    expect(await versionIn(home, "executor")).toBe(third.tree)
+  })
+
   test("runs each step one time, before the new parts, and never shows it the variables that Ren hides", async () => {
     const home = await mkdtemp(join(work, "home-"))
     await prepare(home, [dependencies, executor])
