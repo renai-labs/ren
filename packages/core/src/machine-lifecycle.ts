@@ -293,7 +293,11 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
   })
 
   const ready = (row: R) =>
-    update(row.id, { phase: "ready", failures: 0, failure: null, retries: 0, retry_at: null, unanswered_since: null })
+    update(
+      row.id,
+      { phase: "ready", failures: 0, failure: null, retries: 0, retry_at: null, unanswered_since: null },
+      row,
+    )
 
   // oxlint-disable-next-line ren/no-comments -- Capacity is not a failure: the machine shows "waiting for capacity", and the step that hit it runs again after Retry-After.
   const waitForCapacity = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
@@ -388,8 +392,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (Option.isSome(failure)) {
       const provider = yield* definition.providerOf(row)
       if (row.binding) yield* provider.destroy(row.binding).pipe(Effect.ignore)
+      yield* update(row.id, { binding: null, url: null }, row)
       yield* fail(row, failure.value, "creating")
-      yield* update(row.id, { binding: null, url: null })
       return false
     }
     yield* ready(row)
@@ -433,7 +437,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (connected._tag === "Waited") return false
     if (connected._tag === "Gone") {
       yield* report(row, new Replaced({ message: `${noun} ${row.id} is gone at its wake` }))
-      return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
+      return yield* update(row.id, { phase: "replacing" }, row).pipe(Effect.as(false))
     }
     yield* update(
       row.id,
@@ -498,7 +502,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     const target = Option.getOrUndefined(definition.target(row))
     if (definition.applySettings && !(yield* definition.applySettings(row))) {
       yield* Effect.logInfo(`${noun} ${row.id} cannot run its owner's new settings; Ren replaces it`)
-      return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
+      return yield* update(row.id, { phase: "replacing" }, row).pipe(Effect.as(false))
     }
     if (!target || !(yield* definition.wake(target, definition.wakeWithin))) {
       const provider = yield* definition.providerOf(row)
@@ -618,13 +622,11 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     yield* retire(row)
     const provider = yield* definition.providerOf(row)
     yield* provider.destroy(row.binding)
-    yield* update(row.id, {
-      generation: row.generation + 1,
-      binding: null,
-      url: null,
-      keep_alive_until: null,
-      phase: "creating",
-    })
+    yield* update(
+      row.id,
+      { generation: row.generation + 1, binding: null, url: null, keep_alive_until: null, phase: "creating" },
+      row,
+    )
   })
 
   const resumeIfExpired = Effect.fnUntraced(function* (row: R) {
