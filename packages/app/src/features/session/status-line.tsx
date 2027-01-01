@@ -14,6 +14,9 @@ import { toast } from "@ren/ui/sonner"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useNow } from "../../lib/use-now.js"
+import { DeviceMenu } from "../../components/device-menu.js"
+import { Offers } from "../../lib/offers.js"
+import { useOffers } from "../../lib/use-offers.js"
 import { MoveDialog, type MoveTarget } from "./move-dialog.js"
 
 const icons: Record<SessionState.Shown["tone"], ReactNode> = {
@@ -96,6 +99,29 @@ function EndMove(props: {
   )
 }
 
+function MoveChat(props: { spaceId: string; hand: SessionHandInfo; onMove: (target: MoveTarget) => void }) {
+  const devices = useOffers(props.spaceId)
+  const current = Offers.find(devices.offers, props.hand.hand)
+  if (devices.loading) return null
+  return (
+    <DeviceMenu
+      offers={devices.offers.filter((offer) => offer !== current)}
+      current={undefined}
+      loading={false}
+      disabled={false}
+      trigger={
+        <Button variant="outline" size="sm">
+          Move chat
+        </Button>
+      }
+      onOpen={devices.refresh}
+      onChange={(hand) => props.onMove({ hand, name: Offers.find(devices.offers, hand)?.name ?? "the new device" })}
+    />
+  )
+}
+
+const canMoveAway = new Set<string>(["deviceOffline", "deviceRemoved", "handFailed", "noCapacity"])
+
 interface Actions {
   readonly onNew: (() => void) | undefined
   readonly onRetry: () => void
@@ -103,17 +129,17 @@ interface Actions {
   readonly onReadAgain: () => void
 }
 
-function LineActions(
-  props: Actions & {
-    line: NonNullable<ReturnType<typeof SessionState.line>>
-    root: Session.ID
-    hand: SessionHandInfo | undefined
-    onMove: (target: MoveTarget) => void
-  },
-) {
-  const line = props.line
-  const failedMove = props.hand?.failedMove
-  if (line.state === "moveFailed" && failedMove)
+type ShownLine = NonNullable<ReturnType<typeof SessionState.line>>
+
+function DeviceActions(props: {
+  line: ShownLine
+  root: Session.ID
+  spaceId: string
+  hand: SessionHandInfo
+  onMove: (target: MoveTarget) => void
+}) {
+  const failedMove = props.hand.failedMove
+  if (props.line.state === "moveFailed" && failedMove)
     return (
       <>
         <EndMove root={props.root} moveId={failedMove.id} label="Dismiss" />
@@ -126,6 +152,25 @@ function LineActions(
         </Button>
       </>
     )
+  if (!canMoveAway.has(props.line.state)) return null
+  return (
+    <>
+      {props.line.state === "handFailed" && props.line.retryAt ? <RetryDevice root={props.root} /> : null}
+      <MoveChat spaceId={props.spaceId} hand={props.hand} onMove={props.onMove} />
+    </>
+  )
+}
+
+function LineActions(
+  props: Actions & {
+    line: ShownLine
+    root: Session.ID
+    spaceId: string | undefined
+    hand: SessionHandInfo | undefined
+    onMove: (target: MoveTarget) => void
+  },
+) {
+  const line = props.line
   if (line.state === "cannotStart" && props.onNew)
     return (
       <Button variant="outline" size="sm" onClick={props.onNew}>
@@ -153,11 +198,14 @@ function LineActions(
         Retry
       </Button>
     )
-  return line.state === "handFailed" && line.retryAt ? <RetryDevice root={props.root} /> : null
+  return props.hand && props.spaceId ? (
+    <DeviceActions line={line} root={props.root} spaceId={props.spaceId} hand={props.hand} onMove={props.onMove} />
+  ) : null
 }
 
 interface Status {
   readonly root: Session.ID
+  readonly spaceId: string | undefined
   readonly boot: ChatSession.Boot | undefined
   readonly hand: SessionHandInfo | undefined
   readonly unread: string | undefined
@@ -223,6 +271,7 @@ function Line(props: Actions & Status & { onMove: (target: MoveTarget) => void }
           <LineActions
             line={line}
             root={props.root}
+            spaceId={props.spaceId}
             hand={props.hand}
             onMove={props.onMove}
             onNew={props.onNew}

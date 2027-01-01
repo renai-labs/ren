@@ -530,6 +530,26 @@ describe("a chat that moves from or to a person's own computer", () => {
     limit,
   )
 
+  for (const lost of ["Ren", "the space"] as const)
+    it.live(
+      `a chat leaves a laptop that ${lost} no longer has: it can only go without its files, and the person sees that before`,
+      () =>
+        Effect.gen(function* () {
+          const { chat, turn } = yield* started({ isOnLaptop: true })
+          yield* turn.goOn
+          yield* Effect.flatten(chat.copyArrives)
+          const sql = yield* SqlClient.SqlClient
+          if (lost === "Ren") yield* sql`update device set removed_at = now() where id = ${chat.laptop.id}`
+          else yield* chat.laptop.isRefused
+          expect(yield* chat.preview).toMatchObject({ allowed: ["leave"], checkpointAt: null })
+          yield* chat.move("second", "leave")
+          expect(yield* chat.settled).toBeUndefined()
+          expect(yield* chat.current).toMatchObject({ template: chat.templates.second })
+          expect(chat.seen.has("inspect")).toBe(false)
+        }),
+      limit,
+    )
+
   it.live(
     "a chat leaves a sleeping laptop without its files, and Ren does not call the laptop for it",
     () =>

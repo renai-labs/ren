@@ -1482,8 +1482,9 @@ export const layer = Layer.effect(
         const nothing = { unpushedCommits: 0, changedFiles: 0, leftBehind: [] }
         const look = Effect.gen(function* () {
           if (!hasFiles(from)) return { ...nothing, allowed: ["move"] as const }
-          // oxlint-disable-next-line ren/no-comments -- Nobody can look at a sleeping computer. A person still sees what they can choose.
-          if (yield* isOffline(from))
+          // oxlint-disable-next-line ren/no-comments -- Nobody can look at a computer that sleeps or that the space lost. A person still sees what they can choose.
+          const device = (yield* handService.find([sessionId], Option.none())).get(sessionId)
+          if (from.placement === "device" && device?.status !== "ready")
             return {
               ...nothing,
               allowed: Option.isSome(copiedAt) ? (["checkpoint", "leave"] as const) : (["leave"] as const),
