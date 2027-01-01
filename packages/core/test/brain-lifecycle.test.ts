@@ -177,6 +177,30 @@ describe("the daily cleanup", () => {
   )
 })
 
+describe("a Retry", () => {
+  it.live("starts no stopped brain while its space shuts down, and starts it after that", () =>
+    Effect.gen(function* () {
+      const owner = yield* Seed.owner()
+      const subject = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const database = yield* Database.Service
+      const machine = Database.Schema.machine
+      const spaces = Database.Schema.space
+      const brains = yield* Brains.Service
+      const retryDuring = Effect.fnUntraced(function* (shutdown: "running" | null) {
+        yield* database.db.update(spaces).set({ shutdown_state: shutdown }).where(eq(spaces.id, subject.spaceId))
+        yield* brains.retry(subject.sessionId)
+        return (yield* database.db
+          .select({ phase: machine.phase })
+          .from(machine)
+          .where(eq(machine.id, Machine.ofBrain(subject.brainId)))).at(0)?.phase
+      })
+      yield* Seed.updateMachine(subject.brainId, { phase: "stopped" })
+      expect(yield* retryDuring("running")).toBe("stopped")
+      expect(yield* retryDuring(null)).not.toBe("stopped")
+    }).pipe(Effect.provide(stack)),
+  )
+})
+
 describe("a brain that lost an answer", () => {
   it.live("is asked again although it pulls, so its next answer ends the silence", () =>
     Effect.gen(function* () {
