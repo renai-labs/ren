@@ -126,6 +126,11 @@ const listed = (metadata: string) => {
   ]
 }
 
+const search = (metadata: string) =>
+  metadata.includes("brain=brn_limited")
+    ? new Response("rate limited", { status: 429, headers: { "retry-after": "3600" } })
+    : Response.json(listed(metadata))
+
 // oxlint-disable-next-line ren/no-comments -- A local server answers as the E2B API and as envd. The client below sends every request here and keeps the host it meant in x-target-host.
 const e2b = Bun.serve({
   hostname: "127.0.0.1",
@@ -139,7 +144,7 @@ const e2b = Bun.serve({
       query: url.searchParams,
       body: await request.text(),
     })
-    if (url.pathname === "/v2/sandboxes") return Response.json(listed(url.searchParams.get("metadata") ?? ""))
+    if (url.pathname === "/v2/sandboxes") return search(url.searchParams.get("metadata") ?? "")
     if (url.pathname === "/sandboxes" && request.method === "POST") return created()
     if (url.searchParams.get("path") === "/home/user/.ren/boot.error") {
       expect(request.method).toBe("GET")
@@ -355,6 +360,22 @@ describe("E2BSandbox with an egress", () => {
 })
 
 describe("E2BSandbox capacity", () => {
+  it.live("a create whose search for an earlier sandbox E2B answers 429 is Capacity with its Retry-After too", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const failure = yield* provider.life
+        .create({
+          labels: { kind: "brain", id: Brain.ID.make("brn_limited"), generation: 1, ...owner },
+          config: {},
+          variables: {},
+          image: Option.none(),
+          network: MachineProvider.unrestricted,
+        })
+        .pipe(Effect.flip)
+      expect(failure).toMatchObject({ _tag: "MachineProvider.Capacity", retryAfter: Duration.hours(1) })
+    }),
+  )
+
   it.live(
     "a create that E2B answers 429 is Capacity with E2B's Retry-After, so the machine waits instead of failing",
     () =>
