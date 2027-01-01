@@ -588,7 +588,7 @@ test("a revert stops the running turn, redo brings the messages back, and a comm
     }),
   ))
 
-test("a client withdraws queued input, and a stop with resume goes on with the steered input", () =>
+test("a client withdraws queued input, also for a page that sends it again, and a stop with resume goes on with the steered input", () =>
   live(
     Effect.gen(function* () {
       const brain = yield* BrainTest.make()
@@ -601,11 +601,13 @@ test("a client withdraws queued input, and a stop with resume goes on with the s
       })
       yield* Effect.promise(() => held.called())
       const queued = SessionMessage.ID.create()
-      yield* brain.chat.session["session.prompt"]({
+      const send = brain.chat.session["session.prompt"]({
         params,
         payload: { id: queued, text: stub.script().marker, delivery: "queue" },
       })
+      yield* send
       yield* brain.chat.session["session.inbox.cancel"]({ params: { ...params, inboxID: queued } })
+      yield* send
       expect(yield* brain.chat.session["session.inbox.list"]({ params })).toEqual([])
       const steered = stub.script({ reply: "after the stop" })
       yield* brain.chat.session["session.prompt"]({

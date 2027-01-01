@@ -17,6 +17,7 @@ import type { SessionStatus } from "@ren/schema/session/status"
 import type { Shell } from "@ren/schema/shell"
 import { posix } from "node:path"
 import { Clock, Effect, Exit, Fiber, Option, Predicate, Schedule, Schema, Stream } from "effect"
+import type { BrainStorage } from "../../brain-storage.js"
 import { Harness } from "../harness.js"
 import type { OpenCodeServer } from "./server.js"
 import { OpenCodeEvents } from "./events.js"
@@ -25,6 +26,8 @@ import { OpenCodeAttachments } from "./attachments.js"
 import { RenVcs } from "./vcs.js"
 
 const capabilities = SessionCapabilities.of("opencode")
+
+const withdrawnKey = (inboxId: string) => `ren:withdrawn-input:${inboxId}`
 
 const Speaker = Schema.Struct({
   userID: Schema.String,
@@ -88,6 +91,7 @@ export const make = (
   catalog: Effect.Effect<Models.Catalog>,
   modelsChanged: Stream.Stream<void>,
   admit?: Harness.Admit,
+  storage?: BrainStorage.Service["Service"],
 ): Harness.Chat => {
   const api = host.client
 
@@ -98,6 +102,15 @@ export const make = (
       Effect.catchTags({ SessionNotFoundError: missing }, Effect.die),
       Effect.flatMap((info) => readOne(info, session)),
     )
+
+  // oxlint-disable-next-line ren/no-comments -- OpenCode forgets an input that a person withdrew. A page that never got the receipt of that input sends it again, maybe much later, and it must not come back.
+  const isWithdrawn = (inboxId: string) =>
+    storage
+      ? Effect.map(
+          Effect.promise(() => storage.get(withdrawnKey(inboxId))),
+          Predicate.isNotUndefined,
+        )
+      : Effect.succeed(false)
 
   const inbox = (sessionId: Session.ID) =>
     api.session.inbox.list({ sessionID: SessionID.make(sessionId) }).pipe(
@@ -266,8 +279,9 @@ export const make = (
                 }),
               }),
             }
-            const accept = () =>
-              api.session
+            const accept = Effect.fnUntraced(function* () {
+              if (yield* isWithdrawn(prompt.id)) return
+              yield* api.session
                 .prompt({
                   sessionID: SessionID.make(sessionId),
                   id: SessionMessage.ID.make(prompt.id),
@@ -284,6 +298,7 @@ export const make = (
                 .pipe(
                   Effect.catchTags({ ...located, ConflictError: conflict, InvalidRequestError: rejected }, Effect.die),
                 )
+            })
             return admit ? admit(prompt.root ?? sessionId, accept) : accept()
           }),
         )
@@ -335,6 +350,7 @@ export const make = (
     cancelInbox: (sessionId, inboxId) =>
       Effect.gen(function* () {
         const inboxID = SessionMessage.ID.make(inboxId)
+        if (storage) yield* Effect.promise(() => storage.put(withdrawnKey(inboxId), sessionId))
         yield* api.session.inbox
           .cancel({ sessionID: SessionID.make(sessionId), inboxID })
           .pipe(Effect.catchTags({ SessionNotFoundError: missing }, Effect.die))

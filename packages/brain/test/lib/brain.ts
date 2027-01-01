@@ -193,6 +193,7 @@ export const make = Effect.fnUntraced(function* (
     Option.none(),
     Option.none(),
     Context.get(services, Fence.Service),
+    Context.get(services, BrainStorage.Service),
   ).pipe(Effect.provide(services))
   const brain = Context.merge(
     services,
