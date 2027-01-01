@@ -248,6 +248,8 @@ export const read = Effect.fnUntraced(function* (ask: Ask, options: Options) {
         object: stash.commit,
       })),
     ],
+    // oxlint-disable-next-line ren/no-comments -- The remote makes these for its pull requests, so it has them.
+    onlyHere: stays.filter((each) => !/refs\/(?:pull|merge-requests)\b/u.test(each)),
     leftBehind: [
       ...remotes.others.map((each) => `the remote ${each.name} of ${options.path}: ${Git.withoutLogin(each.value)}`),
       ...stays,

@@ -7,7 +7,7 @@ import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionNote } from "@ren/schema/session-note"
-import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, not, notInArray, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { DateTime, Effect, Option, Schema } from "effect"
 import { OpenCodeStore } from "./session/opencode-store.js"
@@ -21,8 +21,14 @@ const spaces = Database.Schema.space
 const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) =>
   client.select({ id: chats.id }).from(chats).where(eq(chats.brain_id, brainId))
 
-// oxlint-disable-next-line ren/no-comments -- The chats of a brain that runs its own hand have their files on the machine that is replaced.
-const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'colocated') = 'colocated'`
+const hands = Database.Schema.session_hand
+
+// oxlint-disable-next-line ren/no-comments -- Its unpushed work is still on the way from the old machine.
+const isWorkPending = sql`exists (select 1 from ${hands}
+  where ${hands.session_id} = ${chats.id} and ${hands.state} = 'current' and ${hands.is_work_pending})`
+
+// oxlint-disable-next-line ren/no-comments -- The chats of a brain that runs its own hand have their files on the machine that is replaced. When their work moves, a note of its own says so.
+const losesFiles = sql<boolean>`(coalesce(${brains.hand} ->> 'placement', 'colocated') = 'colocated' and not ${isWorkPending})`
 
 const messages = Database.Schema.opencode_message
 
@@ -89,6 +95,68 @@ export const noteHand = Effect.fn("SessionNotes.noteHand")(function* (
     .where(and(eq(notes.session_id, written.sessionId), notes.continues))
   yield* write(transaction, [{ ...written, continues: written.continues && waiting.length === 0 }])
 })
+
+export type Outcome = Pick<
+  Extract<SessionNote.Info, { readonly type: "handReplaced" }>,
+  "work" | "because" | "renamedFolder" | "leftBehind" | "hasEnded"
+>
+
+// oxlint-disable-next-line ren/no-comments -- The machine of the chat was replaced. The note goes before the one that continues the chat, so the agent reads it first.
+export const noteReplacedHand = Effect.fn("SessionNotes.noteReplacedHand")(function* (
+  transaction: Database.Transaction,
+  sessionIds: ReadonlyArray<Session.ID>,
+  outcome: Outcome,
+) {
+  if (sessionIds.length === 0) return
+  const earliest = sql`(select min(each.created_at) from ${notes} each where each.session_id = ${notes.session_id})`
+  const found = yield* transaction
+    .select({ id: chats.id, createdBy: chats.created_by })
+    .from(chats)
+    .where(inArray(chats.id, [...sessionIds]))
+  const written = found.map((chat) => ({
+    id: SessionMessage.ID.create(),
+    sessionId: chat.id,
+    senderId: chat.createdBy,
+    continues: false,
+    note: { type: "handReplaced" as const, ...outcome },
+  }))
+  yield* write(transaction, written)
+  yield* transaction
+    .update(notes)
+    .set({ created_at: sql`${earliest} - interval '1 millisecond'` })
+    .where(
+      inArray(
+        notes.id,
+        written.map((each) => each.id),
+      ),
+    )
+})
+
+// oxlint-disable-next-line ren/no-comments -- An earlier note said that the files are still on the device that the chat left.
+export const noteLeftFiles = Effect.fn("SessionNotes.noteLeftFiles")(function* (
+  transaction: Database.Transaction,
+  lost: ReadonlyArray<{ readonly sessionId: Session.ID; readonly senderId: Auth.UserID; readonly from: string }>,
+) {
+  yield* write(
+    transaction,
+    lost.map((chat) => ({
+      sessionId: chat.sessionId,
+      senderId: chat.senderId,
+      continues: false,
+      note: { type: "handReplaced", work: "lost", from: chat.from },
+    })),
+  )
+})
+
+// oxlint-disable-next-line ren/no-comments -- A note from before the replace can say that the files are lost. These chats keep them, or get a note of their own.
+export const keepFiles = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) =>
+  transaction
+    .update(notes)
+    .set({ note: sql`jsonb_set(${notes.note}, '{isFilesLost}', 'false')` })
+    .where(and(inArray(notes.session_id, [...sessionIds]), sql`${notes.note} ->> 'type' = 'brainReplaced'`))
+
+export const hasContinuing = (sessionId: AnyPgColumn) =>
+  sql<boolean>`exists (select 1 from ${notes} where ${notes.session_id} = ${sessionId} and ${notes.continues})`
 
 // oxlint-disable-next-line ren/no-comments -- Each top chat in a turn gets one note that continues it on the new machine. A waiting item alone gives no note: a person's queued message waits behind a turn, so its chat is busy, and Ren's own notices wait until a turn reads them.
 export const noteBusyChats = Effect.fn("SessionNotes.noteBusyChats")(function* (
@@ -260,7 +328,8 @@ export const waiting = Effect.fn("SessionNotes.waiting")(function* (
     .innerJoin(chats, eq(chats.id, notes.session_id))
     .innerJoin(brains, eq(brains.id, chats.brain_id))
     .innerJoin(machines, eq(machines.id, brains.machine_id))
-    .where(forCaller(caller))
+    // oxlint-disable-next-line ren/no-comments -- A turn goes on when the files of its chat are there.
+    .where(and(forCaller(caller), not(isWorkPending)))
     .orderBy(asc(notes.created_at), asc(notes.id))
     .pipe(Effect.orDie)
   // oxlint-disable-next-line ren/no-comments -- A newer Ren can have written a note that this one does not know, before a revert.

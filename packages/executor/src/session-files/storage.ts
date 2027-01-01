@@ -6,6 +6,9 @@ import { Failure } from "./failure.js"
 
 export const linkExpired = "linkExpired"
 
+// oxlint-disable-next-line ren/no-comments -- The storage is away. It says nothing about the files or about this machine.
+export const isAway = "storageIsAway"
+
 const refusals = new Set([401, 403, 404, 410])
 
 // oxlint-disable-next-line ren/no-comments -- The link is a secret, so no error has the text of fetch: only its code and the status.
@@ -13,7 +16,10 @@ const ask = (link: SessionFilesApi.Link, request: BunFetchRequestInit) =>
   Effect.tryPromise({
     try: (signal) => fetch(link.url, { ...request, signal }),
     catch: (cause) =>
-      new Failure.Failed({ message: `Ren’s storage did not answer: ${Failure.codeOf(cause) ?? "no connection"}` }),
+      new Failure.Failed({
+        message: `Ren’s storage did not answer: ${Failure.codeOf(cause) ?? "no connection"}`,
+        code: isAway,
+      }),
   }).pipe(
     Effect.flatMap((response) =>
       response.ok
@@ -23,7 +29,7 @@ const ask = (link: SessionFilesApi.Link, request: BunFetchRequestInit) =>
               Effect.fail(
                 refusals.has(response.status)
                   ? new Failure.Failed({ message: "The link to Ren’s storage has expired", code: linkExpired })
-                  : new Failure.Failed({ message: `Ren’s storage answered ${response.status}` }),
+                  : new Failure.Failed({ message: `Ren’s storage answered ${response.status}`, code: isAway }),
               ),
             ),
           ),
@@ -49,7 +55,7 @@ export const download = (link: SessionFilesApi.Link, freeBytes: number) =>
       return response.body
         ? Stream.fromReadableStream<Uint8Array, Failure.Failed>({
             evaluate: () => response.body ?? new ReadableStream(),
-            onError: () => new Failure.Failed({ message: "The download from Ren’s storage stopped" }),
+            onError: () => new Failure.Failed({ message: "The download from Ren’s storage stopped", code: isAway }),
           })
         : Stream.empty
     }),

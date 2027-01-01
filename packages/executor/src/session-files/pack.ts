@@ -2,10 +2,10 @@ export * as Pack from "./pack.js"
 
 import { SessionFilesApi } from "@ren/hand-api/session-files-api"
 import { SessionFiles } from "@ren/schema/session-files"
-import { Effect, Schema, Stream } from "effect"
+import { Clock, Effect, Schema, Stream } from "effect"
 import { Tar } from "effect/encoding"
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 import { Archive } from "./archive.js"
 import { Failure } from "./failure.js"
 import { Folder } from "./folder.js"
@@ -28,11 +28,25 @@ const tooLarge = (sizeBytes: number, maxBytes: number) =>
     sizeBytes,
   })
 
-export const make = (git: Git.Run) => {
-  const survey = Survey.make(git)
+const maxPasses = 3
+
+const entriesIn = (found: Survey.Found) => [
+  ...found.files,
+  ...found.repositories.flatMap((repository) => repository.changes),
+]
+
+const historyOf = (found: Survey.Found) =>
+  JSON.stringify(found.repositories.map((repository) => [repository.identity, repository.references]))
+
+export const make = (git: Git.Run, options: Survey.Options) => {
+  const survey = Survey.make(git, options)
 
   // oxlint-disable-next-line ren/no-comments -- The bundle is made in a repository of its own that borrows the objects, so nothing is written to the chat's repository or to the repository of a worktree.
-  const collect = Effect.fnUntraced(function* (repository: Survey.FoundRepository, directory: string) {
+  const collect = Effect.fnUntraced(function* (
+    repository: Survey.FoundRepository,
+    directory: string,
+    reading: Archive.Reading,
+  ) {
     const settings = repository.settings
     const source = { directory: repository.directory, repository: "worktree", settings } as const
     const collected = { directory: join(directory, "collected"), repository: "bare", settings } as const
@@ -88,7 +102,7 @@ export const make = (git: Git.Run) => {
       join(directory, "changes.tar"),
       Archive.encode(
         Stream.fromIterable(repository.changes).pipe(
-          Stream.mapEffect((entry) => Archive.entriesOf("", entry)),
+          Stream.mapEffect((entry) => Archive.entriesOf("", entry, reading)),
           Stream.flatMap(Stream.fromIterable),
         ),
       ),
@@ -96,16 +110,29 @@ export const make = (git: Git.Run) => {
     return references
   })
 
-  const send = Effect.fnUntraced(function* (input: SessionFilesApi.PackInput, folder: string, outgoing: string) {
-    const found = yield* survey(folder)
+  // oxlint-disable-next-line ren/no-comments -- One archive of the folder as a survey saw it, and what did not stand still meanwhile.
+  const packOnce = Effect.fnUntraced(function* (
+    input: SessionFilesApi.PackInput,
+    folder: string,
+    outgoing: string,
+    restless: ReadonlySet<string>,
+  ) {
+    const startedAt = yield* Clock.currentTimeMillis
+    const found = yield* survey.files(folder)
     if (input.mustExist && found.isMissing)
       return yield* new SessionFilesApi.PackFailedError({ reason: "noFolder", message: `${folder} does not exist` })
     const size = Survey.sizeOf(found)
     if (size > input.maxBytes) return yield* tooLarge(size, input.maxBytes)
-    yield* Failure.attempt(() => mkdir(outgoing, { recursive: true }))
+    const reading: Archive.Reading = {
+      unsettled: new Set(),
+      gone: new Set(),
+      restless,
+      copies: join(outgoing, "copies"),
+    }
+    yield* Failure.attempt(() => mkdir(reading.copies, { recursive: true }))
     const directoryOf = (index: number) => join(outgoing, String(index))
     const references = yield* Effect.forEach(found.repositories, (repository, index) =>
-      collect(repository, directoryOf(index)),
+      collect(repository, directoryOf(index), reading),
     )
     const repositories = found.repositories.map((repository) => repository.identity)
     const versionOf = (entry: Survey.Found["files"][number]) => [
@@ -136,10 +163,12 @@ export const make = (git: Git.Run) => {
       fingerprint,
       repositories,
       leftBehind: Survey.leftBehindOf(found),
+      onlyHere: found.onlyHere,
       olderFolders: yield* Folder.olderBeside(folder),
     }
-    if (input.unless === fingerprint) return { ...packed, isSent: false, sizeBytes: 0 }
+    if (input.unless === fingerprint) return { packed }
 
+    const known = yield* survey.withHidden(folder, found)
     const archive = join(outgoing, "pack.tar.gz")
     const manifest = Schema.encodeSync(Schema.fromJsonString(SessionFiles.PackFormat))({
       format: SessionFiles.packFormat,
@@ -175,7 +204,7 @@ export const make = (git: Git.Run) => {
       ),
       Stream.concat(
         Stream.fromIterable(found.files).pipe(
-          Stream.mapEffect((entry) => Archive.entriesOf("files/", entry)),
+          Stream.mapEffect((entry) => Archive.entriesOf("files/", entry, reading)),
           Stream.flatMap(Stream.fromIterable),
         ),
       ),
@@ -183,11 +212,64 @@ export const make = (git: Git.Run) => {
       Archive.compress,
       (bytes) => Archive.save(archive, bytes),
     )
-    const sizeBytes = (yield* Failure.attempt(() => stat(archive))).size
-    if (sizeBytes > input.maxBytes) return yield* tooLarge(sizeBytes, input.maxBytes)
-    yield* Storage.upload(input.link, archive, sizeBytes)
-    return { ...packed, isSent: true, sizeBytes }
+    const after = yield* survey.files(folder)
+    const surveyed = new Set(entriesIn(found).map((entry) => entry.source))
+    const isMissed = (entry: Folder.Entry) =>
+      surveyed.has(entry.source) ? reading.gone.has(entry.source) : entry.changedAt < startedAt
+    return {
+      packed: { ...packed, leftBehind: Survey.leftBehindOf(known), onlyHere: known.onlyHere },
+      archive,
+      unsettled: reading.unsettled,
+      // oxlint-disable-next-line ren/no-comments -- A file with a new name is in the archive under neither. A file made since the start is not of this archive, and the next one has it. A file that is gone at the end too was deleted.
+      hasMissed: entriesIn(after).some(isMissed),
+      hasSameHistory: historyOf(found) === historyOf(after),
+      mustBeWhole: new Set(
+        found.repositories.flatMap((repository) =>
+          repository.checkedOutLargeFiles.map((file) => join(repository.directory, file.path)),
+        ),
+      ),
+    }
   })
+
+  // oxlint-disable-next-line ren/no-comments -- Only an archive with every file of the folder, each with the bytes of one version, takes the place of an older copy. So the folder is packed again after a change. A file that something writes to all the time never stands still, such as the log of a server: it goes as it was read, with its name, or such a chat would never have a copy.
+  const packSettled = (
+    input: SessionFilesApi.PackInput,
+    folder: string,
+    outgoing: string,
+    before: { readonly nth: number; readonly restless: ReadonlySet<string> },
+  ): Effect.Effect<SessionFilesApi.Packed, Failure.Failed | SessionFilesApi.PackFailedError> =>
+    Effect.gen(function* () {
+      const pass = join(outgoing, String(before.nth))
+      const made = yield* packOnce(input, folder, pass, before.restless)
+      if (!made.archive) return { ...made.packed, isSent: false, sizeBytes: 0 }
+      const unsettled = [...made.unsettled]
+      const isWhole =
+        !made.hasMissed && unsettled.every((path) => before.restless.has(path) && !made.mustBeWhole.has(path))
+      const names = unsettled.map((path) => relative(folder, path)).toSorted()
+      if (!isWhole || (!made.hasSameHistory && before.nth < maxPasses)) {
+        if (before.nth >= maxPasses)
+          return yield* new Failure.Failed({
+            message: `Files changed again and again while they were copied${names.length > 0 ? `: ${names.slice(0, 5).join(", ")}` : ""}`,
+          })
+        yield* Failure.attempt(() => rm(pass, { recursive: true, force: true }))
+        return yield* packSettled(input, folder, outgoing, {
+          nth: before.nth + 1,
+          restless: new Set([...before.restless, ...unsettled]),
+        })
+      }
+      const archive = made.archive
+      const sizeBytes = (yield* Failure.attempt(() => stat(archive))).size
+      if (sizeBytes > input.maxBytes) return yield* tooLarge(sizeBytes, input.maxBytes)
+      yield* Storage.upload(input.link, archive, sizeBytes)
+      const changing = names.map((name) => `${name}, which changed while it was copied`)
+      return {
+        ...made.packed,
+        leftBehind: [...changing, ...made.packed.leftBehind],
+        onlyHere: [...changing, ...made.packed.onlyHere],
+        isSent: true,
+        sizeBytes,
+      }
+    })
 
   return Effect.fnUntraced(function* (input: SessionFilesApi.PackInput, folder: string) {
     // oxlint-disable-next-line ren/no-comments -- A pack that was killed leaves its folder. The name has a random part that only this file makes, so no folder of a person is deleted.
@@ -200,7 +282,9 @@ export const make = (git: Git.Run) => {
       )
     })
     return yield* remove.pipe(
-      Effect.andThen(send(input, folder, `${folder}.outgoing-${crypto.randomUUID()}`)),
+      Effect.andThen(
+        packSettled(input, folder, `${folder}.outgoing-${crypto.randomUUID()}`, { nth: 1, restless: new Set() }),
+      ),
       Effect.ensuring(Effect.ignore(remove)),
     )
   })

@@ -33,6 +33,7 @@ import { Bundles } from "./bundles.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Deployment } from "./deployment.js"
 import { MachineNetwork } from "./machine-network.js"
+import { MachineRemoval } from "./machine-removal.js"
 import { MachineRows } from "./machine-rows.js"
 import { Hands } from "./hands.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
@@ -41,6 +42,7 @@ import { MachineState } from "./machine-state.js"
 import { Machines } from "./machines.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { MachineEgress } from "./machine-egress.js"
+import { PendingWork } from "./pending-work.js"
 import { SessionNotes } from "./session-notes.js"
 import { SpaceCompute } from "./space-compute.js"
 
@@ -267,6 +269,13 @@ export const layer = Layer.effect(
           const decided = yield* decide(row)
           if (Object.keys(decided.values).length > 0)
             yield* MachineRows.update(transaction, Machine.ofBrain(owned.id), Struct.omit(decided.values, ["id"]))
+          // oxlint-disable-next-line ren/no-comments -- Before the notes, which say whether the files are lost.
+          yield* PendingWork.follow(
+            transaction,
+            { machineId: Machine.ofBrain(owned.id), brainId: owned.id },
+            row,
+            decided.values,
+          )
           return Option.some({
             row,
             interrupted: yield* changeChats(transaction, row, decided, at),
@@ -385,6 +394,14 @@ export const layer = Layer.effect(
             Effect.orDie,
             Effect.map((rows) => Boolean(rows.at(0)?.state)),
           ),
+      hasWork: (brainId) => PendingWork.hasChats(database, { machineId: Machine.ofBrain(brainId), brainId }),
+      moveWork: (row, previous) =>
+        DurableRunner.ensure(
+          PendingWork.MoveRun,
+          PendingWork.payloadOf({ id: Machine.ofBrain(row.id), generation: row.generation }, previous),
+        ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine)),
+      remove: (life, machine) => MachineRemoval.destroy(database, life, machine),
+      providerNamed: (id) => registry.get(id).pipe(Effect.orDie),
       start: (row) =>
         DurableRunner.ensure(BrainRun, { brainId: row.id, epoch: row.run_epoch }).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
@@ -781,6 +798,13 @@ export const layer = Layer.effect(
         Effect.fnUntraced(function* (found) {
           const still = (yield* unused(eq(brains.id, found.brain.id))).map(rowOf).at(0)
           if (!still) return
+          const reason = yield* MachineRemoval.whyNot(
+            database.db,
+            { kind: "brain", id: still.id, generation: still.generation, owner: still },
+            { endsRow: true },
+          )
+          if (Option.isSome(reason))
+            return yield* Effect.logDebug(`The machine of brain ${still.id} stays: ${reason.value.text}`)
           yield* machines.destroyIdle(still)
           // oxlint-disable-next-line ren/no-comments -- A chat can come after the question above. The run that its message started ended with the machine, so this starts the next one.
           const needed = yield* database.db
@@ -793,21 +817,8 @@ export const layer = Layer.effect(
         }),
         { discard: true },
       )
-      yield* MachineProvider.destroyStray(registry.providers, "brain", (ids) =>
-        database.db
-          .select({ id: brains.id, generation: table.generation, provider: table.provider })
-          .from(brains)
-          .innerJoin(table, ownMachine)
-          .where(
-            inArray(
-              brains.id,
-              ids.map((id) => Brain.ID.make(id)),
-            ),
-          )
-          .pipe(
-            Effect.orDie,
-            Effect.map((rows) => new Map(rows.map((row) => [row.id, row]))),
-          ),
+      yield* MachineProvider.destroyStray(registry.providers, "brain", (life, machine) =>
+        MachineRemoval.destroy(database, life, machine),
       )
       const busy = yield* database.db
         .selectDistinct({ brainId: chats.brain_id })

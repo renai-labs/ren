@@ -3,7 +3,7 @@ export * as Archive from "./archive.js"
 import type { SessionFilesApi } from "@ren/hand-api/session-files-api"
 import { Effect, Stream } from "effect"
 import { Tar } from "effect/encoding"
-import { type FileHandle, constants, lstat, open, rm, symlink } from "node:fs/promises"
+import { constants, copyFile, type FileHandle, lstat, open, rm, symlink } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { Failure } from "./failure.js"
 import { Folder } from "./folder.js"
@@ -34,13 +34,81 @@ export const file = Effect.fnUntraced(function* (path: string, source: string) {
   return Tar.fileStream(path, size, size === 0 ? Stream.empty : read(source, size))
 })
 
-// oxlint-disable-next-line ren/no-comments -- The size is read again: a command of the chat may have changed the file since the survey. A file that is gone by now is left out.
-export const entriesOf = Effect.fnUntraced(function* (prefix: string, entry: Folder.Entry) {
+export interface Reading {
+  // oxlint-disable-next-line ren/no-comments -- The files that something wrote to since the survey. Each is in the archive, but perhaps with bytes of two versions.
+  readonly unsettled: Set<string>
+  // oxlint-disable-next-line ren/no-comments -- The files that were gone. They are not in the archive.
+  readonly gone: Set<string>
+  // oxlint-disable-next-line ren/no-comments -- The files that did not stand still before. Each is copied first, because the size in the archive must be the one of the bytes after it.
+  readonly restless: ReadonlySet<string>
+  readonly copies: string
+}
+
+export const isGone = (failure: Failure.Failed) => failure.code === "ENOENT"
+
+const zeros = (length: number) =>
+  Stream.unfold(length, (left) =>
+    Effect.succeed(left > 0 ? ([new Uint8Array(Math.min(left, 65_536)), left - 65_536] as const) : undefined),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- Exactly the bytes that the header of the archive has said. What is missing is filled up, and the file counts as unsettled.
+const readSettled = (entry: Folder.Entry, reading: Reading) =>
+  Stream.unwrap(
+    Effect.acquireRelease(
+      Failure.attempt(() => open(entry.source, constants.O_RDONLY | constants.O_NOFOLLOW)),
+      (handle) => Effect.promise(() => handle.close()),
+    ).pipe(
+      Effect.map((handle) => {
+        const progress = { bytes: 0 }
+        const bytes = Stream.fromAsyncIterable<Uint8Array, Failure.Failed>(
+          handle.createReadStream({ autoClose: false, end: entry.size - 1 }),
+          unreadable,
+        ).pipe(
+          Stream.tap((chunk) =>
+            Effect.sync(() => {
+              progress.bytes += chunk.length
+            }),
+          ),
+        )
+        const rest = Failure.attempt(() => handle.stat({ bigint: true })).pipe(
+          Effect.map((stats) => {
+            if (Folder.versionOf(stats) !== entry.version) reading.unsettled.add(entry.source)
+            return zeros(entry.size - progress.bytes)
+          }),
+          Stream.unwrap,
+        )
+        return Stream.concat(bytes, rest)
+      }),
+      Effect.catchIf(isGone, () =>
+        Effect.sync(() => {
+          reading.unsettled.add(entry.source)
+          return zeros(entry.size)
+        }),
+      ),
+    ),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- A program can write to the folder while it is packed. The caller learns of it, and decides if the archive is good.
+export const entriesOf = Effect.fnUntraced(function* (prefix: string, entry: Folder.Entry, reading: Reading) {
   const path = `${prefix}${entry.path}`
   if (entry.target) return [Tar.symlink(path, entry.target)]
-  return yield* file(path, entry.source).pipe(
-    Effect.map((found) => [{ ...found, header: { ...found.header, mode: entry.mode } }]),
-    Effect.catch((failure) => (failure.code === "ENOENT" ? Effect.succeed([]) : Effect.fail(failure))),
+  const isRestless = reading.restless.has(entry.source)
+  const copy = join(reading.copies, crypto.randomUUID())
+  return yield* Effect.gen(function* () {
+    if (isRestless) yield* Failure.attempt(() => copyFile(entry.source, copy, constants.COPYFILE_FICLONE))
+    const stats = yield* Failure.attempt(() => lstat(entry.source, { bigint: true }))
+    if (Folder.versionOf(stats) !== entry.version) reading.unsettled.add(entry.source)
+    const found = isRestless
+      ? yield* file(path, copy)
+      : Tar.fileStream(path, entry.size, entry.size === 0 ? Stream.empty : readSettled(entry, reading))
+    return [{ ...found, header: { ...found.header, mode: entry.mode } }]
+  }).pipe(
+    Effect.catchIf(isGone, () =>
+      Effect.sync(() => {
+        reading.gone.add(entry.source)
+        return []
+      }),
+    ),
   )
 })
 

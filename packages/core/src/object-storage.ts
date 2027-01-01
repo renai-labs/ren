@@ -13,6 +13,13 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/ObjectStorage") {}
 
+// oxlint-disable-next-line ren/no-comments -- The hosts that a signed link names.
+export const hostsOf = (storage: Pick<Interface, "bucket" | "region" | "endpoint">) =>
+  Option.match(storage.endpoint, {
+    onNone: () => [`${storage.bucket}.s3.${storage.region}.amazonaws.com`],
+    onSome: (endpoint) => [new URL(endpoint).hostname],
+  })
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {

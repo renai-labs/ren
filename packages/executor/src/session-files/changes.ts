@@ -142,6 +142,10 @@ export const find = Effect.fnUntraced(function* (
       movingAsLarge.has(each.path) ? [] : (pointers.get(each.object)?.id ?? []),
     ),
     largeFiles: largeFiles.map((each) => ({ path: each.path, id: each.id })),
+    onlyHere: [
+      ...candidates.map((each) => each.path).filter(Folder.isUnreadable),
+      ...found.filter((entry) => isFiltered(entry.path)).map((entry) => entry.path),
+    ],
     leftBehind: [
       ...candidates.flatMap((each) => Folder.leftBehindPart(each.path) ?? []),
       ...examined.filter((each) => each.result.status === "leftBehind").map((each) => each.path),

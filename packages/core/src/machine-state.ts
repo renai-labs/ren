@@ -12,6 +12,8 @@ export interface State {
   readonly attempt: number
   readonly isBound: boolean
   readonly hasPrevious: boolean
+  // oxlint-disable-next-line ren/no-comments -- A person takes work back from a kept machine, so a planned replace waits.
+  readonly takesWorkBack: boolean
   readonly keepsWork: boolean
   readonly stopping: StopReason | null
   readonly stoppingSince: number | null
@@ -159,6 +161,7 @@ export const release = (state: State, event: { readonly generation: number; read
           ...healthy,
           generation: state.generation + 1,
           isBound: false,
+          hasPrevious: false,
           keepsWork: false,
           keepAliveUntil: null,
         }),
@@ -167,6 +170,7 @@ export const release = (state: State, event: { readonly generation: number; read
           // oxlint-disable-next-line ren/no-comments -- An archived chat must not continue by itself, or it would start its brain again.
           { _tag: "InterruptChats", outcome: "shutdown" },
           { _tag: "Destroy", generation: state.generation },
+          ...(state.hasPrevious ? [{ _tag: "DropPrevious" } as const] : []),
         ],
       }
 
@@ -335,7 +339,7 @@ const afterFailure = (state: State, event: Event): Next =>
 const resumed = (state: State, change: "none" | "update" | "replace", at: number): Next => {
   const waits = (state.retryAt ?? 0) > at
   if (change === "update" && !waits) return { state: enterPhase(state, "updating", at), actions: [] }
-  if (change !== "replace" || state.hasPrevious)
+  if (change !== "replace" || state.hasPrevious || state.takesWorkBack)
     return {
       state: enterPhase(state, "waking", at, waits ? {} : { retries: 0, retryAt: null }),
       actions: [],

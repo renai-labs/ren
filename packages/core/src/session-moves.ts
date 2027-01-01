@@ -585,6 +585,8 @@ export const layer = Layer.effect(
     const pack = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       yield* workArrived(row.session_id)
       const old = yield* reachOld(chat)
+      // oxlint-disable-next-line ren/no-comments -- To reach the machine can replace it. The look after the pack is too late for this: the files can have arrived by then.
+      if (yield* isWorkPending(row.session_id)) return
       const key = packKeyOf(row.id)
       const packed = yield* old.client["sessionFiles.pack"]({
         folder: old.folder,

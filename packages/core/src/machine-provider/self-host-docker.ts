@@ -88,6 +88,7 @@ export const provider = Effect.gen(function* () {
     egress: ["All"],
     canMount: false,
     systemImage: config.image,
+    rest: (binding) => Docker.stop(runDocker, binding.containerId),
     // oxlint-disable-next-line ren/no-comments -- Ren reaches the executor by the container's name, so only on SELF_HOST_DOCKER_NETWORK; the brain reaches it inside the container.
     brain: {
       _tag: "HasOwnHand",

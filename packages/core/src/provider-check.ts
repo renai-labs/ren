@@ -1,7 +1,7 @@
 export * as ProviderCheck from "./provider-check.js"
 
 import { Database } from "@ren/db/database"
-import { and, eq, isNotNull, isNull } from "drizzle-orm"
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { Effect, Schema } from "effect"
 import type { MachineProvider } from "./machine-provider.js"
 import { Machines } from "./machines.js"
@@ -27,7 +27,7 @@ export const run = Effect.gen(function* () {
     )
     if (unknown.length === 0) return
     return yield* new Missing({
-      message: `${text.who} ${unknown.join(", ")}, which this Ren does not register; it has ${has.map((provider) => provider.id).join(", ") || "none"}. Register them again, or ${text.otherwise} first`,
+      message: `${text.who} ${[...new Set(unknown)].join(", ")}, which this Ren does not register; it has ${has.map((provider) => provider.id).join(", ") || "none"}. Register them again, or ${text.otherwise} first`,
     })
   })
   const running = (kind: "brain" | "hand") =>
@@ -41,6 +41,20 @@ export const run = Effect.gen(function* () {
     who: "Brains run on the providers",
     otherwise: "stop these brains",
   })
+  // oxlint-disable-next-line ren/no-comments -- An earlier machine names its own provider. Without it, Ren could neither copy the work of the chats there nor destroy the machine.
+  const replaced = yield* database.db
+    .select({ previous: machines.previous, kept: machines.kept })
+    .from(machines)
+    .where(or(isNotNull(machines.previous), sql`${machines.kept} <> '[]'`))
+    .pipe(Effect.orDie)
+  yield* check(
+    [...replaced.flatMap((row) => row.kept), ...replaced.flatMap((row) => row.previous ?? [])],
+    registry.providers,
+    {
+      who: "Machines that still have work of chats are at the providers",
+      otherwise: "wait up to 7 days until Ren has removed these machines",
+    },
+  )
   yield* check(
     yield* database.db
       .selectDistinct({ provider: spaces.brain_provider })
