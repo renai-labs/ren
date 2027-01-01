@@ -42,9 +42,11 @@ export type Line =
       readonly state: "moving"
       readonly name: string
       readonly folder: string | null
-      readonly canCancel: boolean
+      readonly offline: { readonly name: string; readonly copiedAt: Date | null } | null
     }
+  | { readonly state: "moveFailed"; readonly name: string; readonly reason: string }
   | { readonly state: "claudeFailed"; readonly retryAt: Date }
+  | { readonly state: "copyFailed"; readonly name: string; readonly reason: string; readonly copiedAt: Date | null }
 
 export const order = [
   "cannotStart",
@@ -54,12 +56,14 @@ export const order = [
   "brainChanging",
   "reconnecting",
   "unread",
+  "moving",
+  "moveFailed",
   "deviceOffline",
   "deviceRemoved",
   "handFailed",
   "noCapacity",
   "handStartingLong",
   "notSaved",
-  "moving",
   "claudeFailed",
+  "copyFailed",
 ] as const satisfies ReadonlyArray<Line["state"]>

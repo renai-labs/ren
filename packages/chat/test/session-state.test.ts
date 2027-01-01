@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionHandInfo } from "@ren/client"
 import { MachineProvider } from "@ren/schema/machine-provider"
+import { SessionFiles } from "@ren/schema/session-files"
 import { DateTime } from "effect"
 import { SessionState } from "../src/session-state.js"
 
@@ -128,6 +129,56 @@ describe("SessionState.line", () => {
       "Starting the device is taking longer than usual…",
     ])
     expect(says({ live: live(-10) })).toEqual(["notSaved", "warn", "Not saved since 13:50. Ren is trying again."])
+  })
+
+  test("a move shows where the chat goes, also from a device that is offline, and why it failed", () => {
+    const offline = { status: "offline", since: iso(-300), isWaiting: false } as const
+    const move = {
+      id: SessionFiles.MoveID.create(),
+      to: { placement: "colocated" },
+      name: "Space device",
+      step: "unpack",
+      isWaitingForDevice: false,
+      canCancel: true,
+      folder: "/work/chat",
+    } as const
+    const checkpoint = { at: iso(-301), failure: "The upload did not arrive." }
+    expect(says({ hand: hand({ status: "ready" }, { move }) })).toEqual([
+      "moving",
+      "busy",
+      "Moving to Space device",
+      "/work/chat",
+    ])
+    expect(says({ hand: hand(offline, { move, checkpoint }) })).toEqual([
+      "moving",
+      "busy",
+      "Moving to Space device",
+      "Studio is offline. Its last copy is from 08:59.",
+    ])
+    expect(says({ hand: hand(offline, { move }) })?.at(3)).toBe("Studio is offline.")
+    const reason = "The new device has no space for the files."
+    const failedMove = { ...move, reason, canLeaveFiles: false, at: iso(-1) }
+    expect(says({ hand: hand(offline, { failedMove }), isWorking: false })).toEqual([
+      "moveFailed",
+      "error",
+      "Couldn’t move to Space device.",
+      reason,
+    ])
+  })
+
+  test("a copy of the files that failed shows before the person shuts the computer, and every other problem comes first", () => {
+    const reason = "The upload did not arrive."
+    const info = hand({ status: "ready" }, { checkpoint: { at: iso(-240), failure: reason } })
+    expect(says({ hand: info, isWorking: false })).toEqual([
+      "copyFailed",
+      "warn",
+      "The last copy of this chat’s files is from 10:00.",
+      `Ren tries again after a later turn. The last try on Studio failed: ${reason}`,
+    ])
+    expect(says({ hand: hand({ status: "ready" }, { checkpoint: { at: null, failure: reason } }) })?.at(2)).toBe(
+      "Ren has no copy of this chat’s files.",
+    )
+    expect(line({ hand: info, live: live(-20) })?.state).toBe("notSaved")
   })
 
   test("a brain or a device that still starts after 10 minutes counts as failed, so the person can retry", () => {
