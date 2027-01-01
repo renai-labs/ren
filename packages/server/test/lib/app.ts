@@ -56,7 +56,6 @@ import { ClusterWorkflowEngine, SingleRunner } from "effect/cluster"
 import { Digest } from "effect/crypto"
 import { FetchHttpClient, HttpRouter } from "effect/http"
 import { PersistedQueue } from "effect/persistence"
-import type { ChildProcessSpawner } from "effect/process"
 import { Routes } from "../../src/routes.js"
 import { Signer } from "@ren/core/signer"
 import { SlackApp } from "@ren/core/slack-app"
@@ -197,10 +196,14 @@ export const servicesWith = (models: Layer.Layer<Models.Service>) =>
     Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerUnchecked)),
     Layer.provideMerge(EgressControl.layerNone),
     Layer.provideMerge(
-      Machines.layer<Config.ConfigError, BrainClient.Service | ChildProcessSpawner.ChildProcessSpawner>([
+      Machines.layer<Config.ConfigError, Effect.Services<typeof Cloudflare.provider | typeof Docker.provider>>([
         Cloudflare.provider,
         Docker.provider,
-      ]).pipe(Layer.provide(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal)))),
+      ]).pipe(
+        Layer.provide(
+          BrainClient.layer.pipe(Layer.provideMerge(FetchHttpClient.layer), Layer.provide(Signer.layerLocal)),
+        ),
+      ),
     ),
     Layer.provideMerge(Signer.layerLocal),
     Layer.provideMerge(ArtifactWorkerd.layer.pipe(Layer.provide(FetchHttpClient.layer))),

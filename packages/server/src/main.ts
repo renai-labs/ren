@@ -121,7 +121,7 @@ const hands = Hands.layer.pipe(Layer.provide([machineEgress, Bundles.layer, mach
 const machineProviders = Layer.unwrap<
   Machines.Registry,
   Config.ConfigError,
-  HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner,
+  HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner | Database.Service,
   Config.ConfigError,
   never
 >(
@@ -150,7 +150,7 @@ const machineProviders = Layer.unwrap<
     }
     return Machines.layer<
       Config.ConfigError,
-      HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+      HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner | Database.Service | Scope.Scope
     >((yield* MachineProviders.selected).map((id) => known[id]))
   }),
 )
