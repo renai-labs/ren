@@ -736,6 +736,88 @@ it.live(
   limit,
 )
 
+const withSubagent = Effect.fnUntraced(function* (chat: Effect.Success<typeof crashing>) {
+  const own = Shared.stub().script({ hold: true })
+  const first = Shared.stub().script({
+    tool: { name: "subagent", input: { agent: "general", description: "Look", prompt: `${own.marker} look` } },
+  })
+  yield* chat.brain.send(first.marker)
+  yield* Effect.promise(() => own.called())
+  const child = (yield* chat.brain.opencode.session.list({ parentID: chat.sessionID })).data.at(0)
+  if (!child) return yield* Effect.die(new Error("The subagent did not start"))
+  yield* chat.brain.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+  const held = Shared.stub().script({ hold: true })
+  yield* chat.brain.send(held.marker)
+  yield* Effect.promise(() => held.called())
+  return { own, held, child: child.id }
+})
+
+it.live(
+  "a stop also ends the subagents of the chat, and none starts again or wakes the chat, also when the brain dies first",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const work = yield* withSubagent(chat)
+      yield* chat.crash()
+      yield* chat.brain.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      })
+      work.own.set({ reply: "unexpected restart" })
+      work.held.set({ reply: "unexpected restart" })
+      const restarted = yield* chat.restart()
+      for (const brain of [chat.brain, restarted]) {
+        yield* ended(brain)
+        expect((yield* kinds(brain, chat.sessionID)).at(-1)).toBe("idle:interrupted")
+        expect((yield* kinds(brain, work.child)).at(-1)).toBe("idle:interrupted")
+      }
+      expect([work.own.calls.length, work.held.calls.length]).toEqual([1, 1])
+    }),
+  limit,
+)
+
+it.live(
+  "a subagent that a person wrote to after the stop goes on after a crash",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const work = yield* withSubagent(chat)
+      yield* chat.brain.chat.session["session.interrupt"]({ params: { sessionID: chat.brain.id }, query: {} })
+      const next = Shared.stub().script({ hold: true })
+      yield* chat.brain.driver.prompt(Session.ID.make(work.child), next.marker)
+      yield* Effect.promise(() => next.called())
+      yield* chat.crash()
+      next.set({ reply: "continued" })
+      work.held.set({ reply: "told" })
+      const restarted = yield* chat.restart()
+      yield* continued(next.marker)
+      yield* ended(restarted)
+      expect((yield* kinds(restarted, work.child)).at(-1)).toBe("idle:succeeded")
+    }),
+  limit,
+)
+
+it.live(
+  "a report of a subagent that waits for the running turn does not start the chat again after a stop",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const work = yield* withSubagent(chat)
+      work.own.release()
+      yield* chat.brain.opencode.session.inbox
+        .list({ sessionID: chat.sessionID })
+        .pipe(Effect.repeat({ until: (waiting) => waiting.length > 0, schedule: Schedule.spaced("20 millis") }))
+      yield* chat.brain.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      })
+      yield* ended(chat.brain)
+      expect((yield* kinds(chat.brain, chat.sessionID)).at(-1)).toBe("idle:interrupted")
+      expect(work.held.calls).toHaveLength(1)
+    }),
+  limit,
+)
+
 it.live(
   "a stop counts only for its own turn: a later turn that is cut off continues",
   () =>

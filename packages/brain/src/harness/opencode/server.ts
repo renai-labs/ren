@@ -9,6 +9,7 @@ import { FileSystem } from "@opencode/core/filesystem"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 // ast-grep-ignore: no-import-alias -- this module declares the brain's own Instance, and OpenCode's is a value
 import { Instance as OpenCodeInstance } from "@opencode/core/instance/service"
+import { Job } from "@opencode/core/job"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Plugin } from "@opencode/core/plugin"
@@ -277,7 +278,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   yield* synced
   const bus = Context.get(services, Bus.Service)
   const sql = Context.get(services, Database.Service).db.$client
-  const turns = yield* CutOffTurns.make({ sql, bus, sessions }, options.turns)
+  const turns = yield* CutOffTurns.make({ sql, bus, sessions, jobs: Context.get(services, Job.Service) }, options.turns)
   const pending = yield* sql`
     select 1 where exists (select 1 from session_v2 where time_suspended is not null or doorbell = 1)
        or exists (select 1 from job) or exists (select 1 from session_inbox where wake_on_restart = 1)
@@ -286,7 +287,9 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     fetch,
     client: api,
     interrupt: (input) =>
-      turns.stopping(input.sessionID, { keepsSteers: input.resume === true }, api.session.interrupt(input)),
+      turns.stopping(input.sessionID, { keepsSteers: input.resume === true }, (options) =>
+        api.session.interrupt({ sessionID: input.sessionID, ...(options.resume && { resume: true }) }),
+      ),
     end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
     stoppingAbsent: turns.stoppingAbsent,
     continuing: turns.continuing,
