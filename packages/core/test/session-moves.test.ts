@@ -445,7 +445,7 @@ describe("a chat that moves", () => {
     limit,
   )
 
-  for (const how of ["cancels it", "picks the machine that the chat has"] as const)
+  for (const how of ["cancels it", "picks the machine that the chat has", "sends the chat somewhere else"] as const)
     it.live(
       `an agent hears that a person ended its move, when the person ${how}`,
       () =>
@@ -456,9 +456,11 @@ describe("a chat that moves", () => {
           yield* stopped.entered
           yield* turn.ends
           if (how === "cancels it") yield* cancel(chat, moveId)
-          else yield* chat.stays
-          yield* stopped.pass
+          else if (how === "picks the machine that the chat has") yield* chat.stays
+          else yield* chat.move("third")
           expect(yield* chat.noted).toMatchObject([{ type: "moveEnded", reason: null }])
+          yield* stopped.pass
+          yield* chat.settled
           expect(yield* turn.count).toBe(1)
         }),
       limit,

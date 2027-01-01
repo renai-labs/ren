@@ -1386,13 +1386,14 @@ export const layer = Layer.effect(
               // oxlint-disable-next-line ren/no-comments -- A person changes their mind, and the last choice wins. An agent does not end the move that a person or an earlier call started.
               if (isRunning && input.asker.type === "agent")
                 return yield* new Refused({ message: "This chat is moving already.", reason: "running" })
-              if (Equal.equals(choiceOf({ ...from, machineId: null }), input.to)) {
-                if (isRunning)
-                  yield* tellAgent(
-                    transaction,
-                    { session_id: chat.sessionId, to_hand: running.to, asker: running.asker },
-                    input.to,
-                  )
+              const current = choiceOf({ ...from, machineId: null })
+              if (isRunning)
+                yield* tellAgent(
+                  transaction,
+                  { session_id: chat.sessionId, to_hand: running.to, asker: running.asker },
+                  current,
+                )
+              if (Equal.equals(current, input.to)) {
                 yield* transaction.delete(moves).where(eq(moves.session_id, chat.sessionId))
                 return Option.none()
               }
