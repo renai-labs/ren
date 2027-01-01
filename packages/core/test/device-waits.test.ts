@@ -296,6 +296,24 @@ describe("a chat whose laptop went to sleep", () => {
     }),
   )
 
+  it.live("a laptop that gave no answer is awake only when its line outlives the silence, or another one opens", () =>
+    Effect.gen(function* () {
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const asleep = yield* chatOn(device)
+      yield* asleep.save({ failsWith: "noAnswer" })
+      expect(yield* sweep(after("2 minutes"))).toEqual([])
+      yield* device.goesOffline
+      expect(yield* sweep(after("10 minutes"))).toEqual([])
+      yield* device.comesBack(after("1 hour"))
+      expect(yield* sweep(after("63 minutes"))).toEqual([asleep.sessionId])
+      const awake = yield* chatOn(device)
+      yield* awake.save({ at: after("70 minutes"), failsWith: "lostDuringCall" })
+      expect(yield* sweep(after("72 minutes"))).toEqual([])
+      expect(yield* sweep(after("73 minutes"))).toEqual([awake.sessionId])
+    }),
+  )
+
   it.live("goes on after a command that was running when the laptop went away", () =>
     Effect.gen(function* () {
       const device = yield* laptop
@@ -359,7 +377,7 @@ describe("a chat whose laptop went to sleep", () => {
         Effect.gen(function* () {
           const at = after(Duration.minutes(turn * 5))
           yield* chat.writes({ at, failsWith: "offline" })
-          const found = yield* sweep(new Date(at.getTime() + 120_000))
+          const found = yield* sweep(new Date(at.getTime() + 180_000))
           yield* chat.takesNote
           return found.length
         }),

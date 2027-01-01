@@ -93,7 +93,8 @@ const lastStart = Effect.fnUntraced(function* (transaction: Database.Transaction
   return Option.map(decodeStart(row.data), (start) => ({ id: row.id, seq: row.seq, at: start.time.created }))
 })
 
-const offlineCodes = new Set(["offline", "lineDropped"])
+// oxlint-disable-next-line ren/no-comments -- A device that falls asleep gives no answer at first. Ren hears that it is offline only when its line closes.
+const offlineCodes = new Set(["offline", "lineDropped", "noAnswer", "lostDuringCall"])
 
 // oxlint-disable-next-line ren/no-comments -- When the last call failed because the device was away, or null when the device answered a later call. A command that ran when the device went away counts as completed for OpenCode, so only the code of the brain tells. A subagent works on the same device, so the whole tree counts. A call that ran beside the failed one does not say that the device is back.
 const lastOfflineFailure = Effect.fnUntraced(function* (
@@ -192,7 +193,7 @@ const isWaiting = (at: Date) => and(eq(hands.state, "current"), gt(hands.waiting
 const recentStarts = (at: Date) =>
   sql`array(select started from unnest(${hands.continued_at}) started where started > ${before(at, timing.waits).toISOString()}::timestamp)`
 
-// oxlint-disable-next-line ren/no-comments -- A space or a brain that a person shut down stays down until a person writes. A chat that already waits to continue for another reason gets no second note.
+// oxlint-disable-next-line ren/no-comments -- A device that did not answer can still look online, with the line from before. That line is closed a minute and a half after the last word of the device, so the time counts from the failure too. A space or a brain that a person shut down stays down until a person writes. A chat that already waits to continue for another reason gets no second note.
 const canContinue = (at: Date) =>
   and(
     isWaiting(at),
@@ -201,6 +202,7 @@ const canContinue = (at: Date) =>
     isNull(devices.removed_at),
     eq(machines.phase, "ready"),
     lt(devices.online_since, before(at, timing.online)),
+    lt(hands.waiting_since, before(at, timing.online)),
     isNull(spaces.archived_at),
     isNull(spaces.shutdown_state),
     notInArray(brainMachine.phase, ["stopped", "failed"]),
