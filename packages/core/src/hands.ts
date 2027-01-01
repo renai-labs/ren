@@ -250,7 +250,7 @@ export const layer = Layer.effect(
       const at = new Date(yield* Clock.currentTimeMillis)
       return yield* database.transaction((transaction) =>
         Effect.gen(function* () {
-          yield* MachineRows.lockHands(transaction, [subject.sessionId])
+          yield* MachineRows.lockHands(transaction, [subject.sessionId], { noWait: false })
           const sessionRows = yield* transaction
             .select({
               spaceId: chats.space_id,
@@ -688,7 +688,7 @@ export const layer = Layer.effect(
       const machineTemplateId = target.machineTemplateId
       return yield* MachineRows.writeHands(database, (transaction) =>
         Effect.gen(function* () {
-          yield* MachineRows.lockHands(transaction, [placement.sessionId])
+          yield* MachineRows.lockHands(transaction, [placement.sessionId], { noWait: false })
           const chat = yield* transaction
             .select({ id: chats.id })
             .from(chats)
@@ -790,7 +790,7 @@ export const layer = Layer.effect(
           .where(and(eq(chats.brain_id, brainId), isNull(chats.parent_id)))
           .for("key share")).map((chat) => chat.id)
         if (ids.length === 0) return
-        yield* MachineRows.lockHands(transaction, ids)
+        yield* MachineRows.lockHands(transaction, ids, { noWait: true })
         const applied = and(current, inArray(sessions.session_id, ids))
         if (hand.placement !== "remote") {
           yield* transaction.delete(sessions).where(applied)
@@ -829,7 +829,7 @@ export const layer = Layer.effect(
       unbind: Effect.fn("Hands.unbind")(function* (subject: Subject) {
         yield* database
           .transaction((transaction) =>
-            MachineRows.lockHands(transaction, [subject.sessionId]).pipe(
+            MachineRows.lockHands(transaction, [subject.sessionId], { noWait: false }).pipe(
               Effect.andThen(transaction.delete(sessions).where(isSessionOf(subject))),
             ),
           )
@@ -840,7 +840,7 @@ export const layer = Layer.effect(
         if (sessionIds.length === 0) return
         const at = new Date(yield* Clock.currentTimeMillis)
         yield* MachineRows.writeHands(database, (transaction) =>
-          MachineRows.lockHands(transaction, sessionIds).pipe(
+          MachineRows.lockHands(transaction, sessionIds, { noWait: sessionIds.length > 1 }).pipe(
             Effect.andThen(
               transaction
                 .update(sessions)
