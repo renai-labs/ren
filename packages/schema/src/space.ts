@@ -139,6 +139,10 @@ export const Compute = Schema.Struct({
     description: "The space changes to another brain provider now. Messages wait until it ends.",
   }),
   lastBrainChange: Schema.NullOr(BrainChangeReport),
+  waitsForSave: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "A shutdown or a change of the brain waits for a brain that could not save its chats. It ends by itself after some minutes, and deletes nothing that was not saved.",
+  }),
 }).annotate({ identifier: "Space.Compute" })
 
 export interface ShutdownInput extends Schema.Schema.Type<typeof ShutdownInput> {}

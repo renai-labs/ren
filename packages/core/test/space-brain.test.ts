@@ -585,6 +585,21 @@ describe("a change of a space's brain", () => {
     }),
   )
 
+  it.live("a space says when a stop waits for a brain that could not save, and not while a stop is young", () =>
+    Effect.gen(function* () {
+      const ren = yield* startRen(yield* hosts)
+      const subject = yield* seeded
+      const waits = Effect.fnUntraced(function* (minutes: number) {
+        yield* Seed.updateMachine(subject.shared, {
+          stopping: "shutdown",
+          stopping_since: new Date(Date.now() - minutes * 60_000),
+        })
+        return (yield* ren.spaces.get(subject.actor, subject.owner.spaceId)).compute.waitsForSave
+      })
+      expect([yield* waits(0), yield* waits(2)]).toEqual([false, true])
+    }),
+  )
+
   it.live("a chat that an older server made on Cloudflare stays there under a new default that has machines", () =>
     Effect.gen(function* () {
       const world = yield* hosts

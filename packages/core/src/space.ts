@@ -76,6 +76,16 @@ const isComputePending = sql<boolean>`exists (
       or (${Database.Schema.machine_template.image} is not null and ${Database.Schema.machine.image} is distinct from ${Database.Schema.machine_template.image}))
 )`
 
+// oxlint-disable-next-line ren/no-comments -- A brain that a platform starts itself has no binding. Only its stop waits longer than a minute: until the brain saved its chats.
+const waitsForSave = sql<boolean>`exists (
+  select 1 from ${Database.Schema.machine}
+  where ${Database.Schema.machine.space_id} = ${Database.Schema.space.id}
+    and ${Database.Schema.machine.kind} = 'brain'
+    and ${Database.Schema.machine.binding} is null
+    and ${Database.Schema.machine.stopping} is not null
+    and ${Database.Schema.machine.stopping_since} < (now() at time zone 'utc') - interval '1 minute'
+)`
+
 const select = (transaction: Database.Transaction, actor: Actor.Info) =>
   transaction
     .select({
@@ -90,6 +100,7 @@ const select = (transaction: Database.Transaction, actor: Actor.Info) =>
           and ${Database.Schema.space_join_request.status} = 'pending'
       )`,
       isComputePending,
+      waitsForSave,
       isDefaultDeviceGone: SpaceQueries.isDefaultDeviceGone,
       usable: AgentQueries.factoryOrder,
     })
@@ -329,6 +340,7 @@ export const layer = Layer.effect(
               ...Struct.omit(row.space.brain_change_report, ["stoppedAt"]),
               finishedAt: DateTime.makeUnsafe(row.space.brain_change_report.finishedAt),
             },
+            waitsForSave: row.waitsForSave,
           },
           memberCount: row.memberCount,
           membershipId: row.membershipId,

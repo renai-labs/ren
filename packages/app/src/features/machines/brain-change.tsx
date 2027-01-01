@@ -202,7 +202,11 @@ export function BrainChangeNotice(props: { space: SpaceInfo; titleOf: (provider:
       <Alert>
         <Spinner />
         <AlertTitle className="font-normal">Switching to {props.titleOf(running.to)}</AlertTitle>
-        <AlertDescription>Messages wait until every chat has its new brain.</AlertDescription>
+        <AlertDescription>
+          {props.space.compute.waitsForSave
+            ? "A brain can’t save its chats right now, so Ren tries again for up to 10 minutes. Nothing is deleted before they are saved."
+            : "Messages wait until every chat has its new brain."}
+        </AlertDescription>
       </Alert>
     )
   if (!last || (last.isChanged && last.problems.length === 0)) return null

@@ -1581,6 +1581,7 @@ export type SpaceCompute = {
   lastShutdown: SpaceShutdownReport | null
   brainChange: SpaceBrainChange | null
   lastBrainChange: SpaceBrainChangeReport | null
+  waitsForSave?: boolean
 }
 
 export type SessionHandMove = {

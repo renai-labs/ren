@@ -198,6 +198,13 @@ const statusOf = (compute: SpaceInfo["compute"]): { tone: StatusTone; label: str
   return undefined
 }
 
+const descriptionOf = (compute: SpaceInfo["compute"]) => {
+  if (compute.brainChange) return "The brain is changing. You can shut the space down when that has finished."
+  if (compute.shutdown && compute.waitsForSave)
+    return "A brain can’t save its chats right now, so Ren tries again for up to 10 minutes. Nothing is deleted before they are saved."
+  return "Stops all work now. Each brain starts again with the space’s settings, and each chat on its own device, at the next message."
+}
+
 // oxlint-disable-next-line ren/no-comments -- A change of the brain waits for its next wake; a shutdown applies it now, at the cost of the work and files on the space's machines.
 function ShutdownSection(props: { space: SpaceInfo }) {
   const { api } = RouterContext.useRouterContext()
@@ -216,11 +223,7 @@ function ShutdownSection(props: { space: SpaceInfo }) {
             key="shutdown"
             title="Shut down space"
             badge={status ? <StatusBadge tone={status.tone}>{status.label}</StatusBadge> : undefined}
-            description={
-              compute.brainChange
-                ? "The brain is changing. You can shut the space down when that has finished."
-                : "Stops all work now. Each brain starts again with the space’s settings, and each chat on its own device, at the next message."
-            }
+            description={descriptionOf(compute)}
           >
             <Button
               variant="outline"
