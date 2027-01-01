@@ -252,7 +252,7 @@ export const provider = Effect.gen(function* () {
         }),
       ),
     ).pipe(
-      Effect.flatMap((response) => strict("list", response)),
+      Effect.flatMap((response) => body("list", response)),
       Effect.flatMap((text) =>
         Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(text).pipe(Effect.mapError(failed("list"))),
       ),
@@ -468,6 +468,7 @@ export const provider = Effect.gen(function* () {
       }),
       status,
       list: list({}, "running,paused").pipe(
+        Effect.catchTag("MachineProvider.Capacity", (error) => Effect.fail(failed("list")(error))),
         Effect.map((sandboxes) =>
           sandboxes.flatMap((sandbox) => {
             // oxlint-disable-next-line ren/no-comments -- As in usage: a sandbox from before `kind` is a brain's.
