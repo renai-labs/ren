@@ -46,6 +46,7 @@ export const defaults = {
   destroyWithin: Duration.seconds(10),
   execWithin: Duration.seconds(10),
   exitWithin: Duration.seconds(3),
+  interruptWithin: Duration.seconds(5),
 }
 
 export type Limits = typeof defaults

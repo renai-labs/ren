@@ -59,6 +59,10 @@ const brainWith = (key: { current: string }) => {
 
 const none = { fetch: () => Promise.resolve(new Response(null, { status: 500 })) }
 
+const toStub: ClaudeContainer.Models = {
+  fetch: (request) => fetch(new Request(`${stub.root}${new URL(request.url).pathname}`, request)),
+}
+
 const step = (chat: string | undefined, root: string): ClaudeSessions.Request => ({
   ...(chat && { sessionID: chat }),
   model: "stub-claude",
@@ -424,14 +428,42 @@ it.live("a turn that waits for Claude to start goes on with another model as soo
   }),
 )
 
+it.live("a stop ends a frozen process, and the next turn gets a new one", () =>
+  Effect.gen(function* () {
+    const container = yield* TestContainer.make({ program: true })
+    const claude = yield* ClaudeContainer.make({
+      container: container.machine,
+      generation: 1,
+      models: toStub,
+      limits: { interruptWithin: Duration.millis(200), exitWithin: Duration.millis(200) },
+    })
+    const chat = yield* ClaudeChat.open({
+      endpoints: [endpoint("sk-first")],
+      endpointId: "anthropic",
+      modelId: "stub-claude",
+      ada,
+      claude: claude.host,
+    })
+    const frozen = stub.script({ hold: true })
+    yield* Effect.addFinalizer(() => Effect.sync(frozen.release))
+    yield* chat.send(frozen.marker)
+    yield* Effect.promise(() => frozen.called())
+    for (const child of container.state.children) child.kill("SIGSTOP")
+    yield* chat.harness.chat.interrupt(chat.sessionId, { resume: false })
+    frozen.set({ reply: "a new process answers" })
+    yield* chat.send("go on")
+    yield* chat.idle
+    expect(JSON.stringify(yield* chat.harness.chat.messages(chat.sessionId, {}))).toContain("a new process answers")
+  }),
+)
+
 it.live("a turn on its way to Claude when the chat got another model never reaches the old one", () =>
   Effect.gen(function* () {
     const container = yield* TestContainer.make({ program: true })
     const claude = yield* ClaudeContainer.make({
       container: container.machine,
-      brain,
       generation: 1,
-      models: { fetch: (request) => fetch(new Request(`${stub.root}${new URL(request.url).pathname}`, request)) },
+      models: toStub,
     })
     const chosen = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()

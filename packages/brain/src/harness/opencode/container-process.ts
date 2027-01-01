@@ -31,7 +31,13 @@ export interface Limits {
   readonly execWithin: Duration.Duration
   // oxlint-disable-next-line ren/no-comments -- A container that is gone ends the output of its processes, and never reports their exit.
   readonly exitWithin: Duration.Duration
+  // oxlint-disable-next-line ren/no-comments -- `claude` answers an interrupt at once. OpenCode waits for that answer without a limit, also before the next turn of the chat.
+  readonly interruptWithin: Duration.Duration
 }
+
+// oxlint-disable-next-line ren/no-comments -- How the SDK asks `claude` to end its answer, and how every answer to such a request begins. In the text of a message, these quotes are escaped.
+const interrupts = '"subtype":"interrupt"'
+const answers = '"type":"control_response"'
 
 export const within = async <A>(limit: Duration.Duration, promise: Promise<A>): Promise<A> => {
   const late = Promise.withResolvers<never>()
@@ -49,6 +55,9 @@ export class Process extends EventEmitter implements SpawnedProcess {
   exitCode: number | null = null
   // oxlint-disable-next-line ren/no-comments -- Its output has ended. The container can report the exit much later, or never when the container is gone.
   isOver = false
+  private isClosed = false
+  // oxlint-disable-next-line ren/no-comments -- An interrupt that the process did not answer yet, and what it wrote since.
+  private asked: { written: string } | undefined
   readonly stdin: Writable
   readonly stdout: Readable
   readonly started: Promise<Running>
@@ -71,6 +80,7 @@ export class Process extends EventEmitter implements SpawnedProcess {
     const reader = started.then((process) => process.stdout?.getReader())
     this.stdin = new Writable({
       write: (chunk: Uint8Array, _encoding, done) => {
+        if (new TextDecoder().decode(chunk).includes(interrupts)) this.expectAnswer()
         writer.then((open) => open?.write(new Uint8Array(chunk))).then(() => done(), done)
       },
       final: (done) => {
@@ -89,14 +99,21 @@ export class Process extends EventEmitter implements SpawnedProcess {
     this.stdin.on("error", () => {})
     const over = () => {
       this.isOver = true
-      this.stdout.push(null)
+      this.close()
       this.expectExit()
     }
     this.stdout = new Readable({
       read: () => {
         reader
           .then((open) => open?.read())
-          .then((part) => (part && !part.done ? void this.stdout.push(part.value) : over()), over)
+          .then((part) => {
+            if (!part || part.done) return over()
+            if (this.asked) {
+              this.asked.written += new TextDecoder().decode(part.value)
+              if (this.asked.written.includes(answers)) this.asked = undefined
+            }
+            if (!this.isClosed) this.stdout.push(part.value)
+          }, over)
       },
     })
     options.signal.addEventListener("abort", () => this.kill("SIGKILL"))
@@ -116,8 +133,29 @@ export class Process extends EventEmitter implements SpawnedProcess {
     return true
   }
 
+  // oxlint-disable-next-line ren/no-comments -- A process that is frozen gets no `killed`: nobody asked for its end, so a step that needs it is taken up again.
+  private expectAnswer() {
+    if (this.asked) return
+    const asked = { written: "" }
+    this.asked = asked
+    setTimeout(() => {
+      if (this.asked !== asked || this.hasExited) return
+      this.started.then((process) => process.kill(constants.signals.SIGKILL)).catch(() => {})
+      this.expectExit()
+    }, Duration.toMillis(this.limits.interruptWithin))
+  }
+
+  private close() {
+    if (this.isClosed) return
+    this.isClosed = true
+    this.stdout.push(null)
+  }
+
   expectExit() {
-    setTimeout(() => this.end(-1), Duration.toMillis(this.limits.exitWithin))
+    setTimeout(() => {
+      this.close()
+      this.end(-1)
+    }, Duration.toMillis(this.limits.exitWithin))
   }
 
   end(code: number) {

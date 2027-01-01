@@ -192,6 +192,16 @@ export const make = (host = machine()) => {
           remove: context.storage.remove,
           scan: context.storage.scan,
         }
+        // oxlint-disable-next-line ren/no-comments -- OpenCode ends a step of a stopped turn only when `claude` writes its next word. One that is frozen never does, and the next turn would wait for it. So the end of the turn ends its step here.
+        const running = new Set<{
+          readonly chat: string | undefined
+          readonly at: number
+          readonly stop: AbortController
+        }>()
+        const endStepsOf = (chat: string, before: number) =>
+          Effect.sync(() => {
+            for (const step of running) if (step.chat === chat && step.at < before) step.stop.abort()
+          })
         const sessions = yield* registry.attach({ io: host.io, status, storage, directory: host.directory })
         yield* context.event
           .subscribe({
@@ -203,11 +213,12 @@ export const make = (host = machine()) => {
             ],
           })
           .pipe(
-            Stream.runForEach((event) =>
-              event.type === "session.deleted"
-                ? sessions.remove(event.data.sessionID)
-                : sessions.idle(event.data.sessionID),
-            ),
+            Stream.runForEach((event) => {
+              if (event.type === "session.deleted") return sessions.remove(event.data.sessionID)
+              return event.type === "session.execution.interrupted"
+                ? Effect.andThen(endStepsOf(event.data.sessionID, event.created), sessions.idle(event.data.sessionID))
+                : sessions.idle(event.data.sessionID)
+            }),
             Effect.withErrorReporting,
             Effect.forkScoped({ startImmediately: true }),
           )
@@ -234,15 +245,18 @@ export const make = (host = machine()) => {
               )
             : Effect.void
         const dependenciesOf = (endpointId: string) => ({
-          run: (request: ClaudeSessions.Request, signal: AbortSignal) =>
-            run(
+          run: (request: ClaudeSessions.Request, signal: AbortSignal) => {
+            const step = { chat: request.sessionID, at: Date.now(), stop: new AbortController() }
+            running.add(step)
+            return run(
               isStillChosen(endpointId, request).pipe(
                 Effect.andThen(
                   host.run(request, (named) => Effect.andThen(isStillChosen(endpointId, named), sessions.run(named))),
                 ),
               ),
-              { signal },
-            ),
+              { signal: AbortSignal.any([signal, step.stop.signal]) },
+            ).finally(() => running.delete(step))
+          },
         })
         yield* context.aisdk.hook("sdk", (event) =>
           Effect.sync(() => {
