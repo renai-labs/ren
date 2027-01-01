@@ -1088,7 +1088,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   })
 
   const destroyIdle = (row: R) =>
-    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at }), {
+    commit(row, (state, at) => MachineState.release(state, { generation: row.generation, at }), {
       endsRun: true,
     }).pipe(Effect.asVoid)
 
