@@ -202,6 +202,37 @@ describe("SpaceCompute", () => {
     }),
   )
 
+  it.live("a settings change gives its template back when an access of the only chat asks for it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* compute
+      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
+      yield* sql`delete from agent_session where id = ${subject.chats[1]}`
+      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.first })
+      const isAssigning = yield* Latch.make()
+      const hasTemplate = yield* Latch.make()
+      const assignment = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`select id from agent_session where id = ${subject.chats[0]} for no key update`
+          yield* isAssigning.open
+          yield* hasTemplate.await
+          yield* sql`select id from machine_template where id = ${subject.first} for update`
+        }),
+      )
+      const apply = isAssigning.await.pipe(
+        Effect.andThen(service.applySettings(subject.brainId, { machine: "running" })),
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          statement.compile()[0].startsWith('update "brain" set')
+            ? hasTemplate.open.pipe(Effect.as(statement))
+            : Effect.succeed(statement),
+        ),
+      )
+      const result = yield* Effect.all([apply, assignment], { concurrency: 2 }).pipe(Effect.timeout("4 seconds"))
+      expect(result[0]._tag).toBe("Apply")
+      expect((yield* subject.state).revision).toBe(1)
+    }),
+  )
+
   it.live("a check waiting for a replacement uses the provider after the replacement commits", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient

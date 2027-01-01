@@ -154,6 +154,7 @@ export const older = {
 const lockBrain = "select ren_lock_machine('mch_b')"
 const lockHand = "select ren_lock_machine('mch_h')"
 const lockHands = (ids: string) => `select ren_lock_session_hands('{${ids}}'::text[])`
+const tryLockHands = `select ren_lock_session_hands('{ses_a,ses_b,ses_c}'::text[], true)`
 
 export const newer = {
   ...shared,
@@ -207,7 +208,7 @@ export const newer = {
       template("machine_template", "share"),
       "update brain set hand = '{}', compute_revision = 1 where id = 'brn_b'",
       "select 1 from agent_session where brain_id = 'brn_b' and parent_id is null for key share",
-      lockHands("ses_a,ses_b,ses_c"),
+      tryLockHands,
       `delete from session_hand where state = 'current' and session_id in ${chats} and template_id not in ('tpl_1')`,
       `update session_hand set target = ${newTarget("image-3")} where state = 'current' and session_id in ${chats}`,
       `insert into session_hand (id, session_id, template_id, target)
@@ -221,7 +222,7 @@ export const newer = {
       "select 1 from space where id = 'spc_1' for share",
       "update brain set hand = '{}', compute_revision = 1 where id = 'brn_b'",
       "select 1 from agent_session where brain_id = 'brn_b' and parent_id is null for key share",
-      lockHands("ses_a,ses_b,ses_c"),
+      tryLockHands,
       `delete from session_hand where state = 'current' and session_id in ${chats}`,
     ],
   },
@@ -255,7 +256,7 @@ export const newer = {
   },
   renewHands: {
     statements: [
-      lockHands("ses_a,ses_b,ses_c"),
+      tryLockHands,
       `update session_hand set reserved_until = now() + interval '3 days' where state = 'current' and session_id in ${chats} and reserved_until is not null`,
     ],
   },

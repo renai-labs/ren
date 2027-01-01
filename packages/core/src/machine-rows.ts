@@ -35,11 +35,14 @@ export const isWorkload = (id: Hand.ID | Machine.ID) => or(sql`${table.old_id} =
 export const lock = (transaction: Database.Transaction, machineId: Machine.ID) =>
   transaction.execute(sql`select ren_lock_machine(${machineId})`)
 
-// oxlint-disable-next-line ren/no-comments -- The same for the hands of chats, before a write of session_hand.
-export const lockHands = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) =>
-  transaction.execute(sql`select ren_lock_session_hands(${sql.param([...sessionIds])}::text[])`)
+// oxlint-disable-next-line ren/no-comments -- The same for the hands of chats, before a write of session_hand. An assignment locks its chat and then the template, so a transaction that holds the template or another chat must not wait here: it uses `noWait` inside writeHands.
+export const lockHands = (
+  transaction: Database.Transaction,
+  sessionIds: ReadonlyArray<Session.ID>,
+  options: { readonly noWait: boolean },
+) => transaction.execute(sql`select ren_lock_session_hands(${sql.param([...sessionIds])}::text[], ${options.noWait})`)
 
-// oxlint-disable-next-line ren/no-comments -- NOWAIT on a batch of chats or a template can fail with 55P03. Release every lock before retrying the transaction.
+// oxlint-disable-next-line ren/no-comments -- NOWAIT on chats or a template can fail with 55P03. Release every lock before retrying the transaction.
 export const writeHands = <A, E>(
   database: Database.Interface,
   write: (transaction: Database.Transaction) => Effect.Effect<A, E>,
