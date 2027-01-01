@@ -15,7 +15,6 @@ import { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { and, count, desc, eq, gte, isNull, like, lt, or, sql } from "drizzle-orm"
 import {
   Cause,
@@ -28,10 +27,8 @@ import {
   Option,
   Predicate,
   Ref,
-  Result,
   Schema,
 } from "effect"
-import { SqlError } from "effect/sql/SqlError"
 import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
@@ -208,18 +205,12 @@ const toDeployment = (row: DeploymentRow): Artifact.Deployment => ({
 const uploadKey = (organizationId: Auth.OrganizationID, id: Artifact.ID, uploadId: Artifact.UploadID) =>
   `${uploadsPrefix}${organizationId}/${id}/${uploadId}.tar.gz`
 
-// oxlint-disable-next-line ren/no-comments -- Storage, the database and a provider that says so can fail for a moment; a run tries them again. Database.transaction turns a database failure into a defect, so the defect is checked too.
-const transient = (cause: Cause.Cause<unknown>) => {
-  const defect = Cause.findDefect(cause)
-  return (
-    Option.exists(
-      Cause.findErrorOption(cause),
-      (error) => Schema.is(Failed)(error) || (Schema.is(ArtifactProvider.Failed)(error) && error.retryable),
-    ) ||
-    (Result.isSuccess(defect) &&
-      (defect.success instanceof SqlError || defect.success instanceof EffectDrizzleQueryError))
+// oxlint-disable-next-line ren/no-comments -- Storage and a provider that says so can fail for a moment; a run tries them again.
+const transient = (cause: Cause.Cause<unknown>) =>
+  Option.exists(
+    Cause.findErrorOption(cause),
+    (error) => Schema.is(Failed)(error) || (Schema.is(ArtifactProvider.Failed)(error) && error.retryable),
   )
-}
 
 const reasonOf = (cause: Cause.Cause<{ readonly message: string }>) =>
   Option.match(Cause.findErrorOption(cause), {
@@ -497,7 +488,7 @@ export const layer = Layer.effect(
               }),
             ),
         },
-      ).pipe(Effect.andThen(announce(payload.deploymentId))),
+      ).pipe(Effect.andThen(DurableRunner.untilDatabaseIsBack(announce(payload.deploymentId)))),
     )
 
     yield* DurableRunner.register(StopRun, (payload) =>
@@ -604,7 +595,7 @@ export const layer = Layer.effect(
               : []
             yield* Effect.forEach(ended, (deployment) => announce(deployment.id), { discard: true })
             yield* announce(payload.deploymentId)
-          }),
+          }).pipe(DurableRunner.untilDatabaseIsBack),
         ),
       ),
     )

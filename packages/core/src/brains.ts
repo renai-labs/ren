@@ -599,7 +599,7 @@ export const layer = Layer.effect(
     })
 
     yield* DurableRunner.register(StartRun, (payload) =>
-      DurableRunner.supervise(
+      DurableRunner.finish(
         `start:${payload.input.sessionId}`,
         startNow(payload.input, payload.placement).pipe(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
@@ -631,16 +631,6 @@ export const layer = Layer.effect(
               Effect.andThen(Effect.fail(error)),
             ),
           ),
-          Effect.sandbox,
-          // oxlint-disable-next-line ren/no-comments -- A query dies when the database is away for a moment. The brain takes the first message once, so the start can run again.
-          Effect.retry({
-            schedule: DurableRunner.retry.pipe(Schedule.upTo({ duration: "2 minutes" })),
-            while: (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
-          }),
-          Effect.catch((cause) => Effect.failCause(cause)),
-          Effect.tapDefect(() =>
-            refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
-          ),
           Observability.Trace.sessionStart,
           Effect.annotateSpans({
             "ren.session.id": payload.input.sessionId,
@@ -649,6 +639,10 @@ export const layer = Layer.effect(
             "ren.brain.id": payload.placement.brainId,
           }),
         ),
+        {
+          retryable: Cause.hasFails,
+          fail: () => refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
+        },
       ),
     )
 

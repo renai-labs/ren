@@ -46,6 +46,7 @@ import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
 import { Billing } from "../src/billing.js"
 import { BrainClient } from "../src/brain-client.js"
+import { BrainHost } from "../src/brain-host.js"
 import { Brains } from "../src/brains.js"
 import { Credentials } from "../src/credentials.js"
 import { EgressControl } from "../src/egress-control.js"
@@ -110,6 +111,28 @@ const serve = (fetch: (request: Request) => Response | Promise<Response>) =>
     Effect.sync(() => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch })),
     (server) => Effect.promise(() => server.stop(true)),
   )
+
+const markShutdown = Effect.fnUntraced(function* (spaceId: Space.ID) {
+  const database = yield* Database.Service
+  yield* database.db
+    .update(Database.Schema.space)
+    .set({ shutdown_state: "running", shutdown_report: null, shutdown_epoch: 1 })
+    .where(eq(Database.Schema.space.id, spaceId))
+})
+
+const shutdownProblems = Effect.fnUntraced(function* (spaceId: Space.ID) {
+  const database = yield* Database.Service
+  return yield* database.db
+    .select({ state: Database.Schema.space.shutdown_state, report: Database.Schema.space.shutdown_report })
+    .from(Database.Schema.space)
+    .where(eq(Database.Schema.space.id, spaceId))
+    .pipe(
+      Effect.map((rows) => rows.at(0)),
+      Effect.repeat({ until: (row) => row?.state === null, schedule: Schedule.spaced("20 millis") }),
+      Effect.timeout("10 seconds"),
+      Effect.map((row) => row?.report?.problems),
+    )
+})
 
 const closedPort = Effect.promise(async () => {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
@@ -1254,28 +1277,74 @@ describe("BrainHost hands", () => {
         }
         yield* hands.bind(chat, Seed.version(template))
         yield* hands.access(chat, { _tag: "Remote" })
-        yield* database.db
-          .update(Database.Schema.space)
-          .set({ shutdown_state: "running", shutdown_epoch: 1 })
-          .where(eq(Database.Schema.space.id, subject.owner.spaceId))
+        yield* markShutdown(subject.owner.spaceId)
         yield* Layer.build(SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(context))))
-        const space = yield* database.db
-          .select({ state: Database.Schema.space.shutdown_state, report: Database.Schema.space.shutdown_report })
-          .from(Database.Schema.space)
-          .where(eq(Database.Schema.space.id, subject.owner.spaceId))
-          .pipe(
-            Effect.map((rows) => rows.at(0)),
-            Effect.repeat({ until: (row) => row?.state === null, schedule: Schedule.spaced("20 millis") }),
-            Effect.timeout("10 seconds"),
-          )
+        const problems = yield* shutdownProblems(subject.owner.spaceId)
         const binding = (yield* database.db
           .select({ machineId: Database.Schema.session_hand.machine_id })
           .from(Database.Schema.session_hand)
           .where(eq(Database.Schema.session_hand.session_id, subject.sessionId))).at(0)
-        expect({ problems: space?.report?.problems, binding }).toEqual({
+        expect({ problems, binding }).toEqual({
           problems: [`Brain ${Brain.ofSession(subject.sessionId)} runs on Cloudflare, which Ren cannot shut down`],
           binding: { machineId: null },
         })
       }),
+  )
+
+  it.live("a shutdown whose report the database did not take reports the same when it does", () =>
+    Effect.gen(function* () {
+      const context = yield* hostWith((yield* recordingBrain()).url)
+      const subject = yield* seeded
+      const sql = yield* SqlClient.SqlClient
+      const stops = { count: 0 }
+      const host = BrainHost.Service.of({
+        ...Context.get(context, BrainHost.Service),
+        stop: () => Effect.sync(() => (stops.count++ ? [] : ["one chat is not saved"])),
+      })
+      yield* sql`create sequence failed_reports`
+      yield* sql`create function fail_report() returns trigger language plpgsql as $$
+        begin
+          if nextval('failed_reports') <= 2 then raise exception 'the database is not ready'; end if;
+          return new;
+        end $$`
+      yield* sql`create trigger fail_report before update on space for each row
+        when (new.shutdown_report is not null) execute function fail_report()`
+      yield* markShutdown(subject.owner.spaceId)
+      yield* Layer.build(
+        SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(Context.add(context, BrainHost.Service, host)))),
+      )
+      expect(yield* shutdownProblems(subject.owner.spaceId)).toEqual(["one chat is not saved"])
+    }),
+  )
+
+  it.live("a shutdown that meets an error in Ren ends, and its report says so", () =>
+    Effect.gen(function* () {
+      const context = yield* hostWith((yield* recordingBrain()).url)
+      const subject = yield* seeded
+      const host = BrainHost.Service.of({
+        ...Context.get(context, BrainHost.Service),
+        stop: () => Effect.die(new Error("a value is missing")),
+      })
+      yield* markShutdown(subject.owner.spaceId)
+      yield* Layer.build(
+        SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(Context.add(context, BrainHost.Service, host)))),
+      )
+      expect(yield* shutdownProblems(subject.owner.spaceId)).toEqual([
+        "Ren failed while it shut the space down. Machines can still run. Shut the space down again.",
+      ])
+    }),
+  )
+
+  it.live("a shutdown whose run ended without a report goes on when it is asked for again", () =>
+    Effect.gen(function* () {
+      const context = yield* hostWith((yield* recordingBrain()).url)
+      const subject = yield* seeded
+      yield* markShutdown(subject.owner.spaceId)
+      const services = yield* Layer.build(SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(context))))
+      yield* shutdownProblems(subject.owner.spaceId)
+      yield* markShutdown(subject.owner.spaceId)
+      yield* Context.get(services, SpaceShutdown.Service).start(subject.owner.spaceId)
+      expect(yield* shutdownProblems(subject.owner.spaceId)).toHaveLength(1)
+    }),
   )
 })

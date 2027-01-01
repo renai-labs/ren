@@ -2,8 +2,8 @@ export * as SpaceShutdown from "./space-shutdown.js"
 
 import { Database } from "@ren/db/database"
 import { Space } from "@ren/schema/space"
-import { and, eq, isNotNull } from "drizzle-orm"
-import { Context, DateTime, Effect, Layer, Schema } from "effect"
+import { and, eq, isNotNull, sql } from "drizzle-orm"
+import { Cause, Context, DateTime, Effect, Layer, Schema } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainHost } from "./brain-host.js"
 import { DurableRunner } from "./durable-runner.js"
@@ -24,6 +24,8 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Sp
 
 const spaces = Database.Schema.space
 
+const failedReport = "Ren failed while it shut the space down. Machines can still run. Shut the space down again."
+
 // oxlint-disable-next-line ren/no-comments -- A shutdown run stops all brains of the space at once (each within 60 seconds, then its generation is retired and its machine destroyed), then destroys every hand machine of the space. The report names what it could not confirm.
 export const layer = Layer.effect(
   Service,
@@ -32,6 +34,19 @@ export const layer = Layer.effect(
     const brainHost = yield* BrainHost.Service
     const hands = yield* Hands.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
+
+    // oxlint-disable-next-line ren/no-comments -- Only the first pass knows what it could not confirm, so the report waits for the database instead of a second pass.
+    const report = (payload: typeof Run.payloadSchema.Type, problems: ReadonlyArray<string>) =>
+      Effect.flatMap(DateTime.now, (at) =>
+        database.db
+          .update(spaces)
+          .set({
+            shutdown_state: null,
+            shutdown_report: { finishedAt: DateTime.formatIso(at), problems: [...problems] },
+          })
+          .where(and(eq(spaces.id, payload.spaceId), eq(spaces.shutdown_epoch, payload.epoch)))
+          .pipe(Effect.orDie, Effect.asVoid),
+      ).pipe(DurableRunner.untilDatabaseIsBack)
 
     const shutdown = Effect.fnUntraced(function* (payload: typeof Run.payloadSchema.Type) {
       const found = (yield* database.db
@@ -47,20 +62,35 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
       const stopped = yield* Effect.forEach(brains, (brain) => brainHost.stop(brain.id), { concurrency: "unbounded" })
       const destroyed = yield* hands.shutdown(payload.spaceId)
-      const report = {
-        finishedAt: DateTime.formatIso(yield* DateTime.now),
-        problems: [...stopped.flat(), ...destroyed],
-      }
-      yield* database.db
-        .update(spaces)
-        .set({ shutdown_state: null, shutdown_report: report })
-        .where(and(eq(spaces.id, payload.spaceId), eq(spaces.shutdown_epoch, payload.epoch)))
-        .pipe(Effect.orDie)
+      yield* report(payload, [...stopped.flat(), ...destroyed])
     })
 
     yield* DurableRunner.register(Run, (payload) =>
-      DurableRunner.supervise(`shutdown:${payload.spaceId}:${payload.epoch}`, shutdown(payload)),
+      DurableRunner.finish(`shutdown:${payload.spaceId}:${payload.epoch}`, shutdown(payload), {
+        retryable: Cause.hasFails,
+        fail: () => report(payload, [failedReport]),
+      }),
     )
+
+    // oxlint-disable-next-line ren/no-comments -- A run can end without its report, and its key never runs again. The shutdown that still waits then goes on under the next epoch.
+    const startRun = Effect.fnUntraced(function* (marked: typeof Run.payloadSchema.Type) {
+      const isLost = yield* DurableRunner.hasEnded(Run, marked)
+      const next = isLost
+        ? yield* database.db
+            .update(spaces)
+            .set({ shutdown_epoch: sql`${spaces.shutdown_epoch} + 1` })
+            .where(
+              and(
+                eq(spaces.id, marked.spaceId),
+                eq(spaces.shutdown_epoch, marked.epoch),
+                isNotNull(spaces.shutdown_state),
+              ),
+            )
+            .returning({ spaceId: spaces.id, epoch: spaces.shutdown_epoch })
+            .pipe(Effect.orDie)
+        : [marked]
+      yield* Effect.forEach(next, (each) => DurableRunner.ensure(Run, each), { discard: true })
+    })
 
     const start = (where: ReturnType<typeof and>) =>
       database.db
@@ -69,13 +99,11 @@ export const layer = Layer.effect(
         .where(where)
         .pipe(
           Effect.orDie,
-          Effect.flatMap((running) =>
-            Effect.forEach(running, (each) => DurableRunner.ensure(Run, each), { discard: true }),
-          ),
+          Effect.flatMap((marked) => Effect.forEach(marked, startRun, { discard: true })),
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         )
 
-    // oxlint-disable-next-line ren/no-comments -- A shutdown that was marked but whose run never started, because Ren stopped between the two, starts when Ren starts.
+    // oxlint-disable-next-line ren/no-comments -- A shutdown that was marked but whose run never started, because Ren stopped between the two, or ended without its report, starts when Ren starts.
     yield* start(isNotNull(spaces.shutdown_state))
 
     return Service.of({

@@ -1,9 +1,10 @@
 export * as DurableRunner from "./durable-runner.js"
 
-import { Cause, Duration, Effect, Layer, Schedule, type Schema } from "effect"
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
+import { Cause, Duration, Effect, Layer, Option, Schedule, type Schema } from "effect"
 import { ClusterWorkflowEngine, SingleRunner } from "effect/cluster"
 import { Digest } from "effect/crypto"
-import { SqlClient } from "effect/sql"
+import { SqlClient, SqlError } from "effect/sql"
 import { Workflow, WorkflowEngine } from "effect/workflow"
 
 // oxlint-disable-next-line ren/no-comments -- The names of Ren's runs. make adds each name when its module loads, before any layer starts, so purge sees every run; it deletes rows of these runs only.
@@ -26,15 +27,36 @@ export const retry = Schedule.exponential(Duration.seconds(1)).pipe(
   Schedule.modifyDelay((metadata) => Effect.succeed(Duration.min(metadata.duration, Duration.minutes(1)))),
 )
 
+const refusals = new Set<SqlError.SqlErrorReason["_tag"]>(["SqlSyntaxError", "UniqueViolation", "ConstraintError"])
+
+const isAway = (error: unknown): boolean => {
+  if (SqlError.isSqlError(error)) return !refusals.has(error.reason._tag)
+  if (!(error instanceof EffectDrizzleQueryError)) return false
+  return Cause.isCause(error.cause) ? isAway(Cause.squash(error.cause)) : isAway(error.cause)
+}
+
+// oxlint-disable-next-line ren/no-comments -- Every query of a run can fail so for a while, mostly as a defect. A query that Postgres itself refuses fails the same way each time, so it counts as an error in Ren.
+export const isDatabaseAway = (cause: Cause.Cause<unknown>) => isAway(Cause.squash(cause))
+
+// oxlint-disable-next-line ren/no-comments -- For a write that a run must not lose or compute again: it goes on when the database is back.
+export const untilDatabaseIsBack = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.sandbox,
+    Effect.retry({ schedule: retry, while: isDatabaseAway }),
+    Effect.catch((cause) => Effect.failCause(cause)),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- Runs a run until its work is done. It tries a failure again, and waits for a database that is away, however long that takes. Another defect is an error in Ren, which would come again: it ends the run with an error report. A run whose end a person sees uses finish.
 export const supervise = <E>(key: string, run: Effect.Effect<void, E>) =>
   run.pipe(
-    Effect.tapError((error) => Effect.logWarning(`Run ${key} failed; it retries`, error)),
-    Effect.retry(retry),
-    Effect.catchCause((cause) => Effect.logError(`Run ${key} stopped`, cause)),
+    Effect.sandbox,
+    Effect.tapError((cause) => Effect.logWarning(`Run ${key} failed`, cause)),
+    Effect.retry({ schedule: retry, while: (cause) => Cause.hasFails(cause) || isDatabaseAway(cause) }),
+    Effect.catch((cause) => Effect.logError(`Run ${key} stopped`, cause)),
     Effect.annotateLogs({ run: key }),
   )
 
-// oxlint-disable-next-line ren/no-comments -- Runs a run to its final state. It retries a failure that retryable accepts, for within at most. Any other failure, a defect, or the end of within goes to fail, which writes the final state and retries until it succeeds. An interrupt ends the run with no final state: who interrupts it writes that.
+// oxlint-disable-next-line ren/no-comments -- Runs a run to its final state. It retries a failure that retryable accepts, and one of a database that is away, for within at most. Any other failure, a defect, or the end of within goes to fail, which writes the final state and retries until it succeeds. An interrupt ends the run with no final state: who interrupts it writes that.
 export const finish = <E, E2>(
   key: string,
   run: Effect.Effect<void, E>,
@@ -51,8 +73,9 @@ export const finish = <E, E2>(
     ),
     Effect.retry({
       schedule: options.within ? retry.pipe(Schedule.upTo({ duration: options.within })) : retry,
-      while: (cause) => !Cause.hasInterrupts(cause) && options.retryable(cause),
+      while: (cause) => !Cause.hasInterrupts(cause) && (isDatabaseAway(cause) || options.retryable(cause)),
     }),
+    Effect.tapError((cause) => (Cause.hasDies(cause) ? Effect.logError(`Run ${key} stopped`, cause) : Effect.void)),
     Effect.catch((cause) => (Cause.hasInterrupts(cause) ? Effect.interrupt : supervise(key, options.fail(cause)))),
     Effect.annotateLogs({ run: key }),
   )
@@ -98,6 +121,15 @@ export const join = <Name extends string, Payload extends Workflow.AnyStructSche
   run: Run<Name, Payload>,
   payload: Payload["~type.make.in"],
 ) => run.execute(payload).pipe(Effect.asVoid)
+
+// oxlint-disable-next-line ren/no-comments -- True when the run of this key ended, so this key never runs again. Work that still waits for it needs the next key.
+export const hasEnded = <Name extends string, Payload extends Workflow.AnyStructSchema>(
+  run: Run<Name, Payload>,
+  payload: Payload["~type.make.in"],
+) =>
+  Effect.flatMap(run.executionId(payload), (id) => run.poll(id)).pipe(
+    Effect.map(Option.exists((result) => result._tag === "Complete")),
+  )
 
 export const supervised = <Name extends string, Payload extends Workflow.AnyStructSchema, E>(
   run: Run<Name, Payload>,
