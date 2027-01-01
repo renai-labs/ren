@@ -9,7 +9,7 @@ import { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
-import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists, or } from "drizzle-orm"
+import { and, eq, gt, inArray, isNotNull, isNull, lt, notExists, or, type SQL } from "drizzle-orm"
 import {
   Cause,
   Clock,
@@ -712,27 +712,37 @@ export const layer = Layer.effect(
 
     const cleanup = Effect.gen(function* () {
       const chats = Database.Schema.agent_session
-      const resting = yield* database.db
-        .select({ brain: brains, machine: table })
-        .from(brains)
-        .innerJoin(table, ownMachine)
-        .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, brains.space_id))
-        .where(
-          and(
-            isNotNull(table.binding),
-            or(
-              isNotNull(Database.Schema.space.archived_at),
-              notExists(
-                database.db
-                  .select({ id: chats.id })
-                  .from(chats)
-                  .where(and(eq(chats.brain_id, brains.id), isNull(chats.archived_at))),
+      const unused = (only?: SQL) =>
+        database.db
+          .select({ brain: brains, machine: table })
+          .from(brains)
+          .innerJoin(table, ownMachine)
+          .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, brains.space_id))
+          .where(
+            and(
+              only,
+              isNotNull(table.binding),
+              or(
+                isNotNull(Database.Schema.space.archived_at),
+                notExists(
+                  database.db
+                    .select({ id: chats.id })
+                    .from(chats)
+                    .where(and(eq(chats.brain_id, brains.id), isNull(chats.archived_at))),
+                ),
               ),
             ),
+          )
+          .pipe(Effect.orDie)
+      // oxlint-disable-next-line ren/no-comments -- Each destroy waits for a provider, and a person can begin to use the next brain meanwhile. So Ren asks for each one again just before its destroy.
+      yield* Effect.forEach(
+        yield* unused(),
+        (found) =>
+          Effect.flatMap(unused(eq(brains.id, found.brain.id)), (still) =>
+            Effect.forEach(still.map(rowOf), machines.destroyIdle, { discard: true }),
           ),
-        )
-        .pipe(Effect.orDie)
-      yield* Effect.forEach(resting.map(rowOf), machines.destroyIdle, { discard: true })
+        { discard: true },
+      )
       yield* MachineProvider.destroyStray(registry.providers, "brain", (ids) =>
         database.db
           .select({ id: brains.id, generation: table.generation })
