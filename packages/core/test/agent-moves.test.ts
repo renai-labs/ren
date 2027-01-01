@@ -186,7 +186,7 @@ it.live("a notice of Ren after the person's message starts a turn that no person
 )
 
 it.live(
-  "one message of a person allows one move, which a lost answer can ask for again, also for two calls at the same time",
+  "one message of a person allows one move, also for two calls at the same time and after that move has ended",
   () =>
     Effect.gen(function* () {
       const chat = yield* setup
@@ -196,10 +196,8 @@ it.live(
         { concurrency: 2 },
       )
       expect(both.map((each) => each._tag).toSorted()).toEqual(["Failure", "Success"])
-      const isCloud = both[0]._tag === "Success"
-      const used = isCloud ? cloud : chat.onDevice(chat.mini)
-      expect(yield* chat.move(used, "asked")).toMatchObject({ to: used })
-      expect(yield* chat.refused(isCloud ? chat.onDevice(chat.mini) : cloud, "asked")).toBe("noPerson")
+      expect(yield* chat.refused(cloud, "asked")).toBe("noPerson")
+      expect(yield* chat.refused(chat.onDevice(chat.mini), "asked")).toBe("noPerson")
       const again = SessionMessage.ID.make("msg_again")
       yield* chat.sync([chat.fromAda, chat.sent(again, 2, { userID: chat.owner.createdBy })])
       expect(yield* chat.move(cloud, "asked", { messageId: again })).toMatchObject({ files: "move" })
@@ -208,9 +206,9 @@ it.live(
 
 it.live("a message with a zero byte or half an emoji asks for a move as every other one", () =>
   Effect.gen(function* () {
-    const chat = yield* setup
     yield* Effect.forEach(["\\u0000", "\\ud83d"], (broken) =>
       Effect.gen(function* () {
+        const chat = yield* setup
         const { data } = chat.fromAda
         yield* chat.sync([Struct.assign(chat.fromAda, { data: data.replace('"text":"', `"text":"${broken}`) })])
         expect(yield* chat.move(cloud, "asked")).toMatchObject({ asker: { userId: chat.owner.createdBy } })

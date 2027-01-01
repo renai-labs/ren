@@ -4,7 +4,7 @@ import type { SessionMessage } from "@ren/schema/session/message"
 import { jsonb, pgTable, text } from "drizzle-orm/pg-core"
 import { agent_session } from "./session.sql.js"
 
-// oxlint-disable-next-line ren/no-comments -- The last message that let an agent move its chat. A message of a person allows one move, which a call can ask for again.
+// oxlint-disable-next-line ren/no-comments -- The last message that let an agent move its chat. A message of a person allows one move, also when a person ends that one.
 export const session_agent_move = pgTable("session_agent_move", {
   session_id: text()
     .$type<Session.ID>()

@@ -140,7 +140,7 @@ export const layer = Layer.effect(
       return read.some((message) => message.isAutomatic) ? Option.none<Auth.UserID>() : decodeUser(read.at(0)?.userId)
     })
 
-    // oxlint-disable-next-line ren/no-comments -- One write decides between two calls with the same message.
+    // oxlint-disable-next-line ren/no-comments -- One write decides between two calls with the same message. A call that comes again while its move runs gets that move, and does not come here.
     const useUp = (transaction: Database.Transaction, sessionId: Session.ID, move: AgentMove) => {
       const use = { message_id: move.messageId, to_hand: encodeChoice(move.to) }
       return transaction
@@ -149,7 +149,7 @@ export const layer = Layer.effect(
         .onConflictDoUpdate({
           target: used.session_id,
           set: use,
-          setWhere: sql`${ne(used.message_id, use.message_id)} or ${eq(used.to_hand, use.to_hand)}`,
+          setWhere: ne(used.message_id, use.message_id),
         })
         .returning({ id: used.session_id })
         .pipe(Effect.map((rows) => rows.length > 0))
@@ -259,7 +259,7 @@ export const layer = Layer.effect(
           if (!(yield* useUp(transaction, sessionId, move)))
             return yield* refuse(
               "noPerson",
-              "This message moved the chat already. A person can ask again, or use the device menu.",
+              "This message started a move already, and that one has ended. A person can ask again, or use the device menu.",
             )
         })
         return {
