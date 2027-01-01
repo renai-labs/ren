@@ -379,6 +379,15 @@ export const layer = Layer.effect(
             Effect.orDie,
             Effect.map((rows) => rows.length > 0),
           ),
+      staysStopped: (row) =>
+        database.db
+          .select({ state: Database.Schema.space.shutdown_state })
+          .from(Database.Schema.space)
+          .where(eq(Database.Schema.space.id, row.space_id))
+          .pipe(
+            Effect.orDie,
+            Effect.map((rows) => Boolean(rows.at(0)?.state)),
+          ),
       start: (row) =>
         DurableRunner.ensure(BrainRun, { brainId: row.id, epoch: row.run_epoch }).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),

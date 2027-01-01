@@ -157,6 +157,8 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   ) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- In one transaction: locks the row, asks what changes, writes it, and does the kind's own work for its chats. Gives the row before it. None when the row does not exist.
   readonly change: (row: Owned<Id>, decide: (row: R) => Effect.Effect<Change<Id>>) => Effect.Effect<Option.Option<R>>
+  // oxlint-disable-next-line ren/no-comments -- True while a stopped machine must stay stopped, such as in a space that shuts down. Read while the row is locked, so a start that comes before the shutdown is one that the shutdown stops. A kind without it can always start.
+  readonly staysStopped?: (row: R) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Whether work waits for the machine after Ren lost it, such as a chat to continue. Then the next one starts at once.
   readonly isNeeded: (id: Id) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Starts the durable run for the row's run epoch, which calls `run`.
@@ -447,7 +449,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       owned,
       Effect.fnUntraced(function* (row) {
         const state = stateOf(row, definition.kind)
-        const next = decide(state, Math.max(at, state.phaseSince + 1))
+        const decision = decide(state, Math.max(at, state.phaseSince + 1))
+        const next =
+          row.phase === "stopped" &&
+          decision.state !== state &&
+          definition.staysStopped &&
+          (yield* definition.staysStopped(row))
+            ? { state, actions: [] }
+            : decision
         decided.next = next
         // oxlint-disable-next-line ren/no-comments -- Who ends the work of a machine ends its run in the same write, or that run could wait on or make the next machine. The start of a chat gives up on a failed brain and has the epoch in its key, so a new epoch lets it run again.
         const endsRun =
