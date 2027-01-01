@@ -150,12 +150,27 @@ test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first,
 )
 
 test("a delayed failure cannot retire a machine that has already answered", () => {
-  const ready = { ...initial, phase: "ready", phaseSince: 10, keepAliveUntil: 100, isBound: true } as const
+  const ready = { ...initial, phase: "ready", attempt: 1, phaseSince: 10, keepAliveUntil: 100, isBound: true } as const
   expect(MachineState.next(ready, { _tag: "Gone", at: 9, generation: 1, attempt: 0 })).toEqual({
     state: ready,
     actions: [],
   })
   expect(MachineState.next(ready, { _tag: "NoAnswer", reason: "late", at: 10, generation: 1, attempt: 0 })).toEqual({
+    state: ready,
+    actions: [],
+  })
+})
+
+test("a machine that is gone ends its stop, also when the clock of the server that saw it is behind", () => {
+  const ready = { ...initial, phase: "ready", keepAliveUntil: 100, isBound: true } as const
+  const asked = MachineState.next(ready, { _tag: "StopAsked", reason: "shutdown", generation: 1, at: 20 }).state
+  const gone = MachineState.next(asked, { _tag: "Gone", generation: 1, attempt: asked.attempt, at: 10 })
+  expect(gone.state).toMatchObject({ phase: "stopped", generation: 2, stopping: null })
+})
+
+test("work on a machine that is awake does not change how long it stays awake", () => {
+  const ready = { ...initial, phase: "ready", keepAliveUntil: 100, isBound: true } as const
+  expect(MachineState.next(ready, { _tag: "WorkArrived", generation: 1, at: 50 })).toEqual({
     state: ready,
     actions: [],
   })
