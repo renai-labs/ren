@@ -12,6 +12,9 @@ export type ID = typeof ID.Type
 // oxlint-disable-next-line ren/no-comments -- The brain that runs on this machine too, when the hand is a brain's own machine.
 export const brainOf = (handId: ID | Machine.ID) => Brain.ID.make(`brn_${Identifier.suffix(handId)}`)
 
+// oxlint-disable-next-line ren/no-comments -- The agent's tools that work on its hand.
+export const tools: ReadonlyArray<string> = ["read", "write", "edit", "patch", "glob", "grep", "shell"]
+
 export const Directory = Schema.String.check(Schema.isStartingWith("/")).annotate({
   identifier: "Hand.Directory",
 })

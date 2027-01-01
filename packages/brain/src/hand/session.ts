@@ -80,7 +80,10 @@ export const make = (
     }).pipe(
       Effect.mapError(HandSpawner.spawnError),
       Effect.flatMap((found) =>
-        HandSpawner.make(found.connection, killedBySignal, environmentOf(found.connection, found.env)).spawn(command),
+        HandSpawner.make(found.connection, killedBySignal, {
+          ...environmentOf(found.connection, found.env),
+          onLost: (failure) => connections.lost.note(sessionId, failure),
+        }).spawn(command),
       ),
     ),
   )

@@ -60,6 +60,7 @@ import { ChannelInstallQueries } from "./channel-install/queries.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
 import { DeviceDrive } from "./device/drive.js"
+import { DeviceWaits } from "./device-waits.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
@@ -451,7 +452,7 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- A brain that does not know notes gets only what continues a chat, as one synthetic message. It takes a message id once, so a try after a crash sends nothing twice; a failed try goes again at the next pull.
     const sendNotes = Effect.fnUntraced(function* (caller: CallingBrain["Service"]) {
-      const waiting = yield* SessionNotes.waiting(database.db, caller)
+      const waiting = yield* DeviceWaits.notesFor(database, caller)
       yield* SessionNotes.remove(
         database.db,
         waiting.flatMap((note) => (note.continues ? [] : [note.id])),
@@ -464,11 +465,14 @@ export const layer = Layer.effect(
               send({
                 sessionId: note.sessionId,
                 messageId: Session.MessageID.make(note.id),
-                prompt: { text: replacedMachine.text },
+                prompt: { text: note.note.type === "brainReplaced" ? replacedMachine.text : note.text },
                 // oxlint-disable-next-line ren/no-comments -- A steer is delivered before queued messages, so the model reads that its files may be gone before it acts on a message that waited.
                 delivery: "steer",
                 sender: { userId: note.senderId },
-                synthetic: { description: replacedMachine.description, source: replacedMachine.source },
+                synthetic: {
+                  description: note.note.type === "brainReplaced" ? replacedMachine.description : note.description,
+                  source: replacedMachine.source,
+                },
               }),
             ),
             Effect.catchTag(["SessionNotStartedError", "BrainRejectedError"], (error) =>
@@ -857,7 +861,7 @@ export const layer = Layer.effect(
             ? env
             : { variables: { ...env.variables, ...env.delivered }, placeholders: env.placeholders },
           decryptList,
-          ...(takesNotes && { notes: (yield* SessionNotes.waiting(database.db, caller)).map(SessionNotes.pullNote) }),
+          ...(takesNotes && { notes: (yield* DeviceWaits.notesFor(database, caller)).map(SessionNotes.pullNote) }),
         } satisfies PullReply
       }),
       refreshModels: Effect.fn("Brains.refreshModels")(function* (caller: CallingBrain["Service"]) {

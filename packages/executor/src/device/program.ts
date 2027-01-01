@@ -10,6 +10,7 @@ import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Executor } from "../executor.js"
+import { Awake } from "./awake.js"
 import { DeviceExecutor } from "./device.js"
 import { DeviceQuiet } from "./quiet.js"
 
@@ -26,12 +27,10 @@ export const send = (message: DeviceProcess.FromExecutor) =>
     if (process.connected) process.send?.(message)
   })
 
-const canSleep = "This device can go to sleep while Ren works."
-
 const report = (status: DeviceExecutor.Status) => {
   switch (status.type) {
     case "online":
-      return Effect.andThen(send({ type: "online" }), send({ type: "canSleep", message: canSleep }))
+      return send({ type: "online" })
     case "offline":
     case "replaced":
       return send({ type: status.type, reason: status.reason })
@@ -93,10 +92,11 @@ const run = Effect.fn("DeviceProgram.run")(function* (options: {
   const teller = yield* makeTeller
   yield* Effect.forkScoped(teller.everySecond)
   return yield* Effect.raceAllFirst([
-    DeviceExecutor.run({ ...options, onStatus: report }).pipe(
-      Effect.provideService(Executor.Service, teller.executor),
-      Effect.as(0),
-    ),
+    DeviceExecutor.run({
+      ...options,
+      onStatus: report,
+      onCanSleep: send({ type: "canSleep", message: Awake.unavailable }),
+    }).pipe(Effect.provideService(Executor.Service, teller.executor), Effect.as(0)),
     wanted.stop.pipe(Effect.as(0)),
     wanted.update.pipe(Effect.andThen(DeviceQuiet.wait), Effect.as(DeviceProcess.updateExitCode)),
   ])

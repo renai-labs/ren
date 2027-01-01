@@ -27,9 +27,12 @@ const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'coloca
 const messages = Database.Schema.opencode_message
 
 // oxlint-disable-next-line ren/no-comments -- The turn that a note continues. When a person writes again before the note arrives, the note must not start a second turn.
-const turn = sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
-  where ${messages.session_id} = ${chats.id} and ${messages.type} = 'user' and ${messages.removed_at} is null
-  order by ${messages.seq} desc, ${messages.id} desc limit 1)`
+export const turnIn = (sessionId: AnyPgColumn) =>
+  sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
+    where ${messages.session_id} = ${sessionId} and ${messages.type} = 'user' and ${messages.removed_at} is null
+    order by ${messages.seq} desc, ${messages.id} desc limit 1)`
+
+export const turn = turnIn(chats.id)
 
 const encode = Schema.encodeSync(SessionNote.Info)
 
@@ -42,7 +45,7 @@ interface Written {
 }
 
 // oxlint-disable-next-line ren/no-comments -- A chat that already waits to continue keeps its first note, so a step that runs twice writes nothing more.
-const write = Effect.fnUntraced(function* (transaction: Database.Transaction, written: ReadonlyArray<Written>) {
+export const write = Effect.fnUntraced(function* (transaction: Database.Transaction, written: ReadonlyArray<Written>) {
   if (written.length === 0) return
   yield* transaction
     .insert(notes)
@@ -214,6 +217,9 @@ export const interruptChats = Effect.fn("SessionNotes.interruptChats")(function*
 // oxlint-disable-next-line ren/no-comments -- Whether a chat of the brain waits to continue by itself. An archived one, or one of an archived space, does not.
 export const isContinuing = (brainId: AnyPgColumn): SQL =>
   sql`exists (select 1 from ${notes} inner join ${chats} on ${chats.id} = ${notes.session_id} inner join ${spaces} on ${spaces.id} = ${chats.space_id} where ${chats.brain_id} = ${brainId} and ${notes.continues} and ${chats.archived_at} is null and ${spaces.archived_at} is null)`
+
+export const waitsToContinue = (sessionId: AnyPgColumn): SQL =>
+  sql`exists (select 1 from ${notes} where ${notes.session_id} = ${sessionId} and ${notes.continues})`
 
 const decode = Schema.decodeUnknownOption(SessionNote.Info)
 

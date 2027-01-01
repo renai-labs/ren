@@ -1,9 +1,11 @@
 export * as Reconcile from "./reconcile.js"
 
-import { Clock, Duration, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
+import { Session } from "@ren/schema/session"
+import { Clock, Duration, Effect, Exit, Layer, Option, Predicate, Ref, Scope } from "effect"
 import { Brain } from "./brain.js"
 import { ChatSettings } from "./chat-settings.js"
 import { Fence } from "./fence.js"
+import { HandConnections } from "./hand/connections.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
 import { Scheduler } from "./scheduler.js"
@@ -36,6 +38,16 @@ export const work = (snapshot: Snapshot, options: { readonly parkAfterMs: number
   return { _tag: snapshot.unfinished ? "Unfinished" : "Idle" }
 }
 
+// oxlint-disable-next-line ren/no-comments -- A device can sleep while the agent waits for a person's answer, but not while a command of the chat still runs.
+const workingOf = (sessions: Effect.Success<Harness.Instance["sessions"]>): HandConnections.Working => ({
+  turns: new Set(
+    sessions.flatMap((session) =>
+      session.active && Predicate.isUndefined(session.questionAgeMs) ? [Session.ID.make(session.id)] : [],
+    ),
+  ),
+  background: new Set(sessions.flatMap((session) => (session.background ? [Session.ID.make(session.id)] : []))),
+})
+
 export const layer = Layer.effect(
   Brain.CheckUp,
   Effect.gen(function* () {
@@ -47,6 +59,7 @@ export const layer = Layer.effect(
     const reload = yield* HotReload.Service
     const scheduler = yield* Scheduler.Service
     const sync = yield* Sync.Service
+    const connections = yield* Effect.serviceOption(HandConnections.Service)
     const interval = Duration.millis(info.vars.ALARM_INTERVAL_MS)
 
     const recovered = new WeakSet<Harness.Instance>()
@@ -86,6 +99,7 @@ export const layer = Layer.effect(
             const instance = opened.value
             if (instance.needsRecovery && !recovered.has(instance) && Option.isNone(yield* fence.closed)) return false
             const sessions = yield* instance.sessions
+            if (Option.isSome(connections)) yield* connections.value.keepAwake(workingOf(sessions))
             const found = yield* Effect.forEach(sessions, (session) =>
               fence.dispatch(
                 Effect.gen(function* () {

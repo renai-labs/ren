@@ -8,6 +8,7 @@ import { Session } from "@ren/schema/session"
 import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm"
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { WorkflowEngine } from "effect/workflow"
+import { DeviceWaits } from "./device-waits.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
 import { TurnEnd } from "./turn-end.js"
@@ -281,6 +282,7 @@ export const layer = Layer.effect(
               yield* OpenCodeStore.keepInbox(transaction, sessionId, input.inbox)
             }
             yield* SessionNotes.acknowledge(transaction, sessionId)
+            yield* DeviceWaits.mark(transaction, sessionId)
             const reset = yield* OpenCodeStore.filesResetAt(transaction, sessionId)
             yield* transaction
               .update(Database.Schema.agent_session)

@@ -6,6 +6,7 @@ import { HandClient } from "@ren/hand-api/hand-client"
 import type { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Credential } from "@ren/schema/credential"
 import type { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import {
   Clock,
@@ -69,6 +70,8 @@ export const failureOf = (value: unknown): HandError.Failed | undefined => {
 
 export const refreshBefore = Duration.minutes(5)
 
+const holdWithin = Duration.seconds(10)
+
 const canGetKeys = (access: Hand.Access) => access.canGetKeys !== false
 
 const isSameHand = (held: Hand.Access, fresh: Hand.Access) =>
@@ -106,6 +109,35 @@ export interface Interface {
   readonly release: (sessionId: Session.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Closes every connection after Ren applied another hand at the brain's start or wake; the next call of each session asks Ren for its access again.
   readonly reset: Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Names every chat that works now. A device that such a chat uses stays awake for two minutes more, from the chat's first call on. The caller names them again while they work, so a brain that stops lets each device sleep.
+  readonly keepAwake: (working: Working) => Effect.Effect<void>
+  readonly lost: Lost
+}
+
+// oxlint-disable-next-line ren/no-comments -- The last command of each chat that ran when its device went away.
+export interface Lost {
+  readonly note: (sessionId: Session.ID, failure: HandError.Failed) => Effect.Effect<void>
+  readonly since: (sessionId: Session.ID, atMs: number) => Effect.Effect<HandError.Failed | undefined>
+}
+
+export const makeLost = (): Lost => {
+  const last = new Map<Session.ID, { readonly failure: HandError.Failed; readonly atMs: number }>()
+  return {
+    note: (sessionId, failure) =>
+      Effect.map(Clock.currentTimeMillis, (atMs) => void last.set(sessionId, { failure, atMs })),
+    since: (sessionId, atMs) =>
+      Effect.sync(() => {
+        const found = last.get(sessionId)
+        return found && found.atMs >= atMs ? found.failure : undefined
+      }),
+  }
+}
+
+export interface Working {
+  // oxlint-disable-next-line ren/no-comments -- In a turn that does not wait for a person: the device counts once the turn used it.
+  readonly turns: ReadonlySet<Session.ID>
+  // oxlint-disable-next-line ren/no-comments -- With a command that still runs after its turn.
+  readonly background: ReadonlySet<Session.ID>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/HandConnections") {}
@@ -115,6 +147,7 @@ const answersWithin = Duration.seconds(3)
 interface Entry {
   readonly connection: Connection
   readonly checkAccess: Effect.Effect<void, Unavailable>
+  readonly hold: Effect.Effect<void>
 }
 
 interface Borrowed {
@@ -133,9 +166,14 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const handAccess = yield* HandAccess.Service
     const http = yield* HttpClient.HttpClient
+    const layerScope = yield* Effect.scope
     const sessions = new Map<Session.ID, SessionEntries>()
     // oxlint-disable-next-line ren/no-comments -- Sessions whose hand gave no answer; their next access asks Ren to check the machine.
     const unanswered = new Set<Session.ID>()
+    // oxlint-disable-next-line ren/no-comments -- The chats whose hand can sleep, as Ren said with their last access.
+    const canSleep = new Set<Session.ID>()
+    const used = new Set<Session.ID>()
+    const holding: { turns: ReadonlySet<Session.ID> } = { turns: new Set() }
     const openAccess = Effect.fn("HandConnections.openAccess")(function* (
       sessionId: Session.ID,
       mode: "open" | "refresh",
@@ -315,7 +353,22 @@ export const layer = Layer.effect(
           yield* checkRetired
           unanswered.delete(sessionId)
           yield* Ref.set(ready, true)
+          const isSleeper = access.abilities?.includes(Machine.Ability.awake) ?? false
+          if (isSleeper) canSleep.add(sessionId)
+          else canSleep.delete(sessionId)
+          const heldAtMs = yield* Ref.make(Number.NEGATIVE_INFINITY)
+          const hold = Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis
+            if (!isSleeper || now - (yield* Ref.get(heldAtMs)) < Duration.toMillis(HandApi.holdEvery)) return
+            yield* Ref.set(heldAtMs, now)
+            yield* client["awake.hold"]({ forMs: Duration.toMillis(HandApi.holdFor) })
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning(`The device of session ${sessionId} can go to sleep`, cause),
+            ),
+          )
           return {
+            hold,
             connection: {
               hello,
               client,
@@ -332,10 +385,10 @@ export const layer = Layer.effect(
         )
       }),
     })
-    const connect = Effect.fn("HandConnections.connect")(function* (sessionId: Session.ID) {
+    const open = Effect.fnUntraced(function* (sessionId: Session.ID) {
       const entry = yield* RcMap.get(connections, sessionId)
       yield* entry.checkAccess
-      return entry.connection
+      return entry
     })
     return Service.of({
       answers: Effect.fn("HandConnections.answers")(function* (sessionId: Session.ID) {
@@ -344,10 +397,10 @@ export const layer = Layer.effect(
           Effect.andThen(RcMap.invalidate(connections, sessionId)),
           Effect.as(false),
         )
-        return yield* connect(sessionId).pipe(
+        return yield* open(sessionId).pipe(
           Effect.timeout(answersWithin),
-          Effect.flatMap((connection) =>
-            connection.client["executor.hello"]().pipe(
+          Effect.flatMap((entry) =>
+            entry.connection.client["executor.hello"]().pipe(
               Effect.as(true),
               Effect.timeoutOrElse({ duration: answersWithin, orElse: () => closeSilent }),
             ),
@@ -362,8 +415,32 @@ export const layer = Layer.effect(
         sessions.clear()
         yield* Effect.forEach(keys, (sessionId) => RcMap.invalidate(connections, sessionId), { discard: true })
       }).pipe(Effect.withSpan("HandConnections.reset")),
-      connect,
+      connect: Effect.fn("HandConnections.connect")(function* (sessionId: Session.ID) {
+        const entry = yield* open(sessionId)
+        used.add(sessionId)
+        if (holding.turns.has(sessionId)) yield* entry.hold.pipe(Effect.withErrorReporting, Effect.forkIn(layerScope))
+        return entry.connection
+      }),
+      keepAwake: Effect.fn("HandConnections.keepAwake")(function* (working: Working) {
+        holding.turns = working.turns
+        const wanted = [...canSleep].filter(
+          (sessionId) => working.background.has(sessionId) || (working.turns.has(sessionId) && used.has(sessionId)),
+        )
+        yield* Effect.forEach(
+          wanted,
+          (sessionId) =>
+            RcMap.get(connections, sessionId).pipe(
+              Effect.flatMap((entry) => entry.hold),
+              Effect.scoped,
+              Effect.timeoutOption(holdWithin),
+              Effect.ignore,
+            ),
+          { concurrency: "unbounded", discard: true },
+        )
+      }),
+      lost: makeLost(),
       release: Effect.fn("HandConnections.release")(function* (sessionId: Session.ID) {
+        used.delete(sessionId)
         yield* RcMap.invalidate(connections, sessionId)
         yield* handAccess
           .renew(sessionId)
