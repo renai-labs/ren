@@ -61,7 +61,10 @@ const memory = (life: { readonly destroy: Effect.Effect<void>; readonly listed: 
     },
   })
 
-const stackWith = (config: Record<string, string>, provider = memory({ destroy: Effect.void, listed: Effect.void })) =>
+const stackWith = (
+  config: Record<string, string>,
+  providers: ReadonlyArray<MachineProvider.Provider> = [memory({ destroy: Effect.void, listed: Effect.void })],
+) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
@@ -74,7 +77,7 @@ const stackWith = (config: Record<string, string>, provider = memory({ destroy: 
         config,
         models,
         hands: Host.noTemplates,
-        sandbox: Machines.layer([Effect.succeed(provider)]),
+        sandbox: Machines.layer(providers.map((each) => Effect.succeed(each))),
         keepBrains: true,
       })
     }),
@@ -120,10 +123,85 @@ const stateOf = Effect.fnUntraced(function* (subject: Effect.Success<ReturnType<
     .where(eq(schema.brain.id, subject.brainId))).at(0)
 })
 
+const rowOf = Effect.fnUntraced(function* (brainId: Brain.ID) {
+  const database = yield* Database.Service
+  const machine = Database.Schema.machine
+  const found = (yield* database.db
+    .select()
+    .from(machine)
+    .where(eq(machine.id, Machine.ofBrain(brainId)))).at(0)
+  return yield* Effect.fromNullishOr(found)
+})
+
+const reaches = (brainId: Brain.ID, phase: Machine.Phase) =>
+  rowOf(brainId).pipe(
+    Effect.repeat({ until: (row) => row.phase === phase, schedule: Schedule.spaced("20 millis") }),
+    Effect.timeout("10 seconds"),
+  )
+
+// oxlint-disable-next-line ren/no-comments -- A brain on no machine yet. The provider's next machine is one that `awake` serves, so its first check succeeds.
+const startable = Effect.fnUntraced(function* () {
+  const current: { brainId?: Brain.ID } = {}
+  const subject = yield* awake(() =>
+    Response.json({
+      brain: current.brainId,
+      generation: 1,
+      version: "test",
+      isOpen: true,
+      holders: 0,
+      waitingSince: null,
+      nextReconcileAt: null,
+    }),
+  )
+  current.brainId = subject.brainId
+  return subject
+})
+
 const continuing = Effect.gen(function* () {
   const database = yield* Database.Service
   const notes = Database.Schema.session_note
   return yield* database.db.select({ sessionId: notes.session_id }).from(notes).where(eq(notes.continues, true))
+})
+
+describe("the run of a brain", () => {
+  it.live("goes on by itself after the database refused its writes for a while", () =>
+    Effect.gen(function* () {
+      const subject = yield* startable()
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`create sequence failed_writes`
+      yield* sql`create function fail_ready() returns trigger language plpgsql as $$
+        begin
+          if nextval('failed_writes') <= 2 then raise exception 'the database is not ready'; end if;
+          return new;
+        end $$`
+      yield* sql`create trigger fail_ready before update on machine for each row
+        when (old.phase = 'booting' and (new.phase = 'ready' or new.run_epoch > old.run_epoch))
+        execute function fail_ready()`
+      yield* Seed.updateMachine(subject.brainId, { phase: "booting" })
+      const lifecycle = yield* BrainLifecycle.Service
+      yield* lifecycle.ensure(subject.brainId)
+      expect(yield* reaches(subject.brainId, "ready")).toMatchObject({ generation: 1 })
+    }).pipe(Effect.provide(stack)),
+  )
+
+  it.live("that ended without its last write is followed by a new one at the next access", () =>
+    Effect.gen(function* () {
+      const subject = yield* startable()
+      const lifecycle = yield* BrainLifecycle.Service
+      yield* lifecycle.ensure(subject.brainId)
+      const ended = yield* rowOf(subject.brainId).pipe(
+        Effect.repeat({ until: (row) => row.run_epoch === 1, schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("10 seconds"),
+      )
+      yield* Seed.updateMachine(subject.brainId, { phase: "booting", run_epoch: ended.run_epoch - 1 })
+      yield* lifecycle
+        .access(subject.brainId)
+        .pipe(
+          Effect.repeat({ until: (access) => access._tag === "Ready", schedule: Schedule.spaced("50 millis") }),
+          Effect.timeout("10 seconds"),
+        )
+    }).pipe(Effect.provide(stack)),
+  )
 })
 
 describe("the chats of a brain that stops", () => {
@@ -171,7 +249,7 @@ describe("the daily cleanup", () => {
         yield* isUp.await
         yield* database.db.update(chats).set({ archived_at: new Date() })
         yield* lifecycle.cleanup
-      }).pipe(Effect.provide(stackWith({}, provider)))
+      }).pipe(Effect.provide(stackWith({}, [provider])))
       const kept = yield* database.db
         .select({ generation: machine.generation })
         .from(machine)

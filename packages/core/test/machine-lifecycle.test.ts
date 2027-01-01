@@ -40,6 +40,8 @@ const kindWith = (options: {
     const rows = new Map<Hand.ID, MachineLifecycle.Row<Hand.ID>>()
     const switches = {
       boots: false,
+      // oxlint-disable-next-line ren/no-comments -- Ren itself has an error in the step that makes a machine.
+      isBroken: false,
       fatal: Option.none<MachineProvider.BootError>(),
       launch: Option.none<{ readonly image: string; readonly versions: Readonly<Record<string, string>> }>(),
       answers: true,
@@ -264,6 +266,7 @@ const kindWith = (options: {
           return Option.some(row)
         }),
       isNeeded: () => Effect.succeed(options.isNeeded ?? true),
+      hasEnded: () => Effect.succeed(false),
       // oxlint-disable-next-line ren/no-comments -- Like the durable run: one run per epoch of a machine at a time; an ensure during it does nothing.
       start: (row) => {
         const key = `${row.id}:${row.run_epoch}`
@@ -276,10 +279,12 @@ const kindWith = (options: {
             )
       },
       startup: () =>
-        Effect.succeed({
-          variables: { POSTHOG_PROJECT_KEY: "phc_ren", REN_URL: "https://ren.test" },
-          created: Effect.void,
-        }),
+        switches.isBroken
+          ? Effect.die(new Error("a value is missing"))
+          : Effect.succeed({
+              variables: { POSTHOG_PROJECT_KEY: "phc_ren", REN_URL: "https://ren.test" },
+              created: Effect.void,
+            }),
       desiredSetup: () => Effect.sync(() => switches.wanted),
       appliedHosts: () => Effect.sync(() => switches.applied),
       target: (row) => Option.fromNullishOr(row.url),
@@ -617,6 +622,26 @@ describe("MachineLifecycle", () => {
         expect(yield* memory.read(id)).toMatchObject({ phase: "ready", failures: 0, retries: 0, retry_at: null })
         expect(reports.filter((report) => report.includes("MachineLifecycle.Failed"))).toHaveLength(4)
       }),
+  )
+
+  it.effect("an error in Ren ends a start as failed after 3 tries, and Retry starts the machine again", () =>
+    Effect.gen(function* () {
+      reports.length = 0
+      const memory = yield* kind
+      Object.assign(memory.switches, { boots: true, isBroken: true })
+      const id = memory.add()
+      const run = yield* memory.machines.access(id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(10))
+      yield* Fiber.join(run)
+      expect(yield* memory.machines.access(id)).toMatchObject({
+        _tag: "Failed",
+        reason: "Ren failed while it ran this step",
+      })
+      expect(reports.filter((report) => report.includes("MachineLifecycle.Failed"))).toHaveLength(1)
+      memory.switches.isBroken = false
+      yield* memory.machines.retry(id)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready" })
+    }),
   )
 
   it.effect("a machine whose provider fails 3 times at its wake fails, and is reported", () =>

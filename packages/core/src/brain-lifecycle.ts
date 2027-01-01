@@ -383,6 +383,10 @@ export const layer = Layer.effect(
         DurableRunner.ensure(BrainRun, { brainId: row.id, epoch: row.run_epoch }).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         ),
+      hasEnded: (row) =>
+        DurableRunner.hasEnded(BrainRun, { brainId: row.id, epoch: row.run_epoch }).pipe(
+          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+        ),
       desiredSetup,
       appliedHosts,
       applySettings: (row) =>
@@ -786,16 +790,6 @@ export const layer = Layer.effect(
         machines
           .run(payload.brainId, payload.epoch)
           .pipe(Observability.Trace.brainRun, Effect.annotateSpans("ren.brain.id", payload.brainId)),
-      ).pipe(
-        // oxlint-disable-next-line ren/no-comments -- The run moved the epoch itself. After a defect it did not, and its key never runs again.
-        Effect.andThen(
-          MachineRows.update(
-            database.db,
-            Machine.ofBrain(payload.brainId),
-            { run_epoch: payload.epoch + 1 },
-            and(eq(table.kind, "brain"), eq(table.run_epoch, payload.epoch)),
-          ).pipe(Effect.orDie, Effect.asVoid),
-        ),
       ),
     )
 

@@ -25,6 +25,7 @@ import {
 } from "effect"
 import { Machines } from "./machines.js"
 import { CredentialCallers } from "./credential-callers.js"
+import { DurableRunner } from "./durable-runner.js"
 import { MachineEgress } from "./machine-egress.js"
 import { MachineProvider } from "./machine-provider.js"
 import { MachineState } from "./machine-state.js"
@@ -160,6 +161,8 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   readonly isNeeded: (id: Id) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Starts the durable run for the row's run epoch, which calls `run`.
   readonly start: (row: R) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- Whether the run of the row's run epoch ended, so `start` begins nothing for it any more.
+  readonly hasEnded: (row: R) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Asks an awake machine to save its work and stop. A kind without it has nothing to save.
   readonly askToStop?: (target: Target, reason: "shutdown" | "move") => Effect.Effect<Stopped>
   // oxlint-disable-next-line ren/no-comments -- What a new machine starts with, and the write of the kind's own columns that records it. Both come from one read, so the row says what the machine got.
@@ -491,11 +494,24 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   // oxlint-disable-next-line ren/no-comments -- The result of a call that began while the machine was in this state. Another attempt or generation since then makes it stale.
   const resultOf = (row: Pick<R, "attempt" | "generation">) => ({ attempt: row.attempt, generation: row.generation })
 
+  // oxlint-disable-next-line ren/no-comments -- A run moves the epoch before it ends. One that ended without that left the epoch of a key that never runs again, so the work goes on under the next one.
+  const startRun = Effect.fnUntraced(function* (row: R) {
+    if (!(yield* definition.hasEnded(row))) return yield* definition.start(row)
+    yield* definition.change(row, (found) =>
+      Effect.succeed({
+        values: found.run_epoch === row.run_epoch ? { run_epoch: row.run_epoch + 1 } : {},
+        chats: [],
+        interrupted: Option.none(),
+      }),
+    )
+    yield* Effect.flatMap(read(row.id), definition.start)
+  })
+
   // oxlint-disable-next-line ren/no-comments -- When Ren lost the machine, the next one starts at once only when work waits for it.
   const lose = Effect.fnUntraced(function* (owned: Owned<Id>, decide: Decide, reason: string) {
     const changed = yield* transition(owned, decide, { reason })
     const isLost = Option.exists(changed, (found) => found.state.generation > found.before.generation)
-    if (isLost && (yield* definition.isNeeded(owned.id))) yield* Effect.flatMap(read(owned.id), definition.start)
+    if (isLost && (yield* definition.isNeeded(owned.id))) yield* Effect.flatMap(read(owned.id), startRun)
     return { isLost, unansweredSince: Option.getOrNull(Option.map(changed, (found) => found.state.unansweredSince)) }
   })
 
@@ -956,7 +972,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const recover = Effect.fn(`${name}.recover`)(function* (id: Id) {
     const row = yield* read(id)
     if (row.phase === "replacing") yield* leaveReplacing(row)
-    if (row.phase !== "replacing" || (yield* definition.isNeeded(id))) yield* definition.start(yield* read(id))
+    if (row.phase !== "replacing" || (yield* definition.isNeeded(id))) yield* startRun(yield* read(id))
   })
 
   // oxlint-disable-next-line ren/no-comments -- An error of the provider is an event. The login of a generation that Ren retired meanwhile makes the step stale, so the next look at the row decides.
@@ -985,6 +1001,15 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       ),
       Effect.catchIf(Schema.is(MachineEgress.ForwardUnavailable), (error) => failed(row, error.message)),
       Effect.catchIf(Schema.is(CredentialCallers.Retired), () => Effect.void),
+      // oxlint-disable-next-line ren/no-comments -- An error in Ren counts as a failed try, so it ends in `failed` with its report and the Retry button. While the database is away, the run itself waits.
+      Effect.catchDefect((defect) =>
+        DurableRunner.isDatabaseAway(Cause.die(defect))
+          ? Effect.die(defect)
+          : Effect.logError(`${noun} ${row.id} met an error in Ren while it was ${row.phase}`, defect).pipe(
+              Effect.andThen(failed(row, "Ren failed while it ran this step")),
+              Effect.flatMap((changed) => waitAfter(row, changed)),
+            ),
+      ),
       Effect.asVoid,
     )
   }
@@ -1030,7 +1055,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* Effect.annotateCurrentSpan(`ren.${names.annotation}.start_kind`, startKindOf(first, at))
   })
 
-  const start = (id: Id) => Effect.flatMap(read(id), definition.start)
+  const start = (id: Id) => Effect.flatMap(read(id), startRun)
 
   const ensure = Effect.fnUntraced(function* (id: Id) {
     const row = yield* read(id)
@@ -1106,7 +1131,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   // oxlint-disable-next-line ren/no-comments -- For a caller whose call failed, and for a machine that is silent. A machine that runs but gives no answer for 5 min is replaced.
   const check = Effect.fn(`${name}.check`)(function* (id: Id) {
     const row = yield* read(id)
-    if (!isResting(row)) yield* definition.start(row)
+    if (!isResting(row)) yield* startRun(row)
     if (!row.binding || row.phase !== "ready" || row.stopping) return
     if (!(yield* isSilent(row))) return
     const silentFor = row.unanswered_since ? (yield* now).getTime() - row.unanswered_since.getTime() : 0
@@ -1193,7 +1218,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         retryAt: row.retry_at,
       } as const
     const current = yield* begin(row, at)
-    yield* definition.start(current)
+    yield* startRun(current)
     return waitingFor(current, at)
   })
 

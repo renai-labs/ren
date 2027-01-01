@@ -654,6 +654,10 @@ export const layer = Layer.effect(
         DurableRunner.ensure(HandRun, runOf(row.id, row.run_epoch)).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         ),
+      hasEnded: (row) =>
+        DurableRunner.hasEnded(HandRun, runOf(row.id, row.run_epoch)).pipe(
+          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+        ),
       startup: Effect.fnUntraced(function* (row, format) {
         const keys = yield* signingKeys
         const bundles = yield* currentBundles(format)
@@ -728,19 +732,12 @@ export const layer = Layer.effect(
       }),
     })
 
-    yield* DurableRunner.register(HandRun, (payload) => {
-      const machineId = Machine.ofHand(payload.environmentId)
-      return DurableRunner.supervise(`hand:${payload.environmentId}`, hands.run(machineId, payload.epoch)).pipe(
-        Effect.andThen(
-          MachineRows.update(
-            database.db,
-            machineId,
-            { run_epoch: payload.epoch + 1 },
-            and(isHand, eq(table.run_epoch, payload.epoch)),
-          ).pipe(Effect.orDie, Effect.asVoid),
-        ),
-      )
-    })
+    yield* DurableRunner.register(HandRun, (payload) =>
+      DurableRunner.supervise(
+        `hand:${payload.environmentId}`,
+        hands.run(Machine.ofHand(payload.environmentId), payload.epoch),
+      ),
+    )
 
     yield* Effect.gen(function* () {
       const at = new Date(yield* Clock.currentTimeMillis)
