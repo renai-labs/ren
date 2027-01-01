@@ -983,11 +983,36 @@ const notebook = Effect.gen(function* () {
         yield* Effect.promise(() => Bun.write(`${gate}.go`, ""))
         yield* Fiber.join(ended)
       }),
+    // oxlint-disable-next-line ren/no-comments -- A subagent that is still at work when the turn of the chat has ended.
+    delegateLate: Effect.fnUntraced(function* (content: string) {
+      const chat = stub.script()
+      const write = { name: "write", input: { path: "notes.txt", content } }
+      const child = stub.script({ hold: true, tool: write, reply: chat.marker })
+      yield* Effect.addFinalizer(() => Effect.sync(child.release))
+      const input = { agent: "general", description: "Write it", prompt: child.marker }
+      chat.set({ tool: { name: "subagent", input } })
+      const sent = yield* session.send(chat)
+      yield* Effect.promise(() => Promise.all([chat.called(2), child.called()]))
+      chat.set({})
+      yield* opened.host.client.session.wait({ sessionID }).pipe(Effect.orDie)
+      return {
+        messageID: SessionMessage.ID.make(sent.messageId),
+        // oxlint-disable-next-line ren/no-comments -- The chat answers the report of its subagent.
+        ends: Effect.gen(function* () {
+          child.release()
+          yield* Effect.promise(() => chat.called(3))
+          yield* opened.host.client.session.wait({ sessionID }).pipe(Effect.orDie)
+        }),
+        isActive: opened.host.sessions.active.pipe(Effect.map((active) => active.size > 0)),
+      }
+    }),
     write: (content: string, path = "notes.txt") => turn({ tool: { name: "write", input: { path, content } } }, 2),
     edit: (content: string) => Effect.promise(() => Bun.write(file, content)),
     // oxlint-disable-next-line ren/no-comments -- The files of the undo: the text that it removed, or nothing for a file that it left as it is.
     undo: (messageID: SessionMessage.ID) =>
-      opened.host.sessions.revert.stage({ sessionID, messageID }).pipe(Effect.map(removed)),
+      opened.harness.chat.revert
+        .stage(session.sessionId, SessionInfo.Revert.fields.messageID.make(messageID), { undoesAll: false })
+        .pipe(Effect.map(removed)),
     undoAll: (messageID: SessionMessage.ID) =>
       opened.harness.chat.revert
         .stage(session.sessionId, SessionInfo.Revert.fields.messageID.make(messageID), { undoesAll: true })
@@ -1093,6 +1118,28 @@ it.live(
       expect([yield* chat.undo(wrote), yield* chat.content]).toEqual([[["notes.txt", "subagent"]], "first\n"])
     }),
   20_000,
+)
+
+it.live("a revert takes back what a subagent wrote after the turn of the chat, and a redo brings it back", () =>
+  Effect.gen(function* () {
+    const chat = yield* notebook
+    const late = yield* chat.delegateLate("subagent\n")
+    yield* late.ends
+    expect(yield* chat.content).toBe("subagent\n")
+    expect([yield* chat.undo(late.messageID), yield* chat.content]).toEqual([[["notes.txt", "subagent"]], "first\n"])
+    expect([yield* chat.redo, yield* chat.content]).toEqual([[], "subagent\n"])
+  }),
+)
+
+it.live("a revert stops a subagent that still works, but not one that an earlier message asked for", () =>
+  Effect.gen(function* () {
+    const chat = yield* notebook
+    const late = yield* chat.delegateLate("subagent\n")
+    yield* chat.undo(yield* chat.say)
+    expect(yield* late.isActive).toBe(true)
+    yield* chat.undo(late.messageID)
+    expect(yield* late.isActive).toBe(false)
+  }),
 )
 
 it.live(

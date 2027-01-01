@@ -16,7 +16,7 @@ import { SessionModel } from "@ren/schema/session/model"
 import type { SessionStatus } from "@ren/schema/session/status"
 import type { Shell } from "@ren/schema/shell"
 import { posix } from "node:path"
-import { Clock, Effect, Exit, Fiber, Option, Predicate, Schedule, Schema, Stream } from "effect"
+import { Clock, Effect, Exit, Fiber, Option, Predicate, Schedule, Schema, Stream, Struct } from "effect"
 import type { BrainStorage } from "../../brain-storage.js"
 import { Harness } from "../harness.js"
 import type { OpenCodeServer } from "./server.js"
@@ -77,7 +77,7 @@ export const make = (
     | "fetch"
     | "client"
     | "interrupt"
-    | "undoAll"
+    | "undo"
     | "redo"
     | "models"
     | "shells"
@@ -331,24 +331,25 @@ export const make = (
       stage: (sessionId, messageId, options) =>
         Effect.gen(function* () {
           const sessionID = SessionID.make(sessionId)
-          yield* host.interrupt({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
-          yield* api.experimental.session.wait({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
           const messageID = SessionMessage.ID.make(messageId)
           const before = options.undoesAll
             ? (yield* api.session.get({ sessionID }).pipe(Effect.catchTags(located, Effect.die))).revert
             : undefined
-          const snapshot = before?.messageID === messageID ? before.snapshot : undefined
-          const staged = yield* snapshot
-            ? host.undoAll({ sessionID, messageID, snapshot })
-            : api.session.revert
-                .stage({ sessionID, messageID })
-                .pipe(
-                  Effect.catchTags(
-                    { ...located, MessageNotFoundError: missing, SessionBusyError: conflict },
-                    Effect.die,
-                  ),
-                )
-          return yield* readOne(staged, Translate.revert)
+          const staged = yield* host
+            .undo({ sessionID, messageID, ...(before?.messageID === messageID && { staged: before.snapshot }) })
+            .pipe(
+              Effect.catchTags(
+                {
+                  "Session.NotFoundError": missing,
+                  "Session.MessageNotFoundError": missing,
+                  "Session.BusyError": conflict,
+                },
+                Effect.die,
+              ),
+            )
+          // oxlint-disable-next-line ren/no-comments -- A chat without files has no snapshot, and the schema takes no undefined.
+          const revert = { ...Struct.omit(staged, ["snapshot"]), ...(staged.snapshot && { snapshot: staged.snapshot }) }
+          return yield* readOne(revert, Translate.revert)
         }),
       clear: (sessionId) =>
         Effect.gen(function* () {

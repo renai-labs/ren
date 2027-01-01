@@ -207,6 +207,11 @@ export const makeWrites = (): Writes => {
 // oxlint-disable-next-line ren/no-comments -- The snapshot of the undo that is staged, when the person asks to undo also the files that it left as they are.
 export const Staged = Context.Reference<string>("RenSnapshot.Staged", { defaultValue: () => "" })
 
+// oxlint-disable-next-line ren/no-comments -- All files that an undo takes back, also those that only a subagent changed: OpenCode gives a restore only the files of the chat itself.
+export const Files = Context.Reference<ReadonlyMap<RelativePath, Snapshot.ID>>("RenSnapshot.Files", {
+  defaultValue: () => new Map(),
+})
+
 // oxlint-disable-next-line ren/no-comments -- Gets the files that a restore left as they are. OpenCode keeps them for an undo, but not for a redo.
 export const Kept = Context.Reference<Ref.Ref<ReadonlyArray<string>> | undefined>("RenSnapshot.Kept", {
   defaultValue: () => undefined,
@@ -307,17 +312,35 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
         if (fields.at(0) !== "git") return yield* new Snapshot.Error({ operation, message: "git failed on the hand" })
         return fields.slice(1)
       })
+      const capture = Effect.fn("RenSnapshot.capture")(function* () {
+        if (!state.get().enabled) return
+        if (!last.isUsed) return nameNext()
+        last.isUsed = false
+        return yield* lock
+          .withPermit(captureAs(""))
+          .pipe(Effect.catch((error) => Effect.as(withoutSnapshot(error), isSilent(error) ? nameNext() : undefined)))
+      })
+      const restore = Effect.fn("RenSnapshot.restore")(function* (input: Snapshot.RestoreInput) {
+        if (!state.get().enabled)
+          return yield* new Snapshot.Error({ operation: "restore", message: "Snapshots are disabled" })
+        const files = new Map([...input.files, ...(yield* Files)])
+        const escaped = [...files.keys()].find(
+          (file) => posix.isAbsolute(file) || posix.normalize(file).split("/").at(0) === "..",
+        )
+        if (escaped)
+          return yield* new Snapshot.Error({ operation: "restore", message: `Path escapes the project: ${escaped}` })
+        restored.kept = []
+        if (files.size === 0) return
+        nameNext()
+        restored.kept = (yield* answer("restore", [yield* Staged, ...[...files].flat()])).filter((file) => file !== "")
+        const kept = yield* Kept
+        if (kept) yield* Ref.set(kept, restored.kept)
+        yield* use
+      })
       return Snapshot.Service.of({
         transform: state.transform,
         reload: state.reload,
-        capture: Effect.fn("RenSnapshot.capture")(function* () {
-          if (!state.get().enabled) return
-          if (!last.isUsed) return nameNext()
-          last.isUsed = false
-          return yield* lock
-            .withPermit(captureAs(""))
-            .pipe(Effect.catch((error) => Effect.as(withoutSnapshot(error), isSilent(error) ? nameNext() : undefined)))
-        }),
+        capture,
         files: Effect.fn("RenSnapshot.files")(function* (input) {
           const written = (yield* hand.writes.take).flatMap((write) => {
             const path = posix.relative(location.directory, write.path)
@@ -328,42 +351,31 @@ const layer = (handOf: (workspaceId: Workspace.ID) => Hand) =>
             .map((file) => RelativePath.make(file))
         }),
         diff: Effect.fn("RenSnapshot.diff")(function* (input) {
-          if (input.paths?.length === 0) return []
+          const files = yield* Files
+          const paths = input.paths && [...new Set([...input.paths, ...files.keys()])]
+          if (paths?.length === 0) return []
+          // oxlint-disable-next-line ren/no-comments -- OpenCode restores nothing when the chat itself changed no file.
+          const isLate = input.paths?.length === 0
+          if (isLate) yield* restore({ files })
+          const to = (isLate && (yield* capture())) || input.to
           const fields =
-            input.from === input.to
+            input.from === to
               ? []
               : yield* answer("diff", [
                   input.from,
-                  input.to,
+                  to,
                   String(input.context ?? 3),
                   String(VcsPatch.MAX_TOTAL_PATCH_BYTES + 1),
-                  ...(input.paths ?? []),
+                  ...(paths ?? []),
                 ])
           // oxlint-disable-next-line ren/no-comments -- The end of a revert: OpenCode saves these files with it. One with an empty patch is a file that the restore left as it is, so the app can name it.
-          const kept = restored.kept.filter((file) => input.paths?.some((path) => path === file))
+          const kept = restored.kept.filter((file) => paths?.some((path) => path === file))
           return [
             ...RenVcs.diffsOf(fields.join("\u0000")).filter((diff) => !kept.includes(diff.file)),
             ...kept.map((file) => ({ file, patch: "", additions: 0, deletions: 0, status: "modified" as const })),
           ]
         }),
-        restore: Effect.fn("RenSnapshot.restore")(function* (input) {
-          if (!state.get().enabled)
-            return yield* new Snapshot.Error({ operation: "restore", message: "Snapshots are disabled" })
-          const escaped = [...input.files.keys()].find(
-            (file) => posix.isAbsolute(file) || posix.normalize(file).split("/").at(0) === "..",
-          )
-          if (escaped)
-            return yield* new Snapshot.Error({ operation: "restore", message: `Path escapes the project: ${escaped}` })
-          restored.kept = []
-          if (input.files.size === 0) return
-          nameNext()
-          restored.kept = (yield* answer("restore", [yield* Staged, ...[...input.files].flat()])).filter(
-            (file) => file !== "",
-          )
-          const kept = yield* Kept
-          if (kept) yield* Ref.set(kept, restored.kept)
-          yield* use
-        }),
+        restore,
       })
     }),
   )

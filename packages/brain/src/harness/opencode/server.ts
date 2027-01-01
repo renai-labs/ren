@@ -60,6 +60,7 @@ import { OpenCodeArtifacts } from "./artifacts.js"
 import { GitSources } from "../../git-sources.js"
 import { VideoJobs } from "./video-jobs.js"
 import { RenSnapshot } from "./snapshot.js"
+import { OpenCodeUndone } from "./undone.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { OpenCodeExecution } from "./execution.js"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
@@ -292,17 +293,40 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     fetch,
     client: api,
     interrupt: (input) =>
-      turns.stopping(input.sessionID, { keepsSteers: input.resume === true }, (options) =>
+      turns.stopping(input.sessionID, { keepsSteers: input.resume === true, endsSubagents: true }, (options) =>
         api.session.interrupt({ sessionID: input.sessionID, ...(options.resume && { resume: true }) }),
       ),
     end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
     stoppingAbsent: turns.stoppingAbsent,
     continuing: turns.continuing,
     restoring: turns.restoring,
-    undoAll: (input) =>
-      sessions.revert
-        .stage(Struct.pick(input, ["sessionID", "messageID"]))
-        .pipe(Effect.provideService(RenSnapshot.Staged, input.snapshot), Effect.orDie),
+    undo: (input) =>
+      Effect.gen(function* () {
+        yield* turns.stopping(input.sessionID, { keepsSteers: false, endsSubagents: false }, () =>
+          sessions.interrupt(input.sessionID).pipe(Effect.orDie),
+        )
+        yield* sessions.wait(input.sessionID)
+        const subagents = (yield* OpenCodeUndone.since(sessions, input.sessionID, input.messageID)).subagents
+        const active = yield* sessions.active
+        yield* Effect.forEach(
+          subagents.filter((id) => active.has(id)),
+          (id) =>
+            turns
+              .ending(id)
+              .pipe(Effect.andThen(sessions.interrupt(id)), Effect.andThen(sessions.wait(id)), Effect.ignore),
+          { discard: true },
+        )
+        const steps = (yield* OpenCodeUndone.since(sessions, input.sessionID, input.messageID)).steps
+        return yield* sessions.revert
+          .stage(Struct.pick(input, ["sessionID", "messageID"]))
+          .pipe(
+            Effect.provideService(RenSnapshot.Staged, input.staged ?? ""),
+            Effect.provideService(RenSnapshot.Files, OpenCodeUndone.filesBefore(steps)),
+          )
+      }).pipe(
+        // oxlint-disable-next-line ren/no-comments -- A subagent that stops tells the chat, which starts a turn of the chat.
+        Effect.retry({ while: (error) => error._tag === "Session.BusyError", times: 3 }),
+      ),
     redo: Effect.fnUntraced(function* (sessionID) {
       const kept = yield* Ref.make<ReadonlyArray<string>>([])
       yield* sessions.revert.clear(sessionID).pipe(Effect.provideService(RenSnapshot.Kept, kept))
@@ -443,10 +467,15 @@ export interface Instance {
   readonly stoppingAbsent: Turns["stoppingAbsent"]
   readonly continuing: Turns["continuing"]
   readonly restoring: Turns["restoring"]
-  // oxlint-disable-next-line ren/no-comments -- Stages the same undo again, now also for the files that it left as they are. The client cannot do this: its call reaches the snapshot without what this gives it.
-  readonly undoAll: (
-    input: Parameters<Session.Interface["revert"]["stage"]>[0] & { readonly snapshot: string },
-  ) => Effect.Effect<Effect.Success<ReturnType<Session.Interface["revert"]["stage"]>>>
+  // oxlint-disable-next-line ren/no-comments -- Stops what the undo takes back, with its subagents, and stages it. `staged` is the snapshot of the same undo that is staged already, to undo now also the files that it left as they are. The client cannot do this: its call reaches the snapshot without what this gives it.
+  readonly undo: (
+    input: Pick<Parameters<Session.Interface["revert"]["stage"]>[0], "sessionID" | "messageID"> & {
+      readonly staged?: string | undefined
+    },
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<Session.Interface["revert"]["stage"]>>,
+    Effect.Error<ReturnType<Session.Interface["revert"]["stage"] | Session.Interface["messages"]>>
+  >
   // oxlint-disable-next-line ren/no-comments -- Ends the undo that is staged, and answers with its files that stay as they are.
   readonly redo: (
     sessionID: SessionID,
