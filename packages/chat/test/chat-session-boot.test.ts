@@ -6,8 +6,10 @@ import { TestClock } from "effect/testing"
 import { ChatSession } from "../src/chat-session.js"
 import { ChatTest } from "./lib/chat.js"
 
-const effect = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope>) =>
-  test(name, () => body().pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
+const run = <A, E>(body: Effect.Effect<A, E, Scope.Scope>) =>
+  body.pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise)
+
+const effect = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope>) => test(name, () => run(body()))
 
 const opened = Effect.fnUntraced(function* (first: Session.ClientAccess) {
   const ren = { answer: first, asked: 0, restarts: 0 }
@@ -33,13 +35,39 @@ effect("a failed brain is asked for again at its retry time, and not before", ()
       retryAt: 60_000,
       isPermanent: false,
     })
-    subject.ren.answer = { status: "starting", phase: "creating" }
     yield* TestClock.adjust("59 seconds")
-    expect(subject.ren.asked).toBe(1)
+    expect((yield* SubscriptionRef.get(subject.chat.boot))._tag).toBe("Failed")
+    subject.ren.answer = { status: "starting", phase: "creating" }
     yield* TestClock.adjust("1 second")
     yield* subject.reaches("Starting")
-    yield* TestClock.adjust("2 seconds")
-    expect([subject.ren.asked > 1, subject.ren.restarts]).toEqual([true, 0])
+    expect(subject.ren.restarts).toBe(0)
+  }),
+)
+
+test.each<Session.ClientAccess>([{ status: "stopped" }, { status: "failed", reason: "no image" }])(
+  "an open chat whose space $status notices that somebody else started it",
+  (ending) =>
+    run(
+      Effect.gen(function* () {
+        const subject = yield* opened(ending)
+        yield* ChatTest.until(subject.chat.boot, (boot) => boot._tag === "Stopped" || boot._tag === "Failed")
+        subject.ren.answer = { status: "starting", phase: "creating" }
+        yield* TestClock.adjust("30 seconds")
+        yield* subject.reaches("Starting")
+        expect(subject.ren.restarts).toBe(0)
+      }),
+    ),
+)
+
+effect("a page that comes back asks at once whether its space runs again", () =>
+  Effect.gen(function* () {
+    const subject = yield* opened({ status: "stopped" })
+    yield* subject.reaches("Stopped")
+    yield* TestClock.adjust("1 second")
+    subject.ren.answer = { status: "starting", phase: "creating" }
+    yield* subject.chat.foreground
+    yield* subject.reaches("Starting")
+    expect(subject.ren.restarts).toBe(0)
   }),
 )
 

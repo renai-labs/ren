@@ -20,6 +20,7 @@ import {
   Effect,
   Duration,
   Fiber,
+  Latch,
   Option,
   Predicate,
   PubSub,
@@ -50,6 +51,7 @@ const autoApproveRetries = 2
 const refreshBefore = 60_000
 
 const startingPollMs = 2_000
+const endedPollMs = 30_000
 const unreachableAfter = "20 seconds"
 const retryCap = "30 seconds"
 const retryLimit = "2 minutes"
@@ -106,6 +108,9 @@ export const quote = (form: Form.Info, answer: Form.Answer) =>
 
 export class AccessFailed extends Data.TaggedError("ChatSession.AccessFailed")<{ readonly cause: unknown }> {}
 
+const refusedBy = (ended: Ended) =>
+  new AccessFailed({ cause: new Error(ended._tag === "Failed" ? ended.reason : "The space was shut down") })
+
 export interface Options {
   readonly sessionID: Session.ID
   readonly access: (input: { readonly unreachable: boolean }) => Effect.Effect<Session.ClientAccess, unknown>
@@ -144,6 +149,18 @@ export type Boot =
       readonly isPermanent: boolean
     }
   | { readonly _tag: "Stopped" }
+
+type Ended = Extract<Boot, { readonly _tag: "Failed" | "Stopped" }>
+
+const endedOf = (answer: Extract<Session.ClientAccess, { readonly status: "failed" | "stopped" }>): Ended =>
+  answer.status === "stopped"
+    ? { _tag: "Stopped" }
+    : {
+        _tag: "Failed",
+        reason: answer.reason,
+        retryAt: answer.retryAt ? DateTime.toEpochMillis(answer.retryAt) : null,
+        isPermanent: answer.isPermanent === true,
+      }
 
 export interface Reconnecting {
   readonly since: number
@@ -336,21 +353,21 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     ),
   )
 
-  const failedBoot = Effect.fnUntraced(function* (
-    answer: Extract<Session.ClientAccess, { readonly status: "failed" }>,
-  ) {
-    const failed: Boot = {
-      _tag: "Failed",
-      reason: answer.reason,
-      retryAt: answer.retryAt ? DateTime.toEpochMillis(answer.retryAt) : null,
-      isPermanent: answer.isPermanent === true,
-    }
-    yield* SubscriptionRef.set(boot, failed)
-    if (!failed.retryAt || failed.isPermanent) return
-    const wait = failed.retryAt - (yield* Clock.currentTimeMillis)
+  const returned = yield* Latch.make()
+
+  const endedBoot: (ended: Ended) => Effect.Effect<void> = Effect.fnUntraced(function* (ended) {
+    yield* SubscriptionRef.set(boot, ended)
+    const untilRetry =
+      ended._tag === "Failed" && ended.retryAt ? ended.retryAt - (yield* Clock.currentTimeMillis) : endedPollMs
+    const isOver = Effect.map(SubscriptionRef.get(boot), (current) => current !== ended)
     yield* Effect.gen(function* () {
-      yield* Effect.sleep(Math.max(startingPollMs, wait))
-      if ((yield* SubscriptionRef.get(boot)) !== failed) return
+      yield* Effect.race(Effect.sleep(Math.min(endedPollMs, Math.max(startingPollMs, untilRetry))), returned.await)
+      if (yield* isOver) return
+      const answer = yield* options.access({ unreachable: false }).pipe(Effect.option)
+      if (yield* isOver) return
+      if (Option.isNone(answer)) return yield* endedBoot(ended)
+      if (answer.value.status === "failed" || answer.value.status === "stopped")
+        return yield* endedBoot(endedOf(answer.value))
       yield* restarting
       yield* connection.wake
       yield* resendWhenReady
@@ -360,9 +377,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   const client = accessLock.withPermits(1)(
     Effect.gen(function* () {
       const currentBoot = yield* SubscriptionRef.get(boot)
-      if (currentBoot._tag === "Failed") return yield* new AccessFailed({ cause: new Error(currentBoot.reason) })
-      if (currentBoot._tag === "Stopped")
-        return yield* new AccessFailed({ cause: new Error("The space was shut down") })
+      if (currentBoot._tag === "Failed" || currentBoot._tag === "Stopped") return yield* refusedBy(currentBoot)
       const now = yield* Clock.currentTimeMillis
       if (
         Option.isSome(cached.current) &&
@@ -376,16 +391,10 @@ export const make = Effect.fnUntraced(function* (options: Options) {
         Effect.flatMap((answer) => {
           if (answer.status === "ready")
             return SubscriptionRef.set(boot, { _tag: "Ready" }).pipe(Effect.as(Option.some(answer)))
-          if (answer.status === "failed")
-            return failedBoot(answer).pipe(
-              Effect.andThen(showSaved),
-              Effect.andThen(Effect.fail(new AccessFailed({ cause: new Error(answer.reason) }))),
-            )
-          if (answer.status === "stopped")
-            return SubscriptionRef.set(boot, { _tag: "Stopped" }).pipe(
-              Effect.andThen(showSaved),
-              Effect.andThen(Effect.fail(new AccessFailed({ cause: new Error("The space was shut down") }))),
-            )
+          if (answer.status === "failed" || answer.status === "stopped") {
+            const ended = endedOf(answer)
+            return endedBoot(ended).pipe(Effect.andThen(showSaved), Effect.andThen(Effect.fail(refusedBy(ended))))
+          }
           return startingBoot(answer).pipe(
             Effect.andThen(showSaved),
             Effect.andThen(Effect.sleep(startingPollMs)),
@@ -1243,7 +1252,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     retryNow: connection.retryNow,
     typing,
     resync: connection.resync,
-    foreground: connection.foreground,
+    foreground: connection.foreground.pipe(Effect.andThen(returned.release)),
     models: Effect.flatMap(client, (api) => api.model.list()),
     agents: Effect.flatMap(client, (api) => api.agent.list({ sessionID: root })),
     skills: Effect.flatMap(client, (api) => api.skill.list({ sessionID: root })),
