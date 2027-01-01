@@ -561,12 +561,12 @@ export const layer = Layer.effect(
       ),
     )
 
-    // oxlint-disable-next-line ren/no-comments -- The brain refused a start after the run counted it as started.
+    // oxlint-disable-next-line ren/no-comments -- The chat of a run could not start. That can come before the run counts as started.
     yield* runner.onStartRejected((sessionId) =>
       database.db
         .update(run)
         .set({ status: "failed", error: "The brain refused to start the chat." })
-        .where(and(eq(run.session_id, sessionId), eq(run.status, "started")))
+        .where(and(eq(run.session_id, sessionId), inArray(run.status, ["pending", "started"])))
         .returning({ scheduleId: run.schedule_id })
         .pipe(
           Effect.flatMap((rows) => Effect.forEach(rows, (row) => afterFailure(row.scheduleId), { discard: true })),

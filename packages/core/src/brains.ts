@@ -60,6 +60,7 @@ import { Credentials } from "./credentials.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
+import { MachineState } from "./machine-state.js"
 import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
@@ -239,7 +240,12 @@ export const layer = Layer.effect(
 
     const brainRow = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = (yield* database.db
-        .select({ runEpoch: Database.Schema.machine.run_epoch })
+        .select({
+          runEpoch: Database.Schema.machine.run_epoch,
+          phase: Database.Schema.machine.phase,
+          retryAt: Database.Schema.machine.retry_at,
+          retries: Database.Schema.machine.retries,
+        })
         .from(Database.Schema.brain)
         .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
         .where(eq(Database.Schema.brain.id, brainId))
@@ -513,7 +519,7 @@ export const layer = Layer.effect(
 
     const startAttemptCount = sql<number>`coalesce((${Database.Schema.agent_session.start_input} #>> '{startAttempt,count}')::int, 0)`
 
-    // oxlint-disable-next-line ren/no-comments -- The run of this attempt ends after this, so it does not end before the refusal is stored: Retry counts from it. A refusal that comes after a newer attempt began says nothing about that one.
+    // oxlint-disable-next-line ren/no-comments -- The run of this attempt ends after this, so it does not end before the refusal is stored and told to who started the chat: Retry counts from it. A refusal that comes after the chat started, or after a newer attempt began, says nothing.
     const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
       database.db
         .update(Database.Schema.agent_session)
@@ -529,7 +535,21 @@ export const layer = Layer.effect(
             lte(startAttemptCount, attempt),
           ),
         )
-        .pipe((write) => DurableRunner.supervise(`refuse:${sessionId}`, Effect.asVoid(write)))
+        .returning({ id: Database.Schema.agent_session.id })
+        .pipe(
+          Effect.flatMap((refused) => (refused.length > 0 ? Ref.get(rejectedListeners) : Effect.succeed([]))),
+          Effect.flatMap((listeners) =>
+            Effect.forEach(
+              listeners,
+              (listener) =>
+                listener(sessionId).pipe(
+                  Effect.catchCause((cause) => Effect.logError("A start rejection could not be reported", cause)),
+                ),
+              { discard: true },
+            ),
+          ),
+          (run) => DurableRunner.supervise(`refuse:${sessionId}`, run),
+        )
 
     // oxlint-disable-next-line ren/no-comments -- Two Retries at once make one new attempt: the second one finds no refusal any more. An older server also ended the run of a refused start, but stored no refusal.
     const nextAttempt = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement) {
@@ -583,26 +603,27 @@ export const layer = Layer.effect(
         `start:${payload.input.sessionId}`,
         startNow(payload.input, payload.placement).pipe(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
+          // oxlint-disable-next-line ren/no-comments -- Nobody may look at this chat, so its start waits with the machine: a try after the machine's retry time starts it. After the last planned wait, or when no retry is planned, only a person can help.
           Effect.catchTag("BrainFailed", (error) =>
-            Effect.logWarning(
-              `The brain of ${payload.input.sessionId} failed; the start waits until it runs again: ${error.reason}`,
-            ),
+            Effect.flatMap(brainRow(payload.placement.brainId), (machine) => {
+              if (machine.phase === "stopped")
+                return Effect.fail(
+                  new BrainRejectedError({ message: "The space was shut down before the chat started" }),
+                )
+              const isFinal =
+                machine.phase === "failed" &&
+                (!machine.retryAt || machine.retries > MachineState.limitsMs.retries.length)
+              return Effect.fail(
+                isFinal
+                  ? new BrainRejectedError({ message: error.reason })
+                  : new BrainHost.BrainUnavailable({ cause: error }),
+              )
+            }),
           ),
           Effect.catchTag("BrainRejectedError", (error) =>
             Effect.logError("The brain rejected a start").pipe(
               Effect.annotateLogs({ "ren.session.id": payload.input.sessionId, reason: error.message }),
               Effect.andThen(refuseStart(payload.input.sessionId, payload.attempt ?? 0, error.message)),
-              Effect.andThen(Ref.get(rejectedListeners)),
-              Effect.flatMap((listeners) =>
-                Effect.forEach(
-                  listeners,
-                  (listener) =>
-                    listener(payload.input.sessionId).pipe(
-                      Effect.catchCause((cause) => Effect.logError("A start rejection could not be reported", cause)),
-                    ),
-                  { discard: true },
-                ),
-              ),
             ),
           ),
           Effect.catchTag("BrainUnavailable", (error) =>
