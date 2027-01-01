@@ -4,12 +4,10 @@ import { MachineState } from "../src/machine-state.js"
 
 const initial = {
   kind: "brain",
-  life: "Managed",
   phase: "creating",
   phaseSince: 0,
   generation: 1,
   attempt: 0,
-  connectionId: null,
   isBound: false,
   hasPrevious: false,
   keepsWork: false,
@@ -17,7 +15,6 @@ const initial = {
   stoppingSince: null,
   keepAliveUntil: null,
   unansweredSince: null,
-  offlineSince: null,
   failures: 0,
   failure: null,
   retries: 0,
@@ -27,21 +24,8 @@ const initial = {
 
 const events = (at: number, generation: number): ReadonlyArray<MachineState.Event> => [
   ...(
-    [
-      "WorkArrived",
-      "Created",
-      "Answered",
-      "Paused",
-      "UpdateAsked",
-      "Gone",
-      "TimeLimitReached",
-      "SettingsChanged",
-      "StopEnded",
-      "RetryAsked",
-    ] as const
+    ["WorkArrived", "Created", "Answered", "Paused", "Gone", "TimeLimitReached", "StopEnded", "RetryAsked"] as const
   ).map((_tag) => ({ _tag, at, generation, attempt: 0 })),
-  { _tag: "LineOpened", at, generation, connectionId: "B" },
-  { _tag: "LineClosed", at, generation, connectionId: "B" },
   ...(["none", "update", "replace"] as const).map(
     (change) => ({ _tag: "Resumed", change, at, generation, attempt: 0 }) as const,
   ),
@@ -72,18 +56,12 @@ const normalize = (state: MachineState.State, now: number): MachineState.State =
   stoppingSince: elapsed(state.stoppingSince, now, limits.stop),
   keepAliveUntil: state.phase === "ready" && (state.keepAliveUntil ?? 0) > now ? limits.idle : null,
   unansweredSince: elapsed(state.unansweredSince, now, limits.silent),
-  offlineSince: state.offlineSince === null ? null : 0,
   retryAt: state.retryAt === null ? null : Number(state.retryAt > now) * limits.retries[0],
   lostAt: state.lostAt === null || now - state.lostAt >= limits.relapse ? null : 0,
   retries: Math.min(state.retries, limits.retries.length),
 })
 
-const starters: Array<MachineState.State> = [
-  initial,
-  { ...initial, kind: "hand" },
-  { ...initial, life: "OnDemand", phase: "ready" },
-  { ...initial, life: "Connected", kind: "hand", phase: "offline", offlineSince: 0 },
-]
+const starters: Array<MachineState.State> = [initial, { ...initial, kind: "hand" }]
 
 const checkDeadlines = (state: MachineState.State, options: { movesWork: boolean }) => {
   let current = state
@@ -118,13 +96,13 @@ const checkKept = (state: MachineState.State, event: MachineState.Event, result:
 }
 
 test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first, movesWork }))))(
-  "$first.life $first.kind movesWork=$movesWork: replay, generation fences and bounded recovery",
+  "$first.kind movesWork=$movesWork: replay, generation fences and bounded recovery",
   (options) => {
     const first = options.first
     const states = new Map([[JSON.stringify(first), first]])
     const inputs = [1, limits.silent, limits.relapse].flatMap((at) => events(at, 1))
     const stale = [0, 2].flatMap((generation) => events(1, generation))
-    const phases: ReadonlyArray<string> = MachineProvider.phasesOf[first.life]
+    const phases: ReadonlyArray<string> = MachineProvider.phasesOf.Managed
     const add = (from: MachineState.State, result: MachineState.Next, at: number) => {
       const state = result.state
       if (!phases.includes(state.phase)) throw new Error(`Unsupported phase ${state.phase}`)
@@ -188,10 +166,7 @@ test("a planned replacement saves before retirement and a shutdown takes precede
     { ...initial, phase: "resuming", isBound: true },
     { _tag: "Resumed", change: "replace", at: 1, generation: 1, attempt: 0 },
   )
-  expect(moving.actions).toEqual([
-    { _tag: "NoteBusyChats", reason: "replace" },
-    { _tag: "AskToStop", reason: "move", until: 60_001 },
-  ])
+  expect(moving.actions).toEqual([{ _tag: "NoteBusyChats", reason: "replace" }])
   const stopped = MachineState.next(moving.state, {
     _tag: "StopEnded",
     at: 2,
@@ -273,33 +248,6 @@ test("capacity preserves the failure budget through a retry", () => {
   expect(failed.state).toMatchObject({ phase: "failed", failures: 3 })
 })
 
-test("the connection id orders line reports even when the clocks disagree", () => {
-  const offline = { ...initial, kind: "hand", life: "Connected", phase: "offline" } as const
-  const first = MachineState.next(offline, { _tag: "LineOpened", connectionId: "A", generation: 1, at: 1 }).state
-  const closed = { _tag: "LineClosed", connectionId: "A", generation: 1, at: 10 } as const
-  const down = MachineState.next(first, closed).state
-  const open = { _tag: "LineOpened", connectionId: "B", generation: 1, at: 20 } as const
-  const second = MachineState.next(down, open).state
-  expect(second.phase).toBe("ready")
-  expect(MachineState.next(second, closed)).toEqual({ state: second, actions: [] })
-  const switched = MachineState.next(first, open).state
-  expect(MachineState.next(switched, { ...closed, at: 30 })).toEqual({ state: switched, actions: [] })
-})
-
-test("a line that closed before its opening arrived is offline, and stays so", () => {
-  const online = { ...initial, kind: "hand", life: "Connected", phase: "ready", connectionId: "A" } as const
-  const closed = MachineState.next(online, { _tag: "LineClosed", connectionId: "B", generation: 1, at: 20 })
-  expect(closed.state).toMatchObject({ phase: "offline", connectionId: "B", offlineSince: 20 })
-  expect(closed.actions).toEqual([{ _tag: "TellChats" }])
-  const late = MachineState.next(closed.state, { _tag: "LineOpened", connectionId: "B", generation: 1, at: 10 })
-  expect(late).toEqual({ state: closed.state, actions: [] })
-  const next = MachineState.next(closed.state, { _tag: "LineOpened", connectionId: "C", generation: 1, at: 30 })
-  expect(next.state).toMatchObject({ phase: "ready", connectionId: "C" })
-  const silent = MachineState.next(closed.state, { _tag: "LineClosed", connectionId: "D", generation: 1, at: 40 })
-  expect(silent.state).toMatchObject({ phase: "offline", connectionId: "D", offlineSince: 20 })
-  expect(silent.actions).toEqual([])
-})
-
 test("a provider that fails while a machine wakes keeps the machine, and a later try wakes it", () => {
   const asleep = { ...initial, phase: "resuming", isBound: true } as const
   const failed = [1, 2, 3].reduce((state: MachineState.State, at) => {
@@ -308,7 +256,6 @@ test("a provider that fails while a machine wakes keeps the machine, and a later
   expect(failed).toMatchObject({ phase: "failed", generation: 1, isBound: true, failure: "500", retryAt: 600_003 })
   const again = MachineState.next(failed, { _tag: "WorkArrived", generation: 1, at: 600_003 })
   expect(again.state).toMatchObject({ phase: "resuming", failures: 0 })
-  expect(again.actions).toEqual([{ _tag: "Resume" }])
   const gone = MachineState.next(asleep, { _tag: "Gone", generation: 1, attempt: asleep.attempt, at: 1 })
   expect(gone.state).toMatchObject({ phase: "replacing" })
 })
@@ -318,7 +265,7 @@ test("a provider that fails during an update keeps the brain, and only a brain t
   const event = { generation: 1, attempt: updating.attempt, at: 5, reason: "429" } as const
   const failed = MachineState.next(updating, { _tag: "Failed", ...event })
   expect(failed.state).toMatchObject({ phase: "failed", generation: 1, isBound: true, retryAt: 600_005 })
-  expect(failed.actions).toEqual([{ _tag: "Report", reason: "429" }, { _tag: "TellChats" }])
+  expect(failed.actions).toEqual([{ _tag: "Report", reason: "429" }])
   const waking = MachineState.next(updating, { _tag: "NoAnswer", ...event }).state
   expect(waking).toMatchObject({ phase: "waking", generation: 1, isBound: true })
   const silent = MachineState.next(waking, { _tag: "NoAnswer", ...event, attempt: waking.attempt, at: 6 })

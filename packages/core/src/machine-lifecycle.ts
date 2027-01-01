@@ -249,14 +249,12 @@ const millisOf = (date: Date | null) => date?.getTime() ?? null
 
 const dateOf = (millis: number | null) => (typeof millis === "number" ? new Date(millis) : null)
 
-const stateOf = (row: Row<string>, kind: Machine.Kind, provider: MachineProvider.Provider): MachineState.State => ({
+const stateOf = (row: Row<string>, kind: Machine.Kind): MachineState.State => ({
   kind,
-  life: provider.life._tag,
   phase: row.phase,
   phaseSince: row.phase_since.getTime(),
   generation: row.generation,
   attempt: row.attempt,
-  connectionId: null,
   isBound: Predicate.isNotNull(row.binding),
   hasPrevious: false,
   keepsWork: row.keeps_work,
@@ -264,7 +262,6 @@ const stateOf = (row: Row<string>, kind: Machine.Kind, provider: MachineProvider
   stoppingSince: millisOf(row.stopping_since),
   keepAliveUntil: millisOf(row.keep_alive_until),
   unansweredSince: millisOf(row.unanswered_since),
-  offlineSince: null,
   failures: row.failures,
   failure: row.failure,
   retries: row.retries,
@@ -413,7 +410,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const before = yield* definition.change(
       owned,
       Effect.fnUntraced(function* (row) {
-        const state = stateOf(row, definition.kind, yield* definition.providerOf(row))
+        const state = stateOf(row, definition.kind)
         const next = decide(state, Math.max(at, state.phaseSince + 1))
         decided.next = next
         const isRetried = row.phase === "failed" && next.state.phase !== "failed"
