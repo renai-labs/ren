@@ -148,6 +148,7 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
     only?: Pick<Row<Id>, "phase" | "generation">,
   ) => Effect.Effect<void>
   readonly change: (row: Owned<Id>, decide: (row: R) => Effect.Effect<Change<Id>>) => Effect.Effect<Option.Option<R>>
+  readonly staysStopped?: (row: R) => Effect.Effect<boolean>
   readonly isNeeded: (id: Id) => Effect.Effect<boolean>
   readonly start: (row: R) => Effect.Effect<void>
   readonly hasEnded: (row: R) => Effect.Effect<boolean>
@@ -418,7 +419,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       owned,
       Effect.fnUntraced(function* (row) {
         const state = stateOf(row, definition.kind)
-        const next = decide(state, Math.max(at, state.phaseSince + 1))
+        const decision = decide(state, Math.max(at, state.phaseSince + 1))
+        const next =
+          row.phase === "stopped" &&
+          decision.state !== state &&
+          definition.staysStopped &&
+          (yield* definition.staysStopped(row))
+            ? { state, actions: [] }
+            : decision
         decided.next = next
         const endsRun =
           options.endsRun ||

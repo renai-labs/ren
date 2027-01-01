@@ -229,6 +229,26 @@ describe("the run of a brain", () => {
   )
 })
 
+describe("a stopped brain", () => {
+  it.live("starts again only after the shutdown of its space ended", () =>
+    Effect.gen(function* () {
+      const subject = yield* startable()
+      yield* Seed.updateMachine(subject.brainId, { ...withoutMachine, phase: "stopped" })
+      const database = yield* Database.Service
+      const space = Database.Schema.space
+      const shutdown = (state: "running" | null) =>
+        database.db.update(space).set({ shutdown_state: state }).where(eq(space.id, subject.spaceId))
+      const lifecycle = yield* BrainLifecycle.Service
+      yield* shutdown("running")
+      yield* lifecycle.retry(subject.brainId)
+      expect((yield* rowOf(subject.brainId)).phase).toBe("stopped")
+      yield* shutdown(null)
+      yield* lifecycle.retry(subject.brainId)
+      expect((yield* rowOf(subject.brainId)).phase).not.toBe("stopped")
+    }).pipe(Effect.provide(stack)),
+  )
+})
+
 describe("the cleanup of an archived space", () => {
   it.live("ends a brain whose machine is being made, and destroys that machine when it comes", () =>
     Effect.gen(function* () {
