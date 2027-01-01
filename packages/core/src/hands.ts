@@ -19,7 +19,7 @@ import type { SessionFiles } from "@ren/schema/session-files"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Bundle } from "@ren/schema/bundle"
 import { Machine } from "@ren/schema/machine"
-import type { MachineTemplate } from "@ren/schema/machine-template"
+import { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import {
   and,
@@ -74,6 +74,7 @@ import { PendingWork } from "./pending-work.js"
 import { Setting } from "./setting.js"
 import { Signer } from "./signer.js"
 import { SpaceQueries } from "./space/queries.js"
+import { StandardHand } from "./standard-hand.js"
 
 interface Subject {
   readonly sessionId: Session.ID
@@ -158,10 +159,10 @@ export interface Interface {
     own: Effect.Effect<Hand, NotFound | Starting>,
     options?: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> },
   ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Offline | Starting | Moving | GenerationRetiredError>
-  // oxlint-disable-next-line ren/no-comments -- Takes a place for a chat that moves to a machine of this template. The place stays while the move goes on. None: the move ended.
+  // oxlint-disable-next-line ren/no-comments -- Takes a place for a chat that moves to a machine of this template, or with null to Ren's standard machine. The place stays while the move goes on. None: the move ended.
   readonly reserve: (
     moveId: SessionFiles.MoveID,
-    templateId: MachineTemplate.ID,
+    templateId: MachineTemplate.ID | null,
   ) => Effect.Effect<Option.Option<Machine.ID>, NotFound>
   // oxlint-disable-next-line ren/no-comments -- Starts or wakes the machine and gives a client to it. `Starting` until it answers.
   readonly reach: (
@@ -277,6 +278,9 @@ const spaces = Database.Schema.space
 const moves = Database.Schema.session_move
 
 const isHand = eq(table.kind, "hand")
+
+// oxlint-disable-next-line ren/no-comments -- Only a person's own device is a hand of no space. Ren never deletes one.
+const isInSpace = isNotNull(table.space_id)
 
 const current = sql`${sessions.state} = 'current'`
 
@@ -442,18 +446,68 @@ export const layer = Layer.effect(
         }),
       )
 
-    // oxlint-disable-next-line ren/no-comments -- The template lock orders every assign and cleanup of its machines, on every Ren: two chats never take the last place at once. A chat keeps its machine while it holds its place there, also when the template now allows fewer chats per machine; with an expired one, only while the machine has room.
-    const placeOn = Effect.fnUntraced(function* (
+    const standard = registry.standardHand
+
+    // oxlint-disable-next-line ren/no-comments -- What runs a chat's hand in the cloud. A chat on Ren's standard machine keeps the provider of that machine when the deployment names another one first.
+    const cloudProviderOf = (row: {
+      readonly placement: MachineProviderSchema.Placement
+      readonly template: string | null
+      readonly machine: Pick<typeof table.$inferSelect, "provider"> | null
+    }) =>
+      row.placement === "standard"
+        ? Option.orElse(handOf(row.machine?.provider ?? null), () => standard)
+        : handOf(row.template)
+
+    // oxlint-disable-next-line ren/no-comments -- This Ren cannot make its standard machine, and the chat never had one: the chat has no hand, and nothing was removed.
+    const isUnmade = (row: {
+      readonly placement: MachineProviderSchema.Placement
+      readonly machine: Pick<typeof table.$inferSelect, "provider"> | null
+    }) => row.placement === "standard" && !row.machine && Option.isNone(standard)
+
+    const cannotMake = (sessionId: Session.ID, row: Parameters<typeof isUnmade>[0]) =>
+      new NotFound({
+        reason: isUnmade(row) ? "noHand" : "typeRemoved",
+        message:
+          row.placement === "standard"
+            ? StandardHand.missing
+            : `Session ${sessionId} has no environment template this Ren can run`,
+      })
+
+    // oxlint-disable-next-line ren/no-comments -- A standard machine has no template row to lock. Every assign and cleanup of the standard machines of a space takes this lock first.
+    const lockStandard = (transaction: Database.Transaction, spaceId: Space.ID) =>
+      transaction.execute(sql`select pg_advisory_xact_lock(hashtext('hands.standard'), hashtext(${spaceId}))`)
+
+    interface PlacedChat {
+      readonly sessionId: Session.ID
+      readonly organizationId: Auth.OrganizationID
+      readonly spaceId: Space.ID
+      readonly machineId: Machine.ID | null
+      readonly isHeld: boolean
+    }
+
+    // oxlint-disable-next-line ren/no-comments -- Where a chat can get a machine: the machines that fit, how many chats share one, and the row of a new one.
+    const standardSlot = Effect.fnUntraced(function* (transaction: Database.Transaction, chat: PlacedChat) {
+      if (Option.isNone(standard)) return yield* new NotFound({ reason: "typeRemoved", message: StandardHand.missing })
+      const provider = standard.value.id
+      yield* lockStandard(transaction, chat.spaceId)
+      const known = Machines.hands(registry).map((each) => each.id)
+      return {
+        machines: and(
+          isNull(table.template_id),
+          or(
+            eq(table.provider, provider),
+            chat.machineId ? and(eq(table.id, chat.machineId), inArray(table.provider, known)) : undefined,
+          ),
+        ),
+        sessionsPerMachine: MachineTemplate.defaultSessionsPerMachine,
+        values: { provider, template_id: null, target: null },
+      }
+    })
+
+    const templateSlot = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
-      chat: {
-        readonly sessionId: Session.ID
-        readonly organizationId: Auth.OrganizationID
-        readonly spaceId: Space.ID
-        readonly machineId: Machine.ID | null
-        readonly isHeld: boolean
-      },
+      chat: PlacedChat,
       templateId: MachineTemplate.ID,
-      at: Date,
     ) {
       const template = (yield* transaction
         .select()
@@ -465,12 +519,37 @@ export const layer = Layer.effect(
           reason: "typeRemoved",
           message: `The environment template of session ${chat.sessionId} is archived`,
         })
-      // oxlint-disable-next-line ren/no-comments -- The machines of the template in the chat's space, oldest first, with the places that other chats hold on each now, or that a move keeps for them.
+      return {
+        machines: eq(table.template_id, template.id),
+        sessionsPerMachine: template.sessions_per_machine,
+        values: {
+          provider: template.provider,
+          template_id: template.id,
+          target: {
+            machineTemplateId: template.id,
+            image: template.image,
+            config: template.image_config ?? template.config,
+            system: template.image_system,
+          },
+        },
+      }
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- The lock of the slot orders every assign and cleanup of its machines, on every Ren: two chats never take the last place at once. A chat keeps its machine while it holds its place there, also when the template now allows fewer chats per machine; with an expired one, only while the machine has room. No template: Ren's standard machine.
+    const placeOn = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      chat: PlacedChat,
+      templateId: MachineTemplate.ID | null,
+      at: Date,
+    ) {
+      const slot = yield* templateId ? templateSlot(transaction, chat, templateId) : standardSlot(transaction, chat)
+      // oxlint-disable-next-line ren/no-comments -- The machines that fit the chat in its space, oldest first, with the places that other chats hold on each now, or that a move keeps for them.
       const held = alias(sessions, "held")
       const arriving = alias(moves, "arriving")
       const machines = yield* transaction
         .select({
           id: table.id,
+          provider: table.provider,
           held: sql<number>`(${transaction
             .select({ count: count() })
             .from(held)
@@ -488,28 +567,21 @@ export const layer = Layer.effect(
             )})`.mapWith(Number),
         })
         .from(table)
-        .where(and(isHand, eq(table.template_id, template.id), eq(table.space_id, chat.spaceId)))
+        .where(and(isHand, slot.machines, eq(table.space_id, chat.spaceId)))
         .orderBy(asc(table.created_at))
-      const hasRoom = (machine: { readonly held: number }) => machine.held < template.sessions_per_machine
+      const hasRoom = (machine: { readonly held: number }) => machine.held < slot.sessionsPerMachine
       const assigned = machines.find((machine) => machine.id === chat.machineId)
       const kept = assigned && (chat.isHeld || hasRoom(assigned)) ? assigned : machines.find(hasRoom)
-      if (kept) return { machineId: kept.id, provider: template.provider }
+      if (kept) return { machineId: kept.id, provider: kept.provider }
       const machineId = Machine.ID.create()
       yield* transaction.insert(table).values({
         id: machineId,
         kind: "hand",
-        provider: template.provider,
-        organization_id: template.organization_id,
+        organization_id: chat.organizationId,
         space_id: chat.spaceId,
-        template_id: template.id,
-        target: {
-          machineTemplateId: template.id,
-          image: template.image,
-          config: template.image_config ?? template.config,
-          system: template.image_system,
-        },
+        ...slot.values,
       })
-      return { machineId, provider: template.provider }
+      return { machineId, provider: slot.values.provider }
     })
 
     const assign = Effect.fn("Hands.assign")(function* (subject: Caller) {
@@ -524,15 +596,18 @@ export const layer = Layer.effect(
           const sessionRows = yield* transaction
             .select({
               spaceId: chats.space_id,
+              placement: sessions.placement,
               machineTemplateId: sessions.template_id,
               machineId: sessions.machine_id,
               reservedUntil: sessions.reserved_until,
               isWorkPending: sessions.is_work_pending,
-              provider: templates.provider,
+              template: templates.provider,
+              machine: { provider: table.provider },
             })
             .from(sessions)
             .innerJoin(chats, eq(chats.id, sessions.session_id))
             .leftJoin(templates, eq(templates.id, sessions.template_id))
+            .leftJoin(table, eq(table.id, sessions.machine_id))
             .where(
               and(
                 eq(sessions.session_id, subject.sessionId),
@@ -543,12 +618,14 @@ export const layer = Layer.effect(
             )
             .for("update", { of: sessions })
           const session = sessionRows.at(0)
-          if (!session?.machineTemplateId)
+          if (!session || (!session.machineTemplateId && session.placement !== "standard"))
             return yield* new NotFound({ reason: "noHand", message: `Session ${subject.sessionId} has no environment` })
+          const known = cloudProviderOf(session)
+          if (Option.isNone(known)) return yield* cannotMake(subject.sessionId, session)
           // oxlint-disable-next-line ren/no-comments -- Its files are on the way to this machine, also when its template has a newer version now.
           const waitsOn = session.isWorkPending ? session.machineId : null
           const placed = waitsOn
-            ? { machineId: waitsOn, provider: session.provider }
+            ? { machineId: waitsOn, provider: known.value.id }
             : yield* placeOn(
                 transaction,
                 {
@@ -561,11 +638,7 @@ export const layer = Layer.effect(
                 at,
               )
           const provider = handOf(placed.provider)
-          if (Option.isNone(provider))
-            return yield* new NotFound({
-              reason: "typeRemoved",
-              message: `Session ${subject.sessionId} has no environment template this Ren can run`,
-            })
+          if (Option.isNone(provider)) return yield* cannotMake(subject.sessionId, session)
           yield* transaction
             .update(sessions)
             .set({
@@ -584,10 +657,7 @@ export const layer = Layer.effect(
     const network = yield* MachineNetwork.Service
     const renUrl = yield* Deployment.renUrl
 
-    type Row = Omit<typeof table.$inferSelect, "space_id" | "template_id"> & {
-      readonly space_id: Space.ID
-      readonly template_id: MachineTemplate.ID
-    }
+    type Row = Omit<typeof table.$inferSelect, "space_id"> & { readonly space_id: Space.ID }
 
     const currentBundles = (format: "current" | "legacy") =>
       Effect.map(
@@ -607,11 +677,9 @@ export const layer = Layer.effect(
 
     const rowOf = Effect.fnUntraced(function* (found: typeof table.$inferSelect) {
       if (!found.space_id) return yield* Effect.die(new Error(`Hand ${found.id} has no space`))
-      if (!found.template_id) return yield* Effect.die(new Error(`Hand ${found.id} has no template`))
       return {
         ...found,
         space_id: found.space_id,
-        template_id: found.template_id,
         image_template: MachineRows.madeFrom(found),
       } satisfies Row
     })
@@ -691,8 +759,15 @@ export const layer = Layer.effect(
       generation: row.generation,
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A hand's machine follows its template: at its wake it runs the steps of what the template added, or a new one replaces it. A template whose first image is not built yet gives the provider's own.
+    // oxlint-disable-next-line ren/no-comments -- A hand's machine follows its template: at its wake it runs the steps of what the template added, or a new one replaces it. A template whose first image is not built yet gives the provider's own. A standard machine has no template, and keeps the image that it was made with.
     const desiredSetupOf = Effect.fnUntraced(function* (row: Row) {
+      if (!row.template_id)
+        return {
+          config: {},
+          image: Option.none(),
+          ...(row.binding && row.image && { system: row.image }),
+          hosts: Option.none(),
+        } satisfies MachineLifecycle.DesiredSetup
       const template = (yield* database.db
         .select()
         .from(templates)
@@ -1033,16 +1108,21 @@ export const layer = Layer.effect(
       Effect.forkScoped,
     )
 
-    // oxlint-disable-next-line ren/no-comments -- Deletes each hand machine where `where` holds, under its template's lock as an assign takes it, so a chat that takes a reservation meanwhile keeps its machine. Then destroys it with its files. Returns what it could not destroy; the daily cleanup tries again.
+    // oxlint-disable-next-line ren/no-comments -- Deletes each hand machine where `where` holds, under the lock that an assign takes, so a chat that takes a reservation meanwhile keeps its machine. Then destroys it with its files. Returns what it could not destroy; the daily cleanup tries again.
     const remove = Effect.fnUntraced(function* (
       where: SQL | undefined,
       options: { readonly isShutdown?: boolean } = {},
     ) {
       const found = yield* database.db
-        .select({ id: table.id, templateId: templates.id, provider: table.provider, binding: table.binding })
+        .select({
+          id: table.id,
+          templateId: table.template_id,
+          spaceId: table.space_id,
+          provider: table.provider,
+          binding: table.binding,
+        })
         .from(table)
-        .innerJoin(templates, eq(templates.id, table.template_id))
-        .where(and(isHand, where))
+        .where(and(isHand, isInSpace, where))
         .pipe(Effect.orDie)
       // oxlint-disable-next-line ren/no-comments -- The row is all that Ren knows of such a machine, so it stays until the provider is back.
       const kept = found.filter((machine) => machine.binding && Option.isNone(handOf(machine.provider)))
@@ -1050,11 +1130,13 @@ export const layer = Layer.effect(
       const removed = yield* Effect.forEach(removable, (machine) =>
         MachineRows.transaction(database, (transaction) =>
           Effect.gen(function* () {
-            yield* transaction
-              .select({ id: templates.id })
-              .from(templates)
-              .where(eq(templates.id, machine.templateId))
-              .for("update")
+            if (machine.templateId)
+              yield* transaction
+                .select({ id: templates.id })
+                .from(templates)
+                .where(eq(templates.id, machine.templateId))
+                .for("update")
+            else if (machine.spaceId) yield* lockStandard(transaction, machine.spaceId)
             return yield* MachineRemoval.forget(transaction, machine.id, options)
           }),
         ),
@@ -1432,7 +1514,7 @@ export const layer = Layer.effect(
           reason: "deviceRemoved",
           message: "This chat’s device was removed from Ren.",
         })
-      if (row?.placement !== "remote")
+      if (row?.placement !== "remote" && row?.placement !== "standard")
         return yield* new NotFound({ reason: "noHand", message: `Session ${subject.sessionId} has no hand` })
       const assigned = yield* assign(subject)
       // oxlint-disable-next-line ren/no-comments -- The brain could not reach this hand; a gone or frozen machine is replaced, a running one kept.
@@ -1465,7 +1547,10 @@ export const layer = Layer.effect(
       return yield* cloudAccess(subject, own, options)
     })
 
-    const reserve = Effect.fn("Hands.reserve")(function* (moveId: SessionFiles.MoveID, templateId: MachineTemplate.ID) {
+    const reserve = Effect.fn("Hands.reserve")(function* (
+      moveId: SessionFiles.MoveID,
+      templateId: MachineTemplate.ID | null,
+    ) {
       const at = new Date(yield* Clock.currentTimeMillis)
       return yield* MachineRows.transaction(database, (transaction) =>
         Effect.gen(function* () {
@@ -1490,7 +1575,7 @@ export const layer = Layer.effect(
               and(
                 eq(sessions.session_id, chat.sessionId),
                 eq(sessions.state, "leaving"),
-                eq(sessions.template_id, templateId),
+                templateId ? eq(sessions.template_id, templateId) : eq(sessions.placement, "standard"),
                 gt(sessions.reserved_until, at),
               ),
             )
@@ -1505,7 +1590,7 @@ export const layer = Layer.effect(
                 .where(
                   and(
                     isHand,
-                    eq(table.template_id, templateId),
+                    templateId ? eq(table.template_id, templateId) : isNull(table.template_id),
                     eq(table.space_id, chat.spaceId),
                     sql`exists (select 1 from jsonb_array_elements(${table.kept}) earlier where earlier.value -> 'held' ? ${chat.sessionId})`,
                   ),
@@ -1639,20 +1724,21 @@ export const layer = Layer.effect(
       }
     })
 
-    const remoteHandOf = (
+    const cloudHandOf = (
       row: {
+        readonly placement: "remote" | "standard"
         readonly sessionId: Session.ID
         readonly chosenAt: Date
         readonly name: string | null
-        readonly provider: string | null
-        readonly machine: (Observed & { readonly id: Machine.ID; readonly generation: number }) | null
+        readonly template: string | null
+        readonly machine: (Observed & Pick<typeof table.$inferSelect, "id" | "generation" | "provider">) | null
       },
       at: Date,
     ): ChatHand => {
-      const provider = handOf(row.provider)
+      const provider = cloudProviderOf(row)
       return {
-        placement: "remote",
-        name: row.name ?? "Removed device",
+        placement: row.placement,
+        name: row.placement === "standard" ? StandardHand.name : (row.name ?? "Removed device"),
         canGetKeys: true,
         machineId: row.machine?.id ?? null,
         generation: row.machine?.generation ?? null,
@@ -1661,6 +1747,17 @@ export const layer = Layer.effect(
         changedAt: new Date(Math.max(row.chosenAt.getTime(), row.machine?.phase_since.getTime() ?? 0)),
         capability: Option.map(provider, (found) => ({ canMount: found.canMount, egress: isBehindEgress(found) })),
       }
+    }
+
+    const cloudChoiceOf = (row: {
+      readonly placement: MachineProviderSchema.Placement
+      readonly templateId: MachineTemplate.ID | null
+      readonly machine: Pick<typeof table.$inferSelect, "provider"> | null
+    }): SessionHand.Choice | undefined => {
+      if (row.placement === "standard") return isUnmade(row) ? undefined : { placement: "standard" }
+      return row.placement === "remote" && row.templateId
+        ? { placement: "remote", machineTemplateId: row.templateId }
+        : undefined
     }
 
     const describeDevice = Effect.fnUntraced(function* (
@@ -1705,10 +1802,11 @@ export const layer = Layer.effect(
             placement: sessions.placement,
             chosenAt: sessions.created_at,
             name: templates.name,
-            provider: templates.provider,
+            template: templates.provider,
             machine: {
               id: table.id,
               generation: table.generation,
+              provider: table.provider,
               phase: table.phase,
               phase_since: table.phase_since,
               last_active_at: table.last_active_at,
@@ -1752,8 +1850,9 @@ export const layer = Layer.effect(
                   : { ...nowhere, canGetKeys: false, name: "Removed device", status: "removed" },
               ]
             }
-            if (row.placement !== "remote") return [row.sessionId, { ...nowhere, name: "No device", status: "ready" }]
-            return [row.sessionId, remoteHandOf(row, at)]
+            if (row.placement === "none" || isUnmade(row))
+              return [row.sessionId, { ...nowhere, name: "No device", status: "ready" }]
+            return [row.sessionId, cloudHandOf({ ...row, placement: row.placement }, at)]
           }),
         )
       }),
@@ -1821,9 +1920,26 @@ export const layer = Layer.effect(
             ),
           )
           .pipe(Effect.orDie)
-        return used.flatMap((row) =>
-          Option.match(handOf(row.provider), { onNone: () => [], onSome: (provider) => provider.hand.hosts }),
-        )
+        const onStandard = yield* database.db
+          .selectDistinct({ provider: table.provider })
+          .from(sessions)
+          .innerJoin(chats, eq(chats.id, sessions.session_id))
+          .leftJoin(table, eq(table.id, sessions.machine_id))
+          .where(and(current, eq(chats.brain_id, brainId), eq(sessions.placement, "standard")))
+          .pipe(Effect.orDie)
+        const space = (yield* database.db
+          .select({ provider: spaces.brain_provider, placement: spaces.hand_placement })
+          .from(spaces)
+          .where(eq(spaces.id, spaceId))
+          .pipe(Effect.orDie)).at(0)
+        const isDefaultStandard =
+          space &&
+          StandardHand.placementFor(StandardHand.brainKindOf(registry, space.provider), space.placement) === "standard"
+        return [
+          ...used.map((row) => handOf(row.provider)),
+          ...onStandard.map((row) => cloudProviderOf({ placement: "standard", template: null, machine: row })),
+          ...(isDefaultStandard ? [standard] : []),
+        ].flatMap(Option.match({ onNone: () => [], onSome: (provider) => provider.hand.hosts }))
       }),
       access,
       reserve,
@@ -1840,7 +1956,7 @@ export const layer = Layer.effect(
             templateId: sessions.template_id,
             replacedName: sessions.replaced_name,
             name: templates.name,
-            provider: templates.provider,
+            template: templates.provider,
             archivedAt: templates.archived_at,
             machine: table,
           })
@@ -1865,12 +1981,13 @@ export const layer = Layer.effect(
         const rest = { ...nowhere, ...(row.replacedName && { replacedName: row.replacedName }) }
         const state = statusOf(row.machine ?? undefined, at)
         if (row.placement === "device") return { ...rest, ...(yield* describeDevice(sessionId)) }
-        if (row.placement === "remote" && row.templateId) {
-          const isRemoved = Boolean(row.archivedAt) || Option.isNone(handOf(row.provider))
+        const choice = cloudChoiceOf(row)
+        if (choice) {
+          const isRemoved = Boolean(row.archivedAt) || Option.isNone(cloudProviderOf(row))
           return {
             ...rest,
-            hand: { placement: "remote", machineTemplateId: row.templateId },
-            name: row.name ?? "Device",
+            hand: choice,
+            name: choice.placement === "standard" ? StandardHand.name : (row.name ?? "Device"),
             state: isRemoved ? { status: "removed", reason: "type" } : state,
           }
         }

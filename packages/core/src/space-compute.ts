@@ -11,6 +11,7 @@ import { HandChoices } from "./hand-choices.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
 import { Machines } from "./machines.js"
+import { StandardHand } from "./standard-hand.js"
 
 // oxlint-disable-next-line ren/no-comments -- What a brain's start or wake does with the space's settings: apply them to the running machine, or replace the machine first because it cannot run them.
 export type Plan = { readonly _tag: "Apply" } | { readonly _tag: "Replace"; readonly reason: string }
@@ -91,6 +92,25 @@ export const layer = Layer.effect(
         .leftJoin(templates, eq(templates.id, hands.template_id))
         .where(isWithoutHand(brainId))
 
+    // oxlint-disable-next-line ren/no-comments -- The hand that the chats of a brain used until now. The machine that the brain runs on decides, not a newer setting of the space: a brain on its own machine keeps it, with its files.
+    const usedOf = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      brainId: Brain.ID,
+      used: SessionHand.Choice,
+    ) {
+      if (!StandardHand.isAvailable(registry)) return used
+      const found = (yield* transaction
+        .select({ machine: Database.Schema.machine.provider, space: spaces.brain_provider })
+        .from(brains)
+        .innerJoin(spaces, eq(spaces.id, brains.space_id))
+        .leftJoin(Database.Schema.machine, eq(Database.Schema.machine.id, brains.machine_id))
+        .where(eq(brains.id, brainId))).at(0)
+      const kind = StandardHand.brainKindOf(registry, found?.machine ?? found?.space ?? null)
+      return StandardHand.placementFor(kind, used.placement) === "standard"
+        ? ({ placement: "standard" } as const)
+        : used
+    })
+
     const giveMissing = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
       brainId: Brain.ID,
@@ -136,7 +156,7 @@ export const layer = Layer.effect(
       const missing = found.filter((chat) => !chat.archived).map((chat) => chat.id)
       if (missing.length === 0) return
       const used = brain.hand
-      yield* HandChoices.give(transaction, missing, used ? choiceOf(used) : next, {
+      yield* HandChoices.give(transaction, missing, used ? yield* usedOf(transaction, brainId, choiceOf(used)) : next, {
         ...(used?.placement === "remote" && { version: Machine.versionOf(used.version) }),
       })
     })

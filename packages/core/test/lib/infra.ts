@@ -53,9 +53,10 @@ export const runner = Layer.succeed(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- Brains and hands of provider "test", whose templates are ready at once; templates of provider "built" stay in their first build.
+// oxlint-disable-next-line ren/no-comments -- A brain of provider "cloud" needs a hand. Brains and hands of provider "test", whose templates are ready at once; templates of provider "built" stay in their first build.
 const machines = Machines.layer([
   Effect.map(TestProvider.make({ canColocate: true }), (each) => each.provider),
+  Effect.map(TestProvider.make({ id: "cloud", needsHand: true }), (each) => each.provider),
   Effect.map(
     TestProvider.make({
       id: "built",

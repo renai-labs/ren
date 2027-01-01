@@ -154,20 +154,24 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
   )
   const { open, seen, door } = yield* doors
   const scope = yield* Effect.scope
-  const place = Effect.fnUntraced(function* (name: string, executor?: typeof Executor.layer) {
+  const place = Effect.fnUntraced(function* (
+    name: string,
+    options: { readonly executor?: typeof Executor.layer; readonly systemImage?: string } = {},
+  ) {
     const workspace = join(root, name)
     yield* Effect.promise(() => mkdir(workspace, { recursive: true }))
     const served = new Map<Machine.ID, string>()
     const probe = yield* TestProvider.make({
       id: name,
       root: workspace,
+      ...(options.systemImage && { systemImage: options.systemImage }),
       endpoint: (machineId) =>
         Effect.gen(function* () {
           const known = served.get(machineId)
           if (known) return { url: known }
           const context = yield* Layer.build(
             // oxlint-disable-next-line ren/no-comments -- It takes the calls for each generation, because a machine that Ren replaces is the same executor here.
-            TestHand.layer({ machineId, workspace, ...(executor && { executor }) }),
+            TestHand.layer({ machineId, workspace, ...(options.executor && { executor: options.executor }) }),
           ).pipe(Scope.provide(scope), Effect.orDie)
           const url = yield* TestHand.url.pipe(Effect.provide(context))
           const address = yield* open(() => Promise.resolve(url)).pipe(Scope.provide(scope))
@@ -178,9 +182,10 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     return { name, workspace, probe, provider: probe.provider }
   })
   const [first, second, third] = yield* Effect.all([
-    place("first", options.firstExecutor),
+    place("first", options.firstExecutor && { executor: options.firstExecutor }),
     place("second"),
-    place("third"),
+    // oxlint-disable-next-line ren/no-comments -- The only one with an image of its own, so Ren's standard machine is of it.
+    place("third", { systemImage: "ren:1" }),
   ])
   const owner = yield* Seed.owner()
   const templateOn = (name: string) =>
@@ -401,7 +406,8 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     Effect.timeout(patience),
   )
 
-  const choiceOf = (to: "own" | "second" | "third" | "laptop"): SessionHand.Choice => {
+  const choiceOf = (to: "own" | "second" | "third" | "laptop" | "standard"): SessionHand.Choice => {
+    if (to === "standard") return { placement: "standard" }
     if (to === "own") return { placement: "colocated" }
     if (to === "laptop") return { placement: "device", deviceId: laptop.id }
     return { placement: "remote", machineTemplateId: templates[to] }
@@ -676,7 +682,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
       Effect.map(current.opencode.session.active(), (active) => Object.keys(active).includes(session.sessionId)),
     ),
     move: (
-      to: "own" | "second" | "third" | "laptop",
+      to: "own" | "second" | "third" | "laptop" | "standard",
       files: SessionHand.Files | "best" = "move",
       asker: SessionHand.Asker = { type: "person", userId: owner.createdBy },
     ) =>

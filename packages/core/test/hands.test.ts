@@ -21,6 +21,7 @@ import type { SessionHand } from "@ren/schema/session-hand"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
+import type { Space } from "@ren/schema/space"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import {
   ConfigProvider,
@@ -84,11 +85,16 @@ const handsWith = Effect.fnUntraced(function* (
     ) => Effect.Effect<string, HandApi.UpdateFailedError>
     readonly network?: Layer.Layer<MachineNetwork.Service>
     readonly http?: typeof FetchHttpClient.layer
+    // oxlint-disable-next-line ren/no-comments -- The machines of an earlier server, for a server that starts with another provider first.
+    readonly after?: {
+      readonly probe: Effect.Success<ReturnType<typeof TestProvider.make>>
+      readonly first: MachineProvider.Provider
+    }
   } = {},
 ) {
   const scope = yield* Effect.scope
   const addresses = new Map<Machine.ID, string>()
-  const probe = yield* TestProvider.make({
+  const made = yield* TestProvider.make({
     ...options,
     ...(config.BUNDLE_BUCKET && {
       place: (machineId: Machine.ID, variables: Readonly<Record<string, string>>, generation: number) =>
@@ -143,6 +149,8 @@ const handsWith = Effect.fnUntraced(function* (
       endpoint: (machineId: Machine.ID) => Effect.succeed({ url: addresses.get(machineId) ?? "" }),
     }),
   })
+  const probe = ren.after?.probe ?? made
+  const first = ren.after ? [Effect.succeed(ren.after.first)] : []
   const transport = config.BUNDLE_BUCKET ? FetchHttpClient.layer : Layer.succeed(HttpClient.HttpClient, probe.executor)
   const context = yield* Layer.build(
     Layer.fresh(
@@ -155,7 +163,7 @@ const handsWith = Effect.fnUntraced(function* (
         Layer.provideMerge(TestMachineEgress.layer),
       ),
     ).pipe(
-      Layer.provide(Machines.layer([Effect.succeed(probe.provider)])),
+      Layer.provide(Machines.layer([...first, Effect.succeed(probe.provider)])),
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ENVIRONMENT_KEYS: signingKeys, ...config }))),
     ),
   )
@@ -1603,6 +1611,157 @@ describe("Hands", () => {
     }),
   )
 
+  describe("Ren's standard machine", () => {
+    const standard = { systemImage: "ren:1" }
+
+    const chatsOn = Effect.fnUntraced(function* (
+      organizationId: Auth.OrganizationID,
+      spaceId: Space.ID,
+      count: number,
+    ) {
+      const chats = yield* Effect.forEach(Array.from({ length: count }), () => Seed.subject(organizationId, spaceId))
+      yield* Effect.forEach(chats, (chat) => Seed.bind(chat, null))
+      return chats
+    })
+
+    it.live("the chats of a space share it without any template, and another space gets its own", () =>
+      Effect.gen(function* () {
+        const subject = yield* handsWith({}, standard)
+        const organizationId = yield* Seed.organization()
+        const chats = yield* chatsOn(organizationId, yield* Seed.team(organizationId), 9)
+        const other = yield* chatsOn(organizationId, yield* Seed.space(organizationId), 1)
+        expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
+        yield* Effect.forEach([...chats, ...other], (chat) => subject.hands.access(chat, Seed.noOwnHand), {
+          concurrency: 4,
+        })
+        const machines = yield* Effect.forEach([...chats, ...other], (chat) =>
+          Effect.map(bindingOf(chat), (found) => found.machineId),
+        )
+        // oxlint-disable-next-line ren/no-comments -- Eight chats share a machine, the ninth starts another one.
+        expect(new Set(machines.slice(0, 9)).size).toBe(2)
+        expect(machines.slice(0, 9)).not.toContain(machines[9])
+        expect(yield* Ref.get(subject.probe.images)).toEqual([null, null, null])
+        const database = yield* Database.Service
+        expect(yield* database.db.select().from(Database.Schema.machine_template)).toEqual([])
+      }),
+    )
+
+    it.live("a newer image of Ren is only for new machines: a sleeping one wakes with its files", () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const subject = yield* handsWith({}, standard)
+        const organizationId = yield* Seed.organization()
+        const [chat] = yield* chatsOn(organizationId, yield* Seed.team(organizationId), 1)
+        if (!chat) return yield* Effect.die(new Error("no chat"))
+        yield* subject.hands.access(chat, Seed.noOwnHand)
+        const hand = eq(Database.Schema.machine.kind, "hand")
+        yield* database.db.update(Database.Schema.machine).set({ image: "ren:0" }).where(hand)
+        yield* sleeps
+        expect((yield* subject.hands.access(chat, Seed.noOwnHand)).generation).toBe(1)
+        expect((yield* database.db.select().from(Database.Schema.machine).where(hand)).at(0)?.image).toBe("ren:0")
+        yield* Ref.set(subject.probe.gone, new Set(yield* Ref.get(subject.probe.provisions)))
+        yield* sleeps
+        expect((yield* subject.hands.access(chat, Seed.noOwnHand)).generation).toBe(2)
+        expect((yield* database.db.select().from(Database.Schema.machine).where(hand)).at(0)?.image).toBe("ren:1")
+      }),
+    )
+
+    it.live("a chat keeps its machine and folder when the deployment names another provider first", () =>
+      Effect.gen(function* () {
+        const before = yield* handsWith({}, standard)
+        const organizationId = yield* Seed.organization()
+        const spaceId = yield* Seed.team(organizationId)
+        const [chat] = yield* chatsOn(organizationId, spaceId, 1)
+        if (!chat) return yield* Effect.die(new Error("no chat"))
+        const first = yield* before.hands.access(chat, Seed.noOwnHand)
+        const other = yield* TestProvider.make({ id: "other", systemImage: "other:1", root: "/other" })
+        const after = yield* handsWith({}, standard, { after: { probe: before.probe, first: other.provider } })
+        const [fresh] = yield* chatsOn(organizationId, spaceId, 1)
+        if (!fresh) return yield* Effect.die(new Error("no chat"))
+        const kept = yield* after.hands.access(chat, Seed.noOwnHand)
+        expect([kept.url.href, kept.directory]).toEqual([first.url.href, first.directory])
+        expect((yield* after.hands.find([chat.sessionId], Option.none())).get(chat.sessionId)?.folder).toBe(
+          first.directory,
+        )
+        expect((yield* after.hands.find([fresh.sessionId], Option.none())).get(fresh.sessionId)?.folder).toStartWith(
+          "/other/",
+        )
+      }),
+    )
+
+    it.live("a chat whose place is gone gets the folder of the machine that it moves to, at the first request", () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const before = yield* handsWith({}, standard)
+        const organizationId = yield* Seed.organization()
+        const spaceId = yield* Seed.team(organizationId)
+        const [chat] = yield* chatsOn(organizationId, spaceId, 1)
+        if (!chat) return yield* Effect.die(new Error("no chat"))
+        yield* before.hands.access(chat, Seed.noOwnHand)
+        yield* database.db.update(Database.Schema.session_hand).set({ reserved_until: new Date(0) })
+        const others = yield* chatsOn(organizationId, spaceId, MachineTemplate.defaultSessionsPerMachine)
+        yield* Effect.forEach(others, (each) => before.hands.access(each, Seed.noOwnHand), { discard: true })
+        const other = yield* TestProvider.make({ id: "other", systemImage: "other:1", root: "/other" })
+        const after = yield* handsWith({}, standard, {
+          after: { probe: before.probe, first: other.provider },
+          http: Layer.succeed(HttpClient.HttpClient, other.executor),
+        })
+        const moved = yield* after.hands.access(chat, Seed.noOwnHand)
+        expect(moved.directory).toBe(`/other/${chat.sessionId}`)
+        expect(moved.sharedDirectory).toBe("/other/.ren")
+        expect((yield* after.hands.access(chat, Seed.noOwnHand)).directory).toBe(moved.directory)
+      }),
+    )
+
+    it.live("the cleanup deletes one that no chat holds, and never a device, which is a hand of no space", () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const subject = yield* handsWith({}, standard)
+        const organizationId = yield* Seed.organization()
+        const chats = [
+          ...(yield* chatsOn(organizationId, yield* Seed.team(organizationId), 1)),
+          ...(yield* chatsOn(organizationId, yield* Seed.space(organizationId), 1)),
+        ]
+        yield* Effect.forEach(chats, (chat) => subject.hands.access(chat, Seed.noOwnHand))
+        const device = Machine.ID.create()
+        yield* database.db
+          .insert(Database.Schema.machine)
+          .values({ id: device, kind: "hand", provider: "device", organization_id: organizationId, phase: "offline" })
+        const left = chats.at(0)
+        if (!left) return yield* Effect.die(new Error("no chat"))
+        yield* database.db
+          .update(Database.Schema.session_hand)
+          .set({ reserved_until: new Date(0) })
+          .where(eq(Database.Schema.session_hand.session_id, left.sessionId))
+        yield* sleeps
+        yield* subject.hands.cleanup
+        const [gone, held] = yield* Ref.get(subject.probe.provisions)
+        expect(yield* Ref.get(subject.probe.destroyed)).toEqual(gone ? [gone] : [])
+        const rows = yield* database.db
+          .select({ id: Database.Schema.machine.id })
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.kind, "hand"))
+        expect(rows.map((row) => row.id).toSorted()).toEqual([device, held ?? device].toSorted())
+      }),
+    )
+
+    it.live("without one, a chat gets a message that says what to do", () =>
+      Effect.gen(function* () {
+        const organizationId = yield* Seed.organization()
+        const [chat] = yield* chatsOn(organizationId, yield* Seed.team(organizationId), 1)
+        if (!chat) return yield* Effect.die(new Error("no chat"))
+        const without = yield* handsWith()
+        const failure = yield* without.hands.access(chat, Seed.noOwnHand).pipe(Effect.flip)
+        expect(failure).toMatchObject({
+          _tag: "Hands.NotFound",
+          reason: "noHand",
+          message:
+            "This Ren has no standard machine, so the chats have no file and shell tools. Pick a machine of a template.",
+        })
+      }),
+    )
+  })
+
   describe("an update in place", () => {
     const parts = (version: string) =>
       Bundle.kinds.map((kind) => ({ kind, version: version.repeat(16), sha256: "a".repeat(64) }))
@@ -1610,47 +1769,54 @@ describe("Hands", () => {
       Bundle.executorVersion(Bundle.treeOf(input.parts, "executor"), Bundle.versionsOf(input.parts).starter)
     const added = [{ command: "apt-get install -y ffmpeg", user: "root" as const }]
 
-    it.live("a hand takes new code and the added steps of its template at its wake, and keeps its machine", () =>
-      Effect.gen(function* () {
-        const bucket = yield* TestBundles.bucket
-        yield* bucket.publish(parts("1"))
-        const updates: Array<readonly [string, number, string | undefined]> = []
-        const subject = yield* handsWith(
-          bucket.config,
-          { systemImage: "base:new", stepsBetween: () => Option.some(added) },
-          {
-            onUpdate: (input) =>
-              Effect.sync(() => {
-                updates.push([versionOf(input), input.steps.length, input.image])
-                return versionOf(input)
-              }),
-          },
-        )
-        const organizationId = yield* Seed.organization()
-        const template = yield* Seed.machineTemplate(organizationId)
-        yield* builds(template, { image: "image-1", label: "one", system: "base:new" })
-        const session = yield* subjectIn(organizationId)
-        yield* Seed.bind(session, template)
-        const wake = sleeps.pipe(
-          Effect.andThen(subject.hands.access(session, Seed.noOwnHand)),
-          Effect.map((access) => access.generation),
-        )
-        yield* wake
-        yield* bucket.publish(parts("2"))
-        yield* wake
-        yield* builds(template, { image: "image-2", label: "two", system: "base:new" })
-        yield* wake
-        yield* builds(template, { image: "image-3", label: "three", system: "base:new" })
-        yield* wake
-        expect(yield* wake).toBe(1)
-        const second = Bundle.executorVersion(Bundle.treeOf(parts("2"), "executor"), "2".repeat(16))
-        expect(updates).toEqual([
-          [second, 0, "image-1"],
-          [second, 1, "image-1"],
-          [second, 1, "image-2"],
-        ])
-        expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
-      }),
+    it.live(
+      "a hand of a template and a standard one take new code at their wake, the first also the added steps of its template, and both keep their machine",
+      () =>
+        Effect.gen(function* () {
+          const bucket = yield* TestBundles.bucket
+          yield* bucket.publish(parts("1"))
+          const updates: Array<readonly [string, number, string | undefined]> = []
+          const subject = yield* handsWith(
+            bucket.config,
+            { systemImage: "base:new", stepsBetween: () => Option.some(added) },
+            {
+              onUpdate: (input) =>
+                Effect.sync(() => {
+                  updates.push([versionOf(input), input.steps.length, input.image])
+                  return versionOf(input)
+                }),
+            },
+          )
+          const organizationId = yield* Seed.organization()
+          const template = yield* Seed.machineTemplate(organizationId)
+          yield* builds(template, { image: "image-1", label: "one", system: "base:new" })
+          const session = yield* subjectIn(organizationId)
+          yield* Seed.bind(session, template)
+          const wake = sleeps.pipe(
+            Effect.andThen(subject.hands.access(session, Seed.noOwnHand)),
+            Effect.map((access) => access.generation),
+          )
+          const plain = yield* subjectIn(organizationId)
+          yield* Seed.bind(plain, null)
+          yield* wake
+          yield* subject.hands.access(plain, Seed.noOwnHand)
+          yield* bucket.publish(parts("2"))
+          yield* wake
+          expect((yield* subject.hands.access(plain, Seed.noOwnHand)).generation).toBe(1)
+          yield* builds(template, { image: "image-2", label: "two", system: "base:new" })
+          yield* wake
+          yield* builds(template, { image: "image-3", label: "three", system: "base:new" })
+          yield* wake
+          expect(yield* wake).toBe(1)
+          const second = Bundle.executorVersion(Bundle.treeOf(parts("2"), "executor"), "2".repeat(16))
+          expect(updates).toEqual([
+            [second, 0, "image-1"],
+            [second, 0, "base:new"],
+            [second, 1, "image-1"],
+            [second, 1, "image-2"],
+          ])
+          expect(yield* Ref.get(subject.probe.destroyed)).toEqual([])
+        }),
     )
 
     it.live(

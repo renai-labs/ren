@@ -74,7 +74,6 @@ import { SessionSync } from "./session-sync.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
 import { SpaceCompute } from "./space-compute.js"
-import { StandardHand } from "./standard-hand.js"
 
 export {
   BrainRejectedError,
@@ -425,10 +424,10 @@ export const layer = Layer.effect(
       if (!brainHost.isManaged) yield* compute.applySettings(placement.brainId, { machine: "none" })
       yield* compute.giveHands(placement.brainId)
       const hand = (yield* hands.find([input.sessionId], yield* brainHost.hand(placement.brainId))).get(input.sessionId)
-      if (hand?.placement === "remote") {
-        if (!hand.folder) return yield* new BrainRejectedError({ message: "This chat’s device type was removed." })
+      if (hand?.placement === "remote" && !hand.folder)
+        return yield* new BrainRejectedError({ message: "This chat’s device type was removed." })
+      if (hand?.placement === "remote" || hand?.placement === "standard")
         yield* brainHost.refreshNetwork(placement.brainId)
-      }
       const payload: StartBody = Struct.assign(input, hand?.folder ? { directory: hand.folder } : {})
       const api = yield* client.brain(target)
       yield* call(api.brain["brain.start"]({ payload })).pipe(
@@ -719,7 +718,7 @@ export const layer = Layer.effect(
         const info = yield* handInfo(sessionId)
         // oxlint-disable-next-line ren/no-comments -- A device that waits for capacity starts by itself at the time that its provider named. Its run sleeps until then, so a retry could change only what the chat shows.
         if (info.state.status !== "failed") return
-        if (info.hand.placement === "remote") return yield* hands.retry(sessionId)
+        if (info.hand.placement === "remote" || info.hand.placement === "standard") return yield* hands.retry(sessionId)
         yield* brainHost.retry((yield* brainOf(sessionId)).brainId)
       }),
       flush: Effect.fn("Brains.flush")(function* (sessionId: Session.ID) {
@@ -861,7 +860,7 @@ export const layer = Layer.effect(
             const row = { id: chat.id, agent: chat.agent, archived: chat.archived, canMove: true }
             if (!hand) return Object.assign(row, { hasHand: false })
             const capability = Option.getOrUndefined(hand.capability)
-            const hasHand = hand.placement !== "none" && (hand.placement !== "standard" || StandardHand.isAvailable())
+            const hasHand = hand.placement === "standard" ? Boolean(hand.folder) : hand.placement !== "none"
             const onDevice = deviceDrives.get(chat.id)
             return Object.assign(
               row,

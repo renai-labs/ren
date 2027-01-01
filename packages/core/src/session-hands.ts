@@ -41,7 +41,7 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/SessionHands") {}
 
-const names = { colocated: "Space device", standard: "Ren cloud device", none: "No device" } as const
+const names = { colocated: "Space device", standard: StandardHand.name, none: "No device" } as const
 
 const templates = Database.Schema.machine_template
 const devices = Database.Schema.device
@@ -134,7 +134,7 @@ export const layer = Layer.effect(
                 },
               ]
             : []),
-          ...(placements.includes("standard") && StandardHand.isAvailable()
+          ...(placements.includes("standard") && StandardHand.isAvailable(registry)
             ? [
                 {
                   ...standing,

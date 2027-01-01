@@ -123,6 +123,8 @@ export interface DesiredSetup {
   readonly config: Schema.Json
   // oxlint-disable-next-line ren/no-comments -- The template that the machine must match, with the image that was built from it. No name: its provider builds no images, so only the config counts.
   readonly image: Option.Option<{ readonly name: string | null; readonly template: TemplateConfig }>
+  // oxlint-disable-next-line ren/no-comments -- Without a template: the provider's image that this machine keeps. A newer one is only for new machines, because a replace deletes the files.
+  readonly system?: string
   readonly hosts: Option.Option<ReadonlyArray<string>>
 }
 
@@ -396,7 +398,7 @@ const waitingFor = (row: Pick<Row<string>, "phase" | "phase_since" | "retry_at">
 }
 
 const desiredImage = (desired: DesiredSetup, provider: MachineProvider.Provider) =>
-  Option.getOrUndefined(desired.image)?.name ?? provider.systemImage ?? null
+  Option.getOrUndefined(desired.image)?.name ?? desired.system ?? provider.systemImage ?? null
 
 const imageOf = (desired: DesiredSetup, provider: MachineProvider.Provider) => ({
   image: desiredImage(desired, provider),

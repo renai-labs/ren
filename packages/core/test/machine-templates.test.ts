@@ -535,7 +535,6 @@ describe("MachineTemplates", () => {
                   description: "A name for the test environments.",
                 },
               },
-              required: ["label"],
               additionalProperties: true,
             },
             definitions: {},

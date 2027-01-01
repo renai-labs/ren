@@ -215,6 +215,64 @@ describe("InfraSpecs machines", () => {
     }),
   )
 
+  it.live(
+    "a space whose brain needs a hand gets the standard machine when its file names none, and refuses the others",
+    () =>
+      Effect.gen(function* () {
+        const infra = yield* InfraSpecs.Service
+        const o = yield* InfraFixture.org
+        const cloud = (hand?: Record<string, unknown>) =>
+          InfraFixture.current(
+            o.admin,
+            folder(o, { home: { name: "Home", brain: { provider: "cloud" }, ...(hand && { hand }) } }, {}),
+          )
+        const problems = yield* Effect.forEach(["colocated", "none", "standard"], (placement) =>
+          cloud({ placement }).pipe(
+            Effect.flatMap((input) => infra.plan(o.admin, input)),
+            Effect.map((plan) => plan.problems),
+          ),
+        )
+        expect(problems).toEqual([
+          [
+            {
+              path: "spaces/home/hand",
+              message: "The brain of this space needs a hand: “standard” or “remote”, not “colocated”.",
+            },
+          ],
+          [
+            {
+              path: "spaces/home/hand",
+              message: "The brain of this space needs a hand: “standard” or “remote”, not “none”.",
+            },
+          ],
+          [],
+        ])
+        const input = yield* cloud()
+        const plan = yield* infra.plan(o.admin, input)
+        yield* infra.apply(o.admin, { ...input, digest: plan.digest })
+        const spaces = yield* Space.Service
+        expect((yield* spaces.get(o.admin, o.home.id)).defaultHand).toEqual({ placement: "standard" })
+        const pulled = Schema.encodeSync(Infra.Pulled)(yield* infra.pull(o.admin, {}))
+        expect(pulled.spec.spaces.home).toMatchObject({ brain: { provider: "cloud" } })
+        expect(pulled.spec.spaces.home).not.toHaveProperty("hand")
+      }),
+  )
+
+  it.live("a space with its own brain machine can name the standard one, and a pull writes it", () =>
+    Effect.gen(function* () {
+      const infra = yield* InfraSpecs.Service
+      const o = yield* InfraFixture.org
+      const input = yield* InfraFixture.current(
+        o.admin,
+        folder(o, { home: { name: "Home", hand: { placement: "standard" } } }, {}),
+      )
+      const plan = yield* infra.plan(o.admin, input)
+      yield* infra.apply(o.admin, { ...input, digest: plan.digest })
+      const pulled = Schema.encodeSync(Infra.Pulled)(yield* infra.pull(o.admin, {}))
+      expect(pulled.spec.spaces.home).toMatchObject({ hand: { placement: "standard" } })
+    }),
+  )
+
   it.live("a plan reports each part that apply would refuse: providers, configs and templates not built yet", () =>
     Effect.gen(function* () {
       const infra = yield* InfraSpecs.Service

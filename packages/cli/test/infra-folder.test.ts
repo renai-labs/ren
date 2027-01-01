@@ -286,7 +286,7 @@ describe("InfraFolder.validate", () => {
       "spaces/engineering/schedules.yaml: nightly.cron: Use text.",
       "spaces/engineering/schedules.yaml: nightly.enabled: Use true or false.",
       "spaces/engineering/space.yaml: brainScope: Use session or space.",
-      "spaces/engineering/space.yaml: hand: Use a map whose placement is colocated, remote or none.",
+      "spaces/engineering/space.yaml: hand: Use a map whose placement is colocated, remote, standard or none.",
       "spaces/engineering/webhooks.yaml: pull-requests.mode: Use listening or live.",
       "spaces/engineering/webhooks.yaml: pull-requests.signature: Use a map whose kind is none, header, hmac, standard or stripe.",
     ])
