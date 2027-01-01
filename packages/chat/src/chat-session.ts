@@ -24,7 +24,6 @@ import {
   Option,
   Predicate,
   PubSub,
-  Ref,
   Schedule,
   Semaphore,
   Stream,
@@ -81,8 +80,8 @@ const httpErrorOf = (error: unknown) =>
 const isUnauthorized = (error: unknown) =>
   Option.exists(httpErrorOf(error), (cause) => "response" in cause.reason && cause.reason.response.status === 401)
 
-// oxlint-disable-next-line ren/no-comments -- The brain did not answer, its sandbox is gone, or it refused a token of an old generation: the message stays pending and is sent again with the same id after new access; the brain skips an id it has.
 const isUnreachable = (error: unknown) =>
+  Predicate.isTagged(error, "UnavailableError") ||
   isUnauthorized(error) ||
   Option.exists(
     httpErrorOf(error),
@@ -121,7 +120,8 @@ export interface Options {
   readonly cache?: ChatCache.Cache
   readonly outbox?: {
     readonly load: Effect.Effect<ReadonlyArray<Outbox.Kept>>
-    readonly keep: (items: ReadonlyArray<Outbox.Kept>) => Effect.Effect<void>
+    readonly put: (item: Outbox.Kept) => Effect.Effect<void>
+    readonly remove: (id: SessionMessage.ID) => Effect.Effect<void>
   }
   readonly initialMessageLimit?: number
   readonly sender?: SessionMessage.Sender
@@ -234,21 +234,32 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   const http = yield* HttpClient.HttpClient
   const root = options.sessionID
   const handoff = options.handoff
+  const opened = yield* DateTime.now
+  const restored = options.outbox ? yield* options.outbox.load : []
+  const proposed = (item: Outbox.Kept): Outbox.Prompt => ({
+    sessionID: root,
+    ...Struct.omit(item, ["files", "skills"]),
+    ...(options.sender && { sender: options.sender }),
+    ...(item.files && { uploads: item.files }),
+  })
   const state = yield* SubscriptionRef.make(
-    handoff
-      ? Outbox.handoff(
-          ChatState.empty,
-          {
-            sessionID: root,
-            id: handoff.id,
-            text: handoff.text,
-            delivery: "steer",
-            ...(handoff.files && { uploads: handoff.files }),
-            ...(options.sender && { sender: options.sender }),
-          },
-          yield* DateTime.now,
-        )
-      : ChatState.empty,
+    restored.reduce(
+      (current, item) => Outbox.admit(current, proposed(item), opened),
+      handoff
+        ? Outbox.handoff(
+            ChatState.empty,
+            {
+              sessionID: root,
+              id: handoff.id,
+              text: handoff.text,
+              delivery: "steer",
+              ...(handoff.files && { uploads: handoff.files }),
+              ...(options.sender && { sender: options.sender }),
+            },
+            opened,
+          )
+        : ChatState.empty,
+    ),
   )
   const boot = yield* SubscriptionRef.make<Boot>({ _tag: "Checking" })
   if (options.cache) {
@@ -294,12 +305,26 @@ export const make = Effect.fnUntraced(function* (options: Options) {
 
   const update = (f: (current: ChatState.State) => ChatState.State) => SubscriptionRef.update(state, f)
 
-  const kept = yield* Ref.make(options.outbox ? yield* options.outbox.load : [])
-  const keep = (f: (items: ReadonlyArray<Outbox.Kept>) => ReadonlyArray<Outbox.Kept>) =>
-    Ref.updateAndGet(kept, f).pipe(
-      Effect.flatMap((items) => (options.outbox ? options.outbox.keep(items) : Effect.void)),
-    )
-  const unkeep = (id: SessionMessage.ID) => keep((items) => items.filter((item) => item.id !== id))
+  const kept = new Map(restored.map((item) => [item.id, item]))
+
+  yield* SubscriptionRef.changes(state).pipe(
+    Stream.map((current) => current.outbox),
+    Stream.changes,
+    Stream.runForEach(() =>
+      Effect.gen(function* () {
+        const outbox = (yield* SubscriptionRef.get(state)).outbox
+        yield* Effect.forEach(
+          [...kept.keys()].filter((id) => !outbox.has(id)),
+          (id) => {
+            kept.delete(id)
+            return options.outbox ? options.outbox.remove(id) : Effect.void
+          },
+          { discard: true },
+        )
+      }),
+    ),
+    Effect.forkIn(scope),
+  )
 
   const savedPage = (sizes: ReadonlyArray<number>): Effect.Effect<SessionMessage.Page, unknown> => {
     const size = sizes.at(0)
@@ -734,67 +759,22 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     return api
   })
 
-  const prompt = Effect.fnUntraced(function* (input: PromptInput) {
-    const id = input.id ?? SessionMessage.ID.create()
-    const files = input.files?.length ? input.files : undefined
-    const delivery = input.delivery ?? "steer"
-    const presentation = Struct.pick(input, ["presentation"])
-    const now = yield* DateTime.now
-    const fresh = Outbox.isFresh(yield* SubscriptionRef.get(state), root, id)
-    yield* update((current) =>
-      Outbox.admit(
-        current,
-        {
-          sessionID: root,
-          id,
-          text: input.text,
-          delivery,
-          ...presentation,
-          ...(options.sender && { sender: options.sender }),
-          ...(input.agents && { agents: input.agents }),
-          ...(files && { uploads: files }),
-        },
-        now,
-      ),
-    )
-    const entry = {
-      id,
-      text: input.text,
-      delivery,
-      ...presentation,
-      ...(input.agents && { agents: input.agents }),
-      ...(input.skills && { skills: input.skills }),
-      ...(files && { files }),
-    }
-    yield* keep((items) =>
-      items.some((item) => item.id === id) ? items.map((item) => (item.id === id ? entry : item)) : [...items, entry],
-    )
-    const stopped = (yield* SubscriptionRef.get(boot))._tag
-    if ((stopped === "Stopped" || stopped === "Failed") && options.restart) {
-      yield* options.restart.pipe(
-        Effect.mapError((cause) => new AccessFailed({ cause })),
-        Effect.tapError(() => update((current) => Outbox.stall(current, id, "unsent"))),
-      )
-      yield* restarting
-    }
+  const deliver = Effect.fnUntraced(function* (item: Outbox.Kept, input: Pick<PromptInput, "model" | "resume"> = {}) {
+    const id = item.id
     yield* connection.wake
     const stopsAtEnqueue = sends.stops
     const unreachableTimer: { current: Option.Option<Fiber.Fiber<void>> } = { current: Option.none() }
     yield* send(
       Effect.gen(function* () {
+        if (!(yield* SubscriptionRef.get(state)).outbox.has(id)) return
         if (sends.stops !== stopsAtEnqueue)
           return yield* new AccessFailed({ cause: new Error("An earlier send could not reach Ren") })
-        const api = yield* applySelection(input.model, delivery)
-        return yield* api.session.prompt({
+        const api = yield* applySelection(input.model, item.delivery)
+        yield* api.session.prompt({
           sessionID: root,
-          id,
-          text: input.text,
-          delivery,
-          ...presentation,
+          ...Struct.omit(item, ["files"]),
           ...(input.resume === false && { resume: false }),
-          ...(input.agents && { agents: input.agents }),
-          ...(input.skills && { skills: input.skills }),
-          ...(files && { files: files.map((file) => ({ path: file.path, name: file.name })) }),
+          ...(item.files && { files: item.files.map((file) => ({ path: file.path, name: file.name })) }),
         })
       }).pipe(
         Effect.tapError((error) =>
@@ -825,40 +805,79 @@ export const make = Effect.fnUntraced(function* (options: Options) {
           ),
         ),
       ),
-    ).pipe(
-      Effect.tapError((error) =>
-        error instanceof AccessFailed
-          ? update((current) => Outbox.stall(current, id, "unsent"))
-          : unkeep(id).pipe(
-              Effect.andThen(fresh ? update((current) => Outbox.rollback(current, root, id)) : Effect.void),
-            ),
-      ),
-    )
-    yield* unkeep(id)
+    ).pipe(Effect.tapError(() => update((current) => Outbox.stall(current, id, "unsent"))))
     const echoed = yield* SubscriptionRef.modify(state, (current) => [
       !current.outbox.has(id),
       Outbox.acknowledge(current, id),
     ])
     if (!echoed) yield* execute({ _tag: "Revalidate", read: { _tag: "Pending", sessionID: root } })
+  })
+
+  const prompt = Effect.fnUntraced(function* (input: PromptInput) {
+    const item: Outbox.Kept = {
+      id: input.id ?? SessionMessage.ID.create(),
+      delivery: input.delivery ?? "steer",
+      ...Struct.pick(input, ["text", "presentation", "agents", "skills"]),
+      ...(input.files?.length && { files: input.files }),
+    }
+    const id = item.id
+    const before = yield* SubscriptionRef.get(state)
+    const fresh = Outbox.isFresh(before, root, id)
+    if (!fresh && !before.outbox.has(id)) return id
+    const now = yield* DateTime.now
+    yield* update((current) => Outbox.admit(current, proposed(item), now))
+    kept.set(id, item)
+    if (options.outbox) yield* options.outbox.put(item)
+    const stopped = (yield* SubscriptionRef.get(boot))._tag
+    if ((stopped === "Stopped" || stopped === "Failed") && options.restart) {
+      yield* options.restart.pipe(
+        Effect.mapError((cause) => new AccessFailed({ cause })),
+        Effect.tapError(() => update((current) => Outbox.stall(current, id, "unsent"))),
+      )
+      yield* restarting
+    }
+    yield* deliver(item, input).pipe(
+      Effect.tapError((error) =>
+        fresh && !(error instanceof AccessFailed)
+          ? update((current) => Outbox.rollback(current, root, id))
+          : Effect.void,
+      ),
+    )
     return id
   })
 
   const sendAgain = (items: ReadonlyArray<Outbox.Kept>) =>
-    Effect.forEach(
-      items,
-      Effect.fnUntraced(function* (item) {
-        const isUnsent = yield* SubscriptionRef.modify(state, (current) =>
-          current.stalled.get(item.id) === "unsent" ? [true, Outbox.resume(current, item.id)] : [false, current],
-        )
-        if (isUnsent) yield* prompt(item)
-      }),
-      { discard: true },
-    ).pipe(Effect.catchTag("ChatSession.AccessFailed", () => Effect.void))
+    Effect.gen(function* () {
+      const refused = yield* Effect.forEach(
+        items,
+        Effect.fnUntraced(function* (item) {
+          const isUnsent = yield* SubscriptionRef.modify(state, (current) =>
+            ChatState.stalled(current, item.id) === "unsent"
+              ? [true, Outbox.resume(current, item.id)]
+              : [false, current],
+          )
+          if (!isUnsent) return Option.none()
+          return yield* prompt(item).pipe(
+            Effect.as(Option.none()),
+            Effect.catchIf((error) => !(error instanceof AccessFailed), Effect.succeedSome),
+          )
+        }),
+      )
+      const last = Option.flatten(Option.fromNullishOr(refused.at(-1)))
+      if (Option.isSome(last)) return yield* Effect.fail(last.value)
+    }).pipe(Effect.catchTag("ChatSession.AccessFailed", () => Effect.void))
 
-  const resend: Effect.Effect<void> = Ref.get(kept).pipe(
-    Effect.flatMap(sendAgain),
-    Effect.catch((error) => Effect.andThen(report(error), resend)),
-  )
+  const resend: Effect.Effect<void> = Effect.gen(function* () {
+    if (options.outbox) {
+      const stored = new Set((yield* options.outbox.load).map((item) => item.id))
+      yield* update((current) =>
+        [...kept.keys()]
+          .filter((id) => !stored.has(id) && ChatState.stalled(current, id) === "unsent")
+          .reduce((next, id) => Outbox.rollback(next, root, id), current),
+      )
+    }
+    yield* sendAgain([...kept.values()])
+  }).pipe(Effect.catch(report))
 
   const resendWhenReady: Effect.Effect<void> = SubscriptionRef.changes(boot).pipe(
     Stream.filter((current) => current._tag !== "Starting"),
@@ -867,21 +886,14 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   )
 
   const retryMessage = Effect.fnUntraced(function* (id: SessionMessage.ID) {
-    const stalled = (yield* SubscriptionRef.get(state)).stalled
-    const unsent = (yield* Ref.get(kept)).filter((item) => stalled.get(item.id) === "unsent")
+    const current = yield* SubscriptionRef.get(state)
+    const unsent = [...kept.values()].filter((item) => ChatState.stalled(current, item.id) === "unsent")
     yield* sendAgain(unsent.slice(0, unsent.findIndex((item) => item.id === id) + 1))
   })
 
-  const retryUnsent = Effect.gen(function* () {
-    const stalled = (yield* SubscriptionRef.get(state)).stalled
-    const newest = (yield* Ref.get(kept)).findLast((item) => stalled.get(item.id) === "unsent")
-    if (newest) yield* retryMessage(newest.id)
-  })
-
   const removeMessage = Effect.fnUntraced(function* (id: SessionMessage.ID) {
-    if ((yield* SubscriptionRef.get(state)).stalled.get(id) !== "unsent") return null
-    const item = (yield* Ref.get(kept)).find((entry) => entry.id === id) ?? null
-    yield* unkeep(id)
+    if (ChatState.stalled(yield* SubscriptionRef.get(state), id) !== "unsent") return null
+    const item = kept.get(id) ?? null
     yield* update((current) => Outbox.rollback(current, root, id))
     return item
   })
@@ -1215,8 +1227,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     yield* client.pipe(Effect.ignore, Effect.forkIn(scope))
   })
 
-  // oxlint-disable-next-line ren/no-comments -- Messages kept before a reload go again with their ids; the brain skips an id it already has.
-  yield* Effect.forEach(yield* Ref.get(kept), (item) => prompt(item).pipe(Effect.catch(report)), {
+  yield* Effect.forEach(restored, (item) => deliver(item).pipe(Effect.catch(report)), {
     discard: true,
   }).pipe(Effect.forkIn(scope))
 
@@ -1235,7 +1246,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     reveal,
     prompt,
     retryMessage,
-    retryUnsent,
+    retryUnsent: resend,
     removeMessage,
     retry,
     compact,

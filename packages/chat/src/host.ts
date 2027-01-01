@@ -7,6 +7,7 @@ import { type Duration, Effect, Layer, Option, Predicate, Schema } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Atom } from "effect/reactivity"
 import { ChatAtoms } from "./atoms.js"
+import type { ChatSession } from "./chat-session.js"
 import { Outbox } from "./outbox.js"
 
 export interface Storage {
@@ -39,6 +40,29 @@ export interface Options {
 }
 
 const Kept = Schema.fromJsonString(Schema.Array(Outbox.Kept))
+
+export const outbox = (storage: Storage, sessionID: Session.ID): NonNullable<ChatSession.Options["outbox"]> => {
+  const key = `session.${sessionID}.outbox`
+  const read = () => Schema.decodeUnknownOption(Kept)(storage.get(key)).pipe(Option.getOrElse(() => []))
+  return {
+    load: Effect.sync(read),
+    put: (item) =>
+      Effect.sync(() => {
+        const items = read()
+        const next = items.some((each) => each.id === item.id)
+          ? items.map((each) => (each.id === item.id ? item : each))
+          : [...items, item]
+        storage.set(key, Schema.encodeSync(Kept)(next))
+      }),
+    remove: (id) =>
+      Effect.sync(() => {
+        const items = read()
+        const next = items.filter((item) => item.id !== id)
+        if (next.length === 0) storage.remove(key)
+        else if (next.length < items.length) storage.set(key, Schema.encodeSync(Kept)(next))
+      }),
+  }
+}
 
 const Cached = Schema.fromJsonString(Schema.Array(SessionMessage.Info))
 
@@ -99,18 +123,7 @@ export const make = (options: Options) => {
         Effect.asVoid,
         Effect.provide(server),
       ),
-    outbox: (sessionID: Session.ID) => {
-      const key = `session.${sessionID}.outbox`
-      return {
-        load: Effect.sync(() =>
-          Schema.decodeUnknownOption(Kept)(options.storage.get(key)).pipe(Option.getOrElse(() => [])),
-        ),
-        keep: (items: ReadonlyArray<Outbox.Kept>) =>
-          Effect.sync(() =>
-            items.length === 0 ? options.storage.remove(key) : options.storage.set(key, Schema.encodeSync(Kept)(items)),
-          ),
-      }
-    },
+    outbox: (sessionID: Session.ID) => outbox(options.storage, sessionID),
     saved: (sessionID: Session.ID, query: { readonly limit: number }) =>
       ren.pipe(
         Effect.flatMap((client) => client.chat.messages({ id: sessionID, limit: query.limit })),

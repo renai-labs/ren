@@ -97,12 +97,15 @@ export const inputs = (state: State, sessionID: string) =>
 export const hasInput = (state: State, sessionID: string, inboxID: string) =>
   pending(state, sessionID).some((item) => item.id === inboxID && item.type !== "compaction")
 
+export const stalled = (state: State, inboxID: string) =>
+  state.outbox.has(inboxID) ? state.stalled.get(inboxID) : undefined
+
 export const pendingStatus = (state: State, sessionID: string, inboxID: string): PendingStatus | undefined => {
   const items = pending(state, sessionID)
   const item = items.find((entry) => entry.id === inboxID && entry.type === "user")
   if (!item) return undefined
-  const stalled = state.stalled.get(inboxID)
-  if (stalled) return stalled
+  const stall = stalled(state, inboxID)
+  if (stall) return stall
   if (item.delivery === "queue") return "queued"
   const list = messages(state, sessionID)
   const boundary = list.findLastIndex((entry) => entry.type === "idle")

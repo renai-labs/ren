@@ -12,7 +12,6 @@ import { FetchHttpClient } from "effect/http"
 import { ChatSession } from "../src/chat-session.js"
 import { ChatState } from "../src/chat-state.js"
 import { Family } from "../src/family.js"
-import { Outbox } from "../src/outbox.js"
 import { ChatTest } from "./lib/chat.js"
 import { Fixture } from "./lib/fixture.js"
 
@@ -387,7 +386,7 @@ test("a message sent while access is starting outlives a rebuilt runtime and is 
     Effect.gen(function* () {
       const brain = yield* BrainTest.make()
       yield* brain.start()
-      const stored: { items: ReadonlyArray<Outbox.Kept> } = { items: [] }
+      const outbox = ChatTest.outbox(brain.id)
       const ready = { value: false }
       const make = ChatSession.make({
         sessionID: brain.id,
@@ -402,23 +401,18 @@ test("a message sent while access is starting outlives a rebuilt runtime and is 
                 }
               : { status: "starting" as const, phase: "waking" },
           ),
-        outbox: {
-          load: Effect.sync(() => stored.items),
-          keep: (items) => Effect.sync(() => void (stored.items = items)),
-        },
+        outbox,
         sender: { userId: "user_1" },
       }).pipe(Effect.provide(http(brain)))
       const script = stub.script()
+      const id = SessionMessage.ID.create()
       yield* Effect.scoped(
         Effect.gen(function* () {
           const chat = yield* make
-          yield* chat.prompt({ text: script.marker }).pipe(Effect.forkChild)
-          yield* Effect.sync(() => stored.items.length).pipe(
-            Effect.repeat({ until: (count) => count === 1, schedule: Schedule.spaced("10 millis") }),
-          )
+          yield* chat.prompt({ id, text: script.marker }).pipe(Effect.forkChild)
+          yield* ChatTest.stored(outbox, [{ id, text: script.marker, delivery: "steer" }])
         }),
       )
-      const id = stored.items.at(0)?.id
       ready.value = true
       const sent = (state: ChatState.State) =>
         ChatState.messages(state, brain.id).filter((message) => message.id === id)
@@ -426,15 +420,11 @@ test("a message sent while access is starting outlives a rebuilt runtime and is 
       yield* reloaded.open(brain.id)
       yield* Effect.promise(() => script.called())
       expect(sent(yield* ChatTest.until(reloaded.state, settled(brain.id)))).toHaveLength(1)
-      yield* Effect.sync(() => stored.items.length).pipe(
-        Effect.repeat({ until: (count) => count === 0, schedule: Schedule.spaced("10 millis") }),
-      )
-      stored.items = [{ id: SessionMessage.ID.make(id ?? ""), text: script.marker, delivery: "steer" }]
+      yield* ChatTest.stored(outbox, [])
+      yield* outbox.put({ id, text: script.marker, delivery: "steer" })
       const again = yield* make
       yield* again.open(brain.id)
-      yield* Effect.sync(() => stored.items.length).pipe(
-        Effect.repeat({ until: (count) => count === 0, schedule: Schedule.spaced("10 millis") }),
-      )
+      yield* ChatTest.stored(outbox, [])
       expect(sent(yield* SubscriptionRef.get(again.state))).toHaveLength(1)
       expect(script.calls.filter((call) => call.kind === "turn")).toHaveLength(1)
     }),
@@ -804,11 +794,8 @@ test("a chat whose start failed starts again on retry, without a new session, an
       yield* brain.start()
       const space = { failed: true, armed: false, restarts: 0 }
       const script = stub.script({ reply: "started again" })
-      const stored = {
-        items: [
-          { id: SessionMessage.ID.create(), text: script.marker, delivery: "steer" },
-        ] as ReadonlyArray<Outbox.Kept>,
-      }
+      const outbox = ChatTest.outbox(brain.id)
+      yield* outbox.put({ id: SessionMessage.ID.create(), text: script.marker, delivery: "steer" })
       const chat = yield* ChatSession.make({
         sessionID: brain.id,
         access: () => (space.failed ? Effect.succeed({ status: "failed" as const, reason: "no capacity" }) : access()),
@@ -820,15 +807,12 @@ test("a chat whose start failed starts again on retry, without a new session, an
               })
             : Effect.fail(new Error("no capacity")),
         ),
-        outbox: {
-          load: Effect.sync(() => stored.items),
-          keep: (items) => Effect.sync(() => void (stored.items = items)),
-        },
+        outbox,
         sender: { userId: "user_1" },
       }).pipe(Effect.provide(http(brain)))
       yield* ChatTest.until(chat.state, (state) => state.outbox.size === 1)
       yield* ChatTest.until(chat.boot, (boot) => boot._tag === "Failed")
-      expect(stored.items).toHaveLength(1)
+      expect(yield* outbox.load).toHaveLength(1)
       space.armed = true
       yield* chat.retry
       yield* ChatTest.until(chat.boot, (boot) => boot._tag === "Ready")
@@ -852,7 +836,7 @@ test.each([
       const ren = { failed: true }
       const manual = yield* Deferred.make<void>()
       const scripts = [stub.script({ reply: "first answer" }), stub.script({ reply: "second answer" })]
-      const stored: { items: ReadonlyArray<Outbox.Kept> } = { items: [] }
+      const outbox = ChatTest.outbox(brain.id)
       const chat = yield* ChatSession.make({
         sessionID: brain.id,
         access: () =>
@@ -863,7 +847,7 @@ test.each([
         restart: Effect.suspend(() =>
           ren.failed && !isHeld ? Effect.fail(new Error("offline")) : Deferred.await(manual),
         ),
-        outbox: { load: Effect.succeed([]), keep: (items) => Effect.sync(() => void (stored.items = items)) },
+        outbox,
         sender: { userId: "user_1" },
       }).pipe(Effect.provide(http(brain)))
       yield* ChatTest.until(chat.boot, (boot) => boot._tag === "Failed")
@@ -889,7 +873,7 @@ test.each([
         message.type === "user" ? [message.text] : [],
       )
       expect(users).toEqual(scripts.map((script) => script.marker))
-      expect(stored.items).toEqual([])
+      yield* ChatTest.stored(outbox, [])
       expect((yield* SubscriptionRef.get(chat.boot))._tag).toBe("Ready")
     }),
   ),
