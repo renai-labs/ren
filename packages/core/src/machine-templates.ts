@@ -211,6 +211,16 @@ export const layer = Layer.effect(
       yield* record(row, row.config_version, started)
     })
 
+    const nextEpoch = (
+      build: { readonly id: MachineTemplate.ID; readonly epoch: number },
+      values: Partial<typeof table.$inferInsert> = {},
+    ) =>
+      database.db
+        .update(table)
+        .set({ ...values, build_epoch: build.epoch + 1 })
+        .where(and(eq(table.id, build.id), eq(table.build_epoch, build.epoch)))
+        .pipe(Effect.orDie, Effect.asVoid)
+
     // oxlint-disable-next-line ren/no-comments -- A template whose image was built on another system image than its provider's builds again, as after a save; its machines move to it by a replace at their wake. At start every such template; after that only ready ones, because in a rolling deploy the older Ren can still mark a template ready on its own system image.
     const queueStale = (options: { readonly readyOnly: boolean }) =>
       Effect.forEach(
@@ -238,7 +248,7 @@ export const layer = Layer.effect(
       Config.withDefault(Duration.seconds(10)),
     )
     yield* DurableRunner.register(BuildRun, (payload) =>
-      DurableRunner.supervise(
+      DurableRunner.finish(
         `machine-template-build:${payload.id}`,
         Effect.gen(function* () {
           const row = (yield* database.db
@@ -248,16 +258,22 @@ export const layer = Layer.effect(
             .pipe(Effect.orDie)).at(0)
           if (!row) return true
           if (row.archived_at || row.build_status === "ready" || row.build_status === "failed") {
-            yield* database.db
-              .update(table)
-              .set({ build_epoch: payload.epoch + 1 })
-              .where(and(eq(table.id, payload.id), eq(table.build_epoch, payload.epoch)))
-              .pipe(Effect.orDie)
+            yield* nextEpoch(payload)
             return true
           }
           yield* checkBuild(row)
           return false
         }).pipe(Effect.repeat({ until: (finished) => finished, schedule: Schedule.spaced(checkEvery) }), Effect.asVoid),
+        {
+          retryable: Cause.hasFails,
+          fail: () =>
+            nextEpoch(payload, {
+              build_status: "failed",
+              build_error: "Ren failed while it built this template. Save the template to build it again.",
+              build_id: null,
+              build_version: null,
+            }),
+        },
       ),
     )
     yield* queueStale({ readyOnly: true }).pipe(
@@ -268,7 +284,16 @@ export const layer = Layer.effect(
           .where(and(isNull(table.archived_at), inArray(table.build_status, ["queued", "building"]))),
       ),
       Effect.orDie,
-      Effect.flatMap((rows) => Effect.forEach(rows, (row) => DurableRunner.ensure(BuildRun, row), { discard: true })),
+      Effect.flatMap((rows) =>
+        Effect.forEach(
+          rows,
+          (row) =>
+            Effect.flatMap(DurableRunner.hasEnded(BuildRun, row), (isLost) =>
+              isLost ? nextEpoch(row) : DurableRunner.ensure(BuildRun, row),
+            ),
+          { discard: true },
+        ),
+      ),
       Effect.repeat(Schedule.spaced(checkEvery)),
       Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
       Effect.withErrorReporting,

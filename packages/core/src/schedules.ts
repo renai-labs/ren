@@ -547,18 +547,10 @@ export const layer = Layer.effect(
     })
 
     yield* DurableRunner.register(ScheduleRuns.FireRun, (payload) =>
-      fire(payload.runId).pipe(
-        Effect.orDie,
-        Effect.withErrorReporting,
-        Effect.catchCause((cause) =>
-          now.pipe(
-            Effect.flatMap(() => fail(payload.runId, Cause.pretty(cause))),
-            Effect.orDie,
-            Effect.catchCause((failed) => Effect.logError(`The schedule run ${payload.runId} stopped`, failed)),
-          ),
-        ),
-        Effect.annotateLogs({ run: payload.runId }),
-      ),
+      DurableRunner.finish(payload.runId, fire(payload.runId).pipe(Effect.orDie), {
+        retryable: () => false,
+        fail: (cause) => fail(payload.runId, Cause.pretty(cause)),
+      }),
     )
 
     yield* runner.onStartRejected((sessionId) =>

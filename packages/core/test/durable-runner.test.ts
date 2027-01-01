@@ -1,6 +1,8 @@
 import { expect, setDefaultTimeout } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { Context, Effect, Exit, Fiber, Latch, Layer, Option, Schedule, Schema, Scope } from "effect"
+import { SqlError } from "effect/sql"
+import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
 import { DurableRunner } from "../src/durable-runner.js"
 import { testEffect } from "./lib/effect.js"
@@ -14,6 +16,59 @@ const options = {
   payload: { id: Schema.String },
   idempotencyKey: (run: { readonly id: string }) => run.id,
 }
+
+const databaseError = (reason: SqlError.SqlErrorReason) => Effect.die(new SqlError.SqlError({ reason }))
+
+const isAway = databaseError(new SqlError.ConnectionError({ cause: new Error("connection refused") }))
+
+it.effect("a run waits for a database that is away, and then ends its work", () =>
+  Effect.gen(function* () {
+    const ended: Array<string> = []
+    let isBack = false
+    const work = (name: string) => Effect.suspend(() => (isBack ? Effect.sync(() => ended.push(name)) : isAway))
+    const runs = yield* Effect.all(
+      [
+        DurableRunner.supervise("supervised", work("supervised")),
+        DurableRunner.finish("finished", work("finished"), {
+          retryable: () => false,
+          fail: () => Effect.sync(() => ended.push("failed")),
+        }),
+      ],
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.forkChild)
+    yield* TestClock.adjust("1 day")
+    expect(ended).toEqual([])
+    isBack = true
+    yield* TestClock.adjust("1 minute")
+    yield* Fiber.join(runs)
+    expect(ended.toSorted()).toEqual(["finished", "supervised"])
+  }),
+)
+
+it.effect("a run ends at an error in Ren and at a query that Postgres refuses, and says so", () =>
+  Effect.gen(function* () {
+    const tries: Array<string> = []
+    const errors = {
+      bug: Effect.die(new Error("a value is missing")),
+      refused: databaseError(new SqlError.ConstraintError({ cause: new Error("violates a check") })),
+    }
+    yield* Effect.forEach(Object.entries(errors), ([name, error]) => {
+      const work = Effect.andThen(
+        Effect.sync(() => tries.push(name)),
+        error,
+      )
+      return DurableRunner.supervise(name, work).pipe(
+        Effect.andThen(
+          DurableRunner.finish(name, work, {
+            retryable: () => false,
+            fail: () => Effect.sync(() => tries.push(`${name} failed`)),
+          }),
+        ),
+      )
+    })
+    expect(tries).toEqual(["bug", "bug", "bug failed", "refused", "refused", "refused failed"])
+  }),
+)
 
 const Starter = DurableRunner.make("TestStarterRun", options)
 const Started = DurableRunner.make("TestStartedRun", options)
