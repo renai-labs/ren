@@ -642,6 +642,28 @@ const container = (
   }
 }
 
+it.live("an hour that Cloudflare gave as empty is recorded when its numbers come two days late", () =>
+  Effect.gen(function* () {
+    yield* reset
+    const brain = yield* brainOf
+    const publish = (hour: string) => {
+      api.active.push(active(brain.brainId, hour, 100))
+      api.requests.push(requested(brain.brainId, hour, 30))
+      api.containers.push(container(brain.brainId, hour, { seconds: 100, cpu: 2.5 }))
+    }
+    publish(hoursAgo(6))
+    publish(hoursAgo(4))
+    yield* twoSweeps
+    yield* sweepAfter(48 * 60)
+    publish(hoursAgo(5))
+    yield* sweepAfter(54 * 60)
+    yield* sweepAfter(54 * 60 + 35)
+    const times = [hoursAgo(5), hoursAgo(4), hoursAgo(3)]
+    expect((yield* stored).map((event) => event.time.toISOString())).toEqual(times)
+    expect((yield* storedOf("cloudflare-claude")).map((event) => event.time.toISOString())).toEqual(times)
+  }),
+)
+
 it.live("the container of a brain gets its own usage row for each hour, one time, at the rates in the config", () =>
   Effect.gen(function* () {
     yield* reset

@@ -36,6 +36,9 @@ const shortest = Duration.hours(1)
 // oxlint-disable-next-line ren/no-comments -- How far back Ren reads. A server reads all of it once after its start, because an earlier one can have left hours that it could not read or write.
 const lookBack = Duration.days(7)
 
+// oxlint-disable-next-line ren/no-comments -- An hour can also come later than a day after it, and an answer without it looks as if nothing ran then. So a server reads all of lookBack again this often, which is one query for each day.
+const readAllAgain = Duration.hours(6)
+
 const Count = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))
 
 const ObjectHour = Schema.Struct({
@@ -332,6 +335,7 @@ const hourly = Effect.fnUntraced(function* <A>(dataset: Dataset<A>) {
 
   // oxlint-disable-next-line ren/no-comments -- The starts of the hours that Cloudflare gave to this server.
   const given = new Set<number>()
+  let readAllAt = DateTime.makeUnsafe(0)
 
   // oxlint-disable-next-line ren/no-comments -- Remembers the numbers of an answer, and tells whether they can be recorded now.
   const settles = (answer: Hour, at: { readonly asked: DateTime.Utc; readonly answered: DateTime.Utc }) => {
@@ -412,7 +416,7 @@ const hourly = Effect.fnUntraced(function* <A>(dataset: Dataset<A>) {
   const metered: MachineProvider.Metered = {
     _tag: "Metered",
     source: dataset.source,
-    // oxlint-disable-next-line ren/no-comments -- It does not use the time of the newest row: an older hour can still be missing. An hour is read until Cloudflare gave it and its rows are stored, and each hour of the last day every time.
+    // oxlint-disable-next-line ren/no-comments -- It does not use the time of the newest row: an older hour can still be missing. An hour is read until Cloudflare gave it and its rows are stored, each hour of the last day every time, and the older ones from time to time.
     read: Effect.fn("CloudflareUsage.read")(function* () {
       const asked = yield* DateTime.now
       const until = DateTime.toEpochMillis(DateTime.startOf(DateTime.subtractDuration(asked, settled), "hour"))
@@ -431,6 +435,10 @@ const hourly = Effect.fnUntraced(function* <A>(dataset: Dataset<A>) {
           }),
         { discard: true },
       )
+      if (Duration.isGreaterThanOrEqualTo(DateTime.distance(readAllAt, asked), readAllAgain)) {
+        given.clear()
+        readAllAt = asked
+      }
       for (const hour of given) if (hour < oldest) given.delete(hour)
 
       const open = new Set(
