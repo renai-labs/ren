@@ -46,7 +46,6 @@ import {
   Effect,
   Layer,
   Option,
-  Predicate,
   Redacted,
   Schedule,
   Schema,
@@ -852,13 +851,12 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
 
     const refuseRetired = Effect.fnUntraced(function* (target: Target) {
-      const open = (
+      const open =
         (yield* database.db
           .select({ refusals: table.refusals })
           .from(table)
           .where(eq(table.id, target.machineId))
           .pipe(Effect.orDie)).at(0)?.refusals ?? []
-      ).filter((refusal) => Predicate.isNull(refusal.confirmedAt))
       if (open.length === 0) return
       const token = Clock.currentTimeMillis.pipe(
         Effect.flatMap((millis) =>
