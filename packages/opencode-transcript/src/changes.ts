@@ -1,5 +1,6 @@
 export * as OpenCodeChanges from "./changes.js"
 
+import type { Session } from "@ren/schema/session"
 import { Sync } from "@ren/schema/sync"
 import { Schema } from "effect"
 import { LastWriter } from "./last-writer.js"
@@ -31,6 +32,11 @@ const wholeTable = `create table if not exists ren_whole (
 )`
 
 const everyFullList = "update ren_whole set needs_full_list = 1"
+
+export const sendAll = (query: OpenCodeSync.Query, id: Session.ID) => {
+  query(`${everyMessage} where session_id = ?`, id)
+  query(`${everyFullList} where session_id = ?`, id)
+}
 
 const Triggers = Schema.Array(Schema.Struct({ name: Schema.String, tbl_name: Schema.String, sql: Schema.String }))
 

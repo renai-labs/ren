@@ -240,6 +240,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
   const checking = yield* Semaphore.make(1)
   const disk = { isChecked: false }
   const lastPass = new Map<Session.ID, number>()
+  const lastUpload = new Map<Session.ID, number>()
 
   const read = <A>(evaluate: (query: Query) => A) =>
     Effect.try({
@@ -343,6 +344,12 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     return rows.length === 0 || (yield* send(rows))
   })
 
+  const takeBack = Effect.fnUntraced(function* (held: typeof Held.Type, upload: number) {
+    const known = Math.max(lastUpload.get(held.id) ?? 0, LastWriter.base(held).upload ?? upload)
+    if (!options.hasOneDisk && upload > known + 1) yield* write((query) => OpenCodeChanges.sendAll(query, held.id))
+    lastUpload.set(held.id, upload)
+  })
+
   const pass = Effect.fnUntraced(function* (
     session: Local,
     root: Session.ID,
@@ -354,6 +361,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     const started = yield* start(session, LastWriter.base(held), { known: checkpoints.has(session.id) })
     if (Option.isNone(started)) return "refused" as const
     const params = { id: session.id, upload: started.value }
+    yield* takeBack(held, params.upload)
     if ((yield* options.restoring.current).has(root)) return "late" as const
     const snapshot = yield* read((query) => ({
       seq: [...query("select seq from event_sequence where aggregate_id = ?", session.id)],
