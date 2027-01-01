@@ -1,9 +1,10 @@
 import { describe, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { closeSync, openSync, writeSync } from "node:fs"
+import { closeSync, openSync, writeFileSync, writeSync } from "node:fs"
 import { chmod, readdir, rename, rm, symlink } from "node:fs/promises"
 import { join } from "node:path"
+import { DriveDisk } from "../../src/drive/disk.js"
 import { TestDrive } from "../lib/drive-folder.js"
 import { testEffect } from "../lib/effect.js"
 
@@ -176,6 +177,24 @@ describe("a drive folder loses nothing", () => {
         saveAs: "a/notes (from Laptop).md",
       })
       expect(yield* Effect.promise(() => readdir(join(outside, "a")))).toEqual(["notes.md"])
+    }),
+  )
+})
+
+describe("the version of a file", () => {
+  it.live("a file that changes right after it was read never looks unchanged", () =>
+    Effect.gen(function* () {
+      const file = join(yield* TestDrive.temporary, "plan.md")
+      const looksUnchanged = yield* Effect.forEach(Array.from({ length: 50 }), () =>
+        Effect.promise(async () => {
+          writeFileSync(file, "aaaa")
+          const read = await DriveDisk.digest(file)
+          writeFileSync(file, "bbbb")
+          const present = DriveDisk.statOf(file)
+          return !read || !present || DriveDisk.isSame(read.signature, present)
+        }),
+      )
+      expect(looksUnchanged.filter(Boolean)).toEqual([])
     }),
   )
 })

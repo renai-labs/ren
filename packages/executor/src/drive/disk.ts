@@ -39,6 +39,9 @@ const isPath = (path: string) => Option.isSome(Schema.decodeUnknownOption(Drive.
 
 const chunkBytes = 1024 * 1024
 
+// oxlint-disable-next-line ren/no-comments -- Linux gives all changes within one tick of its clock the same time. The longest tick is 10 ms.
+const tickMs = 20
+
 export interface Signature extends Schema.Schema.Type<typeof Signature> {}
 export const Signature = Schema.Struct({
   sizeBytes: Schema.Number,
@@ -157,6 +160,8 @@ export const digest = async (file: string): Promise<Digest | undefined> => {
   await using handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW)
   const before = await handle.stat()
   if (!before.isFile()) return undefined
+  // oxlint-disable-next-line ren/no-comments -- After this, a change that comes when the file was read has another time, so it is seen.
+  if (Date.now() - before.ctimeMs < tickMs) await Bun.sleep(tickMs)
   const sha256 = new Bun.CryptoHasher("sha256")
   const md5 = new Bun.CryptoHasher("md5")
   const buffer = new Uint8Array(chunkBytes)
