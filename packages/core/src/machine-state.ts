@@ -347,13 +347,7 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
   booting: starting,
   ready: (state, event) => {
     const at = event.at
-    if (event._tag === "WorkArrived")
-      return isAwake(state, at)
-        ? {
-            state: { ...state, keepAliveUntil: Math.max(state.keepAliveUntil ?? 0, at + limitsMs.busy) },
-            actions: [],
-          }
-        : startAgain(state, at)
+    if (event._tag === "WorkArrived") return isAwake(state, at) ? unchanged(state) : startAgain(state, at)
     if (event._tag === "Paused") return startAgain(state, at)
     if (event._tag === "Answered") return unchanged(heard(state))
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
@@ -403,8 +397,7 @@ const isElsewhere = (state: State, event: Event) =>
 const stale = (state: State, event: Event) =>
   isElsewhere(state, event) ||
   event.generation !== state.generation ||
-  ("attempt" in event && event.attempt !== state.attempt) ||
-  (failure(event) && event.at <= (state.stoppingSince ?? state.phaseSince))
+  ("attempt" in event && event.attempt !== state.attempt)
 
 export const next = (state: State, event: Event): Next => {
   if (stale(state, event)) return unchanged(state)
