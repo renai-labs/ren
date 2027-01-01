@@ -190,10 +190,12 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
   return "unknown" as const
 }
 
-// oxlint-disable-next-line ren/no-comments -- A clean-up or a replace leaves an unused machine in the first phase of a start, with no run until the next access. The phases of a real start follow the access that began it within minutes.
-export const isUnstarted = (row: Pick<Row<string>, "phase_since" | "last_active_at">) =>
-  !row.last_active_at ||
-  row.phase_since.getTime() - row.last_active_at.getTime() > Duration.toMillis(Duration.minutes(5))
+// oxlint-disable-next-line ren/no-comments -- A clean-up or a replace leaves an unused machine in the first phase of a start, with no run until the next access. The first phase of a real start follows the access that began it within minutes, and a later phase or a next try always has its run.
+export const isUnstarted = (row: Pick<Row<string>, "phase" | "failures" | "phase_since" | "last_active_at">) =>
+  row.phase === "creating" &&
+  row.failures === 0 &&
+  (!row.last_active_at ||
+    row.phase_since.getTime() - row.last_active_at.getTime() > Duration.toMillis(Duration.minutes(5)))
 
 const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
   creating: "new",
@@ -850,17 +852,18 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   const ensure = (id: Id) => Effect.flatMap(read(id), definition.ensure)
 
-  const restart = (row: R, retries: number) =>
+  const restart = (row: R, retries: number, at: Date) =>
     update(row, {
       phase: row.binding ? "resuming" : "creating",
       failures: 0,
       run_epoch: row.run_epoch + 1,
       retries,
       retry_at: null,
+      last_active_at: at,
     })
 
   const start = Effect.fnUntraced(function* (row: R, at: Date) {
-    if (row.phase === "failed") yield* restart(row, row.retries + 1)
+    if (row.phase === "failed") yield* restart(row, row.retries + 1, at)
     const isBeginning = row.phase === "ready" || row.phase === "failed" || isUnstarted(row)
     if (isBeginning) yield* update(row, { last_active_at: at, phase_since: at })
     yield* ensure(row.id)
@@ -966,7 +969,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     }),
     retry: Effect.fn(`${name}.retry`)(function* (id: Id) {
       const row = yield* read(id)
-      if (row.phase === "failed" || row.phase === "stopped") yield* restart(row, 0)
+      if (row.phase === "failed" || row.phase === "stopped") yield* restart(row, 0, yield* now)
       yield* ensure(id)
     }),
   }

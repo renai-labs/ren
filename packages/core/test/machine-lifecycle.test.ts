@@ -662,6 +662,19 @@ describe("MachineLifecycle", () => {
     }),
   )
 
+  it.effect(
+    "a retry of a failed machine counts as its use and moves its run epoch, so the start of its chat runs again",
+    () =>
+      Effect.gen(function* () {
+        const memory = yield* kind
+        const retryAt = new Date(Duration.toMillis(Duration.hours(1)))
+        const id = memory.add({ phase: "failed", failure: "the template is broken", retry_at: retryAt, run_epoch: 1 })
+        memory.switches.boots = true
+        yield* memory.machines.retry(id)
+        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", run_epoch: 2, last_active_at: new Date(0) })
+      }),
+  )
+
   it.effect("a stopped machine answers Stopped to an access and makes nothing; a retry starts it again", () =>
     Effect.gen(function* () {
       const memory = yield* kind

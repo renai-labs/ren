@@ -75,7 +75,9 @@ describe("chat.state", () => {
         return { row, state: answer.state }
       })
       expect((yield* seen({ phase: "creating", last_active_at: new Date(0) })).state).toEqual({ status: "asleep" })
-      const starting = yield* seen({ phase: "booting", last_active_at: new Date() })
+      for (const busy of [{ phase: "updating" }, { phase: "creating", failures: 1 }] as const)
+        expect((yield* seen({ ...busy, last_active_at: new Date(0) })).state.status).toBe("starting")
+      const starting = yield* seen({ phase: "booting", failures: 0, last_active_at: new Date() })
       expect(starting.state).toEqual({ status: "starting", since: DateTime.makeUnsafe(starting.row?.phase_since ?? 0) })
       expect((yield* seen({ phase: "capacity", retry_at: later })).state).toEqual({
         status: "capacity",
