@@ -42,14 +42,18 @@ export const ofBrain = Effect.fnUntraced(function* (client: Pick<Database.Transa
   return Option.fromNullishOr(rows.at(0))
 })
 
-export const lockHands = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) => {
+export const lockHands = (
+  transaction: Database.Transaction,
+  sessionIds: ReadonlyArray<Session.ID>,
+  options: { readonly noWait: boolean },
+) => {
   const chats = Database.Schema.agent_session
   return transaction
     .select({ id: chats.id })
     .from(chats)
     .where(inArray(chats.id, [...sessionIds]))
     .orderBy(chats.id)
-    .for("no key update", sessionIds.length > 1 ? { noWait: true } : {})
+    .for("no key update", options.noWait ? { noWait: true } : {})
 }
 
 export const writeHands = <A, E>(
