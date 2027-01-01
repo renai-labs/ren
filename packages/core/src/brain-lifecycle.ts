@@ -244,7 +244,7 @@ export const layer = Layer.effect(
             .from(brains)
             .innerJoin(table, MachineRows.ownedByBrain)
             .where(and(eq(brains.id, owned.id), MachineRows.isOf("brain", owned)))
-            .for("update", { of: table })).at(0)
+            .for("no key update")).at(0)
           if (!found) return Option.none()
           const row = rowOf(found)
           const decided = yield* decide(row)

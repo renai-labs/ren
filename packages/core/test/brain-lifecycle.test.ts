@@ -8,6 +8,7 @@ import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { eq, isNotNull } from "drizzle-orm"
 import { Deferred, Effect, Fiber, Latch, Layer, Option, Schedule, Schema } from "effect"
+import { SqlClient } from "effect/sql"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -197,6 +198,33 @@ describe("a Retry", () => {
       yield* Seed.updateMachine(subject.brainId, { phase: "stopped" })
       expect(yield* retryDuring("running")).toBe("stopped")
       expect(yield* retryDuring(null)).not.toBe("stopped")
+    }).pipe(Effect.provide(stack)),
+  )
+})
+
+describe("a stop of a brain", () => {
+  it.live("waits for a save that runs, without the row that the save needs next", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* awake(() => Response.json({ drained: true }))
+      const lifecycle = yield* BrainLifecycle.Service
+      const saving = yield* Latch.make()
+      const save = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`select id from brain where id = ${subject.brainId} for share`
+          yield* saving.open
+          yield* sql<{ readonly waits: boolean }>`select exists(select 1 from pg_locks
+            where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))) as waits`.pipe(
+            Effect.repeat({ until: (rows) => rows.at(0)?.waits === true }),
+          )
+          return yield* sql`select generation from machine where id = ${Machine.ofBrain(subject.brainId)} for share nowait`
+        }),
+      )
+      const ended = yield* Effect.all(
+        [save, saving.await.pipe(Effect.andThen(lifecycle.stop(subject.brainId, "shutdown")))],
+        { concurrency: 2 },
+      )
+      expect(ended).toEqual([[{ generation: 1 }], []])
     }).pipe(Effect.provide(stack)),
   )
 })
