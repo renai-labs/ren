@@ -311,7 +311,7 @@ type Decide = (state: MachineState.State, at: number) => MachineState.Next
 interface CommitOptions<Id extends string> {
   readonly values?: Partial<Row<Id>>
   readonly interrupted?: Stopped["interrupted"]
-  readonly endsWait?: boolean
+  readonly endsRun?: boolean
   readonly reason?: string
 }
 
@@ -417,14 +417,16 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         const state = stateOf(row, definition.kind)
         const next = decide(state, Math.max(at, state.phaseSince + 1))
         decided.next = next
-        const isRetried = row.phase === "failed" && next.state.phase !== "failed"
+        const endsRun =
+          options.endsRun ||
+          (next.state.phase !== row.phase && (row.phase === "failed" || next.state.phase === "stopped"))
         const isStale = next.state === state
         return {
           values: isStale
             ? {}
             : {
                 ...valuesOf(row, next.state, definition.kind),
-                ...((isRetried || options.endsWait) && { run_epoch: row.run_epoch + 1 }),
+                ...(endsRun && { run_epoch: row.run_epoch + 1 }),
                 ...options.values,
               },
           chats: next.actions.filter(
@@ -1083,7 +1085,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   })
 
   const destroyIdle = (row: R) =>
-    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at })).pipe(Effect.asVoid)
+    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at }), {
+      endsRun: true,
+    }).pipe(Effect.asVoid)
 
   const stop = Effect.fn(`${name}.stop`)(function* (id: Id, reason: "shutdown" | "move") {
     const problems = yield* Effect.gen(function* () {
@@ -1230,7 +1234,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         yield* transition(
           row,
           (state, at) => MachineState.next(state, { _tag: "RetryAsked", generation: state.generation, at }),
-          { endsWait: true, values: { last_active_at: yield* now } },
+          { endsRun: true, values: { last_active_at: yield* now } },
         )
       yield* ensure(id)
     }),
