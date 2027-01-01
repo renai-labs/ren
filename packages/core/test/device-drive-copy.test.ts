@@ -214,7 +214,7 @@ describe("the drive of a space on a person's laptop", () => {
     }),
   )
 
-  it.live("a file that an agent shows is saved, and one that the drive cannot take says why", () =>
+  it.live("a file that an agent shows is saved, and one that the drive cannot take says why, also to the agent", () =>
     Effect.gen(function* () {
       const chat = yield* DeviceChat.make()
       const home = yield* homeOf
@@ -229,7 +229,11 @@ describe("the drive of a space on a person's laptop", () => {
         Effect.sync(() => laptop.copy.files().at(0)?.state),
         "failed",
       )
-      expect(laptop.copy.files().at(0)?.reason).toContain("at most 64 B")
+      const reason = laptop.copy.files().at(0)?.reason ?? "none"
+      expect(reason).toContain("at most 64 B")
+      expect(laptop.copy.takeNotices()).toEqual([
+        `The version of big.bin on this device is not in the drive: ${reason}`,
+      ])
       expect(yield* inDrive(chat, "big.bin")).toBeUndefined()
     }),
   )

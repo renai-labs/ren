@@ -20,10 +20,10 @@ export const temporary = Effect.acquireRelease(
   (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
 )
 
-export const setup = Effect.fnUntraced(function* (options: { readonly settleFor?: Duration.Duration } = {}) {
+export const setup = Effect.fnUntraced(function* (options: Partial<DriveFolder.Options> = {}) {
   const root = join(yield* temporary, "drive")
   const storage = yield* DriveStorage.make
-  const settings = { settleFor: options.settleFor ?? Duration.zero }
+  const settings = { settleFor: Duration.zero, ...options }
   const folder = yield* DriveFolder.make(root, ref, settings)
   // oxlint-disable-next-line ren/no-comments -- The executor stops at once, as in a crash, so it saves nothing of what it knows.
   return { root, storage, folder, restart: DriveFolder.make(root, ref, settings) }
@@ -49,6 +49,22 @@ export const open = (
     files: options.files ?? it.storage.list(),
     isLast: true,
   })
+
+type Wants<Type> = Extract<DriveApi.Event, { readonly type: Type }>
+
+export const downloadOf = (it: Pick<Setup, "storage">, event: Wants<"wantsDownload">) => ({
+  path: event.path,
+  offer: event.offer,
+  direction: "download" as const,
+  link: it.storage.link(event.path),
+})
+
+export const uploadOf = (it: Pick<Setup, "storage">, event: Wants<"wantsUpload">) => ({
+  path: event.path,
+  offer: event.offer,
+  direction: "upload" as const,
+  ...it.storage.uploadLink(event.path, event.basedOn),
+})
 
 export const listen = Effect.fnUntraced(function* (folder: DriveFolder.Interface, reader: Brain.ID = brain) {
   const events = yield* Queue.unbounded<DriveApi.Event>()
@@ -80,18 +96,9 @@ export const work = Effect.fnUntraced(function* (it: Pick<Setup, "folder" | "sto
       events,
       (event) => {
         if (event.type === "wantsList") return open(it)
-        if (event.type === "wantsDownload")
-          return Effect.exit(
-            it.folder.transfer({ path: event.path, direction: "download", link: it.storage.link(event.path) }),
-          )
+        if (event.type === "wantsDownload") return Effect.exit(it.folder.transfer(downloadOf(it, event)))
         if (event.type !== "wantsUpload") return Effect.void
-        return Effect.exit(
-          it.folder.transfer({
-            path: event.path,
-            direction: "upload",
-            ...it.storage.uploadLink(event.path, event.basedOn),
-          }),
-        )
+        return Effect.exit(it.folder.transfer(uploadOf(it, event)))
       },
       { concurrency: "unbounded", discard: true },
     )

@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test"
-import { Effect, Layer } from "effect"
+import { Duration, Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { closeSync, openSync, writeFileSync, writeSync } from "node:fs"
+import { closeSync, existsSync, openSync, readdirSync, writeFileSync, writeSync } from "node:fs"
 import { chmod, readdir, rename, rm, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { DriveDisk } from "../../src/drive/disk.js"
@@ -64,7 +64,7 @@ describe("a drive folder loses nothing", () => {
       if ((yield* names(drive.root)).length === 1) return
       expect(drive.storage.paths()).toEqual([])
       expect(events.some((event) => event.type === "failed" && event.path === joined)).toBe(true)
-      expect(yield* drive.folder.waiting).toEqual([joined])
+      expect(yield* drive.folder.waiting).toEqual({ files: [], refused: [joined] })
       yield* Effect.promise(() => rm(join(drive.root, separate)))
       yield* work(drive)
       expect(drive.storage.text(joined)).toBe("two")
@@ -122,6 +122,42 @@ describe("a drive folder loses nothing", () => {
       }),
   )
 
+  it.effect(
+    "an editor that saves a file after somebody deleted it loses nothing, also when the folder is taken away",
+    () =>
+      Effect.gen(function* () {
+        const drive = yield* setup()
+        drive.storage.put("document.md", "original")
+        drive.storage.put("other.md", "other")
+        yield* open(drive)
+        yield* work(drive)
+        const editor = yield* Effect.acquireRelease(
+          Effect.sync(() => openSync(join(drive.root, "document.md"), "a")),
+          (file) => Effect.sync(() => closeSync(file)),
+        )
+        drive.storage.remove("document.md")
+        yield* TestClock.adjust("8 hours")
+        yield* open(drive)
+        expect(yield* names(drive.root)).toEqual(["other.md"])
+        writeSync(editor, " and new edits")
+        yield* (yield* drive.restart).close
+        expect(yield* names(drive.root)).toEqual(["document (kept on this device).md"])
+        expect(yield* read(drive.root, "document (kept on this device).md")).toBe("original and new edits")
+      }),
+  )
+
+  it.live("a deleted file that nobody writes to any more goes with the folder", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("old.md", "old")
+      yield* open(drive)
+      yield* work(drive)
+      yield* drive.folder.remove("old.md")
+      yield* drive.folder.close
+      expect(existsSync(drive.root)).toBe(false)
+    }),
+  )
+
   it.live("a version whose other name is taken on this device is saved one time, not again and again", () =>
     Effect.gen(function* () {
       const drive = yield* setup()
@@ -165,12 +201,13 @@ describe("a drive folder loses nothing", () => {
       yield* open(drive)
       yield* work(drive)
       yield* write(drive.root, "a/notes.md", "mine")
-      yield* drive.folder.check
+      const listener = yield* TestDrive.listen(drive.folder)
+      const offer = (yield* listener.seen).flatMap((event) => (event.type === "wantsUpload" ? [event.offer] : [])).at(0)
       yield* Effect.promise(async () => {
         await rename(join(drive.root, "a"), join(outside, "a"))
         await symlink(join(outside, "a"), join(drive.root, "a"))
       })
-      yield* drive.folder.answer("a/notes.md", {
+      yield* drive.folder.answer("a/notes.md", offer ?? "", {
         type: "saved",
         sha256: new Bun.CryptoHasher("sha256").update("mine").digest("hex"),
         tag: "two",
@@ -195,6 +232,282 @@ describe("the version of a file", () => {
         }),
       )
       expect(looksUnchanged.filter(Boolean)).toEqual([])
+    }),
+  )
+})
+
+describe("a drive folder and the version of each file", () => {
+  it.live("a change that is saved and then taken back is saved again, and no older list brings it back", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("plan.md", "first")
+      yield* open(drive)
+      yield* work(drive)
+      yield* write(drive.root, "plan.md", "second")
+      yield* work(drive)
+      expect(drive.storage.text("plan.md")).toBe("second")
+      yield* write(drive.root, "plan.md", "first")
+      yield* work(drive)
+      yield* open(drive)
+      yield* work(drive)
+      expect(drive.storage.text("plan.md")).toBe("first")
+      expect(yield* read(drive.root, "plan.md")).toBe("first")
+    }),
+  )
+
+  it.live("a list that Ren read before an upload does not hide a change that a person takes back after it", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("plan.md", "first")
+      yield* open(drive)
+      yield* work(drive)
+      yield* write(drive.root, "plan.md", "second")
+      const listener = yield* TestDrive.listen(drive.folder)
+      const wanted = (yield* listener.seen).find((event) => event.type === "wantsUpload")
+      if (wanted?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
+      const older = drive.storage.list()
+      const page = { ...TestDrive.ref, folder: "/unused", access: "write", isCopied: true, listId: "older" } as const
+      yield* drive.folder.open({ ...page, page: 0, files: [], isLast: false })
+      yield* drive.folder.transfer(TestDrive.uploadOf(drive, wanted))
+      yield* drive.folder.open({ ...page, page: 1, files: older, isLast: true })
+      expect(yield* read(drive.root, "plan.md")).toBe("second")
+      yield* write(drive.root, "plan.md", "first")
+      yield* drive.folder.check
+      expect(wantsOf(yield* listener.seen)).toEqual(["wantsUpload plan.md"])
+      yield* listener.stop
+      yield* work(drive)
+      expect(drive.storage.text("plan.md")).toBe("first")
+    }),
+  )
+
+  it.live("of two lists that Ren reads at the same time, the one that began first never wins when it ends last", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("plan.md", "first")
+      yield* open(drive)
+      yield* work(drive)
+      yield* write(drive.root, "plan.md", "second")
+      const listener = yield* TestDrive.listen(drive.folder)
+      const wanted = (yield* listener.seen).find((event) => event.type === "wantsUpload")
+      if (wanted?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
+      const page = { ...TestDrive.ref, folder: "/unused", access: "write", isCopied: true } as const
+      const older = drive.storage.list()
+      yield* drive.folder.open({ ...page, listId: "older", page: 0, files: [], isLast: false })
+      yield* drive.folder.transfer(TestDrive.uploadOf(drive, wanted))
+      yield* drive.folder.open({ ...page, listId: "newer", page: 0, files: [], isLast: false })
+      yield* drive.folder.open({ ...page, listId: "newer", page: 1, files: drive.storage.list(), isLast: true })
+      yield* drive.folder.open({ ...page, listId: "older", page: 1, files: older, isLast: true })
+      yield* write(drive.root, "plan.md", "first")
+      yield* drive.folder.check
+      yield* listener.stop
+      yield* work(drive)
+      expect(drive.storage.text("plan.md")).toBe("first")
+      yield* open(drive)
+      yield* work(drive)
+      expect(yield* read(drive.root, "plan.md")).toBe("first")
+    }),
+  )
+
+  it.live("a change that is taken back after an upload without an answer is kept beside what arrived", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("plan.md", "first")
+      yield* open(drive)
+      yield* work(drive)
+      yield* write(drive.root, "plan.md", "second")
+      const listener = yield* TestDrive.listen(drive.folder)
+      const wanted = (yield* listener.seen).find((event) => event.type === "wantsUpload")
+      if (wanted?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
+      drive.storage.faults.losesAnswers = true
+      const sent = yield* Effect.exit(drive.folder.transfer(TestDrive.uploadOf(drive, wanted)))
+      expect([sent._tag, drive.storage.text("plan.md")]).toEqual(["Failure", "second"])
+      drive.storage.faults.losesAnswers = false
+      yield* write(drive.root, "plan.md", "first")
+      yield* drive.folder.check
+      yield* listener.stop
+      yield* open(drive)
+      yield* work(drive)
+      const texts = yield* Effect.forEach(yield* names(drive.root), (name) => read(drive.root, name))
+      expect(new Set(texts)).toEqual(new Set(["first", "second"]))
+      const inStorage = drive.storage.paths().map((path) => drive.storage.text(path))
+      expect(new Set(inStorage)).toEqual(new Set(["first", "second"]))
+    }),
+  )
+
+  it.live("a delete that Ren did not confirm names the same version again, and no version when it knows none", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("old.md", "old")
+      drive.storage.put(".env", "secret")
+      const known = [drive.storage.tag("old.md") ?? "", drive.storage.tag(".env") ?? ""]
+      yield* open(drive)
+      yield* work(drive)
+      drive.storage.put("old.md", "changed by a teammate")
+      drive.storage.put("draft.md", "from a teammate")
+      yield* write(drive.root, "draft.md", "mine")
+      expect(yield* drive.folder.remove("old.md")).toEqual({ wasHere: true, tag: known[0] ?? null })
+      expect(yield* drive.folder.remove("old.md")).toEqual({ wasHere: false, tag: known[0] ?? null })
+      expect(yield* drive.folder.remove(".env")).toEqual({ wasHere: false, tag: known[1] ?? null })
+      expect(yield* drive.folder.remove("draft.md")).toEqual({ wasHere: true, tag: null })
+      yield* open(drive)
+      yield* work(drive)
+      expect(yield* read(drive.root, "old.md")).toBe("changed by a teammate")
+    }),
+  )
+
+  it.live("a tool that reads a file gets the newest version, and its own change when it has one", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("plan.md", "first")
+      drive.storage.put("mine.md", "first")
+      yield* open(drive)
+      yield* work(drive)
+      drive.storage.put("plan.md", "second")
+      drive.storage.put("mine.md", "theirs")
+      yield* write(drive.root, "mine.md", "mine")
+      yield* open(drive)
+      yield* drive.folder.fetch(TestDrive.brain, "mine.md")
+      expect(yield* read(drive.root, "mine.md")).toBe("mine")
+      const reading = yield* drive.folder
+        .fetch(TestDrive.brain, "plan.md")
+        .pipe(Effect.andThen(read(drive.root, "plan.md")), Effect.forkScoped({ startImmediately: true }))
+      yield* work(drive)
+      expect(yield* Fiber.join(reading)).toBe("second")
+    }),
+  )
+
+  it.live("a file that an agent shows has the name that the drive gave it, or the reason why it is not there", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup({ settleFor: Duration.minutes(1) })
+      drive.storage.put("plan.md", "first")
+      yield* open(drive)
+      yield* work(drive)
+      expect(yield* drive.folder.saved("plan.md")).toEqual({ path: "plan.md" })
+      yield* write(drive.root, "plan.md", "mine")
+      drive.storage.put("plan.md", "theirs")
+      const showing = yield* drive.folder.saved("plan.md").pipe(Effect.forkScoped({ startImmediately: true }))
+      yield* work(drive)
+      expect(yield* Fiber.join(showing)).toEqual({ path: "plan (from Laptop).md" })
+      yield* write(drive.root, ".env", "secret")
+      expect((yield* Effect.flip(drive.folder.saved(".env"))).message).toContain("not copied")
+      expect((yield* Effect.flip(drive.folder.saved("missing.md")))._tag).toBe("FileNotFoundError")
+    }),
+  )
+
+  it.live("a link for one version never carries the next version of the file", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      yield* open(drive)
+      const listener = yield* TestDrive.listen(drive.folder)
+      const offered = Effect.gen(function* () {
+        yield* drive.folder.check
+        const event = (yield* listener.seen).find((each) => each.type === "wantsUpload")
+        if (event?.type !== "wantsUpload") return yield* Effect.die(new Error("Nothing to upload"))
+        return event
+      })
+      yield* write(drive.root, "plan.md", "aaaa")
+      const older = yield* offered
+      yield* write(drive.root, "plan.md", "bbbbb")
+      yield* offered
+      const late = yield* Effect.exit(drive.folder.transfer(TestDrive.uploadOf(drive, older)))
+      expect(late._tag).toBe("Failure")
+      expect(drive.storage.text("plan.md")).toBeUndefined()
+      yield* drive.folder.answer("plan.md", older.offer, { type: "refused", message: "Too late." })
+      yield* listener.stop
+      yield* work(drive)
+      expect(drive.storage.text("plan.md")).toBe("bbbbb")
+    }),
+  )
+
+  it.effect("a program that was quiet for long still loses nothing of what it writes to the old version", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("log.txt", "one\n")
+      yield* open(drive)
+      yield* work(drive)
+      const program = openSync(join(drive.root, "log.txt"), "a")
+      yield* Effect.addFinalizer(() => Effect.sync(() => closeSync(program)))
+      drive.storage.put("log.txt", "theirs\n")
+      yield* open(drive)
+      yield* work(drive)
+      yield* TestClock.adjust("8 hours")
+      expect(yield* drive.folder.check).toBe(false)
+      writeSync(program, "two\n")
+      expect((yield* drive.folder.progress).state).toBe("busy")
+      yield* work(drive)
+      expect(drive.storage.text("log (kept on this device).txt")).toBe("one\ntwo\n")
+    }),
+  )
+
+  it.effect(
+    "old versions take no more space than the limit: the oldest go first, and none that a program changed",
+    () =>
+      Effect.gen(function* () {
+        const drive = yield* setup({ replacedBytes: 10 })
+        const kept = Effect.promise(async () => {
+          const folder = join(drive.root, ".ren", "replaced")
+          const files = (await readdir(folder)).filter((name) => !name.endsWith(".json"))
+          return (await Promise.all(files.map((name) => Bun.file(join(folder, name)).text()))).toSorted()
+        })
+        const replace = Effect.fnUntraced(function* (text: string) {
+          drive.storage.put("log.txt", text)
+          yield* open(drive)
+          yield* work(drive)
+          yield* TestClock.adjust("1 minute")
+        })
+        yield* replace("one.")
+        const program = openSync(join(drive.root, "log.txt"), "a")
+        yield* Effect.addFinalizer(() => Effect.sync(() => closeSync(program)))
+        yield* replace("two.")
+        yield* replace("tre.")
+        yield* drive.folder.check
+        expect(yield* kept).toEqual(["one.", "two."])
+        writeSync(program, "more")
+        yield* replace("for.")
+        yield* drive.folder.check
+        expect(yield* read(drive.root, "log (kept on this device).txt")).toBe("one.more")
+        expect(yield* kept).toEqual(["tre.", "two."])
+        yield* replace("end.")
+        yield* drive.folder.check
+        expect(yield* kept).toEqual(["for.", "tre."])
+      }),
+  )
+
+  it.effect("what a program wrote to the old version before a restart is found without a chat", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("log.txt", "one\n")
+      yield* open(drive)
+      yield* work(drive)
+      const program = openSync(join(drive.root, "log.txt"), "a")
+      yield* Effect.addFinalizer(() => Effect.sync(() => closeSync(program)))
+      drive.storage.put("log.txt", "theirs\n")
+      yield* open(drive)
+      yield* work(drive)
+      yield* drive.folder.flush
+      writeSync(program, "two\n")
+      const folder = yield* drive.restart
+      expect(yield* folder.waiting).toMatchObject({ files: ["log (kept on this device).txt"] })
+    }),
+  )
+
+  it.live("a file that is made while the folder is taken away stays", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      for (let count = 0; count < 200; count++) drive.storage.put(`${count}.txt`, `file ${count}`)
+      yield* open(drive)
+      yield* work(drive)
+      const editor = (async () => {
+        // oxlint-disable-next-line no-await-in-loop -- The editor waits until the first files are gone, so the list of the files is made already.
+        while (readdirSync(drive.root).length > 190) await new Promise((resolve) => setImmediate(resolve))
+        writeFileSync(join(drive.root, "late.txt"), "only here")
+      })()
+      yield* drive.folder.close
+      yield* Effect.promise(() => editor)
+      expect(yield* names(drive.root)).toEqual(["late.txt"])
+      expect(yield* read(drive.root, "late.txt")).toBe("only here")
+      const again = yield* drive.restart
+      expect(yield* again.waiting).toMatchObject({ files: ["late.txt"] })
     }),
   )
 })
@@ -258,6 +571,8 @@ describe("a drive folder keeps going", () => {
       expect(failed.toSorted()).toEqual(["locked", "secret.txt"])
       yield* open(drive)
       expect(yield* listed(drive.root)).toContain("locked\t")
+      expect(yield* drive.folder.progress).toEqual({ state: "later" })
+      expect(yield* drive.folder.waiting).toEqual({ files: ["secret.txt"], refused: [] })
     }),
   )
 
@@ -280,6 +595,31 @@ describe("a drive folder keeps going", () => {
       yield* work(drive)
       const texts = drive.storage.paths().map((path) => drive.storage.text(path) ?? "")
       expect(texts.toSorted()).toEqual(["one\ntwo\n", "theirs\n", "z"])
+    }),
+  )
+
+  it.live("a file that the storage always refuses keeps no brain busy after its tries, and is not called saved", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      yield* open(drive)
+      yield* write(drive.root, "report.md", "mine")
+      const listener = yield* TestDrive.listen(drive.folder)
+      const refused = Effect.gen(function* () {
+        const [event, ...others] = (yield* listener.seen).filter((each) => each.type === "wantsUpload")
+        expect(others).toEqual([])
+        if (!event) return yield* Effect.die(new Error("Nothing to upload"))
+        expect((yield* drive.folder.progress).state).toBe("busy")
+        const link = drive.storage.link("report.md", { "if-match": '"never"' })
+        const sent = yield* Effect.exit(drive.folder.transfer({ ...TestDrive.uploadOf(drive, event), link }))
+        expect(sent._tag).toBe("Failure")
+      })
+      yield* refused.pipe(Effect.repeat({ times: 3 }))
+      expect((yield* drive.folder.progress).state).toBe("later")
+      expect(yield* drive.folder.waiting).toMatchObject({ files: ["report.md"] })
+      yield* listener.stop
+      yield* open(drive)
+      expect(wantsOf(yield* work(drive))).toEqual(["wantsUpload report.md"])
+      expect(drive.storage.text("report.md")).toBe("mine")
     }),
   )
 
@@ -344,7 +684,7 @@ describe("a drive folder brings no commands to the device", () => {
       for (const path of ["other/.git/config", ".envrc", "bare/HEAD"])
         expect((yield* Effect.exit(drive.folder.put(path, join(chat, "config"))))._tag).toBe("Failure")
       expect(drive.storage.paths()).toEqual([])
-      expect(yield* drive.folder.waiting).toEqual([])
+      expect(yield* drive.folder.waiting).toMatchObject({ files: [] })
       yield* drive.folder.close
       expect(yield* read(drive.root, "project/.git/config")).toBe("mine")
       expect(yield* read(drive.root, ".envrc")).toBe("mine")

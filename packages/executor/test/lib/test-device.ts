@@ -25,6 +25,7 @@ const isDriveCall = /"tag":"(?:drive\.|files\.download)/u
 export const serve = Effect.fnUntraced(function* (options: {
   readonly root: string
   readonly settleFor?: Duration.Duration
+  readonly beatEvery?: Duration.Duration
 }) {
   const context = yield* Layer.build(
     HttpRouter.serve(
@@ -35,7 +36,7 @@ export const serve = Effect.fnUntraced(function* (options: {
       ),
       { disableListenLog: true, disableLogger: true },
     ).pipe(
-      Layer.provideMerge(DeviceDrives.layer({ root: options.root, settleFor: options.settleFor ?? Duration.zero })),
+      Layer.provideMerge(DeviceDrives.layer({ settleFor: Duration.zero, ...options })),
       Layer.provideMerge(
         BunHttpServer.layer({ port: 0, hostname: "127.0.0.1", idleTimeout: 0, gracefulShutdownTimeout: 0 }),
       ),
@@ -43,6 +44,7 @@ export const serve = Effect.fnUntraced(function* (options: {
   )
   const url = yield* HttpServer.addressFormattedWith((address) => Effect.succeed(address)).pipe(Effect.provide(context))
   return {
+    url,
     client: (brain: Brain.ID) => HandClient.make({ url: new URL(url), token: Effect.succeed(brain) }),
     drives: yield* DeviceDrives.Service.pipe(Effect.provide(context)),
     // oxlint-disable-next-line ren/no-comments -- One address for a whole device: the drive's calls come here, and every other call goes to `hand`.

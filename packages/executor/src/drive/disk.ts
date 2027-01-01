@@ -20,7 +20,7 @@ export const own = ".ren"
 
 export const list = ".ren-files.txt"
 
-const isJunk = (name: string) => name === ".DS_Store" || name.startsWith("._")
+export const isJunk = (name: string) => name === ".DS_Store" || name.startsWith("._")
 
 const runsByItself = /^(?:HEAD|mise(?:\..+)?\.toml|opencode\.jsonc?)$/iu
 
@@ -219,13 +219,12 @@ export const moveToFree = (from: string, to: string) => {
   rmSync(from)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Puts a new version in the place of a file. The old file keeps a second name first, so a change that a program writes to it at this moment is not lost.
-export const replace = (from: string, to: string, kept: string) => {
+// oxlint-disable-next-line ren/no-comments -- A second name for a file, so that a change which a program still writes to it can be found. Where a file can have one name only, it gets this one.
+export const keep = (file: string, kept: string) => {
   try {
-    linkSync(to, kept)
+    linkSync(file, kept)
   } catch (cause) {
     if (!cannotLink.has(codeOf(cause))) throw cause
-    renameSync(to, kept)
+    renameSync(file, kept)
   }
-  renameSync(from, to)
 }

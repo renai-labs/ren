@@ -17,6 +17,7 @@ export const layer = DriveApi.Rpcs.toLayer(
       "drive.answer": (input) => drives.answer(input),
       "drive.fetch": (input) => Effect.flatMap(HandApi.Caller, (caller) => drives.fetch(caller.brain, input)),
       "drive.put": (input) => drives.put(input),
+      "drive.saved": (input) => drives.saved(input),
       "drive.remove": (input) => drives.remove(input),
       "drive.waiting": () => drives.waiting,
       "drive.close": (input) => drives.close(input),

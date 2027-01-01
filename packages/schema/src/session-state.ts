@@ -46,6 +46,7 @@ export type Line =
     }
   | { readonly state: "moveFailed"; readonly name: string; readonly reason: string }
   | { readonly state: "claudeFailed"; readonly retryAt: Date }
+  | { readonly state: "driveFailed"; readonly files: ReadonlyArray<{ readonly path: string; readonly reason: string }> }
   | { readonly state: "copyFailed"; readonly name: string; readonly reason: string; readonly copiedAt: Date | null }
 
 export const order = [
@@ -65,5 +66,6 @@ export const order = [
   "handStartingLong",
   "notSaved",
   "claudeFailed",
+  "driveFailed",
   "copyFailed",
 ] as const satisfies ReadonlyArray<Line["state"]>

@@ -129,6 +129,21 @@ describe("SessionState.line", () => {
       "Starting the device is taking longer than usual…",
     ])
     expect(says({ live: live(-10) })).toEqual(["notSaved", "warn", "Not saved since 13:50. Ren is trying again."])
+    const refused = { kind: "space", path: "report.zip", state: "failed", reason: "It is too large." } as const
+    const saving = { kind: "space", path: "notes.md", state: "saving", reason: null } as const
+    expect(says({ live: { ...live(null), files: [saving] } })).toBeUndefined()
+    expect(says({ live: { ...live(null), files: [saving, refused] } })).toEqual([
+      "driveFailed",
+      "warn",
+      "report.zip couldn’t be saved to the drive.",
+      "It is too large.",
+    ])
+    expect(says({ live: { ...live(null), files: [refused, { ...refused, path: "a.iso" }] } })).toEqual([
+      "driveFailed",
+      "warn",
+      "2 files couldn’t be saved to the drive.",
+      "report.zip: It is too large. · a.iso: It is too large.",
+    ])
   })
 
   test("a move shows where the chat goes, also from a device that is offline, and why it failed", () => {

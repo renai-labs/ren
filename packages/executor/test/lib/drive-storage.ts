@@ -16,7 +16,7 @@ const encoder = new TextEncoder()
 export const make = Effect.acquireRelease(
   Effect.sync(() => {
     const files = new Map<string, Stored>()
-    const faults = { cutDownloads: false, isExpired: false }
+    const faults = { cutDownloads: false, isExpired: false, isDown: false, losesAnswers: false }
     const get = (stored: Stored | undefined) => {
       if (!stored) return new Response(null, { status: 404 })
       const headers = { etag: `"${stored.tag}"` }
@@ -31,6 +31,11 @@ export const make = Effect.acquireRelease(
         { headers },
       )
     }
+    const mayWrite = (headers: Headers, stored: Stored | undefined) => {
+      const match = headers.get("if-match")
+      if (match) return match === `"${stored?.tag ?? ""}"`
+      return !stored || headers.get("if-none-match") !== "*"
+    }
     const server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
@@ -38,15 +43,16 @@ export const make = Effect.acquireRelease(
         const path = decodeURIComponent(new URL(request.url).pathname.slice(1))
         const stored = files.get(path)
         if (faults.isExpired) return new Response(null, { status: 403 })
+        if (faults.isDown) return new Response(null, { status: 503 })
         if (request.method === "GET") return get(stored)
         const body = await request.bytes().catch(() => undefined)
         if (!body || body.length !== Number(request.headers.get("content-length")))
           return new Response(null, { status: 400 })
-        const match = request.headers.get("if-match")
-        if (match && match !== `"${stored?.tag ?? ""}"`) return new Response(null, { status: 412 })
-        if (request.headers.get("if-none-match") === "*" && stored) return new Response(null, { status: 412 })
+        if (!mayWrite(request.headers, stored)) return new Response(null, { status: 412 })
         const tag = tagOf(body)
         files.set(path, { bytes: new Uint8Array(body), tag })
+        // oxlint-disable-next-line ren/no-comments -- The version is stored, and the device hears nothing of it.
+        if (faults.losesAnswers) return new Response(null, { status: 500 })
         return new Response(null, { headers: { etag: `"${tag}"` } })
       },
     })

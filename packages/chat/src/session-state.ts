@@ -93,9 +93,13 @@ const reconnectingLine = (connection: ChatSession.Reconnecting, now: number): Li
 
 const liveLines = (live: Live, now: number): ReadonlyArray<Line> => {
   const since = live.unsavedSince && DateTime.toDateUtc(live.unsavedSince)
+  const files = live.files.flatMap((file) =>
+    file.state === "failed" ? [{ path: file.path, reason: file.reason ?? "No reason was given." }] : [],
+  )
   return [
     ...(since && now - since.getTime() >= unsavedAfter ? [{ state: "notSaved", since } as const] : []),
     ...(live.claude ? [{ state: "claudeFailed", retryAt: DateTime.toDateUtc(live.claude.retryAt) } as const] : []),
+    ...(files.length > 0 ? [{ state: "driveFailed", files } as const] : []),
   ]
 }
 
@@ -197,6 +201,18 @@ export const describe = (
       }),
       moveFailed: (each) => ({ tone: "error", text: `Couldn’t move to ${each.name}.`, detail: each.reason }),
       claudeFailed: (each) => ({ tone: "error", text: `Claude couldn’t start.${again(each.retryAt)}` }),
+      driveFailed: (each) => {
+        const [first] = each.files
+        const isOne = each.files.length === 1
+        return {
+          tone: "warn",
+          text: `${isOne ? first?.path : `${each.files.length} files`} couldn’t be saved to the drive.`,
+          detail: each.files
+            .slice(0, 3)
+            .map((file) => (isOne ? file.reason : `${file.path}: ${file.reason}`))
+            .join(" · "),
+        }
+      },
       copyFailed: (each) => ({
         tone: "warn",
         text: each.copiedAt

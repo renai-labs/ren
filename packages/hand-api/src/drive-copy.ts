@@ -2,7 +2,7 @@ export * as DriveCopy from "./drive-copy.js"
 
 import type { Drive } from "@ren/schema/drive"
 import type { Space } from "@ren/schema/space"
-import { Duration, Effect, Exit, Option, Schedule, Schema, Scope, Semaphore, Stream } from "effect"
+import { Clock, Deferred, Duration, Effect, Option, Schedule, Schema, Scope, Semaphore, Stream } from "effect"
 import type { DriveApi } from "./drive-api.js"
 import { HandClient } from "./hand-client.js"
 
@@ -46,7 +46,14 @@ export interface Ren {
 
 export type DeviceClient = Pick<
   HandClient.Client,
-  "drive.open" | "drive.work" | "drive.transfer" | "drive.answer" | "drive.fetch" | "drive.put" | "drive.remove"
+  | "drive.open"
+  | "drive.work"
+  | "drive.transfer"
+  | "drive.answer"
+  | "drive.fetch"
+  | "drive.put"
+  | "drive.saved"
+  | "drive.remove"
 >
 
 export interface Copied {
@@ -67,8 +74,12 @@ export interface Interface {
   readonly open: (drive: Copied) => Effect.Effect<void, Failed>
   readonly fetch: (kind: Drive.Kind, path: string) => Effect.Effect<void, Failed>
   readonly put: (kind: Drive.Kind, path: string, from: string) => Effect.Effect<void, Failed>
+  // oxlint-disable-next-line ren/no-comments -- Waits until the drive has the file as it is on the device now, and returns its name there.
+  readonly confirm: (kind: Drive.Kind, path: string) => Effect.Effect<string, Failed>
   // oxlint-disable-next-line ren/no-comments -- Deletes one file for everybody: first on this device, where its last version is kept for a while, and then in the drive.
   readonly remove: (kind: Drive.Kind, path: string) => Effect.Effect<void, Failed>
+  // oxlint-disable-next-line ren/no-comments -- Outside a turn: waits for the end of the work. True when every change of the device is in the drive or was refused for good, and false when something is left for another try.
+  readonly saved: Effect.Effect<boolean>
   readonly turnStarted: Effect.Effect<void>
   readonly turnEnded: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The files that the device has and the drive does not have yet.
@@ -87,6 +98,12 @@ const silentFor = Duration.seconds(45)
 // oxlint-disable-next-line ren/no-comments -- A tool that reads a file waits no longer for its copy.
 const fetchedWithin = Duration.minutes(5)
 
+// oxlint-disable-next-line ren/no-comments -- An agent waits no longer for a file that it shows. The file is saved later also without it.
+const confirmedWithin = Duration.minutes(1)
+
+// oxlint-disable-next-line ren/no-comments -- After a turn, a file that never stops changing and a device that does not come back keep nobody longer than this.
+const afterTurn = Duration.minutes(10)
+
 const again = Schedule.spaced("2 seconds")
 
 const messageOf = (error: { readonly _tag: string; readonly message?: string }) => error.message ?? error._tag
@@ -97,16 +114,32 @@ export const make = Effect.fnUntraced(function* (options: {
   readonly ren: Ren
 }) {
   const scope = yield* Effect.scope
-  const states = new Map<string, FileState>()
+  // oxlint-disable-next-line ren/no-comments -- `offer` is the version that is saved now. An answer for an older one says nothing about it.
+  const states = new Map<string, FileState & { readonly offer?: string }>()
   const notices: Array<string> = []
-  const working = new Set<Drive.Kind>()
+  const told = new Map<string, string>()
+  const working = new Map<Drive.Kind, { readonly isSaved: Deferred.Deferred<boolean>; isRunning: boolean }>()
   const opened = new Map<Drive.Kind, Copied>()
-  const turn = { isRunning: false }
+  const turn = { isRunning: false, endedAt: yield* Clock.currentTimeMillis }
   const opening = yield* Semaphore.make(1)
   const keyOf = (kind: Drive.Kind, path: string) => `${kind}:${path}`
   const refOf = (kind: Drive.Kind) => ({ spaceId: options.spaceId, kind })
-  const isUnsaved = (kind: Drive.Kind) =>
-    [...states.values()].some((file) => file.kind === kind && file.state !== "failed")
+  const forget = (kind: Drive.Kind, path: string, offer: string) => {
+    const known = states.get(keyOf(kind, path))
+    if (!known || (known.offer ?? offer) !== offer) return
+    states.delete(keyOf(kind, path))
+    told.delete(keyOf(kind, path))
+  }
+  const failed = (kind: Drive.Kind, path: string, reason: string) => {
+    const key = keyOf(kind, path)
+    const known = states.get(key)
+    if (!known) return
+    states.set(key, { ...known, state: "failed", reason })
+    // oxlint-disable-next-line ren/no-comments -- The device offers the file again and again, and the agent hears each reason one time.
+    if (told.get(key) === reason) return
+    told.set(key, reason)
+    notices.push(`The version of ${path} on this device is not in the drive: ${reason}`)
+  }
 
   const withDevice = <A, E extends { readonly _tag: string; readonly message?: string }>(
     use: (client: DeviceClient) => Effect.Effect<A, E>,
@@ -124,7 +157,14 @@ export const make = Effect.fnUntraced(function* (options: {
   ) {
     const name = { ...refOf(kind), path: event.path }
     const isUpload = event.type === "wantsUpload"
-    if (isUpload) states.set(keyOf(kind, event.path), { kind, path: event.path, state: "saving", reason: null })
+    if (isUpload)
+      states.set(keyOf(kind, event.path), {
+        kind,
+        path: event.path,
+        state: "saving",
+        reason: null,
+        offer: event.offer,
+      })
     const reply = yield* options.ren.link(
       isUpload
         ? {
@@ -142,17 +182,19 @@ export const make = Effect.fnUntraced(function* (options: {
       if (isUpload)
         yield* client["drive.answer"]({
           ...name,
+          offer: event.offer,
           answer: { type: "saved", sha256: event.sha256, tag: reply.tag, ...(saveAs && { saveAs }) },
         })
     } else
       yield* client["drive.transfer"]({
         ...name,
+        offer: event.offer,
         direction: isUpload ? "upload" : "download",
         link: { url: reply.link.url, headers: reply.link.headers },
         ...(saveAs && { saveAs }),
       })
     if (!isUpload) return
-    states.delete(keyOf(kind, event.path))
+    forget(kind, event.path, event.offer)
     if (saveAs)
       notices.push(
         `Somebody else changed ${event.path} in the drive. Both versions are in the drive now. Yours is ${saveAs}.`,
@@ -175,6 +217,8 @@ export const make = Effect.fnUntraced(function* (options: {
           isCopied: sent.bytes <= copiedUpToBytes,
         }),
       ).pipe(Effect.tap(() => Effect.sync(() => void (sent.page += 1))))
+    // oxlint-disable-next-line ren/no-comments -- Before Ren reads the list: what the device saves after this moment is newer than the list.
+    yield* send([], { isLast: false })
     const rest = yield* Stream.paginate(Option.none<string>(), (cursor) =>
       options.ren
         .list({ kind: drive.kind, ...(Option.isSome(cursor) && { cursor: cursor.value }) })
@@ -196,25 +240,21 @@ export const make = Effect.fnUntraced(function* (options: {
   })
 
   const handle = (client: DeviceClient, kind: Drive.Kind) => (event: DriveApi.Event) => {
-    if (event.type === "idle") return Effect.void
+    if (event.type === "idle" || event.type === "busy" || event.type === "later") return Effect.void
     if (event.type === "wantsList") {
       const drive = opened.get(kind)
       return drive ? readList(drive).pipe(opening.withPermits(1), Effect.ignore) : Effect.void
     }
-    if (event.type === "saved") return Effect.sync(() => void states.delete(keyOf(kind, event.path)))
-    if (event.type === "failed")
-      return Effect.sync(() => {
-        if (states.has(keyOf(kind, event.path)))
-          states.set(keyOf(kind, event.path), { kind, path: event.path, state: "failed", reason: event.message })
-      })
+    if (event.type === "saved") return Effect.sync(() => forget(kind, event.path, event.offer))
+    if (event.type === "failed") return Effect.sync(() => failed(kind, event.path, event.message))
     return save(client, kind, event).pipe(
       Effect.catchTag("DriveCopy.NoLink", (error) => {
         if (!error.isFinal) return Effect.void
-        if (event.type === "wantsUpload")
-          states.set(keyOf(kind, event.path), { kind, path: event.path, state: "failed", reason: error.message })
+        if (states.get(keyOf(kind, event.path))?.offer === event.offer) failed(kind, event.path, error.message)
         return client["drive.answer"]({
           ...refOf(kind),
           path: event.path,
+          offer: event.offer,
           answer: { type: "refused", message: error.message },
         })
       }),
@@ -223,30 +263,69 @@ export const make = Effect.fnUntraced(function* (options: {
     )
   }
 
-  const work = Effect.fnUntraced(function* (kind: Drive.Kind) {
-    if (working.has(kind)) return
-    working.add(kind)
-    yield* Effect.gen(function* () {
-      const client = yield* options.client
-      return yield* client["drive.work"](refOf(kind)).pipe(
-        Stream.timeout(silentFor),
-        // oxlint-disable-next-line ren/no-comments -- The end of the work: the turn is over and every file is in the drive.
-        Stream.takeWhile((event) => event.type !== "idle" || turn.isRunning || isUnsaved(kind)),
-        Stream.mapEffect(handle(client, kind), { concurrency: "unbounded", unordered: true }),
-        Stream.runDrain,
-      )
-    }).pipe(
-      Effect.scoped,
-      Effect.onExit((exit) =>
-        Effect.sync(() => {
-          if (Exit.isSuccess(exit)) return
-          for (const [key, file] of states)
-            if (file.kind === kind && file.state === "saving") states.set(key, { ...file, state: "waiting" })
+  // oxlint-disable-next-line ren/no-comments -- Listens until the turn is over and the device says how it stands. True: everything is in the drive. False: something waits for a later try. None: the device went silent.
+  const listen = Effect.fnUntraced(function* (kind: Drive.Kind) {
+    const end: { isSaved: Option.Option<boolean> } = { isSaved: Option.none() }
+    const client = yield* options.client
+    yield* client["drive.work"](refOf(kind)).pipe(
+      Stream.timeout(silentFor),
+      Stream.takeWhile((event) => {
+        if (turn.isRunning || (event.type !== "idle" && event.type !== "later")) return true
+        end.isSaved = Option.some(event.type === "idle")
+        return false
+      }),
+      Stream.mapEffect(handle(client, kind), { concurrency: "unbounded", unordered: true }),
+      Stream.runDrain,
+    )
+    return end.isSaved
+  }, Effect.scoped)
+
+  const overdue: Effect.Effect<void> = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const leftMs = (turn.isRunning ? now : turn.endedAt) + Duration.toMillis(afterTurn) - now
+    if (leftMs <= 0) return
+    yield* Effect.sleep(Duration.millis(leftMs))
+    return yield* overdue
+  })
+
+  const finish = Effect.fnUntraced(function* (
+    kind: Drive.Kind,
+    run: { isRunning: boolean },
+  ): Effect.fn.Return<boolean> {
+    const isSaved = yield* listen(kind).pipe(
+      Effect.orElseSucceed(() => Option.none<boolean>()),
+      Effect.tap(
+        Option.match({
+          onNone: () =>
+            Effect.sync(() => {
+              for (const [key, file] of states)
+                if (file.kind === kind && file.state === "saving") states.set(key, { ...file, state: "waiting" })
+            }),
+          onSome: () => Effect.void,
         }),
       ),
-      Effect.retry(again),
-      Effect.repeat({ schedule: again, while: () => turn.isRunning || isUnsaved(kind) }),
-      Effect.ensuring(Effect.sync(() => working.delete(kind))),
+      Effect.repeat({ until: Option.isSome, schedule: again }),
+      Effect.raceFirst(Effect.as(overdue, Option.some(false))),
+      Effect.map(Option.getOrElse(() => false)),
+    )
+    // oxlint-disable-next-line ren/no-comments -- A turn that started at the last moment found this work and began no other.
+    if (turn.isRunning) return yield* finish(kind, run)
+    run.isRunning = false
+    if (isSaved) for (const [key, file] of states) if (file.kind === kind && file.state !== "failed") states.delete(key)
+    return isSaved
+  })
+
+  const work = Effect.fnUntraced(function* (kind: Drive.Kind) {
+    if (working.get(kind)?.isRunning) return
+    const run = { isSaved: yield* Deferred.make<boolean>(), isRunning: true }
+    working.set(kind, run)
+    yield* finish(kind, run).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          run.isRunning = false
+          Deferred.doneUnsafe(run.isSaved, exit)
+        }),
+      ),
       Effect.forkIn(scope),
     )
   })
@@ -270,8 +349,18 @@ export const make = Effect.fnUntraced(function* (options: {
     }),
     put: Effect.fn("DriveCopy.put")(function* (kind, path, from) {
       yield* withDevice((client) => client["drive.put"]({ ...refOf(kind), path, from }))
-      states.set(keyOf(kind, path), states.get(keyOf(kind, path)) ?? { kind, path, state: "saving", reason: null })
       yield* work(kind)
+    }),
+    confirm: Effect.fn("DriveCopy.confirm")(function* (kind, path) {
+      yield* work(kind)
+      const saved = yield* withDevice((client) => client["drive.saved"]({ ...refOf(kind), path })).pipe(
+        Effect.timeoutOrElse({
+          duration: confirmedWithin,
+          orElse: () =>
+            Effect.fail(new Failed({ message: "It is not there yet. Ren goes on with it, so show it again later." })),
+        }),
+      )
+      return saved.path
     }),
     remove: Effect.fn("DriveCopy.remove")(function* (kind, path) {
       const here = yield* withDevice((client) => client["drive.remove"]({ ...refOf(kind), path }))
@@ -287,13 +376,17 @@ export const make = Effect.fnUntraced(function* (options: {
         ),
       )
     }),
+    saved: Effect.suspend(() => Effect.forEach(working.values(), (run) => Deferred.await(run.isSaved))).pipe(
+      Effect.map((all) => all.every(Boolean)),
+    ),
     turnStarted: Effect.sync(() => {
       turn.isRunning = true
     }),
-    turnEnded: Effect.sync(() => {
+    turnEnded: Effect.gen(function* () {
+      turn.endedAt = yield* Clock.currentTimeMillis
       turn.isRunning = false
     }),
-    files: () => [...states.values()],
+    files: () => [...states.values()].map(({ kind, path, state, reason }) => ({ kind, path, state, reason })),
     takeNotices: () => notices.splice(0),
   } satisfies Interface
 })

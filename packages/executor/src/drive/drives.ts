@@ -4,13 +4,19 @@ import { DriveApi } from "@ren/hand-api/drive-api"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Brain } from "@ren/schema/brain"
 import type { Space } from "@ren/schema/space"
-import { Clock, Context, Duration, Effect, Exit, Latch, Layer, Option, Scope, Semaphore, Stream } from "effect"
+import { Clock, Context, Duration, Effect, Exit, Layer, Option, Scope, Semaphore, Stream } from "effect"
 import { watch } from "node:fs"
 import { mkdir, readdir, rm } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import { DriveDisk } from "./disk.js"
 import { DriveFolder } from "./folder.js"
 import { DriveTransfer } from "./transfer.js"
+
+export interface Waiting extends DriveApi.Ref {
+  readonly files: ReadonlyArray<string>
+  readonly refused: ReadonlyArray<string>
+  readonly isReadable: boolean
+}
 
 export interface Interface {
   readonly download: (input: {
@@ -23,7 +29,7 @@ export interface Interface {
     input: DriveApi.Ref & Parameters<DriveFolder.Interface["transfer"]>[0],
   ) => ReturnType<DriveFolder.Interface["transfer"]>
   readonly answer: (
-    input: DriveApi.Ref & { readonly path: string; readonly answer: DriveApi.Answer },
+    input: DriveApi.Ref & { readonly path: string; readonly offer: string; readonly answer: DriveApi.Answer },
   ) => Effect.Effect<void>
   readonly fetch: (
     brain: Brain.ID,
@@ -35,6 +41,9 @@ export interface Interface {
     void,
     HandApi.FileNotFoundError | HandApi.WrongKindError | HandApi.FileTooLargeError | HandApi.FileSystemError
   >
+  readonly saved: (
+    input: DriveApi.Ref & { readonly path: string },
+  ) => Effect.Effect<{ readonly path: string }, HandApi.FileNotFoundError | DriveApi.TransferFailedError>
   // oxlint-disable-next-line ren/no-comments -- For a file that somebody deletes in the drive. The version of this device is kept for a while, because it can have changes that the drive never got.
   readonly remove: (
     input: DriveApi.Ref & { readonly path: string },
@@ -42,7 +51,7 @@ export interface Interface {
     { readonly wasHere: boolean; readonly tag: string | null },
     HandApi.FileSystemError | DriveApi.TransferFailedError
   >
-  readonly waiting: Effect.Effect<ReadonlyArray<DriveApi.Ref & { readonly files: ReadonlyArray<string> }>>
+  readonly waiting: Effect.Effect<ReadonlyArray<Waiting>>
   readonly close: (ref: DriveApi.Ref) => Effect.Effect<void, HandApi.FileSystemError>
   // oxlint-disable-next-line ren/no-comments -- Takes away the copy of each space that cannot use this device any more.
   readonly keepOnly: (spaceIds: ReadonlyArray<Space.ID>) => Effect.Effect<void>
@@ -52,9 +61,11 @@ export class Service extends Context.Service<Service, Interface>()("@ren/executo
 
 export interface Options extends DriveFolder.Options {
   readonly root: string
+  // oxlint-disable-next-line ren/no-comments -- How often a brain that listens hears how the drive stands.
+  readonly beatEvery?: Duration.Duration
 }
 
-const idleEvery = Duration.seconds(15)
+const beatEvery = Duration.seconds(15)
 
 // oxlint-disable-next-line ren/no-comments -- The system can miss a change, so the executor also looks by itself.
 const lookEvery = Duration.seconds(10)
@@ -80,7 +91,7 @@ export const layer = (options: Options) =>
       const parent = yield* Effect.scope
 
       const look = Effect.fnUntraced(function* (path: string, folder: DriveFolder.Interface) {
-        const changed = yield* Latch.make()
+        const changed = folder.changed
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             const watcher = watch(path, { recursive: true }, (_event, name) => {
@@ -158,16 +169,16 @@ export const layer = (options: Options) =>
 
       const resume = Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
+        const isUnused = (each: { readonly state: { readonly usedAt: number } }) =>
+          now - each.state.usedAt > Duration.toMillis(unusedFor)
+        yield* Effect.forEach((yield* known).filter(isUnused), closeQuietly, { discard: true })
+        // oxlint-disable-next-line ren/no-comments -- Also a folder that stayed because it has a file that the drive does not have.
         yield* Effect.forEach(
           yield* known,
           (each) =>
-            now - each.state.usedAt > Duration.toMillis(unusedFor)
-              ? closeQuietly(each)
-              : start({ spaceId: each.state.spaceId, kind: each.state.kind }, each.path).pipe(
-                  Effect.catch((error) =>
-                    Effect.logWarning(`The drive folder ${each.path} could not be opened`, error),
-                  ),
-                ),
+            start({ spaceId: each.state.spaceId, kind: each.state.kind }, each.path).pipe(
+              Effect.catch((error) => Effect.logWarning(`The drive folder ${each.path} could not be opened`, error)),
+            ),
           { discard: true },
         )
       })
@@ -203,8 +214,9 @@ export const layer = (options: Options) =>
             onSome: (folder) =>
               Stream.merge(
                 folder.work(brain),
-                Stream.tick(idleEvery).pipe(
-                  Stream.map((): DriveApi.Event => ({ type: folder.hasList() ? "idle" : "wantsList" })),
+                Stream.tick(options.beatEvery ?? beatEvery).pipe(
+                  Stream.mapEffect(() => folder.progress),
+                  Stream.map((progress): DriveApi.Event => ({ type: folder.hasList() ? progress.state : "wantsList" })),
                 ),
               ),
           }),
@@ -216,7 +228,7 @@ export const layer = (options: Options) =>
         answer: (input) =>
           Option.match(found(input), {
             onNone: () => Effect.void,
-            onSome: (folder) => folder.answer(input.path, input.answer),
+            onSome: (folder) => folder.answer(input.path, input.offer, input.answer),
           }),
         fetch: (brain, input) =>
           Option.match(found(input), {
@@ -229,19 +241,36 @@ export const layer = (options: Options) =>
               Effect.fail(new HandApi.FileSystemError({ path: input.path, message: notOpen(input.path).message })),
             onSome: (folder) => folder.put(input.path, input.from),
           }),
+        saved: (input) =>
+          Option.match(found(input), {
+            onNone: () => Effect.fail(notOpen(input.path)),
+            onSome: (folder) => folder.saved(input.path),
+          }),
         remove: (input) =>
           Option.match(found(input), {
             onNone: () => Effect.succeed({ wasHere: false, tag: null }),
             onSome: (folder) => folder.remove(input.path),
           }),
         waiting: Effect.suspend(() =>
-          Effect.forEach(folders.values(), (each) =>
-            Effect.map(
-              Effect.orElseSucceed(each.folder.waiting, () => []),
-              (files) => ({ spaceId: each.folder.ref.spaceId, kind: each.folder.ref.kind, files }),
-            ),
+          Effect.forEach(
+            folders.values(),
+            (each) =>
+              each.folder.waiting.pipe(
+                Effect.map((waiting) => ({ ...waiting, isReadable: true })),
+                Effect.catch((error) =>
+                  Effect.logWarning(`The drive folder ${each.path} could not be read`, error).pipe(
+                    Effect.as({ files: [], refused: [], isReadable: false }),
+                  ),
+                ),
+                Effect.map((waiting) => ({ spaceId: each.folder.ref.spaceId, kind: each.folder.ref.kind, ...waiting })),
+              ),
+            { concurrency: 4 },
           ),
-        ).pipe(Effect.map((all) => all.filter((each) => each.files.length > 0))),
+        ).pipe(
+          Effect.map((all) =>
+            all.filter((each) => each.files.length > 0 || each.refused.length > 0 || !each.isReadable),
+          ),
+        ),
         close: Effect.fnUntraced(function* (ref) {
           const opened = folders.get(nameOf(ref))
           if (opened) yield* close(ref, opened.path)
