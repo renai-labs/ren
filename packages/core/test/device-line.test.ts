@@ -171,7 +171,7 @@ it.live("only the newest line of a device says whether it is online", () =>
     ) => line.report(Redacted.value(connection.reportToken), said)
     const older = yield* line.connect(id, input)
     const newer = yield* line.connect(id, input)
-    yield* line.connect(id, input)
+    const newest = yield* line.connect(id, input)
     yield* report(older, { isOnline: true, at: at("10:00") })
     yield* report(newer, { isOnline: true, at: at("10:01") })
     yield* report(newer, { isOnline: true, at: at("10:02") })
@@ -189,10 +189,40 @@ it.live("only the newest line of a device says whether it is online", () =>
     expect(yield* refused(line.report("not.a.token", { isOnline: true, at: at("10:06") }))).toBe(
       "DeviceLine.ReportRefused",
     )
-    yield* report(newer, { isOnline: true, at: at("10:07") })
+    yield* report(newest, { isOnline: true, at: at("10:07") })
     yield* line.forgetLines
     const restarted = yield* rowOf(id)
     expect([restarted.machine.phase, restarted.device.online_since]).toEqual(["offline", null])
+  }),
+)
+
+it.live("a line that closed never opens again, also when Ren hears of its end first", () =>
+  Effect.gen(function* () {
+    const line = yield* DeviceLine.Service
+    const { id } = yield* paired
+    const phase = Effect.map(rowOf(id), (row) => row.machine.phase)
+    const connect = Effect.fnUntraced(function* () {
+      const token = Redacted.value((yield* line.connect(id, input)).reportToken)
+      return {
+        opens: (time: string) => line.report(token, { isOnline: true, at: at(time) }),
+        closes: (time: string) => line.report(token, { isOnline: false, at: at(time) }),
+      }
+    })
+    const first = yield* connect()
+    yield* first.opens("10:00")
+    yield* first.closes("10:02")
+    expect(yield* refused(first.opens("10:01"))).toBe("DeviceLine.ReportRefused")
+    expect(yield* phase).toBe("offline")
+    const second = yield* connect()
+    yield* second.opens("10:03")
+    const third = yield* connect()
+    yield* third.closes("10:05")
+    expect(yield* phase).toBe("offline")
+    expect(yield* refused(third.opens("10:04"))).toBe("DeviceLine.ReportRefused")
+    expect(yield* phase).toBe("offline")
+    const last = yield* connect()
+    yield* last.opens("10:06")
+    expect(yield* phase).toBe("ready")
   }),
 )
 

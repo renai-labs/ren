@@ -69,6 +69,16 @@ const nextConnection = (last: string | null) => {
   return last && next <= last ? `${last}0` : next
 }
 
+// oxlint-disable-next-line ren/no-comments -- The relay closes the older line when a newer one opens, so a report ends every line before its own. A line that closed never opens again, also when Ren hears that it closed before it hears that it opened.
+const accepts = (
+  row: Pick<typeof device.$inferSelect, "connection_id" | "online_since" | "removed_at">,
+  said: { readonly connection: string; readonly isOnline: boolean },
+) => {
+  const last = row.connection_id ?? ""
+  if (!said.isOnline) return said.connection >= last
+  return !row.removed_at && (said.connection > last || (said.connection === last && Boolean(row.online_since)))
+}
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -196,10 +206,8 @@ export const layer = Layer.effect(
         yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const row = (yield* transaction.select().from(device).where(eq(device.id, id)).for("update")).at(0)
-            const last = row?.connection_id ?? ""
-            const isAccepted = report.isOnline ? !row?.removed_at && connection >= last : connection === last
-            if (!row || !isAccepted)
-              return yield* new ReportRefused({ message: "Another connection of this device is newer." })
+            if (!row || !accepts(row, { connection, isOnline: report.isOnline }))
+              return yield* new ReportRefused({ message: "This connection ended, or a newer one is open." })
             yield* transaction
               .update(device)
               .set({ connection_id: connection, online_since: report.isOnline ? (row.online_since ?? at) : null })
