@@ -367,6 +367,34 @@ func TestInvalidateLoginClosesItsConnections(t *testing.T) {
 	require.Error(t, err, "the old login's connection is closed")
 }
 
+func TestDrainWhileNewRequestsCome(t *testing.T) {
+	client, _, _ := newClient(t)
+	stop := make(chan struct{})
+	var requests, drains sync.WaitGroup
+	for range 4 {
+		requests.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					client.Track("ren-a", io.NopCloser(nil))()
+				}
+			}
+		})
+	}
+	for range 4 {
+		drains.Go(func() {
+			for range 2000 {
+				client.Drain(t.Context())
+			}
+		})
+	}
+	drains.Wait()
+	close(stop)
+	requests.Wait()
+}
+
 func TestHandleDeniesWithTheLabel(t *testing.T) {
 	client, h, _ := newClient(t)
 	h.answer.Store(Reply{Allow: false, Reason: "credential_missing", Label: "MISSING"})

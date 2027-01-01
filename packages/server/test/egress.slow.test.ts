@@ -539,7 +539,10 @@ describe("egress (iron-proxy fork) with Ren", () => {
         expect(badTarget.status).toBe(400)
         const replaced = yield* setup()
         yield* Seed.updateMachine(replaced.brainId, { generation: 2 })
-        expect(yield* refusedAs([`X-Ren-Login: ${replaced.login}:${replaced.password}`])).toEqual(unknown)
+        expect(yield* refusedAs([`X-Ren-Login: ${replaced.login}:${replaced.password}`])).toEqual({
+          status: 403,
+          reason: "generation_retired",
+        })
         expect(seen.length).toBe(before)
       }),
   )

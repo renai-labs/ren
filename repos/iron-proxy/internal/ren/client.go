@@ -143,8 +143,9 @@ type Client struct {
 	answers map[string]entry
 	flights map[string]*flight
 	logins  map[string]authEntry
-	conns   map[string]map[net.Conn]struct{}
-	open    sync.WaitGroup
+	conns   map[string]map[io.Closer]struct{}
+	// drained, when set, closes once conns is empty.
+	drained chan struct{}
 	// epoch counts invalidates. An answer is kept only when no invalidate
 	// ran while it was in flight, because Ren may have read the old value.
 	epoch     uint64
@@ -225,7 +226,7 @@ func New(cfg Config, logger *slog.Logger) (*Client, error) {
 		answers:  map[string]entry{},
 		flights:  map[string]*flight{},
 		logins:   map[string]authEntry{},
-		conns:    map[string]map[net.Conn]struct{}{},
+		conns:    map[string]map[io.Closer]struct{}{},
 		reported: map[string]time.Time{},
 	}, nil
 }
@@ -439,7 +440,7 @@ func (c *Client) Invalidate(s Selector) int {
 			dropped++
 		}
 	}
-	var closing []net.Conn
+	var closing []io.Closer
 	if s.Login != "" {
 		for key, kept := range c.logins {
 			if kept.login == s.Login {
@@ -454,8 +455,11 @@ func (c *Client) Invalidate(s Selector) int {
 		for key, kept := range c.logins {
 			if strings.HasPrefix(kept.workload, s.Workload) {
 				delete(c.logins, key)
+				// The login still works, so requests of the forward entry go on.
 				for conn := range c.conns[kept.login] {
-					closing = append(closing, conn)
+					if _, ok := conn.(net.Conn); ok {
+						closing = append(closing, conn)
+					}
 				}
 			}
 		}
@@ -467,15 +471,14 @@ func (c *Client) Invalidate(s Selector) int {
 	return dropped
 }
 
-// Track records an open connection of a login until done is called. Drain
-// waits for tracked connections.
-func (c *Client) Track(login string, conn net.Conn) (done func()) {
+// Track records an open connection of a login, or one request of the forward
+// entry, until done is called. Drain waits for tracked connections.
+func (c *Client) Track(login string, conn io.Closer) (done func()) {
 	c.mu.Lock()
 	if c.conns[login] == nil {
-		c.conns[login] = map[net.Conn]struct{}{}
+		c.conns[login] = map[io.Closer]struct{}{}
 	}
 	c.conns[login][conn] = struct{}{}
-	c.open.Add(1)
 	c.mu.Unlock()
 	var once sync.Once
 	return func() {
@@ -485,21 +488,30 @@ func (c *Client) Track(login string, conn net.Conn) (done func()) {
 			if len(c.conns[login]) == 0 {
 				delete(c.conns, login)
 			}
+			if len(c.conns) == 0 && c.drained != nil {
+				close(c.drained)
+				c.drained = nil
+			}
 			c.mu.Unlock()
-			c.open.Done()
 		})
 	}
 }
 
-// Drain waits until every tracked connection is closed or ctx ends.
+// Drain waits until no tracked connection is open or ctx ends. New ones may
+// come while it waits.
 func (c *Client) Drain(ctx context.Context) {
-	done := make(chan struct{})
-	go func() {
-		c.open.Wait()
-		close(done)
-	}()
+	c.mu.Lock()
+	if len(c.conns) == 0 {
+		c.mu.Unlock()
+		return
+	}
+	if c.drained == nil {
+		c.drained = make(chan struct{})
+	}
+	drained := c.drained
+	c.mu.Unlock()
 	select {
-	case <-done:
+	case <-drained:
 	case <-ctx.Done():
 		c.logger.Warn("drain ended with open connections")
 	}
