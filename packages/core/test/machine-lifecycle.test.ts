@@ -993,6 +993,25 @@ describe("MachineLifecycle updates", () => {
       }),
   )
 
+  it.effect("a host list that changes during an update in place reaches the machine before it is ready", () =>
+    Effect.gen(function* () {
+      const found = yield* asleep()
+      const held = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      Object.assign(found.memory.switches, { changeAtWake: "update", held: Option.some(held) })
+      const first = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
+      yield* Deferred.await(held.entered)
+      const hosts = Option.some(["latest.example.com"])
+      found.memory.switches.wanted = { ...found.memory.switches.wanted, hosts }
+      yield* Deferred.succeed(held.release, undefined)
+      yield* Fiber.join(first)
+      expect(found.memory.networks.at(-1)).toEqual(hosts)
+      expect(yield* found.memory.read(found.id)).toMatchObject({
+        phase: "ready",
+        network_hosts: ["latest.example.com"],
+      })
+    }),
+  )
+
   for (const kindOf of ["hand", "brain"] as const) {
     const failing = Effect.gen(function* () {
       const memory = yield* kindWith({ canUpdateInPlace: true, kind: kindOf })
