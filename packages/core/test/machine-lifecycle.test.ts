@@ -48,6 +48,7 @@ const kindWith = (options: {
       connects: true,
       alive: true,
       isBusyProvider: false,
+      pausesOnUpdate: false,
       capacity: false,
       full: false,
       changeAtWake: "current" as "current" | "update" | "replace",
@@ -189,6 +190,8 @@ const kindWith = (options: {
           (): Effect.Effect<void, MachineProvider.Gone | MachineProvider.Paused | MachineProvider.Failed> => {
             if (!switches.hasLeases)
               return Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" }))
+            if (switches.pausesOnUpdate && Duration.toSeconds(window) > 600)
+              return Effect.fail(new MachineProvider.Paused({ message: "the sandbox paused before the update" }))
             if (switches.isPaused && switches.saysPaused)
               return Effect.fail(new MachineProvider.Paused({ message: "the sandbox is paused" }))
             if (!switches.alive) return Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" }))
@@ -1268,6 +1271,25 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
       expect(yield* found.memory.machines.access(found.id)).toMatchObject({ _tag: "Starting", phase: "resuming" })
       yield* isSame(found)
       expect(yield* found.memory.machines.access(found.id)).toMatchObject({ _tag: "Ready" })
+    }),
+  )
+
+  it.effect("one that pauses in each of its updates fails after 3 tries, and keeps its files", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      Object.assign(found.memory.switches, { changeAtWake: "update", pausesOnUpdate: true })
+      yield* TestClock.adjust(Duration.minutes(5))
+      const run = yield* found.memory.machines.ensure(found.id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(2)).pipe(
+        Effect.repeat({ until: () => Boolean(run.pollUnsafe()), times: 15 }),
+      )
+      expect(yield* found.memory.read(found.id)).toMatchObject({
+        phase: "failed",
+        failures: 3,
+        generation: 1,
+        binding: { number: 1 },
+      })
+      expect(found.memory.destroyed).toEqual([])
     }),
   )
 

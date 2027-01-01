@@ -322,7 +322,7 @@ const afterFailure = (state: State, event: Event): Next =>
 
 const resumed = (state: State, change: "none" | "update" | "replace", at: number): Next => {
   const waits = change === "update" && (state.retryAt ?? 0) > at
-  if (change === "update" && !waits) return { state: enterPhase(state, "updating", at, { failures: 0 }), actions: [] }
+  if (change === "update" && !waits) return { state: enterPhase(state, "updating", at), actions: [] }
   if (change !== "replace" || state.hasPrevious)
     return {
       state: enterPhase(state, "waking", at, waits ? {} : { retries: 0, retryAt: null }),
