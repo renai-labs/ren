@@ -1235,7 +1235,7 @@ export const layer = Layer.effect(
         )
         yield* MachineProvider.destroyStray(registry.providers, "hand", (ids) =>
           database.db
-            .select({ id: table.id, old_id: table.old_id, generation: table.generation })
+            .select({ id: table.id, old_id: table.old_id, generation: table.generation, provider: table.provider })
             .from(table)
             .where(
               and(
@@ -1248,7 +1248,7 @@ export const layer = Layer.effect(
             )
             .pipe(
               Effect.orDie,
-              Effect.map((rows) => new Map(rows.map((row) => [MachineRows.workloadId(row), row.generation]))),
+              Effect.map((rows) => new Map(rows.map((row) => [MachineRows.workloadId(row), row]))),
             ),
         )
       }).pipe(Effect.withSpan("Hands.cleanup")),

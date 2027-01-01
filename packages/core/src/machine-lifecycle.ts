@@ -667,13 +667,17 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const noRoom = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
     yield* Effect.logWarning(`Waiting for capacity: ${error.message}`)
     yield* report(row, error)
-    yield* transition(row, (state, at) =>
-      MachineState.next(state, {
-        _tag: "NoRoom",
-        ...resultOf(row),
-        retryAfterMs: Duration.toMillis(error.retryAfter),
-        at,
-      }),
+    yield* transition(
+      row,
+      (state, at) =>
+        MachineState.next(state, {
+          _tag: "NoRoom",
+          ...resultOf(row),
+          retryAfterMs: Duration.toMillis(error.retryAfter),
+          at,
+        }),
+      // oxlint-disable-next-line ren/no-comments -- A provider with no room made nothing, so the next try of a brain can go to another one that its owner chose meanwhile.
+      { values: !row.binding && definition.kind === "brain" ? { provider: null } : {} },
     )
   })
 
@@ -698,6 +702,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   const create = Effect.fnUntraced(function* (row: R) {
     const provider = yield* providerOf(row)
+    // oxlint-disable-next-line ren/no-comments -- Stored first, because a create that Ren lost goes on at the same provider, which finds the machine that it made.
+    if (row.provider !== provider.id) yield* update(row, { provider: provider.id }, row)
     const desired = yield* definition.desiredSetup(row)
     const format = formatOf(
       Option.match(desired.image, {

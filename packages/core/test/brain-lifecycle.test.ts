@@ -253,6 +253,62 @@ describe("a stopped brain", () => {
   )
 })
 
+describe("the provider of a brain", () => {
+  it.live("stays the one where its create began, also when another one comes first after a restart", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      const entered = yield* Deferred.make<void>()
+      const named = (id: string, create: () => Effect.Effect<void>) =>
+        providerWith(
+          {
+            create: () =>
+              Effect.sync(() => void asked.push(id)).pipe(
+                Effect.andThen(create()),
+                Effect.as({ binding: { url: "http://127.0.0.1:9" }, url: "http://127.0.0.1:9" }),
+              ),
+          },
+          id,
+        )
+      const subject = yield* startable()
+      yield* Seed.updateMachine(subject.brainId, withoutMachine)
+      const access = BrainLifecycle.Service.use((lifecycle) => lifecycle.access(subject.brainId))
+      yield* Effect.andThen(access, Deferred.await(entered)).pipe(
+        Effect.provide(
+          stackWith({}, [
+            named("first", () => Effect.andThen(Deferred.succeed(entered, undefined), Effect.never)),
+            named("second", () => Effect.void),
+          ]),
+        ),
+      )
+      yield* Effect.andThen(access, reaches(subject.brainId, "booting")).pipe(
+        Effect.provide(stackWith({}, [named("second", () => Effect.void), named("first", () => Effect.void)])),
+      )
+      expect(asked).toEqual(["first", "first"])
+    }),
+  )
+
+  it.live("is the only one whose machine the cleanup keeps", () =>
+    Effect.gen(function* () {
+      const destroyed: Array<string> = []
+      const subject = yield* startable()
+      const named = (id: string) =>
+        providerWith(
+          {
+            list: Effect.succeed([
+              { kind: "brain", id: subject.brainId, generation: 1, binding: { url: `http://${id}.test` } },
+            ]),
+            destroy: (binding) => Effect.sync(() => void destroyed.push(binding.url)),
+          },
+          id,
+        )
+      yield* BrainLifecycle.Service.use((lifecycle) => lifecycle.cleanup).pipe(
+        Effect.provide(stackWith({}, [named("other"), named("memory")])),
+      )
+      expect([...new Set(destroyed)]).toEqual(["http://other.test"])
+    }),
+  )
+})
+
 describe("the cleanup of an archived space", () => {
   it.live("ends a brain whose machine is being made, and destroys that machine when it comes", () =>
     Effect.gen(function* () {
