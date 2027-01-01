@@ -17,6 +17,7 @@ import { AuthDatabase } from "@ren/db/auth-database"
 import { type AuthenticatedSession } from "@ren/protocol/middleware/authentication"
 import { Auth } from "@ren/schema/auth"
 import { Environment } from "@ren/util/environment"
+import { getIP } from "better-auth/api"
 import { verifyJwsAccessToken } from "better-auth/oauth2"
 import { Cause, Config, Context, Effect, FiberSet, Layer, Option, Redacted, Schema } from "effect"
 import { BetterAuth } from "./better-auth.js"
@@ -34,6 +35,8 @@ interface Interface {
     readonly userId: Auth.UserID
     readonly organizationId: Auth.OrganizationID
   }) => Effect.Effect<void>
+  // oxlint-disable-next-line ren/no-comments -- The network address of a request behind TRUSTED_PROXIES. None when the headers do not say it for sure.
+  readonly addressOf: (headers: Headers) => Option.Option<string>
   readonly mcpChallenge: string
   readonly getActiveMembership: (
     session: AuthenticatedSession,
@@ -67,6 +70,12 @@ export const mcpPath = "/mcp"
 
 export const consentOrganizationHeader = Auth.consentOrganizationHeader
 
+// oxlint-disable-next-line ren/no-comments -- A browser sends an origin with no path. So https://ren.example.com/ in a setting would match no request. An app's scheme, such as ren://, has no origin and stays as it is.
+const originOf = (entry: string) => {
+  const origin = URL.parse(entry)?.origin
+  return !origin || origin === "null" ? entry : origin
+}
+
 const AccessToken = Schema.Struct({
   sub: Auth.UserID,
   [BetterAuth.organizationClaim]: Auth.OrganizationID,
@@ -95,7 +104,10 @@ export const layer = Layer.effect(
     const config = yield* Config.all({
       secret: Config.Redacted("BETTER_AUTH_SECRET"),
       baseURL: Config.String("BETTER_AUTH_URL"),
-      trustedOrigins: Config.Array(Schema.String, "TRUSTED_ORIGINS").pipe(Config.withDefault([])),
+      trustedOrigins: Config.Array(Schema.String, "TRUSTED_ORIGINS").pipe(
+        Config.map((entries) => entries.map(originOf)),
+        Config.withDefault([]),
+      ),
       trustedProxies: Config.Array(Schema.String, "TRUSTED_PROXIES").pipe(Config.withDefault([])),
       googleClientId: Config.String("GOOGLE_CLIENT_ID"),
       googleClientSecret: Config.Redacted("GOOGLE_CLIENT_SECRET"),
@@ -255,6 +267,7 @@ export const layer = Layer.effect(
       }) {
         yield* Effect.promise(() => auth.api.addMember({ body: { ...input, role: "member" } }))
       }),
+      addressOf: (headers) => Option.fromNullishOr(getIP(headers, auth.options)),
       mcpChallenge: `Bearer resource_metadata="${new URL(`/.well-known/oauth-protected-resource${mcpPath}`, config.baseURL).href}", scope="${BetterAuth.mcpScope}"`,
       getActiveMembership: Effect.fn("Auth.getActiveMembership")(function* (
         session: AuthenticatedSession,

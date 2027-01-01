@@ -42,6 +42,7 @@ export class Service extends Context.Service<
     readonly diagnostic: (text: string) => Effect.Effect<void>
     readonly progress: (text: string) => Effect.Effect<void>
     readonly confirm: (organization: string) => Effect.Effect<boolean, Terminal.QuitError>
+    readonly agree: (question: string) => Effect.Effect<boolean, Terminal.QuitError>
   }
 >()("@ren/cli/Output") {}
 
@@ -69,6 +70,10 @@ export const layer = Layer.effect(
       confirm: Effect.fn("Output.confirm")(function* (organization) {
         yield* Effect.promise(() => Bun.write(Bun.stderr, `\nType ${organization} to apply: `))
         return (yield* terminal.readLine) === organization
+      }),
+      agree: Effect.fn("Output.agree")(function* (question) {
+        yield* Effect.promise(() => Bun.write(Bun.stderr, `${question} (y/n) `))
+        return ["y", "yes"].includes((yield* terminal.readLine).trim().toLowerCase())
       }),
     }
   }),

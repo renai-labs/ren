@@ -33,7 +33,7 @@ const Token = json(Schema.Struct({ access_token: Schema.String }))
 
 const Result = Schema.fromJsonString(Schema.Struct({ result: Schema.Record(Schema.String, Schema.Unknown) }))
 
-export const makeMcpApp = () =>
+export const makeMcpApp = (options?: Parameters<typeof makeApp>[1]) =>
   makeApp(
     Routes.layer.pipe(
       Layer.provide(
@@ -46,6 +46,7 @@ export const makeMcpApp = () =>
         ),
       ),
     ),
+    options,
   )
 
 const challenge = async (verifier: string) =>

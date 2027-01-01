@@ -21,9 +21,26 @@ export type Os = typeof Os.Type
 export const Arch = Schema.Literals(["arm64", "x64"]).annotate({ identifier: "Device.Arch" })
 export type Arch = typeof Arch.Type
 
+export const maximumNameLength = 64
+
+// oxlint-disable-next-line ren/no-comments -- The computer that asks picks its name, and the approval page and the terminal show it. An invisible character could change how the text around it reads.
+export const Name = Primitive.Name.check(
+  Schema.isMaxLength(maximumNameLength, { message: `Use ${maximumNameLength} characters or fewer.` }),
+  Schema.makeFilter((name) => !/\p{C}/u.test(name) || "Remove the invisible characters."),
+).annotate({ identifier: "Device.Name" })
+
 export const Code = Schema.String.check(Schema.isPattern(/^[A-HJ-NP-Z]{4}-[2-9]{4}$/u)).annotate({
   identifier: "Device.Code",
   description: "The short code of a pairing, such as KTRW-2948. It is valid for 10 minutes.",
+})
+
+const KeepsCheckpoints = Schema.Boolean.annotate({
+  description:
+    "Ren keeps a copy of work that is not pushed yet, so a chat can go on while the device is offline. Ignored files and `.env` files are not in it. Keys in other files of the repository are.",
+})
+
+const LetsAgentsMove = Schema.Boolean.annotate({
+  description: "An agent can move its chat to or from this device. When it is off, only a person can.",
 })
 
 export interface Info extends Schema.Schema.Type<typeof Info> {}
@@ -46,8 +63,8 @@ export const Info = Schema.Struct({
   spaceIds: Schema.Array(Space.ID).annotate({
     description: "For a caller who is not the owner: only the caller’s spaces.",
   }),
-  keepsCheckpoints: Schema.Boolean,
-  letsAgentsMove: Schema.Boolean,
+  keepsCheckpoints: KeepsCheckpoints,
+  letsAgentsMove: LetsAgentsMove,
   isRelayBehind: Schema.Boolean.annotate({
     description:
       "Ren could not tell the relay about a removal yet, and tries again. The owner sees an error until then.",
@@ -62,16 +79,26 @@ export const ListInput = Schema.Struct({
   ...Pagination.fields(50),
 }).annotate({ identifier: "Device.ListInput" })
 
-const Page = Pagination.Page(Info).annotate({ identifier: "Device.Page" })
+const Page = Schema.Struct({
+  ...Pagination.Page(Info).fields,
+  canConnect: Schema.Boolean.annotate({
+    description: "False on a Ren that has no relay for devices, so nobody can connect one.",
+  }),
+}).annotate({ identifier: "Device.Page" })
 
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 export const UpdateInput = Schema.Struct({
-  name: Schema.optional(Primitive.Name),
+  name: Schema.optional(Name),
   spaceIds: Schema.optional(Schema.Array(Space.ID)).annotate({
-    description: "All spaces that can use it. It replaces the list.",
+    description:
+      "All spaces that can use it. It replaces the list. Only a person in the browser, who sees the warning, can add a space.",
   }),
-  keepsCheckpoints: Schema.optional(Schema.Boolean),
-  letsAgentsMove: Schema.optional(Schema.Boolean),
+  keepsCheckpoints: Schema.optional(Schema.Boolean).annotate({
+    description: "Only a person in the browser, who sees what Ren keeps, can turn it on.",
+  }),
+  letsAgentsMove: Schema.optional(Schema.Boolean).annotate({
+    description: "Only a person in the browser can turn it on, so that no agent can.",
+  }),
 }).annotate({ identifier: "Device.UpdateInput" })
 
 export const definition = Primitive.define({
@@ -86,7 +113,7 @@ export const definition = Primitive.define({
 })
 
 export interface StartPairingInput extends Schema.Schema.Type<typeof StartPairingInput> {}
-export const StartPairingInput = Schema.Struct({ name: Primitive.Name, os: Os, arch: Arch }).annotate({
+export const StartPairingInput = Schema.Struct({ name: Name, os: Os, arch: Arch }).annotate({
   identifier: "Device.StartPairingInput",
 })
 
@@ -101,6 +128,12 @@ export const Pairing = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
 }).annotate({ identifier: "Device.Pairing" })
 
+export interface FindPairingInput extends Schema.Schema.Type<typeof FindPairingInput> {}
+export const FindPairingInput = Schema.Struct({ code: Code }).annotate({
+  identifier: "Device.FindPairingInput",
+  description: "The code is in the body, because servers and browsers keep the URLs of requests.",
+})
+
 export interface PairingRequest extends Schema.Schema.Type<typeof PairingRequest> {}
 export const PairingRequest = Schema.Struct({
   id: PairingID,
@@ -108,6 +141,9 @@ export const PairingRequest = Schema.Struct({
   name: Schema.String,
   os: Os,
   arch: Arch,
+  address: Schema.NullOr(Schema.String).annotate({
+    description: "The network address of the terminal that asks. Null when Ren cannot tell it.",
+  }),
   expiresAt: Schema.DateTimeUtc,
 }).annotate({ identifier: "Device.PairingRequest", description: "What the approval page shows." })
 
@@ -117,6 +153,11 @@ export const ApproveInput = Schema.Struct({
     description:
       "The tick “This code is on a computer that I am setting up right now”. Ren refuses the call without it.",
   }),
+  organizationId: Auth.OrganizationID.annotate({
+    description: "The organization that the page showed. Ren refuses the call when another one is active now.",
+  }),
+  keepsCheckpoints: KeepsCheckpoints,
+  letsAgentsMove: LetsAgentsMove,
 }).annotate({ identifier: "Device.ApproveInput" })
 
 export const Claimed = Schema.Union([

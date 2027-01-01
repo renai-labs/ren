@@ -235,6 +235,19 @@ const resources: ReadonlyArray<Resource> = [
     },
   },
   {
+    group: "device",
+    about: "Manage the computers that people connected",
+    path: ["device"],
+    name: "device",
+    one: "a device",
+    many: "devices",
+    verbs: { archive: "remove" },
+    descriptions: {
+      update: "Rename a device, or choose the spaces that can use it",
+      archive: "Remove a device from Ren",
+    },
+  },
+  {
     group: "oauth-app",
     about: "Manage OAuth apps",
     path: ["oauth", "app"],
@@ -289,6 +302,12 @@ const groups: ReadonlyArray<EmitCli.Group> = [
     path: ["inference"],
     description: "Manage inference providers and keys",
     handwritten: { module: "../inference/commands.js", name: "subcommands" },
+  },
+  {
+    path: ["device"],
+    description: "Manage the computers that people connected",
+    alias: "devices",
+    handwritten: { module: "../device/commands.js", name: "deviceSubcommands" },
   },
   { path: ["inference", "connection"], description: "Manage provider connections" },
   { path: ["inference", "key"], description: "Manage inference keys" },

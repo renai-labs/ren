@@ -38,6 +38,16 @@ Credentials live in `$XDG_CONFIG_HOME/ren/credentials.json` (default `~/.config/
 
 The CLI's OAuth client ID is `Auth.cliClient.client_id` in `@ren/schema`. The server resolves that metadata document itself, so login works without fetching it.
 
+## Connect a computer
+
+`ren device connect` connects this computer, so that its owner's chats can run commands on it. It needs a person at a terminal, and no `ren login`:
+
+1. The terminal shows a code, valid for 10 minutes, and opens the approval page. `--no-browser` prints the URL only.
+2. A signed-in person compares the code, ticks that the computer is theirs, and approves it.
+3. The terminal shows the organization and the person, and asks if this is right. After a no or Ctrl+C, Ren removes the device again.
+
+The device token is in `~/.ren/device.json`, mode `0600`. The command does not run as root, and it never writes the code to a pipe or a file. To connect the same computer again makes a new device in place of the one before.
+
 ## Output
 
 `--output json|pretty` works on every command. Without it, output is pretty in a terminal and JSON when piped.

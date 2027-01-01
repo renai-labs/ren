@@ -18,7 +18,9 @@
 		header Sec-Fetch-Mode navigate
 		not path /auth/* /oauth/* /channels/* /a/* /.well-known/*
 	}
+	# A page of another site must not lay itself over the approval of a device.
 	handle @page {
+		header Content-Security-Policy "frame-ancestors 'self'"
 		rewrite * /app/index.html
 		file_server
 	}

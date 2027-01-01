@@ -210,6 +210,7 @@ const server = Bun.spawn(["bun", "run", "src/main.ts"], {
     SIGNUP_MX_CHECK: "false",
     ORGANIZATION_LIMIT: "10",
     SANDBOX_PROVIDER: "local",
+    DEVICE_RELAY: "server",
     // oxlint-disable-next-line ren/no-comments -- OpenCode compares a chat's real paths with its folder, so the folder must not sit under a symlink such as macOS's /var.
     LOCAL_BRAIN_ROOT: path.join(realpathSync(os.tmpdir()), `${name}-brains`),
     LOCAL_BRAIN_OWNER: String(process.pid),

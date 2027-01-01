@@ -8,6 +8,7 @@ import { Slug } from "@ren/util/slug"
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
 import { CredentialOffboarding } from "../credential/offboarding.js"
+import { DeviceRemoval } from "../device/removal.js"
 import { EgressControl } from "../egress-control.js"
 import { SpaceQueries } from "./queries.js"
 
@@ -170,6 +171,14 @@ export const layer = Layer.effect(
       ) {
         const removed = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
+            // oxlint-disable-next-line ren/no-comments -- Before the memberships: an update of a device locks the device, then the memberships of its owner. The other order can deadlock and keep the devices of a person who left.
+            yield* DeviceRemoval.remove(
+              transaction,
+              and(
+                eq(Database.Schema.device.organization_id, organizationId),
+                eq(Database.Schema.device.owner_user_id, userId),
+              ),
+            )
             yield* transaction
               .update(Database.Schema.space_member)
               .set({ archived_at: sql`now()` })

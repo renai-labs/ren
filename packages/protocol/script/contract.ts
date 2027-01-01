@@ -89,6 +89,14 @@ const exceptions = new Map([
     "The machine providers of the deployment and the config schema of each, for the machine template form.",
   ],
   [
+    "devicePairing",
+    "Finds, approves and denies a computer that waits with a short code: the code ends after 10 minutes, and an approval makes a device, which no primitive operation is.",
+  ],
+  [
+    "devicePairingStart",
+    "Starts a pairing and gives its terminal the device token, before anyone is signed in on that computer: no primitive operation runs without a caller.",
+  ],
+  [
     "channel-connect",
     "Lists the providers this server can install, starts an install (a write that returns a redirect), and lists the places an install reaches, read live from a provider that can be unavailable: no primitive operation is either.",
   ],
