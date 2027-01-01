@@ -105,7 +105,8 @@ export const make = Effect.fnUntraced(function* (input: {
           source: declaration.upstream,
           files: Option.some({
             type: "archive",
-            unpack: { ...found.value.lookup.archive, folder: declaration.upstream.path },
+            lookup: found.value.lookup,
+            unpack: { folder: declaration.upstream.path },
           }),
           info: Struct.evolve(read.skill, {
             id: () => Skill.ID.make(entry.slug),

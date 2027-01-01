@@ -1,13 +1,16 @@
 import { expect } from "bun:test"
+import { Executor } from "@ren/executor/executor"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
+import type { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { mkdtemp, readdir, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { GitHosts } from "../src/git/hosts.js"
 import { HandConnections } from "../src/hand/connections.js"
 import { HandCopies } from "../src/hand/copies.js"
 import { SkillSource } from "../src/skill/source.js"
@@ -20,13 +23,17 @@ const it = testEffect(TestHand.layer({ machineId, workspace }))
 
 const encoder = new TextEncoder()
 
-const copiesOf = Effect.fnUntraced(function* () {
+const noHosts = GitHosts.make([])
+
+const copiesOf = Effect.fnUntraced(function* (
+  options: { readonly hosts?: GitHosts.Interface; readonly access?: Partial<Hand.Access> } = {},
+) {
   const sessionId = Session.ID.create()
   const directory = join(workspace, sessionId)
   const accessOf = (generation: number) =>
     Effect.flatMap(TestHand.url, (url) =>
       TestHand.access({ url, machineId, brain: Brain.ofSession(sessionId), directory, generation }),
-    )
+    ).pipe(Effect.map((access): Hand.Access => ({ ...access, egress: true, ...options.access })))
   const context = yield* Layer.build(TestAccess.memory(new Map([[sessionId, yield* accessOf(1)]])))
   const connections = Context.get(
     yield* Layer.build(
@@ -36,7 +43,7 @@ const copiesOf = Effect.fnUntraced(function* () {
   )
   return {
     directory,
-    copies: HandCopies.make(connections, sessionId),
+    copies: HandCopies.make(connections, sessionId, options.hosts ?? noHosts),
     replace: (generation: number) =>
       Effect.flatMap(accessOf(generation), (access) =>
         Context.get(context, TestAccess.Memory).set(sessionId, access),
@@ -104,7 +111,7 @@ it.live("the hand downloads a private GitHub skill's folder at its commit itself
     const session = yield* copiesOf()
     const target = join(session.directory, ".ren", "skills", "pdf", first.slice(0, 12))
     yield* session.copies.ensure([
-      { path: target, copy: { type: "archive", unpack: { ...resolved.lookup.archive, folder: "skills/pdf" } } },
+      { path: target, copy: { type: "archive", lookup: resolved.lookup, unpack: { folder: "skills/pdf" } } },
     ])
     expect(yield* read(join(target, "scripts/fill.py"))).toBe("print('first')\n")
     expect(yield* Effect.promise(() => readdir(target))).toEqual(expect.arrayContaining(["SKILL.md", "scripts"]))
@@ -125,7 +132,7 @@ it.live(
         const lookup = yield* hosts.lookup(github.url, ref)
         return {
           path: join(session.directory, "..", ".ren", "references", ref),
-          copy: { type: "archive" as const, unpack: { ...lookup.archive, folder: "." } },
+          copy: { type: "archive" as const, lookup, unpack: { folder: "." } },
         }
       })
       const first = yield* itemOf(main)
@@ -143,6 +150,88 @@ it.live(
       expect((yield* github.requests).slice(before).filter((request) => request.includes("/tarball/"))).toHaveLength(1)
       expect(yield* read(join(second.path, "guide.md"))).toBe("release")
     }),
+)
+
+it.live(
+  "a hand without an egress gets a private archive by a temporary link, one new link when it expired, and no link for a folder it has",
+  () =>
+    Effect.gen(function* () {
+      const github = yield* TestGitHub.make({ isPrivate: true })
+      const commit = yield* github.commit({ "guide.md": "private" })
+      const hosts = yield* TestGitHub.hostsOf(github)
+      const lookup = yield* hosts.lookup(github.url)
+      const session = yield* copiesOf({ hosts, access: { egress: false } })
+      const itemOf = (name: string): HandCopies.Item => ({
+        path: join(session.directory, name),
+        copy: { type: "archive", lookup, unpack: { folder: "." } },
+      })
+      const links = Effect.map(
+        github.requests,
+        (all) => all.filter((path) => path.includes(`/tarball/${commit}`)).length,
+      )
+      yield* github.expire(1)
+      expect(yield* session.copies.ensure([itemOf("first")])).toEqual([])
+      expect([yield* read(join(session.directory, "first", "guide.md")), yield* links]).toEqual(["private", 2])
+      yield* session.copies.turnStarted
+      yield* session.copies.ensure([itemOf("first")])
+      expect(yield* links).toBe(2)
+      yield* github.expire(2)
+      expect((yield* session.copies.ensure([itemOf("second")])).map((failure) => failure.message)).toEqual([
+        "The archive answered 404",
+      ])
+      expect(yield* links).toBe(4)
+      const downloads = (yield* github.authorizations).filter((request) => request[0].startsWith("/codeload/"))
+      expect(downloads.map((request) => request[1])).toEqual([null, null, null, null])
+    }),
+)
+
+it.live("a person's own device gets no app setup, and no drive mount although it could mount one", () =>
+  Effect.gen(function* () {
+    const mounted: Array<string> = []
+    const able = Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (executor) =>
+        Executor.Service.of({
+          ...executor,
+          hello: Struct.assign(executor.hello, { mount: true }),
+          mount: (input) => Effect.sync(() => void mounted.push(input.path)),
+        }),
+      ),
+    ).pipe(Layer.provide(Layer.fresh(Executor.layer)))
+    const computer = yield* Layer.build(Layer.fresh(TestHand.layer({ machineId, workspace, executor: able })))
+    const url = new URL(yield* TestHand.url.pipe(Effect.provide(computer)))
+    const drive: HandCopies.Item = {
+      path: join(workspace, crypto.randomUUID()),
+      copy: {
+        type: "mount",
+        remote: {
+          type: "s3",
+          bucket: "drives",
+          prefix: "org_1/drives/org/",
+          region: "us-east-1",
+          placeholder: "ren:DRIVE",
+        },
+        access: "read",
+      },
+    }
+    const cloud = yield* copiesOf({ access: { url } })
+    expect(yield* cloud.copies.ensure([drive])).toEqual([])
+    expect(mounted).toEqual([drive.path])
+    const own = yield* copiesOf({ access: { url, egress: false, canGetKeys: false, abilities: ["shell", "files"] } })
+    expect((yield* own.copies.ensure([drive])).map((failure) => failure.item)).toEqual([drive])
+    expect(mounted).toEqual([drive.path])
+    const session = yield* copiesOf({ access: { egress: false, canGetKeys: false, abilities: ["shell", "files"] } })
+    const ran = join(workspace, crypto.randomUUID())
+    const setup: HandCopies.Item = {
+      path: "setup:tools",
+      copy: {
+        type: "setup",
+        entries: [{ key: crypto.randomUUID(), name: "tools", steps: [{ command: `touch ${ran}`, user: "user" }] }],
+      },
+    }
+    expect(yield* session.copies.ensure([setup])).toEqual([])
+    expect(yield* exists(ran)).toBe(false)
+  }),
 )
 
 it.live("a mount on a hand that cannot mount fails at once, and is tried again at the next turn", () =>

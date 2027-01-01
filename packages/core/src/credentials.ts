@@ -216,7 +216,7 @@ export interface Interface extends Omit<Methods, "rotate" | "update"> {
     scope: Scope,
     profileIds: ReadonlyArray<AppProfile.ID>,
   ) => Effect.Effect<ReadonlyArray<Candidate>>
-  readonly environment: (scope: Scope, profileIds: ReadonlyArray<AppProfile.ID>) => Effect.Effect<PullEnv>
+  readonly environment: (scope: Scope, profileIds: ReadonlyArray<AppProfile.ID>) => Effect.Effect<Required<PullEnv>>
   readonly open: (id: Credential.ID) => Effect.Effect<Option.Option<Opened>>
   readonly authorize: (
     actor: Actor.Info,
@@ -1150,7 +1150,8 @@ export const layer = Layer.effect(
           ).values(),
         ]
         return {
-          variables: Object.fromEntries(
+          variables: {},
+          delivered: Object.fromEntries(
             winners.filter((entry) => !entry.isPlaceholder).map((entry) => [entry.label, entry.value]),
           ),
           placeholders: Object.fromEntries(

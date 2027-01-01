@@ -116,8 +116,8 @@ it.live("a reverted server gets the old access and release only after an untagge
     yield* subject.access.renew(subject.sessionId)
     const root = `/host/sessions/${subject.sessionId}`
     expect(legacy.handRequests).toEqual([
-      `${root}/hand/access?unreachable=true`,
-      `${root}/environment/access?unreachable=true`,
+      `${root}/hand/access?unreachable=true&features=delivered`,
+      `${root}/environment/access?unreachable=true&features=delivered`,
       `${root}/hand/renew`,
       `${root}/environment/release`,
     ])
@@ -242,7 +242,7 @@ it.live("a retired generation fences the brain on both access and renewal withou
       expect(error.code).toBe("noToken")
       expect(yield* subject.fence.isRetired).toBe(true)
       expect(ren.handRequests.filter((path) => path.includes(subject.sessionId))).toEqual([
-        `/host/sessions/${subject.sessionId}/hand/${operation}`,
+        `/host/sessions/${subject.sessionId}/hand/${operation}${operation === "access" ? "?features=delivered" : ""}`,
       ])
     }),
   ),
@@ -257,7 +257,7 @@ it.live("a tagged missing device never falls back and a failed start carries the
       "noHand",
     )
     expect(ren.handRequests.filter((path) => path.includes(subject.sessionId))).toEqual([
-      `/host/sessions/${subject.sessionId}/hand/access`,
+      `/host/sessions/${subject.sessionId}/hand/access?features=delivered`,
     ])
     const retryAt = DateTime.makeUnsafe(90_000)
     ren.answer(subject.sessionId, () => ({ type: "unavailable", message: "The device could not start.", retryAt }))

@@ -36,6 +36,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         {
           type: "text",
           text: JSON.stringify({
+            pid: process.pid,
             cwd: process.cwd(),
             argv: process.argv.slice(2),
             value: process.env.REN_TEST_VALUE,

@@ -9,6 +9,7 @@ import {
   HandNotFoundError,
   HandStartingError,
   HandFailedError,
+  HandOfflineError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsNotConfiguredError,
@@ -75,10 +76,16 @@ export {
   HandNotFoundError,
   HandStartingError,
   HandFailedError,
+  HandOfflineError,
   ForbiddenError,
   ModelsUnavailableError,
   SessionNotStartedError,
 } from "@ren/brain-api/errors"
+
+const refusals: Partial<Record<Hands.NotFound["reason"], string>> = {
+  noHand: "This chat has no device.",
+  typeRemoved: "This chat’s device type was removed.",
+}
 
 export interface Placement {
   readonly organizationId: Auth.OrganizationID
@@ -116,10 +123,10 @@ export interface Interface {
   readonly accessHand: (
     caller: CallingBrain["Service"],
     sessionId: Session.ID,
-    options?: { readonly unreachable?: boolean },
+    options?: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> },
   ) => Effect.Effect<
     Hand.Access,
-    HandNotFoundError | HandFailedError | HandStartingError | ForbiddenError | GenerationRetiredError
+    HandNotFoundError | HandFailedError | HandOfflineError | HandStartingError | ForbiddenError | GenerationRetiredError
   >
   readonly renewHand: (
     caller: CallingBrain["Service"],
@@ -837,6 +844,10 @@ export const layer = Layer.effect(
           .pipe(Effect.orDie)
         const takesNotes = request.features?.includes(Feature.notes) ?? false
         if (!takesNotes) yield* sendNotes(caller)
+        const { env, decryptList } = yield* credentialEnv.of(
+          { kind: "brain", id: caller.brainId, generation: caller.generation },
+          Option.match(apps, { onNone: () => [], onSome: (catalog) => catalog.catalog.mcps }),
+        )
         return {
           publicKeys: client.publicKeys,
           ...Option.getOrElse(registered, () => ({})),
@@ -858,8 +869,15 @@ export const layer = Layer.effect(
               {
                 hasHand: hand.placement !== "none",
                 hand: {
-                  ...Struct.pick(hand, ["placement", "name", "machineId", "generation", "folder", "status"]),
-                  canGetKeys: true,
+                  ...Struct.pick(hand, [
+                    "placement",
+                    "name",
+                    "machineId",
+                    "generation",
+                    "folder",
+                    "canGetKeys",
+                    "status",
+                  ]),
                   changedAt: DateTime.fromDateUnsafe(hand.changedAt),
                 },
               },
@@ -868,10 +886,10 @@ export const layer = Layer.effect(
             )
           }),
           deleted: roots.filter((id) => !kept.some((row) => row.id === id)),
-          ...(yield* credentialEnv.of(
-            { kind: "brain", id: caller.brainId, generation: caller.generation },
-            Option.match(apps, { onNone: () => [], onSome: (catalog) => catalog.catalog.mcps }),
-          )),
+          env: request.features?.includes(Feature.delivered)
+            ? env
+            : { variables: { ...env.variables, ...env.delivered }, placeholders: env.placeholders },
+          decryptList,
           ...(takesNotes && { notes: (yield* SessionNotes.waiting(database.db, caller)).map(SessionNotes.pullNote) }),
         } satisfies PullReply
       }),
@@ -888,7 +906,7 @@ export const layer = Layer.effect(
       accessHand: Effect.fn("Brains.accessHand")(function* (
         caller: CallingBrain["Service"],
         sessionId: Session.ID,
-        options: { readonly unreachable?: boolean } = {},
+        options: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> } = {},
       ) {
         const subject = yield* inBrain(caller, sessionId)
         const applied = yield* compute
@@ -906,18 +924,17 @@ export const layer = Layer.effect(
             "Hands.NotFound": (error) =>
               Effect.fail(
                 new HandNotFoundError({
-                  message:
-                    error.reason === "typeRemoved"
-                      ? "This chat’s device type was removed."
-                      : "This chat has no device.",
+                  message: refusals[error.reason] ?? error.message,
                   reason: error.reason,
-                  name: null,
+                  name: error.deviceName ?? null,
                 }),
               ),
             "Hands.Unavailable": (error) =>
               Effect.fail(
                 new HandFailedError({ message: error.message, reason: error.reason, retryAt: error.retryAt }),
               ),
+            "Hands.Offline": (error) =>
+              Effect.fail(new HandOfflineError({ message: error.message, name: error.deviceName, since: error.since })),
             "Hands.Starting": (error) =>
               Effect.fail(new HandStartingError({ message: "The device is still starting.", since: error.since })),
           }),

@@ -881,3 +881,54 @@ it.live("a process on a hand without an egress gets the real variables and no pl
     expect(yield* text(run.stdout)).toBe("secret_1 ren[bot]\n0\n")
   }),
 )
+
+const secrets = {
+  variables: { MISPLACED_KEY: "secret_misplaced", GITHUB_URL: "https://github.com", GIT_AUTHOR_NAME: "ren[bot]" },
+  delivered: { PG_PASSWORD: "secret_delivered" },
+  placeholders: {
+    STRIPE_API_KEY: "ren:STRIPE_API_KEY",
+    GH_TOKEN: "ren:GITHUB",
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${btoa("x-access-token:ren:GITHUB")}`,
+  },
+  decryptList: { hosts: ["api.stripe.com"], ports: [], includesAnyHost: false },
+} satisfies HandConnections.Env
+
+const names = Object.keys({ ...secrets.variables, ...secrets.delivered, ...secrets.placeholders })
+
+const everything = ChildProcess.make("sh", [
+  "-c",
+  "env; git config --list --show-origin; ps -Eww -p $$ 2>/dev/null || ps eww $$",
+])
+
+it.live(
+  "a command gets delivered keys on a cloud hand; after the chat moved to a person's own device it gets nothing from Ren, also at the same address",
+  () =>
+    Effect.gen(function* () {
+      const received: Array<unknown> = []
+      const url = yield* Probe.start({ machineId, workspace, executor: TestHand.recording(received) })
+      const cloud = yield* accessAt(url, { egress: true })
+      const context = yield* Layer.build(TestAccess.memory(new Map([[sessionId, cloud]])))
+      const connections = yield* handsWith(Layer.succeedContext(context))
+      const hand = HandSession.make({ ...connections, env: Effect.succeed(secrets) }, sessionId, killed)
+      const seen = Effect.fnUntraced(function* () {
+        received.length = 0
+        const run = yield* hand.spawner.spawn(everything)
+        return `${yield* text(run.stdout)}${JSON.stringify(received)}`
+      })
+      const before = yield* seen()
+      expect(names.filter((name) => !before.includes(name))).toEqual([])
+      expect(before).toContain("secret_delivered")
+      yield* Context.get(context, TestAccess.Memory).set(sessionId, {
+        ...cloud,
+        egress: false,
+        canGetKeys: false,
+        abilities: ["shell", "files"],
+      })
+      yield* connections.release(sessionId)
+      const after = yield* seen()
+      expect(after).toContain("PATH=")
+      expect([...names, "secret_", "ren:", "api.stripe.com"].filter((part) => after.includes(part))).toEqual([])
+    }),
+)

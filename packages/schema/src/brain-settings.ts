@@ -25,6 +25,12 @@ export const Agent = Schema.Struct({
   timezone: Schema.String.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(Settings.defaultTimezone))),
 }).annotate({ identifier: "BrainSettings.Agent" })
 
+export interface OwnDevice extends Schema.Schema.Type<typeof OwnDevice> {}
+export const OwnDevice = Schema.Struct({ name: Schema.String, machineId: Schema.NullOr(Schema.String) }).annotate({
+  identifier: "BrainSettings.OwnDevice",
+  description: "The chat’s hand is a person’s own device, which gets no key of Ren.",
+})
+
 export interface Resolved extends Schema.Schema.Type<typeof Resolved> {}
 export const Resolved = Schema.Struct({
   primary: Agent,
@@ -32,6 +38,7 @@ export const Resolved = Schema.Struct({
   references: Reference.List,
   drives: Schema.optionalKey(Drive.Availability),
   hasHand: Schema.optionalKey(Schema.Boolean),
+  device: Schema.optionalKey(OwnDevice),
 }).annotate({ identifier: "BrainSettings.Resolved" })
 
 export interface Chat extends Schema.Schema.Type<typeof ChatSettings> {}
@@ -56,6 +63,7 @@ export interface Placement {
   readonly model: Option.Option<Session.Model>
   readonly drives?: Drive.Availability | undefined
   readonly hasHand?: boolean | undefined
+  readonly hand?: { readonly name: string; readonly machineId: string | null; readonly canGetKeys: boolean } | undefined
 }
 
 export type Lookup = (model: Session.Model) => Option.Option<{ readonly variants: ReadonlyArray<string> }>
@@ -87,6 +95,9 @@ const available = (lookup: Lookup, model: Session.Model | undefined): Option.Opt
     return { endpointId: model.endpointId, modelId: model.modelId, ...(first && { variant: first }) }
   })
 }
+
+const ownDevice = (hand: Placement["hand"]): Pick<Resolved, "device"> =>
+  hand?.canGetKeys === false ? { device: { name: hand.name, machineId: hand.machineId } } : {}
 
 export const resolve = (layers: Layers, chat: Placement, lookup: Lookup): Result.Result<Resolved, Unconfigured> => {
   const primary =
@@ -144,6 +155,7 @@ export const resolve = (layers: Layers, chat: Placement, lookup: Lookup): Result
     ).toSorted((left, right) => left.alias.localeCompare(right.alias)),
     ...(chat.drives && { drives: chat.drives }),
     ...(chat.hasHand === false && { hasHand: false }),
+    ...ownDevice(chat.hand),
   })
 }
 

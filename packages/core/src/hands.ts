@@ -5,7 +5,7 @@ import { Observability } from "@ren/schema/observability"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { GenerationRetiredError } from "@ren/brain-api/errors"
-import type { CallingBrain } from "@ren/brain-api/ren-api"
+import { type CallingBrain, Feature } from "@ren/brain-api/ren-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Database } from "@ren/db/database"
@@ -26,6 +26,7 @@ import {
   exists,
   gt,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -100,8 +101,9 @@ export interface Capability {
 }
 
 export interface ChatHand {
-  readonly placement: Space.AppliedHand["placement"]
+  readonly placement: Space.AppliedHand["placement"] | "device"
   readonly name: string
+  readonly canGetKeys: boolean
   readonly machineId: Machine.ID | null
   readonly generation: number | null
   readonly folder: Hand.Directory | null
@@ -138,12 +140,12 @@ export interface Interface {
   ) => Effect.Effect<void, EffectDrizzleQueryError>
   // oxlint-disable-next-line ren/no-comments -- The folder where a remote hand of the provider keeps its chats' folders.
   readonly workspaceOf: (provider: MachineProvider.ID) => Option.Option<string>
-  // oxlint-disable-next-line ren/no-comments -- `unreachable` when the brain could not reach the session's hand at its last URL; Ren checks that machine first.
+  // oxlint-disable-next-line ren/no-comments -- `unreachable` when the brain could not reach the session's hand at its last URL; Ren checks that machine first. `features` is what the code that asks now understands, not what an earlier code of the brain said.
   readonly access: (
     subject: Caller,
     applied: Applied,
-    options?: { readonly unreachable?: boolean },
-  ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError>
+    options?: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> },
+  ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Offline | Starting | GenerationRetiredError>
   // oxlint-disable-next-line ren/no-comments -- Renew only held reservations. An expired one is taken again only at the chat's next access, when the machine has room.
   readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void, MachineRows.Contended>
   // oxlint-disable-next-line ren/no-comments -- The name and the state of a chat's hand, from Ren's rows only: it starts and wakes nothing.
@@ -171,7 +173,14 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Ha
 
 export class NotFound extends Schema.TaggedError<NotFound>()("Hands.NotFound", {
   message: Schema.String,
-  reason: Schema.Literals(["noHand", "typeRemoved"]),
+  reason: Schema.Literals(["noHand", "typeRemoved", "deviceRemoved", "spaceRemoved"]),
+  deviceName: Schema.optionalKey(Schema.String),
+}) {}
+
+export class Offline extends Schema.TaggedError<Offline>()("Hands.Offline", {
+  message: Schema.String,
+  deviceName: Schema.String,
+  since: Schema.DateTimeUtc,
 }) {}
 
 export class Changed extends Schema.TaggedError<Changed>()("Hands.Changed", { message: Schema.String }) {}
@@ -228,12 +237,17 @@ const HandRun = DurableRunner.make("HandRun", {
 })
 
 const templates = Database.Schema.machine_template
+const devices = Database.Schema.device
+const allowed = Database.Schema.device_space
 const table = Database.Schema.machine
 
 const sessions = Database.Schema.session_hand
 const chats = Database.Schema.agent_session
 
 const isHand = eq(table.kind, "hand")
+
+// oxlint-disable-next-line ren/no-comments -- The provider of the machine row of a person's own computer.
+const deviceProvider = "device"
 
 const current = sql`${sessions.state} = 'current'`
 const currentHand = { target: sessions.session_id, where: current }
@@ -267,6 +281,7 @@ const handWithoutRow = (
   chat: { readonly sessionId: Session.ID; readonly createdAt: Date },
 ): ChatHand => {
   const none = {
+    canGetKeys: true,
     machineId: null,
     generation: null,
     folder: null,
@@ -280,6 +295,7 @@ const handWithoutRow = (
     onSome: (hand) => ({
       placement: "colocated",
       name: "Space device",
+      canGetKeys: true,
       machineId: Machine.ofBrain(hand.brainId),
       generation: hand.generation,
       folder: handDirectory(hand, chat.sessionId),
@@ -333,7 +349,12 @@ export const layer = Layer.effect(
     )
     const retired = new GenerationRetiredError({ message: "The calling brain generation has retired." })
     // oxlint-disable-next-line ren/no-comments -- Assignment and wake can outlast the calling brain, and the chat can get another hand meanwhile. Lock the brain's generation before reading the database clock and hold it through signing.
-    const signToken = (caller: Caller, machine: Machine.ID, target: Pick<Target, "hasOldId" | "generation">) =>
+    const signToken = <E = never>(
+      caller: Caller,
+      machine: Machine.ID,
+      target: Pick<Target, "hasOldId" | "generation">,
+      check: (transaction: Database.Transaction) => Effect.Effect<void, E> = () => Effect.void,
+    ) =>
       database.transaction((transaction) =>
         Effect.gen(function* () {
           const brain = Database.Schema.brain
@@ -380,6 +401,7 @@ export const layer = Layer.effect(
                 since: DateTime.makeUnsafe(chat.now),
               })
           }
+          yield* check(transaction)
           const iat = Math.max(Math.floor(chat.now / 1000), (calling.refusedUntil ?? 0) + 1)
           const exp = Math.floor((chat.now + Duration.toMillis(lifetime)) / 1000)
           const claims = {
@@ -1129,11 +1151,126 @@ export const layer = Layer.effect(
       } satisfies Hand.Access
     })
 
-    const access = Effect.fn("Hands.access")(function* (
+    // oxlint-disable-next-line ren/no-comments -- Each chat whose hand is a device, also after the device was removed: its row stays, so that Ren can name it.
+    const devicesOf = (sessionIds: ReadonlyArray<Session.ID>) =>
+      database.db
+        .select({
+          sessionId: sessions.session_id,
+          deviceId: devices.id,
+          name: devices.name,
+          root: devices.root,
+          abilities: devices.abilities,
+          folder: sessions.folder,
+          machineId: table.id,
+          url: table.url,
+          phase: table.phase,
+          changedAt: table.phase_since,
+          offlineSince: table.offline_since,
+          generation: table.generation,
+          isRemoved: isNotNull(devices.removed_at).mapWith(Boolean),
+          isAllowed: isNotNull(allowed.space_id).mapWith(Boolean),
+        })
+        .from(sessions)
+        .innerJoin(chats, eq(chats.id, sessions.session_id))
+        .innerJoin(table, and(eq(table.id, sessions.machine_id), eq(table.provider, deviceProvider)))
+        .innerJoin(devices, eq(devices.machine_id, table.id))
+        .leftJoin(
+          allowed,
+          and(
+            eq(allowed.device_id, devices.id),
+            eq(allowed.space_id, chats.space_id),
+            eq(devices.organization_id, chats.organization_id),
+          ),
+        )
+        .where(and(current, inArray(sessions.session_id, [...sessionIds])))
+        .pipe(Effect.orDie)
+
+    type OnDevice = Effect.Success<ReturnType<typeof devicesOf>>[number]
+
+    const folderOf = (device: OnDevice) => device.folder ?? (device.root ? `${device.root}/${device.sessionId}` : null)
+
+    const handOnDevice = (device: OnDevice): ChatHand => {
+      const reached = device.phase === "ready" ? "ready" : "offline"
+      return {
+        placement: deviceProvider,
+        name: device.name,
+        canGetKeys: false,
+        machineId: device.machineId,
+        generation: device.generation,
+        folder: folderOf(device),
+        status: !device.isRemoved && device.isAllowed ? reached : "removed",
+        changedAt: device.changedAt,
+        capability: Option.some({ canMount: false, egress: false }),
+      }
+    }
+
+    const deviceAccess = Effect.fnUntraced(function* (
+      subject: Caller,
+      device: OnDevice,
+      features: ReadonlyArray<string>,
+    ) {
+      if (device.isRemoved)
+        return yield* new NotFound({
+          reason: "deviceRemoved",
+          deviceName: device.name,
+          message: `${device.name} was removed from Ren.`,
+        })
+      const refused = new NotFound({
+        reason: "spaceRemoved",
+        deviceName: device.name,
+        message: `This space can no longer use ${device.name}.`,
+      })
+      if (!device.isAllowed) return yield* refused
+      const folder = folderOf(device)
+      if (device.phase !== "ready" || !device.url || !folder)
+        return yield* new Offline({
+          deviceName: device.name,
+          since: DateTime.fromDateUnsafe(device.offlineSince ?? device.changedAt),
+          message: `${device.name} is offline${device.offlineSince ? ` since ${device.offlineSince.toISOString()}` : ""}.`,
+        })
+      if (!features.includes(Feature.delivered))
+        return yield* new Starting({
+          message: `Ren must update this chat before it can use ${device.name}.`,
+          since: yield* DateTime.now,
+        })
+      // oxlint-disable-next-line ren/no-comments -- The lock orders the token with a removal of the device or of the space: Ren then refuses every token it signed before.
+      const stillAllowed = (transaction: Database.Transaction) =>
+        transaction
+          .select({ id: allowed.device_id })
+          .from(allowed)
+          .innerJoin(devices, eq(devices.id, allowed.device_id))
+          .where(
+            and(
+              eq(allowed.device_id, device.deviceId),
+              eq(allowed.space_id, subject.spaceId),
+              isNull(devices.removed_at),
+            ),
+          )
+          .for("share")
+          .pipe(Effect.flatMap((rows) => (rows.length > 0 ? Effect.void : Effect.fail(refused))))
+      return {
+        directory: folder,
+        url: new URL(device.url),
+        ...(yield* signToken(
+          subject,
+          device.machineId,
+          { hasOldId: false, generation: device.generation },
+          stillAllowed,
+        )),
+        generation: device.generation,
+        egress: false,
+        sharedDirectory: Hand.sharedDirectoryOf({ directory: folder }),
+        machineId: device.machineId,
+        canGetKeys: false,
+        abilities: device.abilities,
+      } satisfies Hand.Access
+    })
+
+    const cloudAccess = Effect.fnUntraced(function* (
       subject: Caller,
       applied: Applied,
-      options: { readonly unreachable?: boolean } = {},
-    ): Effect.fn.Return<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError> {
+      options: { readonly unreachable?: boolean },
+    ) {
       const templateRows = yield* database.db
         .select({ id: templates.id })
         .from(sessions)
@@ -1167,6 +1304,16 @@ export const layer = Layer.effect(
         canGetKeys: true,
         abilities: abilitiesOf(assigned.provider.canMount),
       } satisfies Hand.Access
+    })
+
+    const access = Effect.fn("Hands.access")(function* (
+      subject: Caller,
+      applied: Applied,
+      options: { readonly unreachable?: boolean; readonly features?: ReadonlyArray<string> } = {},
+    ) {
+      const device = (yield* devicesOf([subject.sessionId])).at(0)
+      if (device) return yield* deviceAccess(subject, device, options.features ?? [])
+      return yield* cloudAccess(subject, applied, options)
     })
 
     const bind = Effect.fn("Hands.bind")(function* (placement: Subject & Placement, version: Machine.OldVersion) {
@@ -1252,8 +1399,13 @@ export const layer = Layer.effect(
                 .leftJoin(table, eq(table.id, sessions.machine_id))
                 .where(and(inArray(chats.id, [...sessionIds]), eq(chats.organization_id, organizationId)))
                 .pipe(Effect.orDie)
+        const onDevices = new Map(
+          (sessionIds.length === 0 ? [] : yield* devicesOf(sessionIds)).map((device) => [device.sessionId, device]),
+        )
         return new Map(
           rows.map((row): readonly [Session.ID, ChatHand] => {
+            const device = onDevices.get(row.sessionId)
+            if (device) return [row.sessionId, handOnDevice(device)]
             if (!row.chosenAt) return [row.sessionId, handWithoutRow(applied, row)]
             const provider = handOf(row.provider)
             return [
@@ -1261,6 +1413,7 @@ export const layer = Layer.effect(
               {
                 placement: "remote",
                 name: row.name ?? "Removed device",
+                canGetKeys: true,
                 machineId: row.machine?.id ?? null,
                 generation: row.machine?.generation ?? null,
                 folder: Option.getOrNull(Option.map(provider, (found) => directoryOf(found, row.sessionId))),
@@ -1288,7 +1441,17 @@ export const layer = Layer.effect(
           .for("key share")).map((chat) => chat.id)
         if (ids.length === 0) return
         yield* MachineRows.lockHands(transaction, ids, { noWait: true })
-        const applied = and(current, inArray(sessions.session_id, ids))
+        // oxlint-disable-next-line ren/no-comments -- A chat on a person's own device keeps it: the hand of the space is for the other chats.
+        const onDevice = new Set(
+          (yield* transaction
+            .select({ sessionId: sessions.session_id })
+            .from(sessions)
+            .innerJoin(table, and(eq(table.id, sessions.machine_id), eq(table.provider, deviceProvider)))
+            .where(and(current, inArray(sessions.session_id, ids)))).map((row) => row.sessionId),
+        )
+        const others = ids.filter((id) => !onDevice.has(id))
+        if (others.length === 0) return
+        const applied = and(current, inArray(sessions.session_id, others))
         if (hand.placement !== "remote") {
           yield* transaction.delete(sessions).where(applied)
           return
@@ -1304,7 +1467,7 @@ export const layer = Layer.effect(
         yield* transaction
           .insert(sessions)
           .values(
-            ids.map((id) => ({
+            others.map((id) => ({
               id: SessionHand.ID.create(),
               session_id: id,
               template_id: target.machineTemplateId,

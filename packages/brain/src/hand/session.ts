@@ -53,6 +53,15 @@ export interface Interface {
   readonly files: Files
 }
 
+// oxlint-disable-next-line ren/no-comments -- A command on a person's own device has the environment of the device and nothing from Ren: no key, no placeholder, no git identity. So a value that Ren puts into the wrong list does not reach it either.
+const environmentOf = (connection: HandConnections.Connection, env: HandConnections.Env): HandSpawner.SpawnOptions =>
+  connection.canGetKeys
+    ? {
+        variables: { ...env.variables, ...env.delivered, ...(connection.egress && env.placeholders) },
+        ...(connection.egress && env.decryptList && { decryptList: env.decryptList }),
+      }
+    : {}
+
 export const make = (
   connections: HandConnections.Interface,
   sessionId: Session.ID,
@@ -71,10 +80,7 @@ export const make = (
     }).pipe(
       Effect.mapError(HandSpawner.childProcessError("spawn")),
       Effect.flatMap((found) =>
-        HandSpawner.make(found.connection, killedBySignal, {
-          variables: { ...found.env.variables, ...(found.connection.egress && found.env.placeholders) },
-          ...(found.connection.egress && found.env.decryptList && { decryptList: found.env.decryptList }),
-        }).spawn(command),
+        HandSpawner.make(found.connection, killedBySignal, environmentOf(found.connection, found.env)).spawn(command),
       ),
     ),
   )

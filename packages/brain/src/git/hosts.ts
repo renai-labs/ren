@@ -50,15 +50,24 @@ export interface Host {
   readonly repositoryOf: (url: string) => Effect.Effect<Option.Option<Repository>>
   readonly lookup: (repository: Repository, url: string, ref?: string) => Effect.Effect<Lookup, Failed>
   readonly read: (lookup: Lookup, file: string) => Effect.Effect<Option.Option<string>, Failed>
+  // oxlint-disable-next-line ren/no-comments -- A temporary address of the archive that needs no credential, for a hand where no egress replaces the placeholder. It is a secret until it expires: no error, log or span has it.
+  readonly link: (lookup: Lookup) => Effect.Effect<string, Failed>
 }
 
 export interface Interface {
   readonly lookup: (url: string, ref?: string) => Effect.Effect<Lookup, Failed>
   readonly read: (lookup: Lookup, file: string) => Effect.Effect<Option.Option<string>, Failed>
+  readonly link: (lookup: Lookup) => Effect.Effect<string, Failed>
 }
 
 export const make = (hosts: ReadonlyArray<Host>): Interface => {
   const byKind = new Map(hosts.map((host) => [host.kind, host]))
+  const on = <A>(lookup: Lookup, ask: (host: Host) => Effect.Effect<A, Failed>) => {
+    const host = byKind.get(lookup.repository.kind)
+    return host
+      ? ask(host)
+      : Effect.fail(failed({ reason: "other_host", name: nameOf(lookup.repository), detail: lookup.repository.host }))
+  }
   return {
     lookup: Effect.fn("GitHosts.lookup")(function* (url: string, ref?: string) {
       for (const host of hosts) {
@@ -68,11 +77,7 @@ export const make = (hosts: ReadonlyArray<Host>): Interface => {
       const names = yield* Effect.forEach(hosts, (host) => host.name)
       return yield* failed({ reason: "other_host", name: url, detail: names.join(" or ") })
     }),
-    read: (lookup, file) => {
-      const host = byKind.get(lookup.repository.kind)
-      return host
-        ? host.read(lookup, file)
-        : Effect.fail(failed({ reason: "other_host", name: nameOf(lookup.repository), detail: lookup.repository.host }))
-    },
+    read: (lookup, file) => on(lookup, (host) => host.read(lookup, file)),
+    link: (lookup) => on(lookup, (host) => host.link(lookup)),
   }
 }

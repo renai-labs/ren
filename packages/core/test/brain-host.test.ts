@@ -48,6 +48,7 @@ import { Billing } from "../src/billing.js"
 import { BrainClient } from "../src/brain-client.js"
 import { BrainHost } from "../src/brain-host.js"
 import { Brains } from "../src/brains.js"
+import { CredentialEnv } from "../src/credential-env.js"
 import { Credentials } from "../src/credentials.js"
 import { EgressControl } from "../src/egress-control.js"
 import { Envelope } from "../src/envelope.js"
@@ -351,6 +352,75 @@ describe("BrainHost pull", () => {
         ),
       ),
     ),
+  )
+
+  it.live(
+    "a pull keeps delivered keys in their own list for a brain that knows it, and in the variables for an older one",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* seeded
+        const device = yield* Seed.device(subject.owner, {
+          url: "http://laptop.test",
+          root: "/Users/ada/.ren/chats",
+          spaceIds: [subject.owner.spaceId],
+        })
+        yield* Seed.onDevice(subject.sessionId, device.machineId)
+        const brain = yield* Brains.Service
+        const caller = {
+          brainId: Brain.ofSession(subject.sessionId),
+          organizationId: subject.owner.organizationId,
+          spaceId: subject.owner.spaceId,
+          generation: 1,
+        }
+        const request = { version: "test", keyIds: [], sessions: [] }
+        const reply = yield* brain.pull(caller, { ...request, features: ["delivered"] })
+        expect(reply.env).toEqual({
+          variables: { GITHUB_URL: "https://github.com" },
+          delivered: { PG_PASSWORD: "pg-secret" },
+          placeholders: { STRIPE_API_KEY: "ren:STRIPE_API_KEY" },
+        })
+        expect((yield* brain.pull(caller, request)).env).toEqual({
+          variables: { GITHUB_URL: "https://github.com", PG_PASSWORD: "pg-secret" },
+          placeholders: { STRIPE_API_KEY: "ren:STRIPE_API_KEY" },
+        })
+        const folder = `/Users/ada/.ren/chats/${subject.sessionId}`
+        expect(reply.chats).toMatchObject([
+          {
+            hasHand: true,
+            directory: folder,
+            hand: {
+              placement: "device",
+              name: "Ada’s MacBook",
+              machineId: device.machineId,
+              folder,
+              canGetKeys: false,
+              status: "ready",
+            },
+          },
+        ])
+      }).pipe(
+        Effect.provide(
+          Host.cloudflareLayer(
+            { CELL_URL: "http://127.0.0.1:9" },
+            fixed,
+            Host.noTemplates,
+            Layer.succeed(
+              CredentialEnv.Service,
+              CredentialEnv.Service.of({
+                of: () =>
+                  Effect.succeed({
+                    env: {
+                      variables: { GITHUB_URL: "https://github.com" },
+                      delivered: { PG_PASSWORD: "pg-secret" },
+                      placeholders: { STRIPE_API_KEY: "ren:STRIPE_API_KEY" },
+                    },
+                    decryptList: { hosts: [], ports: [], includesAnyHost: false },
+                  }),
+              }),
+            ),
+          ),
+        ),
+      ),
   )
 
   it.live("a pull names the Slack MCP server only while the brain's space has Slack (CH54)", () =>

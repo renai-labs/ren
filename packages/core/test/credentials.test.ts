@@ -893,7 +893,8 @@ describe("Credentials: env vars of a workload (A35, C9)", () => {
         const scope = yield* credentials.scopeOf({ kind: "brain", id: brainId, generation: 1 })
         if (Option.isNone(scope)) return yield* Effect.die(new Error("no scope"))
         expect(yield* credentials.environment(scope.value, [])).toEqual({
-          variables: { PG_PASSWORD: "pg-secret" },
+          variables: {},
+          delivered: { PG_PASSWORD: "pg-secret" },
           placeholders: { STRIPE_API_KEY: "ren:STRIPE_API_KEY" },
         })
       }),

@@ -7,7 +7,9 @@ import { UsageClaims } from "../../usage-claims.js"
 import { BrainToken } from "@ren/brain-api/brain-token"
 import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import type { AppCatalog } from "@ren/schema/app-catalog"
+import type { BrainSettings } from "@ren/schema/brain-settings"
 import type { Channel } from "@ren/schema/channel"
+import { Credential } from "@ren/schema/credential"
 import { Models } from "@ren/schema/models"
 import { Clock, Duration, Effect, Equal, FiberHandle, Option, Ref, Schedule, Semaphore } from "effect"
 import { CurrentToken } from "../../current-token.js"
@@ -47,18 +49,52 @@ const catalogOf = (apps: Option.Option<AppCatalog.Info>) => Option.map(apps, (in
 const entries = (apps: Option.Option<AppCatalog.Info>): ReadonlyArray<AppCatalog.McpEntry> =>
   Option.match(catalogOf(apps), { onNone: () => [], onSome: (catalog) => catalog.mcps })
 
-interface Options {
+interface Place {
   readonly local: boolean
+  // oxlint-disable-next-line ren/no-comments -- The chat's hand is a person's own device, which gets no key of Ren.
+  readonly isDevice?: boolean
+}
+
+interface Options extends Place {
   readonly speakerHeaders: Readonly<Record<string, string>>
 }
+
+// oxlint-disable-next-line ren/no-comments -- A literal env value or argument can name a placeholder too, which only the egress makes work.
+const needsKey = (entry: AppCatalog.McpEntry) => {
+  const declaration = entry.declaration
+  if (declaration.transport.type !== "local") return false
+  return (
+    declaration.auth.type !== "none" ||
+    declaration.requiredCredentials.some((credential) => !credential.optional) ||
+    [...Object.values(declaration.transport.env ?? {}), ...declaration.transport.command].some(
+      (text) => text.search(Credential.placeholderPattern) >= 0,
+    )
+  )
+}
+
+const startsAt = (entry: AppCatalog.McpEntry, place: Place) =>
+  entry.declaration.transport.type !== "local" || (place.local && !(place.isDevice && needsKey(entry)))
+
+// oxlint-disable-next-line ren/no-comments -- The apps with a server that runs as a program and needs a key of Ren, by name: it does not start on a person's own device.
+export const appsNeedingKeys = (apps: Option.Option<AppCatalog.Info>): ReadonlyArray<string> => [
+  ...new Set(
+    entries(apps)
+      .filter(needsKey)
+      .map(
+        (entry) =>
+          Option.getOrUndefined(catalogOf(apps))?.apps.find((app) => app.appSlug === entry.appSlug)?.name ??
+          entry.appSlug,
+      ),
+  ),
+]
 
 const configOf = (entry: AppCatalog.McpEntry, options: Options): Option.Option<Mcp.RemoteConfig | Mcp.LocalConfig> => {
   const timeouts = entry.declaration.timeouts
   const timeout = timeouts && { timeout: new Mcp.TimeoutConfig(timeouts) }
   const transport = entry.declaration.transport
+  if (!startsAt(entry, options)) return Option.none()
   if (transport.type === "local") {
-    if (!options.local) return Option.none()
-    const environment = { ...transport.env, ...entry.env }
+    const environment = { ...transport.env, ...(!options.isDevice && entry.env) }
     return Option.some(
       new Mcp.LocalConfig({
         type: "local",
@@ -99,9 +135,9 @@ export const servers = (apps: Option.Option<AppCatalog.Info>, options: Options):
 const namespace = (name: string) => name.replaceAll(/[^A-Za-z0-9_-]/gu, "_")
 
 // oxlint-disable-next-line ren/no-comments -- The profile of a server goes into the description of its tool namespace; OpenCode sends a change of the tool catalog as a short message, so the system prompt and its cache stay.
-const namespaces = (apps: Option.Option<AppCatalog.Info>, options: { readonly local: boolean }) =>
+const namespaces = (apps: Option.Option<AppCatalog.Info>, place: Place) =>
   entries(apps).flatMap((entry) =>
-    options.local || entry.declaration.transport.type !== "local"
+    startsAt(entry, place)
       ? Option.toArray(
           Option.map(AppMcp.descriptionOf(entry), (description) => ({ name: namespace(entry.server), description })),
         )
@@ -140,10 +176,10 @@ const envNotes = (catalog: AppCatalog.Catalog) =>
       : []
   })
 
-export const notes = (apps: Option.Option<AppCatalog.Info>) =>
+export const notes = (apps: Option.Option<AppCatalog.Info>, place: Pick<Place, "isDevice"> = {}) =>
   Option.match(catalogOf(apps), {
     onNone: () => [],
-    onSome: (catalog) => [...envNotes(catalog), ...bundleNotes(catalog)],
+    onSome: (catalog) => [...(place.isDevice ? [] : envNotes(catalog)), ...bundleNotes(catalog)],
   })
 
 const isDown = (status: string) => status === "failed" || status === "needs_auth"
@@ -165,13 +201,14 @@ export const make = Effect.fnUntraced(function* (input: {
   readonly boundary: OpenCodeExecution.Boundary
   readonly isSession: boolean
   readonly hasWorkspace: boolean
+  readonly device: () => BrainSettings.OwnDevice | undefined
   readonly apps: Option.Option<AppCatalog.Info>
   readonly channels: ReadonlyArray<Channel.Provider>
   readonly sessionId: string
   readonly ren: Option.Option<Ren>
 }) {
   if (!input.isSession) return { apply: () => Effect.void, reloading: Effect.succeed(false) }
-  const local = { local: input.hasWorkspace }
+  const place = (): Place => ({ local: input.hasWorkspace, isDevice: Boolean(input.device()) })
   const latest = yield* Ref.make(input.apps)
   const channels = yield* Ref.make(input.channels)
   const speaker = yield* Ref.make(Option.none<OpenCodeChat.Speaker>())
@@ -237,10 +274,11 @@ export const make = Effect.fnUntraced(function* (input: {
   )
   const desired = (apps: Option.Option<AppCatalog.Info>) =>
     Effect.zipWith(speakerHeaders, renServers, (headers, ren): ReadonlyArray<Server> => [
-      ...servers(apps, { ...local, speakerHeaders: headers }),
+      ...servers(apps, { ...place(), speakerHeaders: headers }),
       ...ren,
     ])
   const applied = yield* Ref.make(yield* desired(input.apps))
+  const machine = yield* Ref.make(input.device()?.machineId)
   const skipped = yield* Ref.make<ReadonlySet<string>>(new Set())
   const retries = yield* FiberHandle.make<void>()
   const pending = yield* Ref.make(0)
@@ -257,12 +295,13 @@ export const make = Effect.fnUntraced(function* (input: {
         description:
           "Work with the team’s spaces, chats, tasks, agents and apps. Publish artifacts: pages, sites, dashboards and apps, each at its own URL.",
       })
-    for (const each of namespaces(Ref.getUnsafe(latest), local)) editor.namespace(each)
+    for (const each of namespaces(Ref.getUnsafe(latest), place())) editor.namespace(each)
   })
-  const statuses = input.context.mcp.list().pipe(
+  const listed = input.context.mcp.list().pipe(
     Effect.orDie,
-    Effect.map((listed) => new Map(listed.data.map((server) => [server.name, server.status.status]))),
+    Effect.map((found) => found.data),
   )
+  const statuses = Effect.map(listed, (all) => new Map(all.map((server) => [server.name, server.status.status])))
   const down = Effect.map(statuses, (all) =>
     Ref.getUnsafe(applied)
       .map((server) => server.name)
@@ -302,16 +341,18 @@ export const make = Effect.fnUntraced(function* (input: {
   })
 
   // oxlint-disable-next-line ren/no-comments -- OpenCode reconnects a server only when its config changes (2.0.27 `reconcile`), so a reconnect takes the down servers out and puts them back; servers that work are not touched. A reload returns after its servers connect or fail.
-  const reconnect = reloads.withPermit(
-    Effect.gen(function* () {
-      const failed = yield* down
-      if (!failed.length) return
-      yield* Ref.set(skipped, new Set(failed))
-      yield* input.context.mcp.reload()
-      yield* Ref.set(skipped, new Set())
-      yield* input.context.mcp.reload()
-    }),
-  )
+  const restarted = Effect.fnUntraced(function* (names: ReadonlyArray<string>) {
+    if (!names.length) return
+    yield* Ref.set(skipped, new Set(names))
+    yield* input.context.mcp.reload()
+    yield* Ref.set(skipped, new Set())
+    yield* input.context.mcp.reload()
+  })
+
+  const reconnect = reloads.withPermit(Effect.flatMap(down, restarted))
+
+  // oxlint-disable-next-line ren/no-comments -- A server that runs as a program belongs to the hand where it started; after the chat moved to or from a device it starts again on the new hand.
+  const restart = (names: ReadonlyArray<string>) => reloads.withPermit(restarted(names))
 
   // oxlint-disable-next-line ren/no-comments -- One timed retry runs at a time; a reconnect from a prompt meanwhile waits for it, then finds nothing down.
   const watch = FiberHandle.run(
@@ -366,8 +407,19 @@ export const make = Effect.fnUntraced(function* (input: {
     }),
   )
   yield* input.context.session.hook("context", (event) =>
-    Effect.sync(() => {
-      for (const text of notes(Ref.getUnsafe(latest))) event.system.push({ type: "text", text })
+    Effect.gen(function* () {
+      const isDevice = Boolean(input.device())
+      for (const text of notes(Ref.getUnsafe(latest), { isDevice })) event.system.push({ type: "text", text })
+      if (!isDevice) return
+      const programs = new Set(
+        Ref.getUnsafe(applied).flatMap((server) => (server.config.type === "local" ? [server.name] : [])),
+      )
+      for (const server of yield* listed)
+        if (programs.has(server.name) && server.status.status === "failed")
+          event.system.push({
+            type: "text",
+            text: `The MCP server ${server.name} did not start on this device: ${server.status.error}`,
+          })
     }),
   )
   return {
@@ -379,9 +431,14 @@ export const make = Effect.fnUntraced(function* (input: {
       yield* Ref.set(latest, apps)
       yield* Ref.set(channels, providers)
       const before = yield* changed
-      if (Option.isNone(before)) return
+      const isMoved = (yield* Ref.getAndSet(machine, input.device()?.machineId)) !== input.device()?.machineId
+      const programs = isMoved
+        ? Ref.getUnsafe(applied).flatMap((server) => (server.config.type === "local" ? [server.name] : []))
+        : []
+      if (Option.isNone(before) && !programs.length) return
       yield* Ref.update(pending, (count) => count + 1)
-      yield* reload(before.value).pipe(
+      yield* restart(programs).pipe(
+        Effect.andThen(reload(Option.getOrElse(before, () => []))),
         Effect.andThen(watchIfDown),
         Effect.ensuring(Ref.update(pending, (count) => count - 1)),
         Effect.withErrorReporting,

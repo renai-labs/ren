@@ -41,6 +41,11 @@ export const Access = Schema.Struct({
   abilities: Schema.optionalKey(Machine.Abilities),
 }).annotate({ identifier: "Hand.Access" })
 
-// oxlint-disable-next-line ren/no-comments -- An older server sends no sharedDirectory; its sessions sit in one folder, so.ren beside them is shared.
-export const sharedDirectoryOf = (access: Pick<Access, "directory" | "sharedDirectory">) =>
-  access.sharedDirectory ?? `${access.directory.slice(0, access.directory.lastIndexOf("/")) || ""}/.ren`
+const deviceChats = "/.ren/chats"
+
+// oxlint-disable-next-line ren/no-comments -- An older server sends no sharedDirectory; its sessions sit in one folder, so .ren beside them is shared. The chats of a device sit in ~/.ren/chats, so ~/.ren itself is shared.
+export const sharedDirectoryOf = (access: Pick<Access, "directory" | "sharedDirectory">) => {
+  if (access.sharedDirectory) return access.sharedDirectory
+  const chats = access.directory.slice(0, access.directory.lastIndexOf("/"))
+  return chats.endsWith(deviceChats) ? chats.slice(0, -"/chats".length) : `${chats}/.ren`
+}

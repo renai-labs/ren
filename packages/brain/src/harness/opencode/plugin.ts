@@ -55,6 +55,7 @@ import type { OpenCodeExecution } from "./execution.js"
 import { OpenCodeMcp } from "./mcp.js"
 import type { GitSources } from "../../git-sources.js"
 import { OpenCodeCopies } from "./copies.js"
+import { OpenCodeDevice } from "./device.js"
 import { OpenCodeHandTools } from "./hand-tools.js"
 import { OpenCodeReferences } from "./references.js"
 import { OpenCodeSkills } from "./skills.js"
@@ -499,8 +500,10 @@ export const make = (
         const applied = yield* Ref.make(
           (yield* Ref.get(appConflicts)).length ? { ...initial, apps: Option.none<AppCatalog.Info>() } : initial,
         )
+        const device = () => Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.device
         const mcp = yield* OpenCodeMcp.make({
           context,
+          device,
           boundary: boundaryOf(context.location),
           isSession,
           hasWorkspace: Boolean(workspaceID),
@@ -509,10 +512,26 @@ export const make = (
           sessionId,
           ren,
         })
+        yield* context.session.hook("context", (event) =>
+          Effect.gen(function* () {
+            const own = device()
+            if (!own || !isSession) return
+            const env = Option.isSome(connections) ? connections.value.env : undefined
+            event.system.push({
+              type: "text",
+              text: OpenCodeDevice.instructions({
+                name: own.name,
+                folder,
+                keys: env ? OpenCodeDevice.keysOf(yield* env) : [],
+                apps: Ref.getUnsafe(applied).apps,
+              }),
+            })
+          }),
+        )
         const refreshSkills = yield* Ref.make<Effect.Effect<void>>(Effect.void)
         const copies = Option.map(
           Option.filter(connections, () => Boolean(workspaceID)),
-          (each) => HandCopies.make(each, Session.ID.make(sessionId)),
+          (each) => HandCopies.make(each, Session.ID.make(sessionId), sources.hosts),
         )
         const hasWorkspace = Option.isSome(copies)
         const skills = yield* OpenCodeSkills.make({
