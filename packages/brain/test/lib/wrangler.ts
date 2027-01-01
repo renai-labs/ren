@@ -21,7 +21,17 @@ export interface Instance {
 export const make = async (
   vars: Readonly<Record<string, string>>,
   main = "src/durable-object/worker.ts",
+  options: { readonly containers?: boolean } = {},
 ): Promise<Instance> => {
+  // oxlint-disable-next-line ren/no-comments -- Wrangler leaves the containers of its network running when it ends.
+  const helpers = () =>
+    options.containers
+      ? new TextDecoder()
+          .decode(Bun.spawnSync(["docker", "ps", "-aq", "--filter", "name=workerd-ren-brain-BrainObject-"]).stdout)
+          .split("\n")
+          .filter(Boolean)
+      : []
+  const others = new Set(helpers())
   const project = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ren-wrangler-")))
   const config = await Bun.file(path.join(brain, "wrangler.jsonc")).text()
   const configure = async (nextVars: Readonly<Record<string, string>>, nextMain: string) => {
@@ -29,7 +39,8 @@ export const make = async (
       path.join(project, "wrangler.jsonc"),
       config
         .replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(brain, nextMain)))
-        .replaceAll('"./src/', JSON.stringify(`${brain}/src/`).slice(0, -1)),
+        .replaceAll('"./src/', JSON.stringify(`${brain}/src/`).slice(0, -1))
+        .replace('"./cloudflare/', JSON.stringify(`${brain}/cloudflare/`).slice(0, -1)),
     )
     await Bun.write(
       path.join(project, ".dev.vars"),
@@ -58,6 +69,8 @@ export const make = async (
   }
   const dispose = async () => {
     await kill()
+    const own = helpers().filter((id) => !others.has(id))
+    if (own.length > 0) Bun.spawnSync(["docker", "rm", "-f", ...own])
     await fs.rm(project, { recursive: true, force: true })
   }
   const start = async () => {
@@ -70,6 +83,8 @@ export const make = async (
         "--config",
         path.join(project, "wrangler.jsonc"),
         "--local",
+        // oxlint-disable-next-line ren/no-comments -- With containers, Wrangler builds the image for `claude`, which needs Docker.
+        `--enable-containers=${options.containers ?? false}`,
         "--ip",
         "127.0.0.1",
         "--port",
@@ -139,7 +154,16 @@ export const make = async (
     pid: () => state.child?.pid,
     start,
     kill,
-    logs: () => Promise.resolve(state.output),
+    logs: async () =>
+      [
+        state.output,
+        ...helpers()
+          .filter((id) => !others.has(id))
+          .map((id) => {
+            const logs = Bun.spawnSync(["docker", "logs", "--tail", "50", id])
+            return `container ${id}\n${logs.stdout.toString()}${logs.stderr.toString()}`
+          }),
+      ].join("\n"),
     dispose,
     restart: async (nextVars, nextMain = main) => {
       await kill()

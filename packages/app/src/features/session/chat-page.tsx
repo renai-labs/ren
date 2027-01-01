@@ -178,6 +178,15 @@ function ChatStatus(props: { chat: Chat }) {
       onRetry={chat.retry}
       onRetryNow={chat.retryNow}
       onReadAgain={chat.readAgain}
+      models={
+        chat.canChooseModel
+          ? {
+              choices: chat.models,
+              value: chat.chatModel,
+              onChanged: chat.chooseModel,
+            }
+          : undefined
+      }
     />
   )
 }

@@ -18,6 +18,7 @@ import { FetchHttpClient, HttpServer } from "effect/http"
 import { HttpApiClient, HttpApiTest } from "effect/http-api"
 import { BrainStorage } from "../../src/brain-storage.js"
 import { BrainRoutes } from "../../src/brain-routes.js"
+import { ClaudeState } from "../../src/claude-state.js"
 import { Brain } from "../../src/brain.js"
 import { Chat } from "../../src/chat.js"
 import { ChatSettings } from "../../src/chat-settings.js"
@@ -72,6 +73,7 @@ export const make = Effect.fnUntraced(function* (
     readonly archived?: ReadonlyArray<string>
     readonly cold?: boolean
     readonly opening?: Effect.Effect<void>
+    readonly claude?: ClaudeState.Interface
     readonly restoring?: Effect.Effect<void>
     readonly sync?: Layer.Layer<Sync.Service, never, BrainStorage.Service | CurrentToken.Service>
   } = {},
@@ -233,7 +235,13 @@ export const make = Effect.fnUntraced(function* (
     Brain.Routes,
   )
   const chatWeb = Context.get(
-    yield* Layer.build(Chat.layer.pipe(Layer.provide(Layer.succeedContext(brain)))),
+    yield* Layer.build(
+      Chat.layer.pipe(
+        Layer.provide(
+          Layer.succeedContext(options.claude ? Context.add(brain, ClaudeState.Service, options.claude) : brain),
+        ),
+      ),
+    ),
     Brain.Chat,
   )
   const chatFetch = (

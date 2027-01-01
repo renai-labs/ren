@@ -1193,6 +1193,10 @@ export type SessionLiveInput = { readonly sessionID: { readonly sessionID: strin
 
 export type SessionLiveOutput = SessionStateLive
 
+export type SessionRetryClaudeInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type SessionRetryClaudeOutput = SessionStateLive
+
 export type SessionChildrenInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
 
 export type SessionChildrenOutput = Array<SessionInfoInfo>

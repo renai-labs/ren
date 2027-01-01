@@ -6,11 +6,13 @@ import { SessionState, type ChatSession } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import type { SessionHandInfo } from "@ren/client"
 import type { Session } from "@ren/schema/session"
+import type { SessionModel } from "@ren/schema/session/model"
 import { Alert, AlertDescription, AlertTitle } from "@ren/ui/alert"
 import { Button } from "@ren/ui/button"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ren/ui/popover"
 import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
+import { ModelButton } from "../../components/model-picker.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useNow } from "../../lib/use-now.js"
@@ -99,6 +101,49 @@ function EndMove(props: {
   )
 }
 
+interface Models {
+  readonly choices: ReadonlyArray<SessionModel.Choice>
+  readonly value: SessionModel.Ref | undefined
+  readonly onChanged: (model: SessionModel.Ref) => void
+}
+
+function ClaudeActions(props: { root: Session.ID; models: Models | undefined }) {
+  const retry = useMutation({ mutationFn: ChatReact.useRetryClaude(props.root) })
+  const change = useMutation({ mutationFn: ChatReact.useSwitchModel(props.root) })
+  const models = props.models
+  return (
+    <>
+      {models ? (
+        <ModelButton
+          models={models.choices}
+          value={models.value}
+          disabled={change.isPending}
+          onChange={(model) =>
+            change.mutate(model, {
+              onSuccess: () => models.onChanged(model),
+              onError: (error) => toast.error("Couldn’t change the model", { description: errorMessage(error) }),
+            })
+          }
+        >
+          Change model
+        </ModelButton>
+      ) : null}
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={retry.isPending}
+        onClick={() =>
+          retry.mutate(undefined, {
+            onError: (error) => toast.error("Couldn’t retry Claude", { description: errorMessage(error) }),
+          })
+        }
+      >
+        Retry
+      </Button>
+    </>
+  )
+}
+
 function MoveChat(props: { spaceId: string; hand: SessionHandInfo; onMove: (target: MoveTarget) => void }) {
   const devices = useOffers(props.spaceId)
   const current = Offers.find(devices.offers, props.hand.hand)
@@ -123,6 +168,7 @@ function MoveChat(props: { spaceId: string; hand: SessionHandInfo; onMove: (targ
 const canMoveAway = new Set<string>(["deviceOffline", "deviceRemoved", "handFailed", "noCapacity"])
 
 interface Actions {
+  readonly models: Models | undefined
   readonly onNew: (() => void) | undefined
   readonly onRetry: () => void
   readonly onRetryNow: () => void
@@ -192,6 +238,7 @@ function LineActions(
         Try now
       </Button>
     )
+  if (line.state === "claudeFailed") return <ClaudeActions root={props.root} models={props.models} />
   if (line.state === "unread")
     return (
       <Button variant="outline" size="sm" onClick={props.onReadAgain}>
@@ -286,6 +333,7 @@ function Line(props: Actions & Status & { onMove: (target: MoveTarget) => void }
             onRetry={props.onRetry}
             onRetryNow={props.onRetryNow}
             onReadAgain={props.onReadAgain}
+            models={props.models}
           />
           {props.hand?.move?.canCancel ? (
             <EndMove root={props.root} moveId={props.hand.move.id} label="Cancel move" />

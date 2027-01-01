@@ -1292,6 +1292,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     retryAt: connection.retryAt,
     reconnectingSince,
     live: Effect.flatMap(client, (api) => api.session.live({ sessionID: root })),
+    retryClaude: Effect.flatMap(client, (api) => api.session.retryClaude({ sessionID: root })),
     modelsRevision,
     boot,
     open,

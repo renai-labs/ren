@@ -290,6 +290,23 @@ export const useReconnecting = (sessionID: Session.ID) => useAtomValue(useAtoms(
 export const useLive = (sessionID: Session.ID) =>
   AsyncResult.getOrElse(useAtomValue(useAtoms().live(sessionID)), () => undefined)
 
+const retryClaude = (opened: ChatSession.ChatSession) => opened.retryClaude
+
+export function useRetryClaude(sessionID: Session.ID) {
+  const refresh = useAtomRefresh(useAtoms().live(sessionID))
+  const retry = useAction(sessionID, retryClaude)
+  return useCallback(() => retry().finally(refresh), [retry, refresh])
+}
+
+const switchModel = (opened: ChatSession.ChatSession, model: SessionModel.Ref) => opened.switchModel(model)
+
+// oxlint-disable-next-line ren/no-comments -- The turn that waits for Claude goes on with the new model at once.
+export function useSwitchModel(sessionID: Session.ID) {
+  const refresh = useAtomRefresh(useAtoms().live(sessionID))
+  const change = useAction(sessionID, switchModel)
+  return useCallback((model: SessionModel.Ref) => change(model).finally(refresh), [change, refresh])
+}
+
 export const useStatus = (sessionID: Session.ID) => useAtomValue(useAtoms().status(sessionID))
 
 export const useAction = <A, E, Args extends ReadonlyArray<unknown>>(

@@ -3,9 +3,19 @@ export * as WorkerBuild from "./build.js"
 import { mkdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Schema, Struct } from "effect"
+import { Record, Schema, Struct } from "effect"
 
-const Config = Schema.Record(Schema.String, Schema.Unknown)
+const Config = Schema.StructWithRest(
+  Schema.Struct({
+    containers: Schema.Array(
+      Schema.StructWithRest(
+        Schema.Struct({ images: Schema.Record(Schema.String, Schema.Struct({ dockerfile: Schema.String })) }),
+        [Schema.Record(Schema.String, Schema.Unknown)],
+      ),
+    ),
+  }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+)
 
 export const root = join(import.meta.dir, "..")
 
@@ -24,7 +34,7 @@ const escaped = (source: string) =>
 export const build = async (out: string) => {
   await rm(out, { recursive: true, force: true })
   await mkdir(out, { recursive: true })
-  await Bun.$`${wrangler} deploy --dry-run --minify --outdir ${out}`
+  await Bun.$`${wrangler} deploy --dry-run --containers-rollout none --minify --outdir ${out}`
     .cwd(root)
     .env({ ...process.env, WRANGLER_SEND_METRICS: "false" })
     .quiet()
@@ -34,7 +44,16 @@ export const build = async (out: string) => {
   const config = Schema.decodeUnknownSync(Config)(Bun.JSONC.parse(await Bun.file(join(root, "wrangler.jsonc")).text()))
   await Bun.write(
     join(out, "wrangler.json"),
-    JSON.stringify({ ...Struct.omit(config, ["alias"]), main: "worker.js", no_bundle: true }),
+    JSON.stringify({
+      ...Struct.omit(config, ["alias"]),
+      main: "worker.js",
+      no_bundle: true,
+      containers: config.containers.map((container) =>
+        Struct.assign(container, {
+          images: Record.map(container.images, (image) => ({ dockerfile: join(root, image.dockerfile) })),
+        }),
+      ),
+    }),
   )
   return { main, config: join(out, "wrangler.json"), bytes: Buffer.byteLength(source) }
 }

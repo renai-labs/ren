@@ -1,7 +1,7 @@
 export * as ObjectBrain from "./object-brain.js"
 
 import { ObjectApi } from "@ren/brain-api/brain-api"
-import { Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
+import { Context, Effect, Layer, ManagedRuntime, Option, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import manifest from "../../package.json"
@@ -11,6 +11,7 @@ import { BrainStorage } from "../brain-storage.js"
 import { Brain } from "../brain.js"
 import { Chat } from "../chat.js"
 import { ChatSettings } from "../chat-settings.js"
+import { ClaudeState } from "../claude-state.js"
 import { CodeUpdate } from "../code-update.js"
 import { EgressFetch } from "../egress-fetch.js"
 import { Entry } from "../entry.js"
@@ -22,6 +23,8 @@ import { Reconcile } from "../reconcile.js"
 import { Restore } from "../restore.js"
 import { Sync } from "../sync.js"
 import { Caller } from "./caller.js"
+import { ClaudeContainer } from "../harness/opencode/claude-container.js"
+import { ClaudeRequests } from "./claude-requests.js"
 import { Generations } from "./generations.js"
 import { DurableObjectHarnessStorage } from "./harness-storage.js"
 import { DurableObjectOpenCode } from "./open-code.js"
@@ -66,7 +69,24 @@ const base = (storage: DurableObjectStorage, generation: number, name: string | 
   )
 }
 
-const runtimeOf = (storage: DurableObjectStorage, generation: number, name: string | undefined, env: unknown) =>
+// oxlint-disable-next-line ren/no-comments -- Empty for a worker that was deployed without containers.
+const claudeOf = (context: DurableObjectState, generation: number) => {
+  const brain = context.id.name
+  if (!context.container || !brain) return Layer.empty
+  return Layer.effectContext(
+    ClaudeContainer.make({
+      container: context.container,
+      generation,
+      models: context.exports.ClaudeModel({ props: { brain, generation } }),
+    }).pipe(
+      Effect.map((claude) =>
+        Context.make(ClaudeContainer.Service, claude).pipe(Context.add(ClaudeState.Service, claude)),
+      ),
+    ),
+  )
+}
+
+const runtimeOf = (context: DurableObjectState, storage: DurableObjectStorage, generation: number, env: unknown) =>
   ManagedRuntime.make(
     Layer.mergeAll(BrainRoutes.layer, Chat.layer, Layer.effectDiscard(Jobs.start)).pipe(
       Layer.provideMerge(Restore.layer),
@@ -78,9 +98,10 @@ const runtimeOf = (storage: DurableObjectStorage, generation: number, name: stri
           Effect.map(EgressFetch.Service, (egress) => DurableObjectOpenCode.layer(storage, egress.fetch)),
         ).pipe(Layer.provide(DurableObjectHarnessStorage.layer(storage))),
       ),
+      Layer.provideMerge(claudeOf(context, generation)),
       Layer.provideMerge(RenClient.connections),
       Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
-      Layer.provideMerge(base(storage, generation, name, env)),
+      Layer.provideMerge(base(storage, generation, context.id.name, env)),
     ),
   )
 
@@ -88,13 +109,23 @@ const erasePath = ObjectApi.groups.object.endpoints["object.erase"].path
 
 export const make = async (context: DurableObjectState, env: unknown) => {
   const own = await Generations.make(context)
-  const runtime = runtimeOf(own.storage, own.generation, context.id.name, env)
+  const runtime = runtimeOf(context, own.storage, own.generation, env)
+  // oxlint-disable-next-line ren/no-comments -- The container outlives a reset of the object, so a retired generation ends its own. If that fails, the next generation does it before it uses the container, and an erase stays unconfirmed until it is gone.
+  const raise = async (next: number) => {
+    if (next > own.generation && context.container) await ClaudeContainer.destroy(context.container)
+    return own.raise(next)
+  }
+  // oxlint-disable-next-line ren/no-comments -- A raise never returns: the front door sends the erase again, and the new object looks for the container.
+  const erase = async (next: number) => {
+    await raise(next)
+    if (context.container) await ClaudeContainer.end(context.container, next)
+  }
   const object = HttpRouter.toWebHandler(
     HttpApiBuilder.layer(ObjectApi).pipe(
       Layer.provide(
         HttpApiBuilder.group(ObjectApi, "object", (group) =>
           Effect.succeed(
-            group.handle("object.erase", (request) => Effect.promise(() => own.raise(request.payload.nextGeneration))),
+            group.handle("object.erase", (request) => Effect.promise(() => erase(request.payload.nextGeneration))),
           ),
         ),
       ),
@@ -104,11 +135,15 @@ export const make = async (context: DurableObjectState, env: unknown) => {
   )
   return {
     runtime,
+    modelRequest: (request: Request, generation: number) =>
+      generation === own.generation
+        ? runtime.runPromise(ClaudeRequests.forward(request))
+        : Promise.resolve(Entry.forbidden("The container is of another generation of this brain")),
     alarm: () => runtime.runPromise(DurableObjectScheduler.Alarm.use((alarm) => alarm.fired)),
     fetch: async (request: Request) => {
       const caller = Caller.read(request)
       if (caller.isRen && new URL(request.url).pathname === erasePath) return object.handler(request)
-      if (caller.isRen) await own.raise(caller.generation)
+      if (caller.isRen) await raise(caller.generation)
       return caller.generation === own.generation
         ? runtime.runPromise(Brain.fetch(request))
         : Entry.forbidden("The token is for another generation of this brain")

@@ -80,3 +80,34 @@ test("a chat whose space was shut down says so, and Retry starts it again", asyn
   await line.getByRole("button", { name: "Retry" }).click()
   await expect(line).toBeHidden({ timeout: brainStart })
 })
+
+test("a chat whose Claude did not start says when Ren tries again, changes the model of the turn, and Retry ends the line", async ({
+  page,
+}) => {
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  const live = (claude: object | null) => ({ unsavedSince: null, claude, files: [] })
+  const failed = { reason: "The container for Claude did not start", retryAt: "2099-01-01T12:00:00.000Z" }
+  const brain = { retried: false }
+  await page.route("**/chat/session/*/live", (route) =>
+    route.fulfill({ json: live(brain.retried ? null : failed), headers: { "access-control-allow-origin": "*" } }),
+  )
+  await page.route("**/chat/session/*/live/retry", (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback()
+    brain.retried = true
+    return route.fulfill({ json: live(null), headers: { "access-control-allow-origin": "*" } })
+  })
+  await page.goto("/")
+  const message = page.getByRole("main").getByRole("textbox", { name: "Message" })
+  await message.fill("Plot the sales")
+  await message.press("Enter")
+  await expect(page.getByText("stub reply").first()).toBeVisible({ timeout: brainStart })
+  const line = page.getByRole("alert").filter({ hasText: "Claude couldn’t start. Trying again at" })
+  await expect(line).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath("claude-failed.png") })
+  await line.getByRole("button", { name: "Change model" }).click()
+  const switched = page.waitForRequest((request) => /\/chat\/session\/[^/]+\/model$/u.test(request.url()))
+  await page.getByRole("dialog").locator("[data-row]").last().click()
+  expect((await switched).method()).toBe("POST")
+  await line.getByRole("button", { name: "Retry" }).click()
+  await expect(line).toBeHidden()
+})
