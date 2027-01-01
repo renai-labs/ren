@@ -1153,9 +1153,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     if (typeof counted.unansweredSince === "number") yield* replaceIfFrozen(row, row.binding, counted.unansweredSince)
   })
 
-  // oxlint-disable-next-line ren/no-comments -- Ends a machine that nothing uses, and leaves the row ready for a new one.
+  // oxlint-disable-next-line ren/no-comments -- Ends a machine that nothing uses, and leaves the row ready for a new one. A replace that a crash left half done ends here too: to finish it first would let its chats continue.
   const destroyIdle = (row: R) =>
-    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at }), {
+    commit(row, (state, at) => MachineState.release(state, { generation: row.generation, at }), {
       endsRun: true,
     }).pipe(Effect.asVoid)
 

@@ -16,6 +16,7 @@ const notes = Database.Schema.session_note
 const chats = Database.Schema.agent_session
 const brains = Database.Schema.brain
 const machines = Database.Schema.machine
+const spaces = Database.Schema.space
 
 const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) =>
   client.select({ id: chats.id }).from(chats).where(eq(chats.brain_id, brainId))
@@ -210,8 +211,9 @@ export const interruptChats = Effect.fn("SessionNotes.interruptChats")(function*
   return ended.map((chat) => chat.id)
 })
 
+// oxlint-disable-next-line ren/no-comments -- Whether a chat of the brain waits to continue by itself. An archived one, or one of an archived space, does not.
 export const isContinuing = (brainId: AnyPgColumn): SQL =>
-  sql`exists (select 1 from ${notes} inner join ${chats} on ${chats.id} = ${notes.session_id} where ${chats.brain_id} = ${brainId} and ${notes.continues})`
+  sql`exists (select 1 from ${notes} inner join ${chats} on ${chats.id} = ${notes.session_id} inner join ${spaces} on ${spaces.id} = ${chats.space_id} where ${chats.brain_id} = ${brainId} and ${notes.continues} and ${chats.archived_at} is null and ${spaces.archived_at} is null)`
 
 const decode = Schema.decodeUnknownOption(SessionNote.Info)
 

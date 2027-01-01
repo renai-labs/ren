@@ -7,6 +7,7 @@ import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { SessionHand } from "@ren/schema/session-hand"
+import { SessionMessage } from "@ren/schema/session/message"
 import { eq, isNotNull } from "drizzle-orm"
 import { Deferred, Effect, Fiber, Latch, Layer, Option, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
@@ -174,6 +175,16 @@ const startable = Effect.fnUntraced(function* () {
   return subject
 })
 
+const continueLater = Effect.fnUntraced(function* (sessionId: Session.ID) {
+  const database = yield* Database.Service
+  yield* database.db.insert(Database.Schema.session_note).values({
+    id: SessionMessage.ID.create(),
+    session_id: sessionId,
+    note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true },
+    continues: true,
+  })
+})
+
 const continuing = Effect.gen(function* () {
   const database = yield* Database.Service
   const notes = Database.Schema.session_note
@@ -251,6 +262,37 @@ describe("the cleanup of an archived space", () => {
         expect(yield* rowOf(subject.brainId)).toMatchObject({ phase: "creating", generation: 2, binding: null })
       }).pipe(Effect.provide(stackWith({}, [slow])))
     }),
+  )
+})
+
+describe("a chat of an archived space that waits to continue", () => {
+  it.live("starts no brain", () =>
+    Effect.gen(function* () {
+      const archived = yield* startable()
+      const used = yield* startable()
+      yield* Effect.forEach([archived, used], (subject) =>
+        Effect.andThen(Seed.updateMachine(subject.brainId, withoutMachine), continueLater(subject.sessionId)),
+      )
+      yield* archiveSpace(archived.spaceId)
+      yield* rowOf(used.brainId).pipe(
+        Effect.repeat({ until: (row) => row.phase !== "creating", schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("10 seconds"),
+      )
+      expect(yield* rowOf(archived.brainId)).toMatchObject({ phase: "creating", run_epoch: 0, last_active_at: null })
+    }).pipe(Effect.provide(stackWith({ BRAIN_PULL_TIMEOUT: "300 millis" }))),
+  )
+
+  it.live("ends with a brain whose replace a crash left half done", () =>
+    Effect.gen(function* () {
+      const subject = yield* startable()
+      yield* Seed.updateMachine(subject.brainId, { phase: "replacing" })
+      yield* continueLater(subject.sessionId)
+      yield* archiveSpace(subject.spaceId)
+      const lifecycle = yield* BrainLifecycle.Service
+      yield* lifecycle.cleanup
+      expect(yield* rowOf(subject.brainId)).toMatchObject({ phase: "creating", generation: 2, binding: null })
+      expect(yield* continuing).toEqual([])
+    }).pipe(Effect.provide(stack)),
   )
 })
 
