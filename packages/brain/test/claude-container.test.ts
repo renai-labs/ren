@@ -424,27 +424,40 @@ it.live("a turn that waits for Claude to start goes on with another model as soo
   }),
 )
 
-it.live("a start that succeeds after the chat got another model sends nothing to the model of before", () =>
+it.live("a turn on its way to Claude when the chat got another model never reaches the old one", () =>
   Effect.gen(function* () {
-    const container = yield* TestContainer.make()
-    const starting = yield* Deferred.make<void>()
+    const container = yield* TestContainer.make({ program: true })
+    const claude = yield* ClaudeContainer.make({
+      container: container.machine,
+      brain,
+      generation: 1,
+      models: { fetch: (request) => fetch(new Request(`${stub.root}${new URL(request.url).pathname}`, request)) },
+    })
+    const chosen = yield* Deferred.make<void>()
     const release = yield* Deferred.make<void>()
-    const prepare = container.machine.setInactivityTimeout.bind(container.machine)
-    container.machine.setInactivityTimeout = (ms) =>
-      Effect.runPromise(Deferred.succeed(starting, undefined).pipe(Effect.andThen(Deferred.await(release)))).then(() =>
-        prepare(ms),
-      )
-    const claude = yield* ClaudeContainer.make({ container: container.machine, generation: 1, models: none })
-    const steps = { count: 0 }
-    const run = claude.host.run(step("chat", "chat"), () => Effect.sync(() => void steps.count++))
-    const turn = yield* Effect.forkScoped(Effect.result(run))
-    yield* Deferred.await(starting)
+    const chat = yield* ClaudeChat.open({
+      endpoints: [endpoint("sk-first"), ...Shared.access(undefined, stub.url).endpoints],
+      endpointId: "anthropic",
+      modelId: "stub-claude",
+      ada,
+      claude: {
+        ...claude.host,
+        // oxlint-disable-next-line ren/no-comments -- Only the step of the turn names its chat, the one for a title does not. OpenCode has chosen its model by now.
+        run: (request, run) =>
+          (request.sessionID
+            ? Deferred.succeed(chosen, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Effect.void
+          ).pipe(Effect.andThen(claude.host.run(request, run))),
+      },
+    })
+    const script = stub.script({ reply: "answered by another model" })
+    yield* chat.send(script.marker)
+    yield* Deferred.await(chosen)
+    yield* chat.harness.setModel(chat.sessionId, Option.some({ endpointId: "stub", modelId: "stub-model" }))
     yield* claude.retry
     yield* Deferred.succeed(release, undefined)
-    const superseded = yield* Fiber.join(turn).pipe(Effect.timeout("5 seconds"))
-    expect([superseded, steps.count]).toMatchObject([{ failure: { message: ClaudeAgent.askedAgain } }, 0])
-    yield* run
-    expect([steps.count, container.state.starts]).toEqual([1, 1])
+    yield* chat.idle
+    expect(script.calls.map((call) => call.path)).toEqual(["/v1/chat/completions"])
   }),
 )
 

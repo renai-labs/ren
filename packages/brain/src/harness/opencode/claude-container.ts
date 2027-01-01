@@ -1,6 +1,6 @@
 export * as ClaudeContainer from "./claude-container.js"
 
-import { AIError } from "@opencode/ai/effect"
+import type { AIError } from "@opencode/ai/effect"
 import type { ClaudeIO } from "@opencode/core/plugin/provider/claude-agent/claude/io"
 // ast-grep-ignore: no-import-alias -- Models is also what answers the requests of the container
 import { Models as ModelAccess } from "@ren/schema/models"
@@ -130,16 +130,6 @@ const quick = (container: Machine, command: Array<string>, limit: Duration.Durat
 const attempt = <A>(message: string, evaluate: () => Promise<A>) =>
   Effect.tryPromise({ try: evaluate, catch: (cause) => new StartFailed({ message, isFinal: false, cause }) })
 
-const repeated = (message: string, cause?: Error) =>
-  new AIError({
-    reason: new AIError.Network({
-      message,
-      transport: "http",
-      operation: "read",
-      ...(cause && { cause }),
-    }),
-  })
-
 export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
   readonly container: Machine
   readonly generation: number
@@ -254,19 +244,17 @@ export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
           state.failure = Option.some({ reason: error.message, retryAt })
           // oxlint-disable-next-line ren/no-comments -- Also when a person asked while this start was still running.
           if (state.asked === asked) yield* Effect.raceFirst(Effect.sleep(wait), Deferred.await(state.askedAgain))
-          if (state.asked !== asked) return yield* repeated(ClaudeAgent.askedAgain)
+          if (state.asked !== asked) return yield* ClaudeAgent.repeated(ClaudeAgent.askedAgain)
           yield* startAgain(tries + 1, asked)
         }),
       ),
     )
 
-  // oxlint-disable-next-line ren/no-comments -- The request of a step names the model that the chat had when the step began (`asked`), so it does not run when the chat got another model during a start that then succeeded.
   const start = (asked: number) =>
     Effect.suspend(() => {
       state.waiting++
       return startAgain(1, asked)
     }).pipe(
-      Effect.andThen(Effect.suspend(() => (state.asked === asked ? Effect.void : repeated(ClaudeAgent.askedAgain)))),
       Effect.ensuring(
         Effect.sync(() => {
           state.waiting--
@@ -389,7 +377,7 @@ export const make = Effect.fn("ClaudeContainer.make")(function* (input: {
                   // oxlint-disable-next-line ren/no-comments -- The process or its container ended by itself. OpenCode takes the step up again, up to 10 times, and the new process reads the history.
                   Effect.mapError((error) =>
                     entry.process?.isOver && (!entry.process.killed || entry.process === entry.evicted)
-                      ? repeated(ClaudeAgent.stopped, error)
+                      ? ClaudeAgent.repeated(ClaudeAgent.stopped, error)
                       : error,
                   ),
                 ),

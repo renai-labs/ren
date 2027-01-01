@@ -6,6 +6,7 @@ import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { AIError } from "@opencode/ai/effect"
 import { Config } from "@opencode/core/config"
 import { ClaudeInstructions } from "@opencode/core/plugin/provider/claude-agent/instructions"
 import { ClaudeIO } from "@opencode/core/plugin/provider/claude-agent/claude/io"
@@ -18,6 +19,7 @@ import { ClaudeSessionHooks } from "@opencode/core/plugin/provider/claude-agent/
 import type { SessionRecord } from "@opencode/core/plugin/provider/claude-agent/sync/record"
 import { Provider } from "@opencode/core/provider"
 import { Plugin } from "@opencode/plugin/effect"
+import { SessionID } from "@opencode/schema/session-id"
 import type { ModelHooks } from "@opencode/plugin/effect/registration"
 import { Models } from "@ren/schema/models"
 import { Usage } from "@ren/schema/usage"
@@ -70,6 +72,17 @@ export const stopped = "Claude stopped during its answer."
 export const askedAgain = "Claude starts again."
 
 const retryAfterMs = 1000
+
+// oxlint-disable-next-line ren/no-comments -- OpenCode asks the `retry` hook below only for an error of the network.
+export const repeated = (message: string, cause?: Error) =>
+  new AIError({
+    reason: new AIError.Network({
+      message,
+      transport: "http",
+      operation: "read",
+      ...(cause && { cause }),
+    }),
+  })
 
 export interface Host {
   readonly io: ClaudeIO.Interface
@@ -154,11 +167,11 @@ export const make = (host = machine()) => {
     id: "ren.claude",
     effect: (context) =>
       Effect.gen(function* () {
-        const claude = new Set<string>()
+        const claude = new Map<string, string>()
         yield* context.model.transform((editor) => {
           claude.clear()
           for (const model of editor.list())
-            if (model.package === runtime.package) claude.add(`${model.providerID}/${model.id}`)
+            if (model.package === runtime.package) claude.set(`${model.providerID}/${model.id}`, model.modelID)
         })
         const onClaude = (model: Listed) => claude.has(`${model.providerID}/${model.id}`)
         yield* host.prepare
@@ -206,15 +219,37 @@ export const make = (host = machine()) => {
           }),
         )
         const run = Effect.runPromiseWith(yield* Effect.context())
-        const dependencies = {
+        // oxlint-disable-next-line ren/no-comments -- OpenCode picks the model of a step before the step can wait for Claude to start. The chat can have another model by then, so a step of the old one never goes out: OpenCode takes it up again with the new one.
+        const isStillChosen = (endpointId: string, request: ClaudeSessions.Request) =>
+          request.sessionID
+            ? context.session.get({ sessionID: SessionID.make(request.sessionID) }).pipe(
+                Effect.orDie,
+                Effect.flatMap((session) =>
+                  !session.model ||
+                  (session.model.providerID === endpointId &&
+                    claude.get(`${session.model.providerID}/${session.model.id}`) === request.model)
+                    ? Effect.void
+                    : repeated(askedAgain),
+                ),
+              )
+            : Effect.void
+        const dependenciesOf = (endpointId: string) => ({
           run: (request: ClaudeSessions.Request, signal: AbortSignal) =>
-            run(host.run(request, sessions.run), { signal }),
-        }
+            run(
+              isStillChosen(endpointId, request).pipe(
+                Effect.andThen(
+                  host.run(request, (named) => Effect.andThen(isStillChosen(endpointId, named), sessions.run(named))),
+                ),
+              ),
+              { signal },
+            ),
+        })
         yield* context.aisdk.hook("sdk", (event) =>
           Effect.sync(() => {
             if (event.package !== ClaudeProvider.PACKAGE) return
             const options = event.options
             const endpointId = event.model.providerID
+            const dependencies = dependenciesOf(endpointId)
             event.sdk = {
               languageModel: (modelID: string) => {
                 const fixed = new ClaudeAgentLanguageModel.Model(
