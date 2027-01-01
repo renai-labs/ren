@@ -493,6 +493,15 @@ const startsOf = async (home: string, name: string, times: number) =>
     value: line.split(" ")[1] ?? "",
   }))
 
+const holding = (name: string) => {
+  const path = `/held/${name}`
+  const released = Promise.withResolvers<void>()
+  const arrived = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const
+  archives.set(path, new Uint8Array())
+  held.set(path, { arrived, released: released.promise })
+  return { command: `curl -fsS ${server.url.origin}${path}`, arrived, release: () => released.resolve() }
+}
+
 const updating = (
   home: string,
   input: { readonly parts?: ReadonlyArray<Bundle.Download>; readonly steps?: ReadonlyArray<string> },
@@ -535,6 +544,22 @@ describe("start.js update", () => {
     expect(await isInstalled(home, first)).toBe(false)
     expect(await install(third)).toBeUndefined()
     expect(await versionIn(home, "executor")).toBe(third.tree)
+  })
+
+  test("an update that ends after a newer one changes nothing, and Ren can still go back to its release", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const older = await bundle("executor", "2a", { "packages/executor/src/main.ts": "export {}" })
+    const newer = await bundle("executor", "2b", { "packages/executor/src/main.ts": "export {}" })
+    await prepare(home, [dependencies, executor])
+    const gate = holding("late")
+    const late = updating(home, { parts: [dependencies, older], steps: [gate.command] })
+    await gate.arrived[0].promise
+    expect(await updating(home, { parts: [dependencies, newer] }).exited).toBe(0)
+    gate.release()
+    expect(await late.exited).toBe(1)
+    expect(await versionIn(home, "executor")).toBe(newer.tree)
+    expect(await updating(home, { parts: [dependencies, older] }).exited).toBe(0)
+    expect(await versionIn(home, "executor")).toBe(older.tree)
   })
 
   test("runs each step one time, before the new parts, and never shows it the variables that Ren hides", async () => {

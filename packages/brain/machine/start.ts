@@ -256,7 +256,10 @@ const Steps = Schema.fromJsonString(
 const runSteps = async (
   home: string,
   update: HandApi.UpdateInput,
-  env: Readonly<Record<string, string | undefined>>,
+  options: {
+    readonly env: Readonly<Record<string, string | undefined>>
+    readonly checkNewest: () => Promise<void>
+  },
 ) => {
   const record = join(home, ".ren", "steps.json")
   const hashes = update.steps.map((step) =>
@@ -267,10 +270,12 @@ const runSteps = async (
     recorded.image === update.image &&
     recorded.ran.every((hash, index) => index >= hashes.length || hashes[index] === hash)
   const ran = isSame ? Math.min(recorded.ran.length, hashes.length) : 0
-  const hidden = new Set([ExecutorVariables.hidden, ...ExecutorVariables.hiddenIn(env)])
-  const visible = Object.fromEntries(Object.entries(env).filter((entry) => !hidden.has(entry[0])))
+  const hidden = new Set([ExecutorVariables.hidden, ...ExecutorVariables.hiddenIn(options.env)])
+  const visible = Object.fromEntries(Object.entries(options.env).filter((entry) => !hidden.has(entry[0])))
   for (const [index, step] of update.steps.entries()) {
     if (index < ran) continue
+    // oxlint-disable-next-line no-await-in-loop -- a newer update can come during any step
+    await options.checkNewest()
     const child = Bun.spawn([...(step.user === "root" ? ["sudo", "-n"] : []), "sh", "-c", step.command], {
       env: visible,
       stdin: "ignore",
@@ -340,13 +345,29 @@ const checkDownloads = (bundles: ReadonlyArray<Bundle.Download>) => {
   }
 }
 
+const accept = async (home: string, update: HandApi.UpdateInput) => {
+  const path = join(home, ".ren", "update.newest")
+  const wanted = new Bun.CryptoHasher("sha256")
+    .update(JSON.stringify([update.image, update.steps, Bundle.versionsOf(update.parts)]))
+    .digest("hex")
+  await Bun.write(path, wanted)
+  return async () => {
+    if ((await readText(path)) !== wanted) throw new Error("A newer update of this machine replaced this one")
+  }
+}
+
 export const prepare = async (
   home: string,
   bundles: ReadonlyArray<Bundle.Download>,
-  options: { readonly isHand?: boolean; readonly keepsExecutor?: boolean } = {},
+  options: {
+    readonly isHand?: boolean
+    readonly keepsExecutor?: boolean
+    readonly checkNewest?: () => Promise<void>
+  } = {},
 ) => {
   if (!bundles.length) return
   checkDownloads(bundles)
+  const checkNewest = options.checkNewest ?? (await accept(home, { parts: bundles, steps: [] }))
   const code = join(home, ".ren", "code")
   return withLock(code, async () => {
     const abandoned = await Array.fromAsync(
@@ -377,6 +398,7 @@ export const prepare = async (
       if (!pin.record) await writeAtomic(pin.path, checked)
       return selected
     })
+    await checkNewest()
     const changed = Bundle.kinds.some((kind) => before[kind] !== after[kind])
     const previous = changed ? await fallbackFor(home, before, after, options) : await previousIn(home)
     if (changed) await activate(home, after, previous)
@@ -836,7 +858,8 @@ if (import.meta.main) {
     const run = async () => {
       if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]), { isHand })
       const update = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(process.argv[3])
-      await runSteps(home, update, process.env)
+      const checkNewest = await accept(home, update)
+      await runSteps(home, update, { env: process.env, checkNewest })
       const failed = join(home, ".ren", "executor.failed")
       const wanted = Bundle.executorVersion(
         Bundle.treeOf(update.parts, "executor"),
@@ -845,7 +868,7 @@ if (import.meta.main) {
       if (isHand && (await readText(failed)) === wanted && Date.now() - Bun.file(failed).lastModified < refusedFor)
         throw new Error("This release did not start here just now. The hand goes on with the one from before it.")
       const request = isHand && update.parts.length ? await requestIn(home) : ""
-      await prepare(home, update.parts, { isHand, keepsExecutor: isHand })
+      await prepare(home, update.parts, { isHand, keepsExecutor: isHand, checkNewest })
       await endRequest(home, request)
     }
     const isPrepared = await run().then(
