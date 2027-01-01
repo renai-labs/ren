@@ -650,13 +650,18 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     }
   }
 
-  // oxlint-disable-next-line ren/no-comments -- Puts a new version in the place of a file. The old one stays for a moment, because a program can still write to it.
-  const replaceWith = (incoming: string, onDisk: string, sha256: string, at: number) => {
+  // oxlint-disable-next-line ren/no-comments -- For a file that leaves its place. The old version stays for a while, because a program can still write to it.
+  const keepOld = (onDisk: string, sha256: string, at: number) => {
     const id = crypto.randomUUID()
     const note = { id, path: onDisk, sha256, at }
     writeFileSync(own(`replaced/${id}.json`), Schema.encodeSync(ReplacedText)(note), { mode: 0o600 })
-    DriveDisk.replace(incoming, join(root, onDisk), own(`replaced/${id}`))
+    DriveDisk.keep(join(root, onDisk), own(`replaced/${id}`))
     replaced.set(id, note)
+  }
+
+  const replaceWith = (incoming: string, onDisk: string, sha256: string, at: number) => {
+    keepOld(onDisk, sha256, at)
+    renameSync(incoming, join(root, onDisk))
   }
 
   // oxlint-disable-next-line ren/no-comments -- Always before a scan, so that the scan finds the files that it makes.
@@ -704,12 +709,14 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     })
   })
 
-  const setAside = (key: string, onDisk: string, name: string) =>
+  const setAside = (key: string, onDisk: string, at: number, options: { readonly isUnsaved: boolean }) =>
     attempt(async () => {
       DriveDisk.checkParents(root, onDisk)
-      const to = own(`removed/${name}/${onDisk}`)
-      await mkdir(dirname(to), { recursive: true })
-      await rename(join(root, onDisk), to)
+      const to = own(`removed/${at}${options.isUnsaved ? unsaved : ""}/${onDisk}`)
+      mkdirSync(dirname(to), { recursive: true })
+      const entry = entries.get(key)
+      if (entry && !options.isUnsaved) keepOld(onDisk, entry.sha256, at)
+      if (isTaken(onDisk)) renameSync(join(root, onDisk), to)
       entries.delete(key)
       current.isDirty = true
     })
@@ -742,7 +749,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
     yield* Effect.forEach(
       gone,
       ([key, entry]) =>
-        setAside(key, there.get(key)?.onDisk ?? entry.onDisk, String(at)).pipe(
+        setAside(key, there.get(key)?.onDisk ?? entry.onDisk, at, { isUnsaved: false }).pipe(
           Effect.catch((error) => problem(entry.path, unreadable(error))),
         ),
       { discard: true },
@@ -1155,7 +1162,7 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       const known = entries.get(key) ?? current.list?.files.get(key) ?? receipts.get(key)
       const tag = known ? known.tag : null
       const now = yield* Clock.currentTimeMillis
-      if (here) yield* setAside(key, here.onDisk, `${now}${isSaved(key, here.signature) ? "" : unsaved}`)
+      if (here) yield* setAside(key, here.onDisk, now, { isUnsaved: !isSaved(key, here.signature) })
       entries.delete(key)
       wants.delete(key)
       record(key, { tag, file: undefined })
@@ -1242,14 +1249,19 @@ export const make = Effect.fnUntraced(function* (root: string, ref: DriveApi.Ref
       )
       wants.clear()
       current.list = undefined
-      const isGone = yield* attempt(async () => {
+      const removed = yield* attempt(async () => {
         await removeEmpty(own("removed"))
-        const removed = await readdir(own("removed"))
+        const names = await readdir(own("removed"))
         await Promise.all(
-          removed
+          names
             .filter((name) => !name.endsWith(unsaved))
             .map((name) => rm(own(`removed/${name}`), { recursive: true, force: true })),
         )
+        return names
+      })
+      // oxlint-disable-next-line ren/no-comments -- A file that loses one of its names looks changed, so the old versions are compared again.
+      yield* rescue
+      const isGone = yield* attempt(async () => {
         await rm(join(root, DriveDisk.list), { force: true })
         await removeEmpty(root)
         const isWritten = [...replaced.keys()].some(

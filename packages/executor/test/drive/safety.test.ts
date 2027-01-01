@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test"
 import { Duration, Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { closeSync, openSync, readdirSync, writeFileSync, writeSync } from "node:fs"
+import { closeSync, existsSync, openSync, readdirSync, writeFileSync, writeSync } from "node:fs"
 import { chmod, readdir, rename, rm, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { DriveDisk } from "../../src/drive/disk.js"
@@ -120,6 +120,42 @@ describe("a drive folder loses nothing", () => {
         const kept = yield* Effect.promise(() => readdir(removed, { recursive: true }))
         expect(kept.filter((name) => name.endsWith(".md")).map((name) => name.split("/").at(-1))).toEqual(["old.md"])
       }),
+  )
+
+  it.effect(
+    "an editor that saves a file after somebody deleted it loses nothing, also when the folder is taken away",
+    () =>
+      Effect.gen(function* () {
+        const drive = yield* setup()
+        drive.storage.put("document.md", "original")
+        drive.storage.put("other.md", "other")
+        yield* open(drive)
+        yield* work(drive)
+        const editor = yield* Effect.acquireRelease(
+          Effect.sync(() => openSync(join(drive.root, "document.md"), "a")),
+          (file) => Effect.sync(() => closeSync(file)),
+        )
+        drive.storage.remove("document.md")
+        yield* TestClock.adjust("8 hours")
+        yield* open(drive)
+        expect(yield* names(drive.root)).toEqual(["other.md"])
+        writeSync(editor, " and new edits")
+        yield* (yield* drive.restart).close
+        expect(yield* names(drive.root)).toEqual(["document (kept on this device).md"])
+        expect(yield* read(drive.root, "document (kept on this device).md")).toBe("original and new edits")
+      }),
+  )
+
+  it.live("a deleted file that nobody writes to any more goes with the folder", () =>
+    Effect.gen(function* () {
+      const drive = yield* setup()
+      drive.storage.put("old.md", "old")
+      yield* open(drive)
+      yield* work(drive)
+      yield* drive.folder.remove("old.md")
+      yield* drive.folder.close
+      expect(existsSync(drive.root)).toBe(false)
+    }),
   )
 
   it.live("a version whose other name is taken on this device is saved one time, not again and again", () =>
