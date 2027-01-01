@@ -333,8 +333,8 @@ interface CommitOptions<Id extends string> {
   // oxlint-disable-next-line ren/no-comments -- What the caller learned with its event, such as the binding of a created machine. Written only when the event counts.
   readonly values?: Partial<Row<Id>>
   readonly interrupted?: Stopped["interrupted"]
-  // oxlint-disable-next-line ren/no-comments -- The event ends a wait, so a new run takes over from the one that sleeps until its end.
-  readonly endsWait?: boolean
+  // oxlint-disable-next-line ren/no-comments -- The event ends what the run does, such as its wait, so the run ends too. What follows is the work of a new one.
+  readonly endsRun?: boolean
   // oxlint-disable-next-line ren/no-comments -- Why the machine is replaced, for the error report.
   readonly reason?: string
 }
@@ -446,15 +446,17 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         const state = stateOf(row, definition.kind)
         const next = decide(state, Math.max(at, state.phaseSince + 1))
         decided.next = next
-        // oxlint-disable-next-line ren/no-comments -- The start of a chat gives up on a failed brain and has the epoch in its key, so a new epoch lets it run again.
-        const isRetried = row.phase === "failed" && next.state.phase !== "failed"
+        // oxlint-disable-next-line ren/no-comments -- Who ends the work of a machine ends its run in the same write, or that run could wait on or make the next machine. The start of a chat gives up on a failed brain and has the epoch in its key, so a new epoch lets it run again.
+        const endsRun =
+          options.endsRun ||
+          (next.state.phase !== row.phase && (row.phase === "failed" || next.state.phase === "stopped"))
         const isStale = next.state === state
         return {
           values: isStale
             ? {}
             : {
                 ...valuesOf(row, next.state, definition.kind),
-                ...((isRetried || options.endsWait) && { run_epoch: row.run_epoch + 1 }),
+                ...(endsRun && { run_epoch: row.run_epoch + 1 }),
                 ...options.values,
               },
           chats: next.actions.filter(
@@ -1150,7 +1152,9 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   // oxlint-disable-next-line ren/no-comments -- Ends a machine that nothing uses, and leaves the row ready for a new one.
   const destroyIdle = (row: R) =>
-    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at })).pipe(Effect.asVoid)
+    transition(row, (state, at) => MachineState.release(state, { generation: row.generation, at }), {
+      endsRun: true,
+    }).pipe(Effect.asVoid)
 
   // oxlint-disable-next-line ren/no-comments -- Gives what the stop could not confirm. The stored state lets the run end a stop that this caller began and lost.
   const stop = Effect.fn(`${name}.stop`)(function* (id: Id, reason: "shutdown" | "move") {
@@ -1299,7 +1303,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         yield* transition(
           row,
           (state, at) => MachineState.next(state, { _tag: "RetryAsked", generation: state.generation, at }),
-          { endsWait: true, values: { last_active_at: yield* now } },
+          { endsRun: true, values: { last_active_at: yield* now } },
         )
       yield* ensure(id)
     }),

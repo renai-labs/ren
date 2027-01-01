@@ -1607,6 +1607,47 @@ describe("MachineLifecycle stops", () => {
     }),
   )
 
+  it.effect("a shutdown ends the wait for capacity, so a later start does not wait for the rest of it", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      Object.assign(memory.switches, { boots: true, full: true })
+      const id = memory.add()
+      const waiting = yield* memory.machines.ensure(id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(Duration.seconds(1))
+      expect(yield* memory.read(id)).toMatchObject({ phase: "capacity" })
+      yield* memory.machines.stop(id, "shutdown")
+      memory.switches.full = false
+      yield* memory.machines.retry(id)
+      expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 2 })
+      yield* Fiber.interrupt(waiting)
+    }),
+  )
+
+  for (const phase of ["creating", "updating"] as const)
+    it.effect(`a machine that nothing uses any more and that is destroyed while it is ${phase} gets no next one`, () =>
+      Effect.gen(function* () {
+        const memory = yield* brain
+        memory.switches.boots = true
+        const id = memory.add()
+        const held = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+        if (phase === "creating") memory.creating.held = held
+        else {
+          yield* memory.machines.ensure(id)
+          yield* TestClock.adjust(Duration.minutes(11))
+          Object.assign(memory.switches, { changeAtWake: "update", held: Option.some(held) })
+        }
+        const run = yield* memory.machines.ensure(id).pipe(Effect.forkChild)
+        yield* Deferred.await(held.entered)
+        const row = yield* memory.read(id)
+        expect(row.phase).toBe(phase)
+        yield* memory.machines.destroyIdle(row)
+        yield* Deferred.succeed(held.release, undefined)
+        yield* Fiber.join(run)
+        expect(yield* memory.read(id)).toMatchObject({ phase: "creating", generation: 2, binding: null })
+        expect(memory.destroyed).toEqual([1])
+      }),
+    )
+
   it.effect("a brain on old code saves its work before its wake replaces it", () =>
     Effect.gen(function* () {
       const memory = yield* brain
