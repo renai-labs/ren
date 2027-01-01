@@ -2,6 +2,7 @@ export * as HandConnections from "./connections.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
+import type { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Credential } from "@ren/schema/credential"
 import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
@@ -34,6 +35,24 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("HandConnecti
   }
 }
 
+// oxlint-disable-next-line ren/no-comments -- A call that the device got may have run, whatever happened to its answer.
+const refused = (refusal: Pick<RelayFrames.Refusal, "reason" | "wasSent">) => {
+  if (refusal.wasSent) return HandError.failed("lineDropped", "The connection to the device dropped.")
+  switch (refusal.reason) {
+    case "deviceOffline":
+    case "lineDropped":
+      return HandError.failed("offline", "The device is offline.")
+    case "noAnswer":
+      return HandError.failed("noAnswer", "The device did not answer.")
+    case "brainRefused":
+      return HandError.failed("spaceRemoved", "This space can no longer use the device.")
+    case "deviceRemoved":
+      return HandError.failed("deviceRemoved", "The device was removed from Ren.")
+    case "tooLarge":
+      return HandError.failed("tooLarge", "The call is too large for the device.")
+  }
+}
+
 export const failureOf = (value: unknown): HandError.Failed | undefined => {
   if (value instanceof HandError.Failed) return value
   if (value instanceof Unavailable) return value.failure
@@ -41,6 +60,8 @@ export const failureOf = (value: unknown): HandError.Failed | undefined => {
   if (value instanceof HandApi.TokenExpiredError) return HandError.failed("clockWrong", "The device clock is wrong.")
   if (value instanceof HandApi.UnauthorizedError)
     return HandError.failed("tokenRefused", "The device refused the access token from Ren.")
+  const refusal = HandClient.refusalOf(value)
+  if (refusal) return refused(refusal)
   if (HandClient.isNoAnswer(value)) return HandError.failed("lostDuringCall", "The device stopped answering.")
   return undefined
 }
@@ -249,7 +270,9 @@ export const layer = Layer.effect(
             onRefused: (token) => Ref.set(refusedToken, token),
           }).pipe(Effect.provideService(HttpClient.HttpClient, http))
           const unreachableBecause = (cause: unknown) => {
-            const failure = failureOf(cause)
+            const refusal = HandClient.refusalOf(cause)
+            // oxlint-disable-next-line ren/no-comments -- Only the first contact failed, so no command of the chat was sent.
+            const failure = refusal ? refused({ reason: refusal.reason, wasSent: false }) : failureOf(cause)
             return new Unavailable({
               sessionId,
               failure:

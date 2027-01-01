@@ -25,6 +25,8 @@ import { Intake } from "@ren/core/intake"
 import { IntakeThreads } from "@ren/core/intake-threads"
 import { MachineTemplates } from "@ren/core/machine-templates"
 import { Device } from "@ren/core/device"
+import { DeviceRelay } from "@ren/core/device-relay"
+import { DeviceLine } from "@ren/core/device/line"
 import { DevicePairing } from "@ren/core/device/pairing"
 import { Feedback } from "@ren/core/feedback"
 import { Health } from "@ren/core/health"
@@ -135,7 +137,8 @@ import { TaskHandler } from "./handlers/api/task.js"
 import { LinkHandler } from "./handlers/api/link.js"
 import { TaskActivityHandler } from "./handlers/api/task-activity.js"
 import { TaskCommentHandler } from "./handlers/api/task-comment.js"
-import { DeviceLinkHandler } from "./handlers/device-api.js"
+import { DeviceRelayRoutes } from "./device-relay-routes.js"
+import { DeviceLinkHandler, DevicePresenceHandler } from "./handlers/device-api.js"
 import { SyncHandler } from "./handlers/sync.js"
 import { BillingChangedHandler, InferenceHandler, UsageAuthenticationLayer, UsageHandler } from "./handlers/usage.js"
 import { ActiveOrganizationLayer } from "./middleware/active-organization.js"
@@ -361,7 +364,7 @@ export const layer = Layer.mergeAll(
       Layer.provide(Artifacts.layer),
     ),
     HttpApiBuilder.layer(DeviceApi.Api).pipe(
-      Layer.provide(DeviceLinkHandler),
+      Layer.provide([DeviceLinkHandler, DevicePresenceHandler]),
       Layer.provide(DeviceAuthenticationLayer),
       Layer.provide(Device.layer),
     ),
@@ -402,5 +405,13 @@ export const layer = Layer.mergeAll(
       ),
     ]),
   ),
+  DeviceRelayRoutes.layer,
+  DeviceLine.layerCatchUp,
   Cors,
-).pipe(Layer.provide(Auth.layer), Layer.provide(Access.layer), Layer.provide(PullRequest.layer))
+).pipe(
+  Layer.provide(DeviceLine.layer),
+  Layer.provide(DeviceRelay.layer),
+  Layer.provide(Auth.layer),
+  Layer.provide(Access.layer),
+  Layer.provide(PullRequest.layer),
+)

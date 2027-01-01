@@ -70,6 +70,7 @@ import { AuthDatabase } from "@ren/db/auth-database"
 import { Database } from "@ren/db/database"
 import { Postgres } from "@ren/db/postgres"
 import { OpenCodeTranscript } from "@ren/opencode-transcript/transcript"
+import { RelayServer } from "@ren/relay/server"
 import { Observability } from "@ren/schema/observability"
 import { PostHog } from "@ren/telemetry/posthog"
 import { Telemetry } from "@ren/telemetry/telemetry"
@@ -79,6 +80,7 @@ import type { ChildProcessSpawner } from "effect/process"
 import { PersistedQueue } from "effect/persistence"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
+import { DeviceRelayRoutes } from "./device-relay-routes.js"
 import { EgressRoutes } from "./egress.js"
 import { IntakeOrigins } from "./intake-origins.js"
 import { MachineProviders } from "./machine-providers.js"
@@ -224,7 +226,12 @@ const queue = Layer.merge(
   PersistedQueue.layerCleanup({ timeToLive: "1 day", failedTimeToLive: "30 days" }),
 ).pipe(Layer.provide(PersistedQueue.layerStoreSql()))
 
-Layer.mergeAll(HttpRouter.serve(Routes.layer), EgressRoutes.serve).pipe(
+const servers = DeviceRelayRoutes.reconnectBeforeStop.pipe(
+  Layer.provideMerge(Layer.mergeAll(HttpRouter.serve(Routes.layer), EgressRoutes.serve)),
+  Layer.provide(RelayServer.withoutHttpSpans),
+)
+
+servers.pipe(
   Layer.provide(IntakeOrigins.layer),
   Layer.provide([
     Layer.mergeAll(
@@ -265,6 +272,7 @@ Layer.mergeAll(HttpRouter.serve(Routes.layer), EgressRoutes.serve).pipe(
     BunHttpServer.layerConfig({
       port: Config.Port("PORT").pipe(Config.withDefault(4000)),
       idleTimeout: Config.succeed(10),
+      websocket: Config.succeed(RelayServer.websocket),
     }),
   ),
   Layer.provide(observability),

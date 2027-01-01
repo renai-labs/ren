@@ -1,0 +1,44 @@
+# @ren/relay
+
+The relay: the meeting point between a brain and a device, such as a person's laptop. A device cannot be reached from the internet, so its executor (`packages/executor`, `src/device/`) opens one WebSocket to the relay and keeps it open. A brain sends its Hand API calls to the relay, and the relay carries each one over that line.
+
+## What belongs here
+
+- `src/relay.ts`: `Relay`, everything that both versions share: the token checks, the limits of each call, the refusals of brains, the check for an offline device, and the reports to Ren. It knows neither version.
+- `src/calls.ts`: `Calls`, one open call: its credit in both directions, its cancel and its end.
+- `src/lines.ts`: `Lines`, the open line of each device. Each version has its own layer.
+- `src/records.ts`, `src/alarms.ts`: what the relay remembers of a device, and when it looks at the device again. Each version has its own layer.
+- `src/presence.ts`: `Presence`, how the relay tells Ren that a device is online or offline.
+- `src/routes.ts`: the HTTP routes of a call, `disconnect` and `refuse`, for both versions.
+- `src/server.ts`: `RelayServer`, the version that a Bun server mounts at `/relay`. It keeps every line in memory, so it needs one copy of the server.
+- `src/worker.ts`, `src/relay-object.ts`, `wrangler.jsonc`: the version for Cloudflare, with one Durable Object for each device.
+
+## Notes
+
+- The frames, the tokens and the paths are in `@ren/hand-api` (`relay-frames`, `device-token`, `relay-api`, `device-api`).
+- The relay holds no secret of Ren. It checks tokens with Ren's public keys. It keeps the report token of the open line, the ids of the connections that were used, and for 16 minutes the brains that it must refuse. It stores and logs no command, no output and no other token.
+- A line can carry calls after Ren took its "online" report. Until then a call gets `deviceOffline`.
+- There is no resume of a call. When the line drops, every open call ends. The process and its output stay on the device, and the brain asks for the output again from its last offset.
+- Each call has its own credit of 256 KiB in each direction. A sender without credit waits, so a call that nobody reads holds back only itself.
+- The Durable Object hibernates while its line is quiet. The runtime answers the pings, and an alarm looks at the time of the last one. Its memory is empty after it wakes, so what must stay is in its storage.
+- To mount `RelayServer`: provide `Relay.Keys`, `Presence.Service`, `RelayServer.relay` and `RelayServer.withoutHttpSpans`, give the HTTP server `RelayServer.websocket`, and build `RelayServer.reconnectBeforeStop` after the HTTP server. The spans must be off, because a device sends its report token in a header.
+- workerd holds back what a request sends after its caller went away, for up to 10 seconds. So a call that a brain cancels can end on the device that much later. Without credit it sends at most 256 KiB in that time.
+
+## Configuration of the worker
+
+| Variable           | Meaning                                         |
+| ------------------ | ----------------------------------------------- |
+| `HAND_PUBLIC_KEYS` | Ren's public keys, as JSON.                     |
+| `REN_URL`          | Where the relay reports a device's connections. |
+
+## Dependencies
+
+`@ren/schema`, `@ren/hand-api`, `effect`. The tests start a real executor.
+
+## Commands
+
+```sh
+bun run test              # the suite against the version for a Bun server
+REN_SLOW=1 bun run test   # also against the Durable Object, on Wrangler in local mode
+bun typecheck
+```

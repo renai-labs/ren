@@ -105,7 +105,7 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
     spawner: environment.spawner,
     spawnToFile: (input: Parameters<ReturnType<typeof execSpawnToFile>>[0]) =>
       connections.connect(sessionId).pipe(
-        Effect.mapError(HandSpawner.childProcessError("spawn")),
+        Effect.mapError(HandSpawner.spawnError),
         Effect.flatMap((connection) =>
           execSpawnToFile(
             environment.spawner,

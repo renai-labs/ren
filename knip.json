@@ -43,6 +43,10 @@
       "entry": ["test/**/*.test.ts"],
       "ignoreBinaries": ["rclone", "fusermount3"]
     },
+    "packages/relay": {
+      "entry": ["src/worker.ts", "test/**/*.test.ts", "test/lib/worker.ts", "test/lib/wrangler-host.ts"],
+      "ignoreDependencies": ["cloudflare"]
+    },
     "packages/db": {
       "entry": ["test/**/*.test.ts", "script/**/*.ts"],
       "ignoreDependencies": ["@ren/schema"]

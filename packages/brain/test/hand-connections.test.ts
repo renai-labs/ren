@@ -165,7 +165,7 @@ it.live("a session without access fails with no access", () =>
     const error = yield* connect(hands).pipe(Effect.flip)
     expect(HandConnections.failureOf(error)).toMatchObject({ kind: "final", code: "noHand", retryAt: null })
     expect(error.message).toBe(
-      "This chat has no device. The command did not run. Do not retry. Continue without file and shell tools, or tell the user.",
+      "This chat has no device. Do not retry. Continue without file and shell tools, or tell the user.",
     )
   }),
 )
@@ -197,7 +197,7 @@ it.live("a session folder that is a file on the sandbox fails the first contact 
     expect(error.failure.code).toBe("folderFailed")
     expect(error.message).toContain("Could not create the chat folder")
     expect(error.message).not.toContain(sessionId)
-    expect(error.message).toContain("The command did not run. Try again now.")
+    expect(error.message).toContain("Try again now.")
   }),
 )
 
@@ -275,7 +275,7 @@ it.effect("a failed first lookup recovers as soon as Ren answers, without a rese
       code: "renUnreachable",
       retryAt: DateTime.makeUnsafe(30_000),
     })
-    expect(error.message).toBe("Ren can't be reached. The command did not run. Try again at 1970-01-01T00:00:30.000Z.")
+    expect(error.message).toBe("Ren can't be reached. Try again at 1970-01-01T00:00:30.000Z.")
     yield* Ref.set(down, false)
     expect(yield* which(yield* connect(hands))).toBe(workspace)
   }),
@@ -376,7 +376,7 @@ it.live(
       expect(yield* Ref.get(asked)).toEqual([false])
       const error = yield* Effect.flip(connect(hands))
       expect(error.failure.code).toBe("noAnswer")
-      expect(error.message).toBe("The device does not answer. The command did not run. Try again now.")
+      expect(error.message).toBe("The device does not answer. Try again now.")
       yield* Ref.set(current, yield* accessAt(second, { root: elsewhere, generation: 2 }))
       const next = yield* connect(hands)
       expect([yield* which(next), yield* Ref.get(asked)]).toEqual([elsewhere, [false, true, true]])
@@ -892,9 +892,7 @@ it.live("accepts legacy hello fields but refuses both older and newer incompatib
       Effect.gen(function* () {
         const error = yield* Effect.flip(connect(yield* environmentsFor({ protocol })))
         expect(HandConnections.failureOf(error)).toMatchObject({ kind: "final", code: "incompatible" })
-        expect(error.message).toContain(
-          "This device and Ren use incompatible versions. The command did not run. Do not retry.",
-        )
+        expect(error.message).toContain("This device and Ren use incompatible versions. Do not retry.")
       }),
     )
   }),

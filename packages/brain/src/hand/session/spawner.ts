@@ -1,6 +1,7 @@
 export * as HandSpawner from "./spawner.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
+import { HandClient } from "@ren/hand-api/hand-client"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Credential } from "@ren/schema/credential"
 import {
@@ -47,7 +48,7 @@ class OutputDropped extends Schema.TaggedError<OutputDropped>()("HandSpawner.Out
   message: Schema.String,
 }) {}
 
-export const childProcessError = (method: string) => (error: unknown) => {
+const childProcessError = (method: string) => (error: unknown) => {
   const cause = HandConnections.failureOf(error) ?? error
   const message = cause instanceof Error ? cause.message : String(cause)
   return PlatformError.systemError({
@@ -61,6 +62,17 @@ export const childProcessError = (method: string) => (error: unknown) => {
     cause,
   })
 }
+
+export const spawnError = (error: unknown) => {
+  const failure = HandConnections.failureOf(error)
+  return childProcessError("spawn")(failure ? HandError.notStarted(failure) : error)
+}
+
+// oxlint-disable-next-line ren/no-comments -- The command runs already: what the relay says about a later call says nothing about the command.
+const errorAfterSpawn = (method: string) => (error: unknown) =>
+  childProcessError(method)(
+    HandClient.refusalOf(error) ? HandError.failed("lineDropped", "The connection to the device dropped.") : error,
+  )
 
 export type KilledBySignal = (signal: Signal.Name) => unknown
 
@@ -101,14 +113,14 @@ export const make = (
         ...(command.options.cwd && { directory: command.options.cwd }),
         ...(Predicate.isNotUndefined(command.options.shell) && { shell: command.options.shell }),
         ...Struct.pick(options, ["decryptList"]),
-      }).pipe(Effect.mapError(childProcessError("spawn")))
+      }).pipe(Effect.mapError(spawnError))
       const writeStdin = (bytes: Uint8Array, options: { readonly end: boolean }) =>
         executor["process.write"]({ id: remoteProcess.id, data: bytes, end: options.end }).pipe(
           Effect.retry({
             while: (error) => error._tag === "StdinFullError",
             schedule: Schedule.spaced(stdinRetryAfter),
           }),
-          Effect.mapError(childProcessError("stdin")),
+          Effect.mapError(errorAfterSpawn("stdin")),
         )
       const stdoutChunks = yield* Queue.unbounded<Uint8Array, Cause.Done>()
       const stderrChunks = yield* Queue.unbounded<Uint8Array, Cause.Done>()
@@ -232,7 +244,7 @@ export const make = (
             }),
           }).pipe(
             Effect.catchTag("ProcessNotFoundError", () => Effect.void),
-            Effect.mapError(childProcessError("kill")),
+            Effect.mapError(errorAfterSpawn("kill")),
             Effect.andThen(Deferred.await(exitResult).pipe(Effect.ignore)),
           ),
         stdin: Sink.forEachArray((chunks: ReadonlyArray<Uint8Array>) =>

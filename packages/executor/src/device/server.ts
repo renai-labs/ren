@@ -1,0 +1,118 @@
+export * as DeviceServer from "./server.js"
+
+import { HandApi } from "@ren/hand-api/hand-api"
+import { HandClient } from "@ren/hand-api/hand-client"
+import { HandToken } from "@ren/hand-api/hand-token"
+import type { Machine } from "@ren/schema/machine"
+import { Signature } from "@ren/schema/signature"
+import { DateTime, Effect, Layer, Option, Struct } from "effect"
+import { Headers, HttpServerRequest } from "effect/http"
+import { RpcSerialization, RpcServer } from "effect/rpc"
+import { Executor } from "../executor.js"
+import { Server } from "../server.js"
+
+const toleranceSeconds = 60
+
+// oxlint-disable-next-line ren/no-comments -- Ren gives a device its refusals with each connection and through the relay, not with a call. A device updates its own program.
+const cloudOnly = [
+  "executor.refuseBrain",
+  "executor.update",
+  "drives.mount",
+  "drives.refresh",
+  "drives.uploaded",
+  "setup.run",
+] as const
+
+const Rpcs = HandApi.Rpcs.omit(...cloudOnly)
+
+export interface Identity {
+  readonly machineId: Machine.ID
+  readonly generation: number
+  readonly publicKeys: ReadonlyArray<Signature.PublicKey>
+}
+
+export const contentType = RpcSerialization.ndjson.contentType
+
+const unauthorized = (message: string) => new HandApi.UnauthorizedError({ message })
+
+export const make = Effect.gen(function* () {
+  const executor = yield* Executor.Service
+  const operations = yield* Server.operations
+  const state: { identity: Option.Option<Identity> } = { identity: Option.none() }
+
+  const verified = Effect.fnUntraced(function* (authorization: string | undefined) {
+    const token = authorization?.replace(/^bearer /iu, "").trim() ?? ""
+    if (Option.isNone(state.identity)) return yield* unauthorized("Authentication required")
+    const identity = state.identity.value
+    const isForThis = (claims: HandToken.Claims) =>
+      claims.machine === identity.machineId && claims.generation === identity.generation
+    const found = yield* Signature.verify(identity.publicKeys, HandToken.Claims, token, {
+      toleranceSeconds,
+      onExpired: (claims, now) =>
+        isForThis(claims)
+          ? new HandApi.TokenExpiredError({
+              message: `The token expired. The clock of this device says ${DateTime.formatIso(now)}.`,
+              now,
+            })
+          : undefined,
+    })
+    if (Option.isNone(found) || !isForThis(found.value)) return yield* unauthorized("Authentication required")
+    return found.value
+  })
+
+  const refuse = (input: HandApi.RefuseInput) =>
+    executor.refuse(input).pipe(
+      // oxlint-disable-next-line ren/no-comments -- The refusal counts already. A device that starts again gets it from Ren with its next connection.
+      Effect.catch(() => Effect.logWarning("The refusal of a brain was not saved on this device")),
+    )
+
+  const handlers = Rpcs.toLayer(
+    Rpcs.of({
+      ...Struct.omit(operations, cloudOnly),
+      "executor.hello": () =>
+        Effect.succeed(
+          Option.match(state.identity, {
+            onNone: () => executor.hello,
+            onSome: (identity) =>
+              Struct.assign(executor.hello, {
+                machineId: identity.machineId,
+                environmentId: HandToken.oldId(identity.machineId),
+              }),
+          }),
+        ),
+    }),
+  )
+
+  const authentication = Layer.succeed(HandApi.Authentication)((next, request) =>
+    verified(Option.getOrUndefined(Headers.get(request.headers, "authorization"))).pipe(
+      Effect.catchTag("TokenExpiredError", (error) => unauthorized(error.message)),
+      Effect.flatMap((claims) => Server.asCaller(executor, claims, next)),
+    ),
+  )
+
+  // oxlint-disable-next-line ren/no-comments -- A span of a failed call has the text of its error, which can name the command.
+  const handler = yield* RpcServer.toHttpEffect(Rpcs, { disableTracing: true }).pipe(
+    Effect.provide([handlers, authentication, RpcSerialization.layerNdjson]),
+  )
+
+  return {
+    become: (identity: Identity, refusals: ReadonlyArray<HandApi.RefuseInput>) =>
+      Effect.sync(() => {
+        state.identity = Option.some(identity)
+      }).pipe(Effect.andThen(Effect.forEach(refusals, refuse, { discard: true }))),
+    refuse,
+    authenticate: Effect.fnUntraced(function* (authorization: string | undefined) {
+      const claims = yield* verified(authorization)
+      if (!(yield* executor.accepts(claims))) return yield* unauthorized("Authentication required")
+    }),
+    answer: (body: Uint8Array<ArrayBuffer>, headers: Readonly<Record<string, string>>) =>
+      handler.pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(new Request(`http://device${HandClient.path}`, { method: "POST", headers, body })),
+        ),
+      ),
+  }
+})
+
+export type Interface = Effect.Success<typeof make>

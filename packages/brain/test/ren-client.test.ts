@@ -263,9 +263,7 @@ it.live("a tagged missing device never falls back and a failed start carries the
     ren.answer(subject.sessionId, () => ({ type: "unavailable", message: "The device could not start.", retryAt }))
     const full = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip)
     expect(full.code).toBe("startFailed")
-    expect(full.message).toBe(
-      "The device could not start. The command did not run. Try again at 1970-01-01T00:01:30.000Z.",
-    )
+    expect(full.message).toBe("The device could not start. Try again at 1970-01-01T00:01:30.000Z.")
     ren.answer(subject.sessionId, () => ({ type: "unavailable", reason: "capacity", message: "No capacity.", retryAt }))
     const capacity = yield* Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))
     expect([capacity.code, capacity.retryAt]).toEqual(["noCapacity", retryAt])
