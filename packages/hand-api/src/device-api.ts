@@ -12,6 +12,7 @@ import {
   HttpApiSecurity,
 } from "effect/http-api"
 import { Device } from "@ren/schema/device"
+import { DeviceBrowsers } from "@ren/schema/device-browsers"
 import { Machine } from "@ren/schema/machine"
 import { HandApi } from "./hand-api.js"
 
@@ -58,7 +59,7 @@ export const ConnectInput = Schema.Struct({
   arch: Device.Arch,
   root: Schema.String.check(Schema.isStartingWith("/")),
   abilities: Machine.Abilities,
-  browsers: Schema.Array(Schema.String),
+  browsers: DeviceBrowsers.Names,
 }).annotate({ identifier: "DeviceApi.ConnectInput" })
 
 export interface Connection extends Schema.Schema.Type<typeof Connection> {}

@@ -7,6 +7,7 @@ import type { HandApi } from "@ren/hand-api/hand-api"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { ConfigProvider, Effect, Fiber, Layer, Queue, Redacted, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestClock } from "effect/testing"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -16,6 +17,21 @@ import type { TestRen } from "./ren.js"
 
 const folder = (name: string) => Effect.promise(() => mkdtemp(join(tmpdir(), `ren-relay-${name}-`)))
 
+// oxlint-disable-next-line ren/no-comments -- Stands in for every program that the device itself starts, so that no test asks the browse of the person who runs it.
+const browse = (names: () => ReadonlyArray<string>) =>
+  Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
+      ChildProcessSpawner.make(() =>
+        spawner.spawn(
+          ChildProcess.make("echo", [
+            JSON.stringify({ extension: { browsers: names().map((name) => ({ name, connected: true })) } }),
+          ]),
+        ),
+      ),
+    ),
+  ).pipe(Layer.provide(BunServices.layer))
+
 export const start = Effect.fnUntraced(function* (
   computer: TestRen.Computer,
   options: {
@@ -23,6 +39,7 @@ export const start = Effect.fnUntraced(function* (
     readonly clockIsAheadMs?: number
     readonly afterSpawn?: Effect.Effect<void>
     readonly onStatus?: (status: DeviceExecutor.Status) => void
+    readonly browsers?: () => ReadonlyArray<string>
   } = {},
 ) {
   const home = options.home ?? (yield* folder("home"))
@@ -64,20 +81,14 @@ export const start = Effect.fnUntraced(function* (
     url: computer.renUrl,
     deviceToken: Redacted.make(computer.deviceToken),
     root,
-    browsers: [],
     onStatus: (status) => {
       if (status.type === "offline") reasons.push(status.reason)
       options.onStatus?.(status)
       return Queue.offer(statuses, status)
     },
   }).pipe(
-    Effect.provide([
-      observed,
-      BunServices.layer,
-      BunSocket.layerWebSocketConstructor,
-      FetchHttpClient.layer,
-      recorder.layer,
-    ]),
+    Effect.provide(browse(options.browsers ?? (() => []))),
+    Effect.provide([observed, BunSocket.layerWebSocketConstructor, FetchHttpClient.layer, recorder.layer]),
     Effect.provide(clock),
     Effect.forkScoped,
   )

@@ -177,8 +177,18 @@ it.live("on a person's own device the agent is told which keys and apps it does 
         "Ren did not install the programs that these apps use: Keyed app.",
         "Do not make a worktree of the owner’s folder.",
         "The MCP server missing did not start on this device:",
+        "Waiting for you on Ada’s MacBook: <what to do>",
+        "--timeout-seconds 240",
+        "never run `browse install`, although the output of browse tells you to",
+        "Never run `browse firefox`, `browse set` or anything with `--remote`. Connect a browser only with `browse pair`.",
+        "If it ends without one, end your turn, and do not start it again.",
+        "Give a new code only when a person writes and still wants the browser. After a no, go on without a browser.",
+        "People in this space can then use the sites that are signed in to in that browser.",
       ].filter((part) => !told.includes(part)),
     ).toEqual([])
+    const scripts = told.split("opencode.ai/browse/install").slice(1)
+    expect(scripts.length).toBeGreaterThan(0)
+    expect(scripts.filter((rest) => !rest.startsWith(" | bash -s -- --no-setup"))).toEqual([])
     expect(["secret_", "full access to that machine"].filter((part) => told.includes(part))).toEqual([])
     expect(yield* where(chat, "free")).toContain(chat.directory)
     expect(yield* where(chat, "keyed")).not.toContain(chat.directory)
@@ -215,6 +225,7 @@ it.live("a chat that moves from a cloud machine to a person's own device keeps n
     expect(result(yield* chat.tool("shell", { command: "env" }))).toContain("secret_delivered")
     expect(yield* where(chat, "keyed")).toContain(chat.directory)
     const cloudServer = pidOf(yield* where(chat, "free"))
+    expect((yield* chat.turn(stub.script(), 1)).system).not.toContain("browse navigate")
     const onLaptop: Array<unknown> = []
     const laptop = yield* Layer.build(
       Layer.fresh(TestHand.layer({ machineId, workspace: chats, executor: TestHand.recording(onLaptop) })),
