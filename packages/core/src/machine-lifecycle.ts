@@ -972,6 +972,8 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       return yield* noAnswer(row, "it cannot run its owner’s new settings")
     if (!(yield* definition.wake(yield* targetOf(row), definition.wakeWithin)))
       return yield* noAnswer(row, "it did not confirm its wake")
+    // oxlint-disable-next-line ren/no-comments -- The list can change during an update, which takes minutes, and only a ready machine hears of a change.
+    yield* applyHosts(row, (yield* definition.desiredSetup(row)).hosts)
     yield* answered(row)
   })
 
@@ -1276,21 +1278,21 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     return waitingFor(current, at)
   })
 
-  // oxlint-disable-next-line ren/no-comments -- An awake machine gets its owner's new host list at once, and the provider hears nothing while the list is the same. A paused one gets it at its wake.
-  const refreshNetwork = Effect.fn(`${name}.refreshNetwork`)(function* (id: Id) {
-    const row = yield* read(id)
-    const at = yield* now
-    if (!row.binding || !isAwake(row, at)) return
-    const applied = yield* definition.appliedHosts(row)
-    const hosts = Option.getOrNull(applied)
-    if (sameHosts(applied, Option.fromNullishOr(row.network_hosts))) return
+  // oxlint-disable-next-line ren/no-comments -- The provider hears nothing while the list is the same.
+  const applyHosts = Effect.fnUntraced(function* (row: R, hosts: Option.Option<ReadonlyArray<string>>) {
+    if (!row.binding || sameHosts(hosts, Option.fromNullishOr(row.network_hosts))) return
     const provider = yield* providerOf(row)
-    const updateNetwork = provider.updateNetwork
-    if (!updateNetwork) return
-    const binding = row.binding
-    yield* trafficOf(row, provider, runningFormat(row, provider)).pipe(
-      Effect.flatMap((traffic) => updateNetwork(binding, { egressTraffic: traffic, hosts: applied })),
-      Effect.andThen(update(row, { network_hosts: hosts }, row)),
+    if (!provider.updateNetwork) return
+    const traffic = yield* trafficOf(row, provider, runningFormat(row, provider))
+    yield* provider.updateNetwork(row.binding, { egressTraffic: traffic, hosts })
+    yield* update(row, { network_hosts: Option.getOrNull(hosts) }, row)
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- An awake machine gets its owner's new host list at once. A paused one gets it at its wake.
+  const refreshNetwork = Effect.fn(`${name}.refreshNetwork`)(function* (id: Id) {
+    const row = Option.getOrUndefined(yield* definition.find(id))
+    if (!row || !isAwake(row, yield* now)) return
+    yield* applyHosts(row, yield* definition.appliedHosts(row)).pipe(
       // oxlint-disable-next-line ren/no-comments -- Kept until its wake replaces the machine.
       Effect.catchTag("MachineEgress.ForwardUnavailable", () => Effect.void),
       Effect.catch((error) => Effect.logWarning(`${noun} ${row.id} did not get its new host list`, error)),

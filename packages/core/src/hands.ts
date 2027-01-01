@@ -861,12 +861,12 @@ export const layer = Layer.effect(
       }),
     })
 
-    yield* DurableRunner.register(HandRun, (payload) =>
-      DurableRunner.supervise(
-        `hand:${payload.environmentId}`,
-        hands.run(Machine.ofHand(payload.environmentId), payload.epoch),
-      ),
-    )
+    yield* DurableRunner.register(HandRun, (payload) => {
+      const machineId = Machine.ofHand(payload.environmentId)
+      // oxlint-disable-next-line ren/no-comments -- A host list that changes just before the machine is ready finds no ready machine, so the run looks once more after it.
+      const run = Effect.andThen(hands.run(machineId, payload.epoch), hands.refreshNetwork(machineId))
+      return DurableRunner.supervise(`hand:${payload.environmentId}`, run)
+    })
 
     yield* Effect.gen(function* () {
       const at = new Date(yield* Clock.currentTimeMillis)
