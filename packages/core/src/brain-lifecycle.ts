@@ -579,7 +579,7 @@ export const layer = Layer.effect(
         yield* update(row, { bundles: versions }, { phase: "updating", generation: row.generation })
         return Option.none()
       }),
-      // oxlint-disable-next-line ren/no-comments -- An older brain ignores the reason and does a shutdown: it ends its turns, and Ren's marks continue them.
+      // oxlint-disable-next-line ren/no-comments -- A brain that does not read the reason, such as one of this release, does a shutdown for each: it ends its turns, and Ren's marks continue them.
       askToStop: (target, reason) =>
         client.brain(target).pipe(
           Effect.flatMap((api) => api.brain["brain.stop"]({ query: { reason } })),

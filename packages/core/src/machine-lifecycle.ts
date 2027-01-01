@@ -132,7 +132,7 @@ export interface Change<Id extends string> {
   readonly interrupted: Stopped["interrupted"]
 }
 
-// oxlint-disable-next-line ren/no-comments -- What the kind could not confirm of a stop, and the chats whose turn the stop cut off. No list: an older brain does not say.
+// oxlint-disable-next-line ren/no-comments -- What the kind could not confirm of a stop, and the chats whose turn the stop cut off. No list: the brain did not say, as one of this release.
 export interface Stopped {
   readonly problems: ReadonlyArray<string>
   readonly interrupted: Option.Option<ReadonlyArray<Session.ID>>
