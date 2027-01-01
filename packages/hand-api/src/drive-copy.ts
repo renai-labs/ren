@@ -117,6 +117,7 @@ export const make = Effect.fnUntraced(function* (options: {
   // oxlint-disable-next-line ren/no-comments -- `offer` is the version that is saved now. An answer for an older one says nothing about it.
   const states = new Map<string, FileState & { readonly offer?: string }>()
   const notices: Array<string> = []
+  const told = new Map<string, string>()
   const working = new Map<Drive.Kind, { readonly isSaved: Deferred.Deferred<boolean>; isRunning: boolean }>()
   const opened = new Map<Drive.Kind, Copied>()
   const turn = { isRunning: false, endedAt: yield* Clock.currentTimeMillis }
@@ -125,11 +126,19 @@ export const make = Effect.fnUntraced(function* (options: {
   const refOf = (kind: Drive.Kind) => ({ spaceId: options.spaceId, kind })
   const forget = (kind: Drive.Kind, path: string, offer: string) => {
     const known = states.get(keyOf(kind, path))
-    if (known && (known.offer ?? offer) === offer) states.delete(keyOf(kind, path))
+    if (!known || (known.offer ?? offer) !== offer) return
+    states.delete(keyOf(kind, path))
+    told.delete(keyOf(kind, path))
   }
   const failed = (kind: Drive.Kind, path: string, reason: string) => {
-    const known = states.get(keyOf(kind, path))
-    if (known) states.set(keyOf(kind, path), { ...known, state: "failed", reason })
+    const key = keyOf(kind, path)
+    const known = states.get(key)
+    if (!known) return
+    states.set(key, { ...known, state: "failed", reason })
+    // oxlint-disable-next-line ren/no-comments -- The device offers the file again and again, and the agent hears each reason one time.
+    if (told.get(key) === reason) return
+    told.set(key, reason)
+    notices.push(`The version of ${path} on this device is not in the drive: ${reason}`)
   }
 
   const withDevice = <A, E extends { readonly _tag: string; readonly message?: string }>(
