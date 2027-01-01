@@ -104,7 +104,8 @@ export const UpdateInput = Schema.Struct({
 export interface UpdatePreview extends Schema.Schema.Type<typeof UpdatePreview> {}
 export const UpdatePreview = Schema.Struct({
   updated: Schema.Int.annotate({
-    description: "Machines that run the added steps at their next wake and keep their files.",
+    description:
+      "Machines that run the added steps at their next wake and keep their files. After a crash, a step can run a second time.",
   }),
   replaced: Schema.Int.annotate({ description: "Machines that a new one replaces at their next wake." }),
   files: Schema.Literals(["deleted", "moved"]),

@@ -35,18 +35,24 @@ const writeAtomic = async (path: string, content: string) => {
   await rename(`${path}.next`, path)
 }
 
-const withLock = async <A>(code: string, run: () => Promise<A>) => {
+const withLock = async <A>(
+  code: string,
+  run: () => Promise<A>,
+  options: { readonly name: "prepare" | "steps"; readonly within: number } = { name: "prepare", within: 60_000 },
+) => {
   await mkdir(code, { recursive: true })
-  using lock = new Database(join(code, "prepare.sqlite"))
+  using lock = new Database(join(code, `${options.name}.sqlite`))
   lock.run("PRAGMA busy_timeout = 0")
-  const deadline = performance.now() + 60_000
+  const startedAt = performance.now()
+  let isWaiting = false
   while (!lock.inTransaction) {
     try {
       lock.run("BEGIN IMMEDIATE")
     } catch (error) {
       if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY") throw error
-      if (performance.now() >= deadline) throw new Error("Another prepare still holds the lock after 60 seconds")
-      process.stderr.write("Another prepare runs; this one waits\n")
+      if (performance.now() - startedAt >= options.within) throw new Error("Another update of this machine still runs")
+      if (!isWaiting) process.stderr.write("Another update of this machine runs; this one waits\n")
+      isWaiting = true
       // oxlint-disable-next-line no-await-in-loop -- let the current writer run, including one in this process
       await Bun.sleep(250)
     }
@@ -253,6 +259,8 @@ const Steps = Schema.fromJsonString(
   Schema.Struct({ image: Schema.optionalKey(Schema.String), ran: Schema.Array(Schema.String) }),
 )
 
+const updateWithin = 9 * 60_000
+
 const runSteps = async (
   home: string,
   update: HandApi.UpdateInput,
@@ -276,7 +284,11 @@ const runSteps = async (
     if (index < ran) continue
     // oxlint-disable-next-line no-await-in-loop -- a newer update can come during any step
     await options.checkNewest()
-    const child = Bun.spawn([...(step.user === "root" ? ["sudo", "-n"] : []), "sh", "-c", step.command], {
+    const alone =
+      process.platform === "linux"
+        ? ["flock", "-o", "-w", String(updateWithin / 1000), join(home, ".ren", "steps.lock")]
+        : []
+    const child = Bun.spawn([...(step.user === "root" ? ["sudo", "-n"] : []), ...alone, "sh", "-c", step.command], {
       env: visible,
       stdin: "ignore",
       stdout: "ignore",
@@ -859,7 +871,11 @@ if (import.meta.main) {
       if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]), { isHand })
       const update = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(process.argv[3])
       const checkNewest = await accept(home, update)
-      await runSteps(home, update, { env: process.env, checkNewest })
+      if (update.steps.length)
+        await withLock(join(home, ".ren", "code"), () => runSteps(home, update, { env: process.env, checkNewest }), {
+          name: "steps",
+          within: updateWithin,
+        })
       const failed = join(home, ".ren", "executor.failed")
       const wanted = Bundle.executorVersion(
         Bundle.treeOf(update.parts, "executor"),
