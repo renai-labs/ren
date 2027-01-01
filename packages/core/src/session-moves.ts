@@ -8,8 +8,11 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
+import { HandClient } from "@ren/hand-api/hand-client"
 import type { SessionFilesApi } from "@ren/hand-api/session-files-api"
 import { Database } from "@ren/db/database"
+import { Credential } from "@ren/schema/credential"
+import type { Device } from "@ren/schema/device"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { SessionFiles } from "@ren/schema/session-files"
@@ -27,6 +30,7 @@ import {
   Equal,
   Layer,
   Option,
+  Record,
   Schedule,
   Schema,
   Stream,
@@ -38,6 +42,7 @@ import { BrainClient } from "./brain-client.js"
 import { BrainHost } from "./brain-host.js"
 import { CredentialEnv } from "./credential-env.js"
 import { DurableRunner } from "./durable-runner.js"
+import { HandChoices } from "./hand-choices.js"
 import { Hands } from "./hands.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
 import { MachineRows } from "./machine-rows.js"
@@ -78,6 +83,11 @@ export const timing = {
 
 const maxRestarts = 2
 
+// oxlint-disable-next-line ren/no-comments -- How long a move waits for a person's computer whose line dropped, as a command there does.
+export const OfflineWait = Context.Reference<Duration.Input>("@ren/core/SessionMoves/OfflineWait", {
+  defaultValue: () => Duration.seconds(30),
+})
+
 export class Refused extends Schema.TaggedError<Refused>()("SessionMoves.Refused", {
   message: Schema.String,
   // oxlint-disable-next-line ren/no-comments -- `running`: another move of the chat goes on. `ended`: the move that the caller names does not. `noDevice`: the chat has none that it can leave.
@@ -91,7 +101,11 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("SessionMoves
 }) {}
 
 // oxlint-disable-next-line ren/no-comments -- The move ends here, and the chat stays where it was. `reason` is a sentence for a person.
-class Failed extends Schema.TaggedError<Failed>()("SessionMoves.Failed", { reason: Schema.String }) {}
+class Failed extends Schema.TaggedError<Failed>()("SessionMoves.Failed", {
+  reason: Schema.String,
+  // oxlint-disable-next-line ren/no-comments -- The line of a person's computer dropped. It is often back within seconds.
+  isOffline: Schema.optionalKey(Schema.Boolean),
+}) {}
 
 type Row = typeof moves.$inferSelect
 
@@ -127,9 +141,43 @@ const logged = (what: string) => (cause: Cause.Cause<unknown>) =>
 export const rounds = <E, R>(name: string, round: Effect.Effect<void, E, R>, every: Duration.Input) =>
   round.pipe(Effect.catchCause(logged(`${name} failed; it runs again later`)), Effect.repeat(Schedule.spaced(every)))
 
+const wentOffline = (name: string) => new Failed({ reason: `${name} went offline.`, isOffline: true })
+
+// oxlint-disable-next-line ren/no-comments -- A step can run again, so it does while the computer comes back. The time counts from the drop: a step that ran for longer than the wait itself had a line, so its drop is a new one.
+const whileAway = <A, E, R>(step: Effect.Effect<A, E | Failed, R>, wait: Duration.Input) =>
+  Effect.gen(function* () {
+    const longest = Duration.toMillis(wait)
+    const drop = { since: Number.NEGATIVE_INFINITY }
+    const attempt = Effect.gen(function* () {
+      const startedAt = yield* Clock.currentTimeMillis
+      return yield* step.pipe(
+        Effect.tapError(() =>
+          Effect.map(Clock.currentTimeMillis, (at) => {
+            if (at - startedAt > longest || drop.since === Number.NEGATIVE_INFINITY) drop.since = at
+          }),
+        ),
+      )
+    })
+    return yield* attempt.pipe(
+      Effect.retry({
+        while: (error) =>
+          error instanceof Failed && error.isOffline
+            ? Effect.map(Clock.currentTimeMillis, (at) => at - drop.since < longest)
+            : false,
+        schedule: Schedule.spaced("1 second"),
+      }),
+    )
+  })
+
 const encodeChoice = Schema.encodeSync(SessionHand.Choice)
 const encodeAsker = Schema.encodeSync(SessionHand.Asker)
 const decodeAsker = Schema.decodeUnknownSync(SessionHand.Asker)
+
+// oxlint-disable-next-line ren/no-comments -- The note names these folders, and the machine that has them stays for a while.
+const olderFolder = "an older folder of this chat, which can have work of it: "
+
+const olderFoldersOf = (found: { readonly olderFolders?: ReadonlyArray<string> }) =>
+  (found.olderFolders ?? []).map((folder) => `${olderFolder}${folder}`)
 
 const packFolder = "moves/"
 
@@ -144,6 +192,9 @@ const packReason = (error: SessionFilesApi.PackFailedError) => {
   return error.message
 }
 
+const folderIsGone = (hand: { readonly name: string; readonly folder: string }) =>
+  `The folder of this chat is not on ${hand.name} any more: ${hand.folder}. Move it back there, or move the chat without its files.`
+
 const unpackReason = (error: SessionFilesApi.UnpackFailedError) => {
   const paths = (error.paths ?? []).join(" and ")
   if (error.reason === "sameName") return `${paths || "Two files"} are one file on the new device.`
@@ -152,6 +203,9 @@ const unpackReason = (error: SessionFilesApi.UnpackFailedError) => {
   if (error.reason === "newerFormat") return "The new device has older code. Try again when Ren has updated it."
   return error.message
 }
+
+const hasWorkedSince = (row: Row, heldSince: Date | null) =>
+  Boolean(row.pack_key && heldSince && heldSince.getTime() !== row.held_since?.getTime())
 
 const byOf = (asker: SessionHand.Asker) => {
   if (asker.type === "agent") return asker.reason === "asked" ? "agentAsked" : "agentOffline"
@@ -181,6 +235,7 @@ export const layer = Layer.effect(
       (s3) => Effect.sync(() => s3.destroy()),
     )
     const engine = yield* WorkflowEngine.WorkflowEngine
+    const offlineWait = yield* OfflineWait
 
     const now = Effect.map(Clock.currentTimeMillis, (at) => new Date(at))
 
@@ -245,13 +300,17 @@ export const layer = Layer.effect(
       SessionHands.choiceOf(hand) ?? { placement: "none" as const }
 
     const hasFiles = (hand: Effect.Success<ReturnType<typeof handOf>>) =>
-      hand.placement === "colocated" || (hand.placement === "remote" && Boolean(hand.machineId))
+      hand.placement === "colocated" || (hand.placement !== "none" && Boolean(hand.machineId))
 
     const isStarting = (error: { readonly _tag: string }) =>
       error._tag === "Hands.Starting" || error._tag === "BrainUnavailable" || error._tag === "HandStarting"
 
     // oxlint-disable-next-line ren/no-comments -- A machine that sleeps or that does not exist yet starts here.
-    const reach = Effect.fnUntraced(function* (chat: Chat, place: Machine.ID | "own", name: string) {
+    const reach = Effect.fnUntraced(function* (
+      chat: Chat,
+      place: Exclude<Hands.Place, { readonly own: Hands.Hand }> | "own",
+      name: string,
+    ) {
       const own = Effect.gen(function* () {
         yield* brainHost.target(chat.brainId)
         const found = yield* brainHost.hand(chat.brainId)
@@ -262,7 +321,7 @@ export const layer = Layer.effect(
         })
       })
       const once = Effect.gen(function* () {
-        return yield* handService.reach(chat, place === "own" ? { own: yield* own } : { machineId: place })
+        return yield* handService.reach(chat, place === "own" ? { own: yield* own } : place)
       })
       return yield* once.pipe(
         Effect.retry({ while: isStarting, schedule: Schedule.spaced("1 second") }),
@@ -271,7 +330,16 @@ export const layer = Layer.effect(
           orElse: () => Effect.fail(new Failed({ reason: `${name} did not start in 3 minutes.` })),
         }),
         Effect.catchTags({
-          "Hands.NotFound": () => Effect.fail(new Failed({ reason: `${name} is gone.` })),
+          "Hands.NotFound": (error) =>
+            Effect.fail(
+              new Failed({
+                reason:
+                  error.reason === "deviceRemoved" || error.reason === "spaceRemoved"
+                    ? error.message
+                    : `${name} is gone.`,
+              }),
+            ),
+          "Hands.Offline": () => Effect.fail(wentOffline(name)),
           "Hands.Unavailable": (error) => Effect.fail(new Failed({ reason: error.message })),
           "Hands.Starting": () => Effect.fail(new Failed({ reason: `${name} did not start in 3 minutes.` })),
           BrainUnavailable: () => Effect.fail(new Failed({ reason: `${name} did not start in 3 minutes.` })),
@@ -280,12 +348,26 @@ export const layer = Layer.effect(
       )
     })
 
-    const noAnswer = (name: string) => () => Effect.fail(new Failed({ reason: `${name} does not answer.` }))
+    const noAnswer = (name: string) => (error: unknown) => {
+      const because = HandClient.refusalOf(error)?.reason
+      return Effect.fail(
+        because === "deviceOffline" || because === "lineDropped"
+          ? wentOffline(name)
+          : new Failed({ reason: `${name} does not answer.` }),
+      )
+    }
+
+    // oxlint-disable-next-line ren/no-comments -- A placement `colocated`, or a machine that is gone: the brain's own machine answers for both.
+    const placeOf = (choice: SessionHand.Choice, machineId: Machine.ID | null) => {
+      if (choice.placement === "device") return { deviceId: choice.deviceId }
+      return choice.placement === "colocated" || !machineId ? "own" : { machineId }
+    }
 
     const reachOld = Effect.fnUntraced(function* (chat: Chat) {
       const hand = yield* handOf(chat.sessionId)
-      const name = yield* MoveProgress.nameOf(database, choiceOf(hand))
-      const found = yield* reach(chat, hand.placement === "colocated" || !hand.machineId ? "own" : hand.machineId, name)
+      const choice = choiceOf(hand)
+      const name = yield* MoveProgress.nameOf(database, choice)
+      const found = yield* reach(chat, placeOf(choice, hand.machineId), name)
       return { ...found, name }
     })
 
@@ -293,7 +375,7 @@ export const layer = Layer.effect(
       const to = MoveProgress.decodeChoice(row.to_hand)
       const name = yield* MoveProgress.nameOf(database, to)
       if (to.placement === "remote" && !row.to_machine_id) return yield* new Failed({ reason: `${name} is gone.` })
-      const found = yield* reach(chat, row.to_machine_id ?? "own", name)
+      const found = yield* reach(chat, placeOf(to, row.to_machine_id), name)
       return { ...found, name }
     })
 
@@ -322,17 +404,34 @@ export const layer = Layer.effect(
         ),
       )
 
+    const envOf = (chat: Chat) =>
+      Effect.map(
+        credentialEnv.of({ kind: "brain", id: chat.brainId, generation: chat.generation }, []),
+        (pulled) => pulled.env,
+      )
+
+    // oxlint-disable-next-line ren/no-comments -- The names only, never a value. They work on a machine of Ren and not on a person's own computer.
+    const keysMissingOn = (chat: Chat, to: SessionHand.Choice) =>
+      to.placement === "device"
+        ? Effect.map(envOf(chat), (env) =>
+            [
+              ...Object.keys(env.delivered),
+              ...Object.keys(Record.filter(env.placeholders, (value, name) => value === Credential.placeholder(name))),
+            ].toSorted(),
+          )
+        : Effect.succeed([])
+
     const prepareOn = Effect.fnUntraced(function* (
       row: Row,
       chat: Chat,
       target: Effect.Success<ReturnType<typeof reachNew>>,
     ) {
-      const env = (yield* credentialEnv.of({ kind: "brain", id: chat.brainId, generation: chat.generation }, [])).env
+      const env = yield* envOf(chat)
       yield* target.client["sessionFiles.prepare"]({
         folder: target.folder,
         moveId: row.id,
-        repositories: row.repositories ?? [],
-        variables: { ...env.variables, ...(target.egress && env.placeholders) },
+        repositories: (row.repositories ?? []).map(target.canGetKeys ? SessionFiles.forCloud : SessionFiles.forOwner),
+        variables: target.canGetKeys ? { ...env.variables, ...(target.egress && env.placeholders) } : {},
       }).pipe(
         Effect.catchTag("RepositoryFailedError", (error) =>
           Effect.fail(new Failed({ reason: `${target.name} can't download ${error.url}: ${error.message}` })),
@@ -354,15 +453,17 @@ export const layer = Layer.effect(
     const inspect = Effect.fnUntraced(function* (chat: Chat) {
       const old = yield* reachOld(chat)
       yield* checkCode(old)
-      return yield* old.client["sessionFiles.inspect"]({ folder: old.folder }).pipe(
+      const found = yield* old.client["sessionFiles.inspect"]({ folder: old.folder }).pipe(
         Effect.catchTag("SessionFilesError", (error) => Effect.fail(new Failed({ reason: error.message }))),
         Effect.catchTag(["RpcClientError", "UnauthorizedError", "TokenExpiredError"], noAnswer(old.name)),
       )
+      if (found.isMissing && old.mustExist) return yield* new Failed({ reason: folderIsGone(old) })
+      return found
     })
 
     const arrive = Effect.fnUntraced(function* (row: Row, chat: Chat, to: SessionHand.Choice) {
       const name = yield* MoveProgress.nameOf(database, to)
-      if (to.placement !== "colocated" && to.placement !== "remote")
+      if (to.placement === "none" || to.placement === "standard")
         return yield* new Failed({ reason: `This Ren cannot move a chat to ${name} yet.` })
       const machineId =
         to.placement === "remote"
@@ -401,7 +502,7 @@ export const layer = Layer.effect(
       if (Option.isNone(arrived)) return
       const target = arrived.value
       const old = yield* handOf(row.session_id)
-      if (old.placement === "device" || old.placement === "standard")
+      if (old.placement === "standard")
         return yield* new Failed({ reason: "This Ren cannot move the files of this device yet." })
       if (row.files !== "move" || !hasFiles(old)) return yield* advance(row, { step: "stop", to_folder: target.folder })
       const found = yield* inspect(chat)
@@ -487,11 +588,14 @@ export const layer = Layer.effect(
       const key = packKeyOf(row.id)
       const packed = yield* old.client["sessionFiles.pack"]({
         folder: old.folder,
+        mustExist: old.mustExist,
         link: { url: yield* upload(key) },
         maxBytes,
         withinMs: Duration.toMillis(timing.files),
       }).pipe(
-        Effect.catchTag("PackFailedError", (error) => Effect.fail(new Failed({ reason: packReason(error) }))),
+        Effect.catchTag("PackFailedError", (error) =>
+          Effect.fail(new Failed({ reason: error.reason === "noFolder" ? folderIsGone(old) : packReason(error) })),
+        ),
         Effect.catchTag(["RpcClientError", "UnauthorizedError", "TokenExpiredError"], noAnswer(old.name)),
       )
       // oxlint-disable-next-line ren/no-comments -- The machine was replaced meanwhile, so this pack can be of the empty new one. The step runs again.
@@ -501,13 +605,17 @@ export const layer = Layer.effect(
         step: "unpack",
         pack_key: key,
         repositories: packed.repositories,
-        left_behind: isGone
-          ? [...packed.leftBehind, `the files of the chat: they were gone from ${old.name} when Ren came to copy them`]
-          : packed.leftBehind,
+        left_behind: [
+          // oxlint-disable-next-line ren/no-comments -- First, because the note lists only so many names.
+          ...olderFoldersOf(packed),
+          ...packed.leftBehind,
+          ...(isGone ? [`the files of the chat: they were gone from ${old.name} when Ren came to copy them`] : []),
+        ],
       })
     })
 
-    const unpack = Effect.fnUntraced(function* (row: Row, chat: Chat) {
+    // oxlint-disable-next-line ren/no-comments -- Again for the same move: a hand that has the files answers at once, and an empty one gets them.
+    const unpackOn = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       const target = yield* reachNew(row, chat)
       // oxlint-disable-next-line ren/no-comments -- Again, with the repositories of the pack: the chat may have pushed or cloned after the first time.
       yield* prepareOn(row, chat, target)
@@ -520,7 +628,26 @@ export const layer = Layer.effect(
         Effect.catchTag("UnpackFailedError", (error) => Effect.fail(new Failed({ reason: unpackReason(error) }))),
         Effect.catchTag(["RpcClientError", "UnauthorizedError", "TokenExpiredError"], noAnswer(target.name)),
       )
-      yield* advance(row, { step: "switch", renamed_folder: row.renamed_folder ?? unpacked.renamedFolder })
+      return { unpacked, machineId: target.machineId, generation: target.generation }
+    })
+
+    const unpack = Effect.fnUntraced(function* (row: Row, chat: Chat) {
+      const unpacked = (yield* unpackOn(row, chat)).unpacked
+      // oxlint-disable-next-line ren/no-comments -- A move that Ren did not end can have renamed the person's own folder and told nobody. That one comes first: the newer ones are copies that Ren made.
+      const told = new Set(
+        (yield* database.db
+          .select({ folder: hands.folder })
+          .from(hands)
+          .where(eq(hands.session_id, row.session_id))
+          .pipe(Effect.orDie)).map((hand) => hand.folder),
+      )
+      const older = unpacked.olderFolders ?? (unpacked.renamedFolder ? [unpacked.renamedFolder] : [])
+      const [first = null, ...rest] = older.filter((folder) => !told.has(folder))
+      yield* advance(row, {
+        step: "switch",
+        renamed_folder: row.renamed_folder ?? first,
+        left_behind: [...rest.map((folder) => `an older copy of this chat's files, in ${folder}`), ...row.left_behind],
+      })
     })
 
     // oxlint-disable-next-line ren/no-comments -- The chat may have worked after its files were packed. A new move with a new id packs them again: a hand that unpacked one id does not unpack it a second time.
@@ -558,7 +685,7 @@ export const layer = Layer.effect(
       if (isRestarted) yield* ensure({ id: moveId, session_id: row.session_id, run_epoch: 0 })
     })
 
-    const noteOf = Effect.fnUntraced(function* (row: Row, name: string, asker: SessionHand.Asker) {
+    const noteOf = Effect.fnUntraced(function* (row: Row, chat: Chat, name: string, asker: SessionHand.Asker) {
       const from = yield* handOf(row.session_id)
       const person =
         asker.type === "ren"
@@ -576,54 +703,107 @@ export const layer = Layer.effect(
         from: yield* MoveProgress.nameOf(database, choiceOf(from)),
         renamedFolder: row.renamed_folder,
         leftBehind: row.left_behind,
-        keysNotAvailable: [],
+        keysNotAvailable: yield* keysMissingOn(chat, MoveProgress.decodeChoice(row.to_hand)),
         appsNotAvailable: [],
         by: byOf(asker),
         person: person?.name ?? null,
       } satisfies SessionNote.Info
     })
 
+    // oxlint-disable-next-line ren/no-comments -- What the new row of the chat says about its hand. The machine or the permission of the person's computer can be gone since the check.
+    const arrivalOf = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      row: Row,
+      chat: Chat,
+      to: SessionHand.Choice,
+      name: string,
+    ) {
+      if (to.placement === "device") {
+        const device = yield* HandChoices.deviceIn(transaction, chat.spaceId, to.deviceId)
+        if (Option.isNone(device)) return yield* new Failed({ reason: `This space can no longer use ${name}.` })
+        return { placement: to.placement, device_id: to.deviceId, machine_id: device.value.machineId }
+      }
+      if (to.placement !== "remote") return { placement: to.placement }
+      const machine = row.to_machine_id
+        ? (yield* transaction
+            .select({ target: machines.target })
+            .from(machines)
+            .where(eq(machines.id, row.to_machine_id))
+            .for("key share")).at(0)
+        : undefined
+      if (!machine) return yield* new Failed({ reason: `${name} is gone.` })
+      return {
+        placement: to.placement,
+        template_id: to.machineTemplateId,
+        machine_id: row.to_machine_id,
+        target: machine.target,
+      }
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- A chat that was on this computer before: its old folder has a new name now, or it was empty and the chat has it again. Two rows of a device cannot name one folder.
+    const freeFolder = (transaction: Database.Transaction, row: Row, deviceId: Device.ID) => {
+      const earlier = and(
+        eq(hands.session_id, row.session_id),
+        eq(hands.state, "leaving"),
+        eq(hands.device_id, deviceId),
+        or(isNull(hands.folder), eq(sql`lower(${hands.folder})`, (row.to_folder ?? "").toLowerCase())),
+      )
+      return row.renamed_folder
+        ? transaction.update(hands).set({ folder: row.renamed_folder }).where(earlier)
+        : transaction.delete(hands).where(earlier)
+    }
+
+    // oxlint-disable-next-line ren/no-comments -- The lock keeps the generation until the switch is written, so whoever replaces the machine then sees the chat there.
+    const isSameBuild = Effect.fnUntraced(function* (
+      transaction: Database.Transaction,
+      placed: { readonly machineId: Machine.ID; readonly generation: number } | undefined,
+    ) {
+      if (!placed) return true
+      const found = yield* transaction
+        .select({ generation: machines.generation })
+        .from(machines)
+        .where(eq(machines.id, placed.machineId))
+        .for("share")
+      return found.at(0)?.generation === placed.generation
+    })
+
     const change = Effect.fnUntraced(function* (row: Row, chat: Chat) {
       const held = Option.getOrUndefined(yield* hold(row, chat))
       const heldSince = held ? DateTime.toDateUtc(held.heldSince) : null
       // oxlint-disable-next-line ren/no-comments -- Also when the brain slept at the stop and runs now: it may have written after the files were packed.
-      if (row.pack_key && held && heldSince?.getTime() !== row.held_since?.getTime()) return yield* restart(row)
+      if (hasWorkedSince(row, heldSince)) return yield* restart(row)
       const wasRunning = row.was_running || (held?.wasRunning ?? false)
       const to = MoveProgress.decodeChoice(row.to_hand)
       const asker = decodeAsker(row.asker)
       const name = yield* MoveProgress.nameOf(database, to)
-      const note = yield* noteOf(row, name, asker)
+      const note = yield* noteOf(row, chat, name, asker)
+      // oxlint-disable-next-line ren/no-comments -- Ren can have replaced the new machine since the copy, and the next one is empty.
+      const placed = row.pack_key ? yield* unpackOn(row, chat) : undefined
+      const hasLeftWork = note.work === "leftBehind" || row.left_behind.some((each) => each.startsWith(olderFolder))
       const at = yield* now
-      yield* database
+      const isDone = yield* database
         .transaction((transaction) =>
           Effect.gen(function* () {
+            // oxlint-disable-next-line ren/no-comments -- The machine before the chat, as a save locks them.
+            if (!(yield* isSameBuild(transaction, placed))) return false
             yield* MachineRows.lockHands(transaction, [row.session_id], { noWait: false })
             const still = yield* transaction.select({ id: moves.id }).from(moves).where(isAt(row)).for("update")
-            if (still.length === 0) return
-            const machine = row.to_machine_id
-              ? (yield* transaction
-                  .select({ target: machines.target })
-                  .from(machines)
-                  .where(eq(machines.id, row.to_machine_id))
-                  .for("key share")).at(0)
-              : undefined
-            if (to.placement === "remote" && !machine) return yield* new Failed({ reason: `${name} is gone.` })
+            if (still.length === 0) return true
+            const arrival = yield* arrivalOf(transaction, row, chat, to, name)
             yield* transaction
               .update(hands)
               .set({
                 state: "leaving",
-                reserved_until: note.work === "leftBehind" ? MachineLifecycle.later(at, timing.leftFiles) : null,
+                reserved_until: hasLeftWork ? MachineLifecycle.later(at, timing.leftFiles) : null,
               })
               .where(and(eq(hands.session_id, row.session_id), eq(hands.state, "current")))
+            if (to.placement === "device") yield* freeFolder(transaction, row, to.deviceId)
             yield* transaction.insert(hands).values({
               id: SessionHand.ID.create(),
               session_id: row.session_id,
-              placement: to.placement,
-              template_id: to.placement === "remote" ? to.machineTemplateId : null,
-              machine_id: row.to_machine_id,
-              target: machine?.target ?? null,
-              folder: row.to_folder,
-              reserved_until: machine ? MachineLifecycle.later(at, Hands.reservation) : null,
+              ...arrival,
+              folder: to.placement === "device" && row.files === "leave" ? null : row.to_folder,
+              reserved_until: to.placement === "remote" ? MachineLifecycle.later(at, Hands.reservation) : null,
               created_at: at,
             })
             yield* SessionNotes.noteHand(transaction, {
@@ -636,9 +816,12 @@ export const layer = Layer.effect(
               .update(moves)
               .set({ step: "continue", step_since: at, was_running: wasRunning, held_since: heldSince })
               .where(eq(moves.id, row.id))
+            return true
           }),
         )
         .pipe(Effect.catchIf((error) => !(error instanceof Failed), Effect.die))
+      // oxlint-disable-next-line ren/no-comments -- The step runs again.
+      if (!isDone) return
       // oxlint-disable-next-line ren/no-comments -- A brain with a list of hosts must reach the new machine.
       if (to.placement === "remote") yield* brainHost.refreshNetwork(chat.brainId)
       yield* brainHost.notify(chat.brainId)
@@ -721,8 +904,7 @@ export const layer = Layer.effect(
         const row = found.value
         if (row.failed_at) return yield* giveBack(row, chat.value)
         if (row.step === "continue") return yield* finish(row, chat.value)
-        yield* steps[row.step](row, chat.value).pipe(
-          Effect.scoped,
+        yield* whileAway(steps[row.step](row, chat.value).pipe(Effect.scoped), offlineWait).pipe(
           Effect.timeoutOrElse({
             duration: yield* leftOf(row),
             orElse: () => Effect.fail(new Failed({ reason: "The move took longer than an hour." })),
@@ -961,7 +1143,7 @@ export const layer = Layer.effect(
               Effect.map((each) => ({
                 unpushedCommits: each.repositories.reduce((total, one) => total + one.unpushedCommits, 0),
                 changedFiles: each.repositories.reduce((total, one) => total + one.changedFiles, each.otherFiles),
-                leftBehind: each.leftBehind,
+                leftBehind: [...olderFoldersOf(each), ...each.leftBehind],
                 allowed: ["move", "leave"] as const,
               })),
               Effect.catchTags({
@@ -981,7 +1163,7 @@ export const layer = Layer.effect(
           ...found,
           allowed: to.placement === "none" ? ["leave"] : found.allowed,
           folder: null,
-          keysNotAvailable: [],
+          keysNotAvailable: yield* keysMissingOn(chat, to),
           appsNotAvailable: [],
           checkpointAt: null,
           canWaitForDevice: false,

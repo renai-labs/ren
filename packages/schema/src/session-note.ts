@@ -76,10 +76,13 @@ const replacedText = (note: Extract<Info, { readonly type: "brainReplaced" }>) =
 
 const namesInText = 30
 
+// oxlint-disable-next-line ren/no-comments -- A path must arrive whole, or nobody finds the folder.
+const longestName = 1000
+
 // oxlint-disable-next-line ren/no-comments -- A device, a folder and a file have names that a person or a program chose. The quotes keep them apart from Ren's own words.
 const listed = (names: ReadonlyArray<string>) =>
   [
-    ...names.slice(0, namesInText).map((name) => JSON.stringify(name.slice(0, 200))),
+    ...names.slice(0, namesInText).map((name) => JSON.stringify(name.slice(0, longestName))),
     ...(names.length > namesInText ? [`and ${names.length - namesInText} more`] : []),
   ].join(", ")
 

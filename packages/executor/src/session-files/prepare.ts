@@ -27,6 +27,7 @@ export const make = (git: Git.Run) => {
     const plain = { directory, repository: "worktree", variables } as const
     const at = { ...plain, settings: (yield* Git.readPrograms(git, plain)).withoutHooks }
     yield* git(["config", "remote.origin.url", repository.url], at)
+    if (repository.ownUrl) yield* git(["config", Git.ownUrlSetting, repository.ownUrl], at)
     yield* git(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], at)
     const listed = Git.linesOf(
       yield* git(["ls-remote", "--symref", "origin", "HEAD", "refs/heads/*", "refs/tags/*"], at),

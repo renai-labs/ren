@@ -12,6 +12,7 @@ import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import type { MachineProvider as MachineProviderSchema } from "@ren/schema/machine-provider"
+import type { Device } from "@ren/schema/device"
 import { Hand } from "@ren/schema/hand"
 import type { Session } from "@ren/schema/session"
 import type { SessionFiles } from "@ren/schema/session-files"
@@ -116,7 +117,17 @@ export interface Reached {
   readonly folder: Hand.Directory
   // oxlint-disable-next-line ren/no-comments -- Whether a placeholder of a key becomes the key on its way out of this machine.
   readonly egress: boolean
+  // oxlint-disable-next-line ren/no-comments -- False on a person's own computer: no key of Ren goes there.
+  readonly canGetKeys: boolean
+  // oxlint-disable-next-line ren/no-comments -- The chat ran something there, so its folder must be there. Only known for a person's own computer.
+  readonly mustExist: boolean
+  // oxlint-disable-next-line ren/no-comments -- Which build of which machine answers. The files of a chat are gone with a generation.
+  readonly machineId: Machine.ID
+  readonly generation: number
 }
+
+// oxlint-disable-next-line ren/no-comments -- A machine of a template, the brain's own machine, or a person's own computer.
+export type Place = { readonly machineId: Machine.ID } | { readonly own: Hand } | { readonly deviceId: Device.ID }
 
 export interface Interface {
   readonly find: (
@@ -142,8 +153,8 @@ export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Starts or wakes the machine and gives a client to it. `Starting` until it answers.
   readonly reach: (
     chat: { readonly sessionId: Session.ID; readonly brainId: Brain.ID },
-    place: { readonly machineId: Machine.ID } | { readonly own: Hand },
-  ) => Effect.Effect<Reached, NotFound | Unavailable | Starting, Scope.Scope>
+    place: Place,
+  ) => Effect.Effect<Reached, NotFound | Unavailable | Offline | Starting, Scope.Scope>
   // oxlint-disable-next-line ren/no-comments -- Renew only held reservations. An expired one is taken again only at the chat's next access, when the machine has room.
   readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void, MachineRows.Contended>
   // oxlint-disable-next-line ren/no-comments -- The name and the state of a chat's hand, from Ren's rows only: it starts and wakes nothing.
@@ -1297,15 +1308,30 @@ export const layer = Layer.effect(
           )
           .for("share")
           .pipe(Effect.flatMap((rows) => (rows.length > 0 ? Effect.void : Effect.fail(refused))))
+      const signed = yield* signToken(
+        subject,
+        device.machineId,
+        { hasOldId: false, generation: device.generation },
+        stillAllowed,
+      )
+      // oxlint-disable-next-line ren/no-comments -- From here on the chat has a folder there. Until then the row names none, so a chat that ran nothing on the computer has nothing to move.
+      if (!device.folder)
+        yield* database.db
+          .update(sessions)
+          .set({ folder })
+          .where(
+            and(
+              eq(sessions.session_id, subject.sessionId),
+              current,
+              eq(sessions.device_id, device.deviceId),
+              isNull(sessions.folder),
+            ),
+          )
+          .pipe(Effect.orDie)
       return {
         directory: folder,
         url: new URL(device.url),
-        ...(yield* signToken(
-          subject,
-          device.machineId,
-          { hasOldId: false, generation: device.generation },
-          stillAllowed,
-        )),
+        ...signed,
         generation: device.generation,
         egress: false,
         sharedDirectory: Hand.sharedDirectoryOf({ directory: folder }),
@@ -1412,34 +1438,104 @@ export const layer = Layer.effect(
       )
     })
 
+    // oxlint-disable-next-line ren/no-comments -- A person's computer for a chat that works there or goes there. The folder is the one that the chat has there now, or its usual one.
+    const placeOnDevice = Effect.fnUntraced(function* (sessionId: Session.ID, deviceId: Device.ID) {
+      const row = (yield* database.db
+        .select({
+          name: devices.name,
+          root: devices.root,
+          folder: sessions.folder,
+          machineId: table.id,
+          url: table.url,
+          generation: table.generation,
+          phase: table.phase,
+          changedAt: table.phase_since,
+          offlineSince: table.offline_since,
+          isRemoved: isNotNull(devices.removed_at).mapWith(Boolean),
+          isAllowed: isNotNull(allowed.space_id).mapWith(Boolean),
+        })
+        .from(devices)
+        .innerJoin(table, eq(table.id, devices.machine_id))
+        .innerJoin(chats, eq(chats.id, sessionId))
+        .leftJoin(sessions, and(eq(sessions.session_id, chats.id), current, eq(sessions.device_id, devices.id)))
+        .leftJoin(
+          allowed,
+          and(
+            eq(allowed.device_id, devices.id),
+            eq(allowed.space_id, chats.space_id),
+            eq(devices.organization_id, chats.organization_id),
+            SpaceQueries.isOwnerMember,
+          ),
+        )
+        .where(eq(devices.id, deviceId))
+        .pipe(Effect.orDie)).at(0)
+      if (!row || row.isRemoved)
+        return yield* new NotFound({
+          reason: "deviceRemoved",
+          message: `${row?.name ?? "This device"} was removed from Ren.`,
+        })
+      if (!row.isAllowed)
+        return yield* new NotFound({
+          reason: "spaceRemoved",
+          deviceName: row.name,
+          message: `This space can no longer use ${row.name}.`,
+        })
+      const folder = row.folder ?? (row.root ? `${row.root}/${sessionId}` : null)
+      if (row.phase !== "ready" || !row.url || !folder)
+        return yield* new Offline({
+          deviceName: row.name,
+          since: DateTime.fromDateUnsafe(row.offlineSince ?? row.changedAt),
+          message: `${row.name} is offline.`,
+        })
+      return {
+        machineId: row.machineId,
+        target: { hasOldId: false, generation: row.generation, url: row.url, egress: false },
+        folder,
+        canGetKeys: false,
+        mustExist: Boolean(row.folder),
+      }
+    })
+
+    const placeOnTemplate = Effect.fnUntraced(function* (sessionId: Session.ID, machineId: Machine.ID) {
+      const row = yield* find(machineId)
+      const provider = handOf(Option.getOrNull(Option.map(row, (each) => each.provider)))
+      if (Option.isNone(provider))
+        return yield* new NotFound({ reason: "typeRemoved", message: `The machine ${machineId} is gone.` })
+      const target = yield* ready(machineId)
+      yield* refuseRetired(target)
+      return { machineId, target, folder: directoryOf(provider.value, sessionId), canGetKeys: true, mustExist: false }
+    })
+
+    const locate = (sessionId: Session.ID, place: Place) => {
+      if ("deviceId" in place) return placeOnDevice(sessionId, place.deviceId)
+      if ("machineId" in place) return placeOnTemplate(sessionId, place.machineId)
+      return Effect.succeed({
+        machineId: Machine.ofBrain(place.own.brainId),
+        target: { ...place.own, url: place.own.renUrl },
+        folder: handDirectory(place.own, sessionId),
+        canGetKeys: true,
+        mustExist: false,
+      })
+    }
+
     const reach = Effect.fn("Hands.reach")(function* (
       chat: { readonly sessionId: Session.ID; readonly brainId: Brain.ID },
-      place: { readonly machineId: Machine.ID } | { readonly own: Hand },
+      place: Place,
     ) {
-      const found =
-        "own" in place
-          ? {
-              machineId: Machine.ofBrain(place.own.brainId),
-              target: { ...place.own, url: place.own.renUrl },
-              folder: handDirectory(place.own, chat.sessionId),
-            }
-          : yield* Effect.gen(function* () {
-              const row = yield* find(place.machineId)
-              const provider = handOf(Option.getOrNull(Option.map(row, (each) => each.provider)))
-              if (Option.isNone(provider))
-                return yield* new NotFound({
-                  reason: "typeRemoved",
-                  message: `The machine ${place.machineId} is gone.`,
-                })
-              const target = yield* ready(place.machineId)
-              yield* refuseRetired(target)
-              return { machineId: place.machineId, target, folder: directoryOf(provider.value, chat.sessionId) }
-            })
+      const found = yield* locate(chat.sessionId, place)
       const client = yield* HandClient.make({
         url: new URL(found.target.url),
         token: callToken(chat.brainId, found.machineId, found.target),
       }).pipe(Effect.provideService(HttpClient.HttpClient, http))
-      return { client, folder: found.folder, egress: found.target.egress }
+      return {
+        client,
+        folder: found.folder,
+        egress: found.target.egress,
+        canGetKeys: found.canGetKeys,
+        mustExist: found.mustExist,
+        machineId: found.machineId,
+        generation: found.target.generation,
+      }
     })
 
     const remoteHandOf = (

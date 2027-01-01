@@ -120,6 +120,7 @@ const handsOf = Effect.fnUntraced(function* (abilities: Machine.Abilities) {
   return {
     use: hands.connect(sessionId).pipe(Effect.scoped),
     turnEnds: hands.release(sessionId),
+    moves: hands.drop(sessionId),
     checkUp: (working: Partial<HandConnections.Working>) =>
       hands.keepAwake({ turns: nobody, background: nobody, ...working }),
     // oxlint-disable-next-line ren/no-comments -- What a brain does while a chat works: a check-up each 30 seconds.
@@ -167,6 +168,16 @@ it.effect(
       yield* hands.checkUps(4, { background: chat })
       expect(yield* hands.taken).toBe(2)
     }),
+)
+
+it.effect("a chat that moves away lets its laptop sleep, also with a background command", () =>
+  Effect.gen(function* () {
+    const hands = yield* handsOf(["shell", "files", "awake"])
+    yield* hands.use
+    yield* hands.moves
+    yield* hands.checkUps(4, { turns: chat, background: chat })
+    expect(yield* hands.taken).toBe(0)
+  }),
 )
 
 it.effect("a hand in the cloud is never asked to stay awake", () =>

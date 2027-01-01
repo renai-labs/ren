@@ -2,14 +2,17 @@ export * as MovingChat from "./moving-chat.js"
 
 import { BrainTest } from "@ren/brain/testing/brain"
 import { Shared } from "@ren/brain/testing"
+import { Feature } from "@ren/brain-api/ren-api"
 import { Database } from "@ren/db/database"
+import { RelayFrames } from "@ren/hand-api/relay-frames"
 import type { Executor } from "@ren/executor/executor"
 import { TestHand } from "@ren/executor/testing"
+import { Credential } from "@ren/schema/credential"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
 import { and, eq, sql } from "drizzle-orm"
-import { ConfigProvider, Effect, Exit, Layer, Option, Ref, Schedule, Schema, Scope } from "effect"
+import { ConfigProvider, type Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema, Scope } from "effect"
 import { FetchHttpClient } from "effect/http"
 import BunSqlite from "bun:sqlite"
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
@@ -19,6 +22,7 @@ import { BrainClient } from "../../src/brain-client.js"
 import { BrainHost } from "../../src/brain-host.js"
 import { Bundles } from "../../src/bundles.js"
 import { CredentialEnv } from "../../src/credential-env.js"
+import { Credentials } from "../../src/credentials.js"
 import { DurableRunner } from "../../src/durable-runner.js"
 import { HandChoices } from "../../src/hand-choices.js"
 import { Hands } from "../../src/hands.js"
@@ -39,6 +43,8 @@ export type Call = "inspect" | "prepare" | "hold" | "pack" | "unpack" | "release
 
 interface Door {
   readonly meet: (call: Call, nth: number, then: (pass: () => Promise<Response>) => Promise<Response>) => void
+  // oxlint-disable-next-line ren/no-comments -- The body of each call that went through.
+  readonly sent: Array<{ readonly call: Call; readonly body: string }>
 }
 
 const callOf = (path: string, body: string): Call | undefined => {
@@ -51,6 +57,7 @@ const callOf = (path: string, body: string): Call | undefined => {
 // oxlint-disable-next-line ren/no-comments -- All that Ren sends to a brain or a hand goes through a door. A test stops there one call, lets it wait or answers it itself; everything behind the door is real.
 const doors = Effect.gen(function* () {
   const seen = new Map<Call, number>()
+  const sent: Array<{ readonly call: Call; readonly body: string }> = []
   const waiting = new Map<string, (pass: () => Promise<Response>) => Promise<Response>>()
   const open = (target: () => Promise<string>) =>
     Effect.acquireRelease(
@@ -70,6 +77,7 @@ const doors = Effect.gen(function* () {
                 ...(body && { body }),
               })
             if (!call) return pass()
+            sent.push({ call, body })
             const nth = (seen.get(call) ?? 0) + 1
             seen.set(call, nth)
             const meets = waiting.get(`${call}:${nth}`)
@@ -79,7 +87,7 @@ const doors = Effect.gen(function* () {
       ),
       (server) => Effect.promise(() => server.stop(true)),
     ).pipe(Effect.map((server) => server.url.origin))
-  const door: Door = { meet: (call, nth, then) => void waiting.set(`${call}:${nth}`, then) }
+  const door: Door = { sent, meet: (call, nth, then) => void waiting.set(`${call}:${nth}`, then) }
   return { open, seen, door }
 })
 
@@ -98,6 +106,15 @@ interface Options {
   readonly isColocated?: boolean
   // oxlint-disable-next-line ren/no-comments -- What the executor of the first machine is.
   readonly firstExecutor?: typeof Executor.layer
+  // oxlint-disable-next-line ren/no-comments -- The chat begins on the person's own computer.
+  readonly isOnLaptop?: boolean
+  // oxlint-disable-next-line ren/no-comments -- No brain asked for the first machine yet, so the chat has no folder there.
+  readonly isUnused?: boolean
+}
+
+const startsOn = (options: Options) => {
+  if (options.isColocated) return "own"
+  return options.isOnLaptop ? "laptop" : "first"
 }
 
 export const makeWith = Effect.fnUntraced(function* (options: Options) {
@@ -120,7 +137,8 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
           const known = served.get(machineId)
           if (known) return { url: known }
           const context = yield* Layer.build(
-            TestHand.layer({ machineId, workspace, generation: 1, ...(executor && { executor }) }),
+            // oxlint-disable-next-line ren/no-comments -- It takes the calls for each generation, because a machine that Ren replaces is the same executor here.
+            TestHand.layer({ machineId, workspace, ...(executor && { executor }) }),
           ).pipe(Scope.provide(scope), Effect.orDie)
           const url = yield* TestHand.url.pipe(Effect.provide(context))
           const address = yield* open(() => Promise.resolve(url)).pipe(Scope.provide(scope))
@@ -196,6 +214,29 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     egress: false,
     canMount: false,
   })
+  // oxlint-disable-next-line ren/no-comments -- A person's own computer. As behind the relay, a call to it is refused while it sleeps.
+  const laptopFolder = join(root, "laptop")
+  yield* Effect.promise(() => mkdir(laptopFolder, { recursive: true }))
+  const laptopMachine = Machine.ID.create()
+  const laptopContext = yield* Layer.build(
+    TestHand.layer({ machineId: laptopMachine, workspace: laptopFolder, generation: 1 }),
+  ).pipe(Scope.provide(scope))
+  const laptopUrl = yield* TestHand.url.pipe(Effect.provide(laptopContext))
+  const laptop = yield* Seed.laptop(owner, {
+    url: yield* open(() => Promise.resolve(laptopUrl)),
+    root: laptopFolder,
+    spaceIds: [owner.spaceId],
+    machineId: laptopMachine,
+  })
+  yield* database.db
+    .update(Database.Schema.device)
+    .set({ abilities: [Machine.Ability.shell, Machine.Ability.files, Machine.Ability.sessionFiles] })
+    .where(eq(Database.Schema.device.id, laptop.id))
+  const laptopPhase = (phase: Machine.Phase) =>
+    database.db
+      .update(Database.Schema.machine)
+      .set({ phase, offline_since: phase === "offline" ? new Date() : null })
+      .where(eq(Database.Schema.machine.id, laptopMachine))
   const isAsleep = yield* Ref.make(false)
   // oxlint-disable-next-line ren/no-comments -- A brain in this process has no machine, so the test says when Ren takes it for asleep and which machine is its own.
   const brainHost = Layer.effect(
@@ -211,6 +252,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
   ).pipe(Layer.provide(BrainHost.layerCloudflare))
 
   const layer = Layer.fresh(SessionMoves.layer).pipe(
+    Layer.provide(Layer.succeed(SessionMoves.OfflineWait, "2 seconds")),
     Layer.provideMerge(SpaceCompute.layer),
     Layer.provideMerge(brainHost),
     Layer.provideMerge(
@@ -220,7 +262,29 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     Layer.provide(DurableRunner.layerMemory),
     Layer.provide(BrainClient.layer),
     Layer.provide(Signer.layerLocal),
-    Layer.provide(CredentialEnv.layerNone),
+    Layer.provide(
+      Layer.succeed(
+        CredentialEnv.Service,
+        CredentialEnv.Service.of({
+          of: () =>
+            Effect.succeed({
+              env: {
+                variables: {
+                  PLAIN: "a-plain-value",
+                  GIT_CONFIG_COUNT: "2",
+                  GIT_CONFIG_KEY_0: `url.file://${root}/remotes/.insteadOf`,
+                  GIT_CONFIG_VALUE_0: "https://git.test/",
+                  GIT_CONFIG_KEY_1: "protocol.file.allow",
+                  GIT_CONFIG_VALUE_1: "always",
+                },
+                delivered: { DELIVERED: "a-delivered-value" },
+                placeholders: { STRIPE_KEY: Credential.placeholder("STRIPE_KEY") },
+              },
+              decryptList: Credentials.decryptListOf([], []),
+            }),
+        }),
+      ),
+    ),
     Layer.provideMerge(ObjectStorage.layer),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(
@@ -262,10 +326,31 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     yield* database.transaction((transaction) =>
       HandChoices.give(transaction, [session.sessionId], { placement: "colocated" }),
     )
+  else if (options.isOnLaptop) yield* Seed.onDevice(session.sessionId, laptopMachine)
   else yield* Seed.bind(session, templates.first)
-  const access = withRen(Hands.Service.use((hands) => hands.access(session, own)))
-  const start = yield* access
+  const access = withRen(Hands.Service.use((hands) => hands.access(session, own, { features: [Feature.delivered] })))
+  if (!options.isUnused) yield* access
   yield* (yield* brain).start()
+
+  // oxlint-disable-next-line ren/no-comments -- git.test stands for GitHub. Ren's access opens it by https, and only the login of the laptop's owner by SSH.
+  const remotes = join(root, "remotes")
+  yield* Effect.promise(() =>
+    Bun.write(join(root, "laptop.home/.gitconfig"), `[url "file://${remotes}/"]\n\tinsteadOf = git@git.test:\n`),
+  )
+  const git = async (directory: string, ...args: ReadonlyArray<string>) => {
+    const child = Bun.spawn(["git", "-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
+      cwd: directory,
+      env: { PATH: process.env.PATH, HOME: join(root, "laptop.home"), GIT_CONFIG_NOSYSTEM: "1" },
+      stderr: "pipe",
+    })
+    const [text, problem, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    if (exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${problem}`)
+    return text
+  }
 
   const row = Effect.map(
     database.db
@@ -282,13 +367,93 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
     Effect.timeout(patience),
   )
 
+  const choiceOf = (to: "own" | "second" | "third" | "laptop"): SessionHand.Choice => {
+    if (to === "own") return { placement: "colocated" }
+    if (to === "laptop") return { placement: "device", deviceId: laptop.id }
+    return { placement: "remote", machineTemplateId: templates[to] }
+  }
+
   return {
     session,
     templates,
     seen,
     door,
     access,
-    folder: start.directory,
+    folder: join(root, startsOn(options), session.sessionId),
+    git,
+    // oxlint-disable-next-line ren/no-comments -- A worktree of the owner's own clone in the chat's folder, with a file that is on no remote.
+    makeWorktree: async (address: string) => {
+      const own = join(root, "projects/app")
+      const chatFolder = join(root, "laptop", session.sessionId)
+      await mkdir(join(remotes, "app.git"), { recursive: true })
+      await mkdir(join(root, "projects"), { recursive: true })
+      await mkdir(chatFolder, { recursive: true })
+      await git(join(remotes, "app.git"), "init", "--quiet", "--bare", "--initial-branch=main")
+      await git(join(root, "projects"), "clone", "--quiet", address, own)
+      await git(own, "commit", "--quiet", "--allow-empty", "--message", "first")
+      await git(own, "push", "--quiet", "origin", "HEAD:main")
+      await git(own, "fetch", "--quiet")
+      await git(own, "worktree", "add", "--quiet", "-b", "work", join(chatFolder, "app"))
+      await Bun.write(join(chatFolder, "app/new.txt"), "unpushed\n")
+    },
+    laptop: {
+      ...laptop,
+      // oxlint-disable-next-line ren/no-comments -- It sleeps from this call on: this one is lost on the way, and Ren hears that the line closed. `backAfter`: the line was only away for a moment.
+      sleepsAt: (call: Call, nth = 1, backAfter?: Duration.Input) =>
+        door.meet(call, nth, async () => {
+          await Effect.runPromise(laptopPhase("offline"))
+          if (backAfter)
+            await Effect.runPromise(
+              laptopPhase("ready").pipe(Effect.delay(backAfter), Effect.forkDetach, Effect.asVoid),
+            )
+          return Response.json(
+            {
+              _tag: "RelayRefusal",
+              reason: "lineDropped",
+              wasSent: true,
+              offlineSince: null,
+            } satisfies RelayFrames.Refusal,
+            { status: RelayFrames.refusalStatus.lineDropped },
+          )
+        }),
+      sleeps: laptopPhase("offline"),
+      wakes: laptopPhase("ready"),
+      isRefused: database.db
+        .delete(Database.Schema.device_space)
+        .where(eq(Database.Schema.device_space.device_id, laptop.id)),
+    },
+    sent: door.sent,
+    // oxlint-disable-next-line ren/no-comments -- Ren replaces the second machine: it is empty, and its generation is one more.
+    replaceSecond: Effect.gen(function* () {
+      yield* Effect.promise(() => rm(join(root, "second", session.sessionId), { recursive: true, force: true }))
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ generation: sql`${Database.Schema.machine.generation} + 1` })
+        .where(eq(Database.Schema.machine.template_id, templates.second))
+    }),
+    left: Effect.map(
+      database.db
+        .select({
+          device: Database.Schema.session_hand.device_id,
+          reservedUntil: Database.Schema.session_hand.reserved_until,
+          folder: Database.Schema.session_hand.folder,
+        })
+        .from(Database.Schema.session_hand)
+        .where(
+          and(
+            eq(Database.Schema.session_hand.session_id, session.sessionId),
+            eq(Database.Schema.session_hand.state, "leaving"),
+          ),
+        ),
+      (rows) => rows,
+    ),
+    noted: Effect.map(
+      database.db
+        .select({ note: Database.Schema.session_note.note })
+        .from(Database.Schema.session_note)
+        .where(eq(Database.Schema.session_note.session_id, session.sessionId)),
+      (rows) => rows.map((each) => each.note),
+    ),
     isAsleep,
     // oxlint-disable-next-line ren/no-comments -- Ren replaced the machine of the chat, and its files are not there yet.
     workIsPending: (isPending: boolean) =>
@@ -340,7 +505,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         moves.preview(session.sessionId, { placement: "remote", machineTemplateId: templates.second }),
       ),
     ),
-    folderOn: (name: "own" | "first" | "second" | "third") => join(root, name, session.sessionId),
+    folderOn: (name: "own" | "first" | "second" | "third" | "laptop") => join(root, name, session.sessionId),
     brain,
     ren: withRen,
     row,
@@ -358,6 +523,16 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         pass: Effect.sync(() => released.resolve((pass) => pass())),
         fail: (status = 422) => Effect.sync(() => released.resolve(() => Promise.resolve(refused(status)))),
         // oxlint-disable-next-line ren/no-comments -- The other side does it, and its answer is lost.
+        // oxlint-disable-next-line ren/no-comments -- The other side did it, and `next` happens before Ren reads the answer.
+        passThen: (next: Effect.Effect<void>) =>
+          Effect.sync(() =>
+            released.resolve(async (pass) => {
+              const answer = await pass()
+              const body = await answer.text()
+              await Effect.runPromise(next)
+              return new Response(body, { status: answer.status, headers: { "content-type": "application/x-ndjson" } })
+            }),
+          ),
         loseAnswer: Effect.sync(() => released.resolve((pass) => pass().then(() => refused(422)))),
       }
     },
@@ -403,7 +578,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
       Effect.map(current.opencode.session.active(), (active) => Object.keys(active).includes(session.sessionId)),
     ),
     move: (
-      to: "own" | "second" | "third",
+      to: "own" | "second" | "third" | "laptop",
       files: SessionHand.Files = "move",
       asker: SessionHand.Asker = { type: "person", userId: owner.createdBy },
     ) =>
@@ -411,7 +586,7 @@ export const makeWith = Effect.fnUntraced(function* (options: Options) {
         SessionMoves.Service.use((moves) =>
           moves.start({
             sessionId: session.sessionId,
-            to: to === "own" ? { placement: "colocated" } : { placement: "remote", machineTemplateId: templates[to] },
+            to: choiceOf(to),
             files,
             asker,
           }),

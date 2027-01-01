@@ -1,5 +1,6 @@
 export * as History from "./history.js"
 
+import { SessionFiles } from "@ren/schema/session-files"
 import { Effect } from "effect"
 import { Git } from "./git.js"
 import type { References } from "./references.js"
@@ -174,6 +175,16 @@ const baseOf = Effect.fnUntraced(function* (
 const commitsOf = (references: ReadonlyArray<{ readonly commit: string | false }>) =>
   references.flatMap((each) => each.commit || [])
 
+const addressOf = Effect.fnUntraced(function* (
+  ask: Ask,
+  remote: { readonly name: string; readonly value: string } | undefined,
+) {
+  if (!remote) return { url: null }
+  const url = Git.withoutLogin(remote.value)
+  const ownUrl = (yield* ask(["config", "--get", Git.ownUrlSetting]).pipe(Git.orNothing)).trim()
+  return { url, ...(ownUrl && SessionFiles.httpsOf(ownUrl) === url && { ownUrl }) }
+})
+
 export const read = Effect.fnUntraced(function* (ask: Ask, options: Options) {
   const head = (yield* ask(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).pipe(Git.orNothing)).trim()
   const headReference = (yield* ask(["symbolic-ref", "--quiet", "HEAD"]).pipe(Git.orNothing)).trim()
@@ -220,7 +231,7 @@ export const read = Effect.fnUntraced(function* (ask: Ask, options: Options) {
   return {
     identity: {
       path: options.path,
-      url: remote ? Git.withoutLogin(remote.value) : null,
+      ...(yield* addressOf(ask, remote)),
       base: split.base,
       remoteCommits: split.remoteCommits,
       head: head || null,

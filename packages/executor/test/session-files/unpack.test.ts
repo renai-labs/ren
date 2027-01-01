@@ -3,7 +3,7 @@ import { SessionFiles } from "@ren/schema/session-files"
 import { Effect, Layer, Stream } from "effect"
 import { Tar } from "effect/encoding"
 import { existsSync } from "node:fs"
-import { mkdir, readdir, rename, symlink } from "node:fs/promises"
+import { mkdir, readdir, rename, rm, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { testEffect } from "../lib/effect.js"
 import { Chat } from "./chat.js"
@@ -16,8 +16,12 @@ const archiveOf = (
   entries: ReadonlyArray<Tar.Entry>,
   format = SessionFiles.packFormat,
   repositories: ReadonlyArray<SessionFiles.Repository> = [],
+  emptyFolders: ReadonlyArray<string> = [],
 ) =>
-  Stream.fromIterable([Tar.file("manifest.json", JSON.stringify({ format, repositories })), ...entries]).pipe(
+  Stream.fromIterable([
+    Tar.file("manifest.json", JSON.stringify({ format, repositories, emptyFolders })),
+    ...entries,
+  ]).pipe(
     Stream.pipeThroughChannel(Tar.encode()),
     Stream.runCollect,
     Effect.map((chunks) => Bun.gzipSync(Buffer.concat(chunks))),
@@ -144,6 +148,68 @@ it.live("an older folder of the chat gets a new name, and each later call gives 
   }),
 )
 
+it.live("a move after one that Ren did not end still says where the person's own folder is", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      await Chat.put(join(chat.chat, "work.txt"), "work")
+      await Chat.put(join(chat.arrived, "own.txt"), "of the person")
+    })
+    const first = yield* chat.move()
+    const second = yield* chat.move()
+    const own = first.unpacked.renamedFolder ?? ""
+    expect(second.unpacked.olderFolders).toEqual([own, second.unpacked.renamedFolder ?? ""])
+    expect(yield* Effect.promise(() => Chat.contents(own))).toEqual({ "own.txt": "of the person" })
+    yield* Effect.promise(() => rm(own, { recursive: true }))
+    const third = yield* chat.move()
+    expect(third.unpacked.olderFolders).toEqual([
+      second.unpacked.renamedFolder ?? "",
+      third.unpacked.renamedFolder ?? "",
+    ])
+  }),
+)
+
+it.live("a chat's folder that is gone is not an empty one", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    expect(yield* chat.hand.inspect({ folder: chat.chat })).toMatchObject({ isMissing: true })
+    expect(yield* chat.hand.pack({ ...chat.pack, mustExist: true }).pipe(Effect.flip)).toMatchObject({
+      reason: "noFolder",
+    })
+    expect(chat.storage.requests).toEqual([])
+    yield* Effect.promise(() => mkdir(chat.chat, { recursive: true }))
+    expect(yield* chat.hand.inspect({ folder: chat.chat })).not.toHaveProperty("isMissing")
+  }),
+)
+
+it.live("a repository that came from another address of its remote tells that address again", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      const directory = await chat.clone("app", { "a.txt": "one" })
+      await chat.git(directory, "remote", "set-url", "origin", "git@git.test:app.git")
+    })
+    const moveId = SessionFiles.MoveID.create()
+    const repositories = (yield* chat.hand.inspect({ folder: chat.chat })).repositories
+    expect(repositories).toMatchObject([{ url: "git@git.test:app.git" }])
+    yield* chat.hand.prepare({
+      folder: chat.arrived,
+      moveId,
+      repositories: repositories.map(SessionFiles.forCloud),
+      variables: chat.variables,
+    })
+    yield* chat.hand.pack(chat.pack)
+    yield* chat.hand.unpack(unpackOf(chat, moveId))
+    const there = join(chat.arrived, "app")
+    expect((yield* Effect.promise(() => chat.git(there, "remote", "get-url", "origin"))).trim()).not.toContain("git@")
+    const found = (yield* chat.hand.inspect({ folder: chat.arrived })).repositories
+    expect(found).toMatchObject([{ url: "https://git.test/app.git", ownUrl: "git@git.test:app.git" }])
+    expect(found.map(SessionFiles.forOwner)).toMatchObject([{ url: "git@git.test:app.git" }])
+    yield* Effect.promise(() => chat.git(there, "remote", "set-url", "origin", "https://git.test/fork.git"))
+    expect((yield* chat.hand.inspect({ folder: chat.arrived })).repositories[0]).not.toHaveProperty("ownUrl")
+  }),
+)
+
 it.live("an unpack after one that stopped in the middle gives only what is in the pack", () =>
   Effect.gen(function* () {
     const chat = yield* Chat.make
@@ -195,6 +261,78 @@ it.live("two names that are one file on this machine stop the unpack, in a repos
       yield* archiveOf([Tar.file("files/a/Readme.md", "1"), Tar.file("files/a/README.md", "2")]),
     )
     expect(yield* outcome).toEqual(isFolding ? ["sameName", ["a/Readme.md", "a/README.md"]] : "arrived")
+  }),
+)
+
+it.live("two folders that are one folder on this machine stop the unpack, and nothing of the chat changes", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    const isFolding = existsSync(chat.root.toUpperCase())
+    yield* Effect.promise(() => Chat.put(join(chat.arrived, "own.txt"), "of the person"))
+    const outcomeOf = Effect.fnUntraced(function* (names: ReadonlyArray<string>, emptyFolders: ReadonlyArray<string>) {
+      chat.storage.objects.set(
+        "/pack.tar.gz",
+        yield* archiveOf(
+          names.map((name) => Tar.file(`files/${name}`, name)),
+          SessionFiles.packFormat,
+          [],
+          emptyFolders,
+        ),
+      )
+      return yield* chat.hand.unpack({ ...unpackOf(chat), staysAside: true }).pipe(
+        Effect.match({
+          onSuccess: () => "arrived",
+          onFailure: (error) => `${error.reason} ${error.paths?.join(" and ")}`,
+        }),
+      )
+    })
+    const expected = (paths: string) => (isFolding ? `sameName ${paths}` : "arrived")
+    expect(yield* outcomeOf(["Reports/a.txt", "reports/b.txt"], [])).toEqual(expected("Reports and reports"))
+    expect(yield* outcomeOf(["x/Reports/y/a.txt", "x/reports/z/b.txt"], [])).toEqual(
+      expected("x/Reports and x/reports"),
+    )
+    expect(yield* outcomeOf(["Reports/a.txt"], ["reports/in"])).toEqual(expected("Reports and reports"))
+    expect(yield* outcomeOf(["Reports/a.txt", "Reports/b.txt"], ["Reports/in"])).toBe("arrived")
+    expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "own.txt": "of the person" })
+  }),
+)
+
+it.live("files that stay aside change nothing of the chat until the call that puts them in place", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      await chat.clone("app", { "a.txt": "one\n" })
+      await Chat.put(join(chat.arrived, "own.txt"), "of the person")
+    })
+    const packed = yield* chat.hand.pack(chat.pack)
+    const input = unpackOf(chat)
+    yield* chat.hand.prepare({ ...input, repositories: packed.repositories, variables: chat.variables })
+    const aside = chat.hand.unpack({ ...input, staysAside: true })
+    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [] })
+    expect(yield* aside).toEqual({ renamedFolder: null, olderFolders: [] })
+    expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "own.txt": "of the person" })
+    const unpacked = yield* chat.hand.unpack(input)
+    expect(yield* aside).toEqual(unpacked)
+    expect(yield* Effect.promise(() => Chat.contents(unpacked.renamedFolder ?? ""))).toEqual({
+      "own.txt": "of the person",
+    })
+    expect(yield* Effect.promise(() => Chat.contents(chat.arrived))).toEqual({ "app/a.txt": "one\n" })
+    expect(yield* Effect.promise(() => chat.git(join(chat.arrived, "app"), "status", "--porcelain"))).toBe("")
+    expect(chat.storage.requests).toEqual(["PUT /pack.tar.gz", "GET /pack.tar.gz"])
+  }),
+)
+
+it.live("a move after one that stopped between its two renames says where the person's own folder is", () =>
+  Effect.gen(function* () {
+    const chat = yield* Chat.make
+    yield* Effect.promise(async () => {
+      await Chat.put(join(chat.chat, "work.txt"), "work")
+      await Chat.put(join(chat.arrived, "own.txt"), "of the person")
+    })
+    const first = yield* chat.move()
+    yield* Effect.promise(() => rename(chat.arrived, `${chat.arrived}.incoming-${SessionFiles.MoveID.create()}`))
+    const second = yield* chat.move()
+    expect(second.unpacked).toEqual({ renamedFolder: null, olderFolders: [first.unpacked.renamedFolder ?? ""] })
   }),
 )
 
