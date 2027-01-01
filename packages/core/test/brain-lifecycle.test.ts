@@ -6,8 +6,8 @@ import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import { SessionHand } from "@ren/schema/session-hand"
-import { eq } from "drizzle-orm"
-import { Deferred, Effect, Fiber, Layer, Option, Schedule, Schema } from "effect"
+import { eq, isNotNull } from "drizzle-orm"
+import { Deferred, Effect, Fiber, Latch, Layer, Option, Schedule, Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -38,27 +38,28 @@ const models = Layer.succeed(
   }),
 )
 
-const provider = MachineProvider.make({
-  id: MachineProvider.ID.make("memory"),
-  title: "Memory",
-  description: "Machines that a test serves.",
-  egress: [],
-  canMount: false,
-  brain: { _tag: "HasOwnHand", ownHand: () => ({ url: "http://own.test", renUrl: "http://own.test", root: "/w" }) },
-  config: Schema.Struct({}),
-  binding: Schema.Struct({ url: Schema.String }),
-  keepAlive: () => Effect.void,
-  life: {
-    _tag: "Managed",
-    create: () => Effect.succeed({ binding: { url: "http://127.0.0.1:9" }, url: "http://127.0.0.1:9" }),
-    resume: (binding) => Effect.succeed({ url: binding.url }),
-    destroy: () => Effect.void,
-    status: () => Effect.succeed("running"),
-    list: Effect.succeed([]),
-  },
-})
+const memory = (life: { readonly destroy: Effect.Effect<void>; readonly listed: Effect.Effect<unknown> }) =>
+  MachineProvider.make({
+    id: MachineProvider.ID.make("memory"),
+    title: "Memory",
+    description: "Machines that a test serves.",
+    egress: [],
+    canMount: false,
+    brain: { _tag: "HasOwnHand", ownHand: () => ({ url: "http://own.test", renUrl: "http://own.test", root: "/w" }) },
+    config: Schema.Struct({}),
+    binding: Schema.Struct({ url: Schema.String }),
+    keepAlive: () => Effect.void,
+    life: {
+      _tag: "Managed",
+      create: () => Effect.succeed({ binding: { url: "http://127.0.0.1:9" }, url: "http://127.0.0.1:9" }),
+      resume: (binding) => Effect.succeed({ url: binding.url }),
+      destroy: () => life.destroy,
+      status: () => Effect.succeed("running"),
+      list: Effect.as(life.listed, []),
+    },
+  })
 
-const stackWith = (config: Record<string, string>) =>
+const stackWith = (config: Record<string, string>, provider = memory({ destroy: Effect.void, listed: Effect.void })) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
@@ -145,6 +146,34 @@ describe("the chats of a brain that stops", () => {
       expect(reasons).toContain("shutdown")
       expect(yield* continuing).toEqual([])
     }).pipe(Effect.provide(stack)),
+  )
+})
+
+describe("the daily cleanup", () => {
+  it.live("keeps the machine of a brain that a person began to use while it destroyed another one", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const chats = Database.Schema.agent_session
+      const machine = Database.Schema.machine
+      const unanswered = () => new Response(null, { status: 404 })
+      yield* Effect.all([awake(unanswered), awake(unanswered)])
+      const isUp = yield* Latch.make()
+      const provider = memory({
+        destroy: database.db.update(chats).set({ archived_at: null }).pipe(Effect.orDie, Effect.asVoid),
+        listed: isUp.open,
+      })
+      yield* Effect.gen(function* () {
+        const lifecycle = yield* BrainLifecycle.Service
+        yield* isUp.await
+        yield* database.db.update(chats).set({ archived_at: new Date() })
+        yield* lifecycle.cleanup
+      }).pipe(Effect.provide(stackWith({}, provider)))
+      const kept = yield* database.db
+        .select({ generation: machine.generation })
+        .from(machine)
+        .where(isNotNull(machine.binding))
+      expect(kept).toEqual([{ generation: 1 }])
+    }),
   )
 })
 
