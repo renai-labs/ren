@@ -29,6 +29,7 @@ import { DurableRunner } from "../../src/durable-runner.js"
 import { MachineNetwork } from "../../src/machine-network.js"
 import { Hands } from "../../src/hands.js"
 import type { Models } from "../../src/models.js"
+import { Cloudflare } from "../../src/machine-provider/cloudflare.js"
 import { Local } from "../../src/machine-provider/local.js"
 import { ObjectStorage } from "../../src/object-storage.js"
 import { SessionMoves } from "../../src/session-moves.js"
@@ -348,11 +349,11 @@ export const cloudflareLayerWith =
       Layer.provide(Billing.layerNone),
       Layer.provideMerge(BrainHost.layerCloudflare),
       Layer.provideMerge(runner),
+      Layer.provideMerge(Machines.layer([Cloudflare.provider])),
       Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
       Layer.provide(Settings.layer),
       Layer.provide(models),
       Layer.provide(hands),
-      Layer.provideMerge(Machines.layer([])),
       Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(
@@ -383,8 +384,9 @@ const workerKeys = JSON.stringify(
 export const wranglerLayer = (
   worker: { readonly url: string; readonly port: number },
   models: Layer.Layer<Models.Service>,
+  options: { readonly synced?: boolean } = {},
 ) =>
-  Layer.mergeAll(serve(worker.port), Layer.effectDiscard(Seed.ren())).pipe(
+  Layer.mergeAll(options.synced ? serveSynced(worker.port) : serve(worker.port), Layer.effectDiscard(Seed.ren())).pipe(
     Layer.provideMerge(cloudflareLayer({ CELL_URL: worker.url, BRAIN_KEYS: workerKeys }, models, noTemplates)),
   )
 

@@ -3,8 +3,25 @@
   "main": "src/durable-object/worker.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat", "delete_all_deletes_alarm", "enable_request_signal"],
+  // These packages are 4 MB of code that a Durable Object cannot run. The brain has 128 MB, and its code takes a part of it.
+  "alias": {
+    "@npmcli/arborist": "./src/durable-object/absent.ts",
+    "pacote": "./src/durable-object/absent.ts",
+    "@npmcli/config": "./src/durable-object/absent.ts",
+    "@npmcli/config/lib/definitions/index.js": "./src/durable-object/absent.ts",
+    "gitlab-ai-provider": "./src/durable-object/absent.ts",
+    "google-auth-library": "./src/durable-object/absent.ts",
+    "@aws-sdk/credential-providers": "./src/durable-object/absent.ts",
+    "@opencode/simulation/backend": "./src/durable-object/absent.ts",
+  },
+  // Some packages read their own address when they load. A worker has none.
+  "define": { "import.meta.url": "\"file:///worker.js\"" },
+  // A turn uses the CPU time of the last request or alarm. The default is 30 seconds.
+  "limits": { "cpu_ms": 300000 },
   "durable_objects": {
     "bindings": [{ "name": "BRAIN_OBJECT", "class_name": "BrainObject" }],
+    // A deploy lets a turn that runs go on for up to 24 hours. Every deployment needs this setting, also one that changes only a secret.
+    "code_update_strategy": { "mode": "deferred", "max_delay": 86400 },
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BrainObject"] }],
 }

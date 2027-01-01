@@ -3,12 +3,18 @@ export * as BrainHost from "./brain-host.js"
 import { Database } from "@ren/db/database"
 import type { CallingBrain, PullRequest } from "@ren/brain-api/ren-api"
 import type { Brain } from "@ren/schema/brain"
-import { eq } from "drizzle-orm"
-import { Config, Context, Duration, Effect, Layer, Option, Schema } from "effect"
+import { Machine } from "@ren/schema/machine"
+import { and, eq, isNull, lt, sql } from "drizzle-orm"
+import { Cache, Cause, Context, DateTime, Duration, Effect, Exit, Layer, Option, Schedule, Schema } from "effect"
+import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
 import { BrainLifecycle } from "./brain-lifecycle.js"
-import type { Hands } from "./hands.js"
-import { Setting } from "./setting.js"
+import { DurableRunner } from "./durable-runner.js"
+import { Hands } from "./hands.js"
+import { MachineRows } from "./machine-rows.js"
+import { Machines } from "./machines.js"
+import { SessionNotes } from "./session-notes.js"
+import { OpenCodeStore } from "./session/opencode-store.js"
 
 export class BrainUnavailable extends Schema.TaggedError<BrainUnavailable>()("BrainUnavailable", {
   cause: Schema.Defect(),
@@ -34,6 +40,8 @@ export interface Interface {
   readonly notify: (brainId: Brain.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- Shuts the brain down for its space's shutdown. Returns what it could not confirm.
   readonly stop: (brainId: Brain.ID) => Effect.Effect<ReadonlyArray<string>>
+  // oxlint-disable-next-line ren/no-comments -- Runs each day: removes the brains and the hands that nothing uses.
+  readonly cleanup: Effect.Effect<void>
   readonly onInterrupted: (
     listener: (interrupted: BrainLifecycle.Interrupted) => Effect.Effect<void>,
   ) => Effect.Effect<void>
@@ -61,50 +69,192 @@ const pushTo = (
     Effect.asVoid,
   )
 
+// oxlint-disable-next-line ren/no-comments -- What one round of the app waits at most for a brain on Cloudflare that does not answer. The app asks again.
+const opensWithin = Duration.seconds(5)
+
+// oxlint-disable-next-line ren/no-comments -- A brain that just answered Ren has a token for 2 hours and gets its next changes by a push, so opening its chats calls it at most once per this time.
+const answersFor = Duration.minutes(5)
+
+// oxlint-disable-next-line ren/no-comments -- Until timing.stop. After it Ren erases the object, and a message that it could not save is gone. A save that fails answers at once, so a count would end the stop during a short outage.
+const stopAgain = { schedule: Schedule.spaced("2 seconds") }
+
+// oxlint-disable-next-line ren/no-comments -- A brain gets its row before its chat, so a new row without a chat is not an unused one.
+const unusedAfter = Duration.days(1)
+
+const CleanupRun = DurableRunner.make("BrainObjectCleanup", {
+  payload: { day: Schema.String },
+  idempotencyKey: (payload) => `cleanup:${payload.day}`,
+})
+
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainHost") {}
 
 export const layerCloudflare = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const url = (yield* Setting.renamed({ name: "BRAIN_OBJECT_URL", old: "CELL_URL" }, Config.URL)).origin
+    const life = (yield* Machines.defaultBrain).life
+    if (life._tag !== "OnDemand") return yield* Effect.die(new Error("The default brain provider is not Cloudflare"))
     const database = yield* Database.Service
     const client = yield* BrainClient.Service
-    const target = Effect.fnUntraced(function* (brainId: Brain.ID) {
+    const hands = yield* Hands.Service
+    const engine = yield* WorkflowEngine.WorkflowEngine
+    const machines = Database.Schema.machine
+    const find = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = (yield* database.db
         .select({
           organizationId: Database.Schema.brain.organization_id,
-          generation: Database.Schema.machine.generation,
+          spaceId: Database.Schema.brain.space_id,
+          generation: machines.generation,
+          phase: machines.phase,
           keyIds: Database.Schema.brain.key_ids,
         })
         .from(Database.Schema.brain)
-        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
+        .innerJoin(machines, eq(machines.id, Database.Schema.brain.machine_id))
         .where(eq(Database.Schema.brain.id, brainId))
         .pipe(Effect.orDie)).at(0)
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no egress in front of it: it always holds its own keys.
-      return {
+      const target = {
         brainId,
         generation: row.generation,
         organizationId: row.organizationId,
-        url,
+        url: (yield* life.address({ kind: "brain", id: brainId, ...row }).pipe(Effect.orDie)).url,
         keyIds: row.keyIds,
+        // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no egress in front of it: it always holds its own keys.
         egress: false,
-      }
+      } satisfies BrainClient.Target
+      return { target, isStopped: row.phase === "stopped" }
     })
+    const target = (brainId: Brain.ID) => Effect.map(find(brainId), (found) => found.target)
+    const awake = (brainId: Brain.ID) =>
+      Effect.map(find(brainId), (found) => (found.isStopped ? Option.none() : Option.some(found.target)))
+    // oxlint-disable-next-line ren/no-comments -- Only a call from Ren brings the object its token and may raise its generation. Without this call, a person's prompt would reach an object that was erased, or slept until its token expired, and that cannot call Ren.
+    const opened = yield* Cache.makeWith(
+      (found: BrainClient.Target) =>
+        client.brain(found).pipe(
+          Effect.flatMap((api) => api.brain["brain.pull"]()),
+          Effect.timeout(opensWithin),
+        ),
+      { capacity: 10_000, timeToLive: (exit) => (Exit.isSuccess(exit) ? answersFor : 0) },
+    )
+    // oxlint-disable-next-line ren/no-comments -- From here Ren refuses every token, pull and save of the old generation. If the erase does not arrive, the first call of the next generation does the same.
+    const erase = Effect.fnUntraced(function* (found: BrainClient.Target) {
+      const at = DateTime.toDateUtc(yield* DateTime.now)
+      const nextGeneration = yield* MachineRows.change(database, (transaction) =>
+        Effect.gen(function* () {
+          const row = (yield* transaction
+            .update(machines)
+            .set({ generation: sql`${machines.generation} + 1`, old_id: null, phase: "stopped", phase_since: at })
+            .where(eq(machines.id, Machine.ofBrain(found.brainId)))
+            .returning({ generation: machines.generation })).at(0)
+          yield* SessionNotes.noteLostMessages(transaction, found.brainId)
+          yield* SessionNotes.dropContinuing(transaction, found.brainId)
+          yield* OpenCodeStore.endBusyTurns(transaction, found.brainId, at, "interrupted", [])
+          return row?.generation ?? found.generation + 1
+        }),
+      )
+      yield* life.erase({ brainId: found.brainId, organizationId: found.organizationId }, { nextGeneration })
+    })
+    // oxlint-disable-next-line ren/no-comments -- The messages of a deleted chat must not stay in its object either. A brain that is not erased keeps its rows, so the next run tries again.
+    const cleanup = Effect.gen(function* () {
+      const brains = Database.Schema.brain
+      const sessions = Database.Schema.agent_session
+      const at = yield* DateTime.now
+      const unused = yield* database.db
+        .select({ id: brains.id })
+        .from(brains)
+        .leftJoin(sessions, eq(sessions.brain_id, brains.id))
+        .where(
+          and(
+            isNull(sessions.id),
+            lt(brains.created_at, DateTime.toDateUtc(DateTime.subtractDuration(at, unusedAfter))),
+          ),
+        )
+        .pipe(Effect.orDie)
+      yield* Effect.forEach(
+        unused,
+        (brain) =>
+          target(brain.id).pipe(
+            Effect.flatMap(erase),
+            Effect.andThen(
+              database.transaction((transaction) =>
+                Effect.gen(function* () {
+                  yield* transaction.delete(brains).where(eq(brains.id, brain.id))
+                  yield* transaction.delete(machines).where(eq(machines.id, Machine.ofBrain(brain.id)))
+                }),
+              ),
+            ),
+            Effect.catchCause((cause) => Effect.logWarning(`Brain ${brain.id} was not erased`, cause)),
+          ),
+        { concurrency: 8, discard: true },
+      )
+      yield* hands.cleanup
+    }).pipe(Effect.withSpan("BrainHost.cleanup"))
+
+    yield* DurableRunner.register(CleanupRun, (payload) => DurableRunner.supervise(`cleanup:${payload.day}`, cleanup))
+    yield* Effect.gen(function* () {
+      yield* DurableRunner.ensure(CleanupRun, { day: DateTime.formatIsoDateUtc(yield* DateTime.now) })
+    }).pipe(
+      Effect.repeat(Schedule.spaced("1 hour")),
+      Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+      Effect.withErrorReporting,
+      Effect.forkScoped,
+    )
+
     return Service.of({
       isManaged: false,
       target,
-      awake: (brainId) => Effect.map(target(brainId), Option.some),
-      access: (brainId) => Effect.map(target(brainId), (found) => ({ _tag: "Ready", target: found }) as const),
+      awake,
+      access: Effect.fn("BrainHost.openObject")(function* (brainId: Brain.ID) {
+        const found = yield* find(brainId)
+        if (found.isStopped) return { _tag: "Stopped" } as const
+        return yield* Cache.get(opened, found.target).pipe(
+          Effect.as({ _tag: "Ready", target: found.target } as const),
+          Effect.catchCause((cause) =>
+            Effect.gen(function* () {
+              yield* Effect.logWarning(`Brain ${brainId} did not answer when its chat was opened`, cause)
+              return { _tag: "Starting", phase: "waking", since: DateTime.toDateUtc(yield* DateTime.now) } as const
+            }),
+          ),
+        )
+      }),
       ensure: () => Effect.void,
       observe: () => Effect.succeed(true),
       hand: () => Effect.succeedNone,
       refreshNetwork: () => Effect.void,
-      unavailable: () => Effect.void,
-      retry: () => Effect.void,
-      notify: (brainId) => pushTo(client, brainId, Effect.map(target(brainId), Option.some)),
-      // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no machine of its own that Ren can stop or destroy.
-      stop: (brainId) => Effect.succeed([`Brain ${brainId} runs on Cloudflare, which Ren cannot shut down`]),
+      unavailable: (brainId) => Effect.flatMap(target(brainId), (found) => Cache.invalidate(opened, found)),
+      // oxlint-disable-next-line ren/no-comments -- The next call of Ren raises the generation of the object, which first erases what an older one left there.
+      retry: (brainId) =>
+        database.db
+          .update(machines)
+          .set({ phase: "ready", phase_since: sql`now()` })
+          .where(and(eq(machines.id, Machine.ofBrain(brainId)), eq(machines.phase, "stopped")))
+          .pipe(Effect.orDie, Effect.asVoid),
+      notify: (brainId) => pushTo(client, brainId, awake(brainId)),
+      stop: Effect.fn("BrainHost.stopObject")(function* (brainId: Brain.ID) {
+        const current = yield* find(brainId)
+        if (current.isStopped) return []
+        const found = current.target
+        const synced = yield* client.brain(found).pipe(
+          Effect.flatMap((api) => api.brain["brain.stop"]({ query: { reason: "shutdown" } })),
+          Effect.filterOrFail(
+            (answer) => answer.drained,
+            () => new Error("it did not sync all its chats"),
+          ),
+          Effect.retry(stopAgain),
+          Effect.timeout(BrainLifecycle.timing.stop),
+          Effect.as<ReadonlyArray<string>>([]),
+          Effect.catchCause((cause) =>
+            Effect.succeed([
+              `Brain ${brainId} did not confirm that it stopped and synced: ${String(Cause.squash(cause))}`,
+            ]),
+          ),
+        )
+        const erased = yield* erase(found).pipe(
+          Effect.as<ReadonlyArray<string>>([]),
+          Effect.catchTag("MachineProvider.Failed", (error) => Effect.succeed([error.message])),
+        )
+        return [...synced, ...erased]
+      }),
+      cleanup,
       onInterrupted: () => Effect.void,
     })
   }),
@@ -134,6 +284,7 @@ export const layerManaged = Layer.effect(
       retry: lifecycle.retry,
       notify: (brainId) => pushTo(client, brainId, lifecycle.awake(brainId)),
       stop: (brainId) => lifecycle.stop(brainId, "shutdown"),
+      cleanup: lifecycle.cleanup,
       onInterrupted: lifecycle.onInterrupted,
     })
   }),

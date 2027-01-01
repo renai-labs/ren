@@ -43,6 +43,7 @@ import { Billing } from "@ren/core/billing"
 import { BillingEnrollment } from "@ren/core/billing-enrollment"
 import { DeviceWaits } from "@ren/core/device-waits"
 import { DurableRunner } from "@ren/core/durable-runner"
+import { Cloudflare } from "@ren/core/machine-provider/cloudflare"
 import { Docker } from "@ren/core/machine-provider/docker"
 import { SelfHostDocker } from "@ren/core/machine-provider/self-host-docker"
 import { Hands } from "@ren/core/hands"
@@ -114,7 +115,7 @@ const machineNetwork = MachineNetwork.layer.pipe(Layer.provide([AppResolve.layer
 // oxlint-disable-next-line ren/no-comments -- Remote hands need what brains need: the egress, Ren's code and the host list of their template.
 const hands = Hands.layer.pipe(Layer.provide([machineEgress, Bundles.layer, machineNetwork]))
 
-// oxlint-disable-next-line ren/no-comments -- Every machine provider of the deployment. The first one that can run a brain is the default for new brains; a Ren whose brains run on Cloudflare has none.
+// oxlint-disable-next-line ren/no-comments -- Every machine provider of the deployment. The first one that can run a brain is the default for new brains.
 const machineProviders = Layer.unwrap<
   Machines.Registry,
   Config.ConfigError,
@@ -132,6 +133,7 @@ const machineProviders = Layer.unwrap<
       Config.withDefault(join(import.meta.dir, "../../executor/src/main.ts")),
     )
     const known = {
+      cloudflare: Cloudflare.provider.pipe(Effect.provide(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal)))),
       local: Effect.flatMap(Config.option(Config.Int("LOCAL_BRAIN_OWNER")), (owner) =>
         Local.provider({
           entry,
@@ -147,7 +149,7 @@ const machineProviders = Layer.unwrap<
     return Machines.layer<
       Config.ConfigError,
       HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
-    >((yield* MachineProviders.selected).flatMap((id) => (id === "cloudflare" ? [] : [known[id]])))
+    >((yield* MachineProviders.selected).map((id) => known[id]))
   }),
 )
 

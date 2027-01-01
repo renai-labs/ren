@@ -581,6 +581,24 @@ it.effect("periodic check-ups respect a pending save's backoff but a new change 
   }),
 )
 
+it.effect("the end of a turn is saved when the harness closes, and does not wait for the limit of a running turn", () =>
+  Effect.gen(function* () {
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ active: true })]
+    const saved = yield* Deferred.make<void>()
+    brain.current.steps = [
+      Effect.succeed({ drained: false, throttledUntil: 300_000 }),
+      Deferred.succeed(saved, undefined).pipe(Effect.as({ drained: true })),
+    ]
+    yield* brain.checkUp
+    brain.current.snapshots = [brain.session()]
+    yield* Ref.set(Context.get(brain.services, Brain.Activity).dirty, true)
+    yield* brain.alarm
+    expect(brain.events.at(-1)).toBe("close")
+    expect(yield* Deferred.isDone(saved)).toBe(true)
+  }),
+)
+
 it.effect("a failed save keeps its exponential backoff through periodic check-ups of a chat that keeps changing", () =>
   Effect.gen(function* () {
     const brain = yield* setup

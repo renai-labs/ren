@@ -248,3 +248,19 @@ export const BrainApi = HttpApi.make("brain")
       description: "Internal API that Ren calls and a brain serves.",
     }),
   )
+
+export const ObjectApi = HttpApi.make("brain-object").add(
+  HttpApiGroup.make("object").add(
+    HttpApiEndpoint.post("object.erase", "/ren/erase", {
+      payload: Schema.Struct({ nextGeneration: Schema.Int }),
+      success: HttpApiSchema.NoContent,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "object.erase",
+        summary: "Delete what a brain on Cloudflare stored",
+        description:
+          "Only a brain that is a Durable Object serves this. It ends the brain of the old generation, deletes its storage and keeps the next generation. An object that has this generation or a newer one deletes nothing.",
+      }),
+    ),
+  ),
+)

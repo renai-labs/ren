@@ -39,6 +39,7 @@ jobs:
       egress: ${{ steps.diff.outputs.egress }}
       bundles: ${{ steps.diff.outputs.bundles }}
       devices: ${{ steps.diff.outputs.devices }}
+      brain: ${{ steps.diff.outputs.brain }}
     steps:
       # A retry of just the failed jobs skips this job. Check again in each job that can deploy.
       - &check-main
@@ -70,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$RELEASE" = legacy ]; then
-            printf '%s=false\n' template server app site egress bundles devices >>"$GITHUB_OUTPUT"
+            printf '%s=false\n' template server app site egress bundles devices brain >>"$GITHUB_OUTPUT"
             exit 0
           fi
           # A manual run may have restored the previous server. The next push must go forward in full.
@@ -78,7 +79,7 @@ jobs:
             | jq -r --arg run "$GITHUB_RUN_ID" 'map(select((.databaseId | tostring) != $run)) | .[0] | select(.conclusion == "success" and .event == "push") | .headSha')
           if [ "$EVENT" != "push" ] || [ "$GITHUB_RUN_ATTEMPT" != 1 ] || [ -z "$base" ] || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA" \
             || ! git diff --quiet "$base" "$GITHUB_SHA" -- .github/workflows/deploy.yml; then
-            printf '%s=true\n' template server app site egress bundles devices >>"$GITHUB_OUTPUT"
+            printf '%s=true\n' template server app site egress bundles devices brain >>"$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Last successful deploy: $base"
@@ -97,7 +98,8 @@ jobs:
           server=$(affected @ren/server)
           app=$(affected @ren/app)
           site=$(affected @ren/site)
-          printf '%s\n' "template=$template" "server=$server" "app=$app" "site=$site" "egress=$egress" "bundles=$bundles" "devices=$devices" \
+          brain=$(affected @ren/brain)
+          printf '%s\n' "template=$template" "server=$server" "app=$app" "site=$site" "egress=$egress" "bundles=$bundles" "devices=$devices" "brain=$brain" \
             | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -572,6 +574,64 @@ jobs:
           done
           export CLOUDFLARE_API_TOKEN DEVICE_RELAY_URL REN_URL
           bun run --cwd packages/relay deploy:cloudflare
+
+  # The brain as a Cloudflare worker, only for a deployment that has one. It goes out after the server,
+  # which understands old and new brains. A turn that runs keeps its old code for up to 24 hours
+  # (brain/wrangler.jsonc). An urgent fix: run brain/cloudflare/deploy.ts with --immediate.
+  cloudflare-brain:
+    name: cloudflare brain
+    needs: [changes, server]
+    if: ${{ !cancelled() && needs.changes.outputs.brain == 'true' && needs.server.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: v2-prod
+    timeout-minutes: 20
+    steps:
+      - *check-main
+
+      # A step reads this: the job's own condition is decided before the variables of the environment exist.
+      - name: Look for a brain on Cloudflare
+        id: target
+        env:
+          BRAIN_OBJECT_URL: ${{ vars.BRAIN_OBJECT_URL }}
+        run: |
+          if [ -z "$BRAIN_OBJECT_URL" ]; then
+            echo "::notice title=No brain deployed::This deployment has no brain on Cloudflare: its environment sets no BRAIN_OBJECT_URL"
+            echo "enabled=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.target.outputs.enabled == 'true'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        if: steps.target.outputs.enabled == 'true'
+        uses: ./.github/actions/setup-bun
+
+      - name: Configure AWS credentials
+        if: steps.target.outputs.enabled == 'true'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Deploy the worker
+        if: steps.target.outputs.enabled == 'true'
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SETTINGS: ${{ runner.temp }}/brain-settings.json
+        run: |
+          set -euo pipefail
+          aws ecs wait services-stable --cluster "$DEPLOY" --services server
+          secret=$(aws secretsmanager get-secret-value --secret-id "$DEPLOY/deploy" --query SecretString --output text)
+          CLOUDFLARE_API_TOKEN=$(jq -r .CLOUDFLARE_API_TOKEN <<<"$secret")
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          export CLOUDFLARE_API_TOKEN
+          (umask 077 && jq -e .BRAIN_OBJECT_SETTINGS <<<"$secret" >"$SETTINGS")
+          bun run --cwd packages/brain deploy:cloudflare --settings "$SETTINGS"
 
   app:
     name: app

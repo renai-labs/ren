@@ -155,6 +155,8 @@ export const layer = Layer.effect(
         if ((yield* harness.state).isOpen) return interval
         if (retired) return Scheduler.whenTriggered
         yield* scheduler.trigger("pull")
+        // oxlint-disable-next-line ren/no-comments -- The harness watched its chats for the next save, and that ended with it. Without this, the end of a turn waits until a running turn would be saved again.
+        if (yield* Ref.get(activity.dirty)) yield* scheduler.trigger("save")
         return Scheduler.whenTriggered
       }).pipe(Effect.withSpan("Reconcile.checkUp")),
     })

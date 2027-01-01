@@ -10,6 +10,9 @@
   "files": [
     "src/process/main.ts",
     "e2b/stage.ts",
+    "cloudflare/build.ts",
+    "cloudflare/deploy.ts",
+    "cloudflare/worker-deploy.ts",
     "machine/bundle.ts",
     "machine/self-host-image.ts",
     "machine/start.ts"
