@@ -815,6 +815,18 @@ export const layer = Layer.effect(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
           Effect.timeoutOption(startingAfter),
         )
+        // oxlint-disable-next-line ren/no-comments -- A shutdown or a cleanup deletes the machine without a wait for its start.
+        yield* find(machineId).pipe(
+          Effect.flatMap(Effect.fromOption),
+          Effect.mapError(
+            () =>
+              new Unavailable({
+                reason: "failed",
+                message: "The device was removed while it started.",
+                retryAt: null,
+              }),
+          ),
+        )
       }
       const found = first._tag === "Starting" ? yield* hands.access(machineId) : first
       switch (found._tag) {
