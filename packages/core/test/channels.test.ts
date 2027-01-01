@@ -223,6 +223,8 @@ describe("Channels", () => {
         const second = ChannelFixture.event(subject.install, { thread: first.thread, message: "unreadable" })
         yield* ChannelFixture.receive(ChannelFixture.delivery(first))
         yield* ChannelFixture.settled(first)
+        // oxlint-disable-next-line ren/no-comments -- A brain that does not know the chat yet gets the next message with another start.
+        yield* ChannelFixture.accepted(1)
         yield* ChannelFixture.receive(ChannelFixture.delivery(second))
         const origin = {
           provider: "slack",

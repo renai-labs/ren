@@ -12,6 +12,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
+import { SessionHand } from "@ren/schema/session-hand"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Shell } from "@ren/schema/shell"
 import { Signature } from "@ren/schema/signature"
@@ -132,6 +133,8 @@ export interface Options {
   readonly databaseUrl?: string
   readonly entries?: Partial<Entries>
   readonly bootWithin?: string
+  // oxlint-disable-next-line ren/no-comments -- More settings of the Ren server, such as the relay for people's computers.
+  readonly env?: Readonly<Record<string, string>>
   readonly egress?: { readonly env: Readonly<Record<string, string>>; readonly host: string }
 }
 
@@ -165,6 +168,9 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
   // oxlint-disable-next-line ren/no-comments -- A brain calls the link, and the link the proxy: a cut or a silence is what the brain itself sees, and the proxy counts the calls that came through.
   const renLink = await Link.make(renProxy.url)
   owned.defer(renLink.stop)
+  // oxlint-disable-next-line ren/no-comments -- The address that a person's browser and computer use. A cut here leaves the brains connected.
+  const publicLink = await Link.make(url)
+  owned.defer(publicLink.stop)
   const databaseLink = await Link.make(database.href)
   owned.defer(databaseLink.stop)
   const brainKey = await Effect.runPromise(Signature.generate("chaos"))
@@ -181,9 +187,9 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     DATABASE_URL: databaseLink.url,
     BETTER_AUTH_SECRET: "e2e-secret-do-not-use-in-production",
     ...TestDrives.config,
-    BETTER_AUTH_URL: url,
-    TRUSTED_ORIGINS: url,
-    APP_URL: url,
+    BETTER_AUTH_URL: publicLink.url,
+    TRUSTED_ORIGINS: `${url},${publicLink.url}`,
+    APP_URL: publicLink.url,
     GOOGLE_CLIENT_ID: "e2e-google-client-id",
     GOOGLE_CLIENT_SECRET: "e2e-google-client-secret",
     SIGNUP_MX_CHECK: "false",
@@ -202,6 +208,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     ENVELOPE_KEYS: JSON.stringify([
       { id: "local:chaos", key: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url") },
     ]),
+    ...options.env,
   }
 
   const server = { child: undefined as Bun.Subprocess | undefined, log: "" }
@@ -256,6 +263,14 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
   await post("/auth/email-otp/verify-email", { email, otp: code })
   const signedIn = await post("/auth/sign-in/email", { email, password })
   const login = { authorization: `Bearer ${signedIn.headers.get("set-auth-token") ?? ""}` }
+  // oxlint-disable-next-line ren/no-comments -- What a page of Ren sends. Ren lets only a browser session approve a computer.
+  const browser = {
+    cookie: signedIn.headers
+      .getSetCookie()
+      .map((cookie) => cookie.split(";").at(0))
+      .join("; "),
+    origin: publicLink.url,
+  }
   const listed = await decoded(Spaces, fetch(`${url}/spaces?page=1&pageSize=25`, { headers: login }))
   const spaceId = listed.items[0].id
 
@@ -328,9 +343,9 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     routes.set(row.binding.pid, route)
     return route
   }
-  const chat = async () => {
+  const chat = async (choice: { readonly hand?: SessionHand.Choice } = {}) => {
     const id = Session.ID.create()
-    await decoded(Schema.Unknown, post("/sessions", { id, spaceId, model }, login))
+    await decoded(Schema.Unknown, post("/sessions", { id, spaceId, model, ...choice }, login))
     // oxlint-disable-next-line ren/no-comments -- As the app does: after a call that did not reach the brain, it tells Ren, and Ren checks the machine.
     const line = { isBroken: false, failure: "" }
     const access = (ms = 30_000) =>
@@ -442,6 +457,8 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         }),
       access,
       live: async () => (await attempt(`the messages of chat ${id}`, 30_000, messages)).items.toReversed(),
+      state: () =>
+        decoded(Schema.toCodecJson(SessionHand.Info), fetch(`${url}/sessions/${id}/state`, { headers: login })),
       saved: async () =>
         (
           await decoded(
@@ -512,6 +529,11 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
 
   return {
     url,
+    publicLink,
+    login,
+    browser,
+    spaceId,
+    defer: (release: () => unknown) => owned.defer(async () => void (await release())),
     sql,
     provider,
     modelLink,
@@ -540,6 +562,35 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
         BrainToken.sign(brainKey.privateKey, { scope: "server", gen: row.generation, ...(await claims()) }),
       )
       return statusOf(`${row.url}/ren/state`, { headers: { authorization: `Basic ${btoa(`ren:${token}`)}` } })
+    },
+    // oxlint-disable-next-line ren/no-comments -- What the relay answers to a call of the space's brain with a token that Ren signed before, for a computer of a person.
+    deviceAnswers: async (deviceId: string, token: string) =>
+      statusOf(`${url}/relay/devices/${deviceId}/v1/rpc`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/ndjson" },
+        body: `${JSON.stringify({ _tag: "Request", id: "1", tag: "executor.hello", payload: {}, headers: [] })}\n`,
+      }),
+    deviceToken: async (deviceId: string) => {
+      const row = await machine()
+      const found = await sql<{ id: string; generation: number }[]>`select m.id, m.generation from machine m
+        join device d on d.machine_id = m.id where d.id = ${deviceId}`
+      const device = Schema.decodeUnknownSync(
+        Schema.NonEmptyArray(Schema.Struct({ id: Machine.ID, generation: Schema.Int })),
+      )([...found])[0]
+      const iat = Math.floor(Date.now() / 1000)
+      return Effect.runPromise(
+        Signature.sign(
+          TestHand.keys.privateKey,
+          HandToken.payload({
+            machine: device.id,
+            generation: device.generation,
+            brain: row.id,
+            brainGeneration: row.generation,
+            iat,
+            exp: iat + HandToken.lifetimeSeconds.hand,
+          }),
+        ),
+      )
     },
     handAnswers: async (brainGeneration?: number) => {
       const row = await machine()
@@ -636,6 +687,15 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     ran,
     reaches: (marker: string) =>
       Wait.until(`command ${marker} to start`, 60_000, async () => ((await ran(marker)) > 0 ? true : undefined)),
+    // oxlint-disable-next-line ren/no-comments -- A call to Ren with the token of the space's brain that runs now.
+    asBrain: async (pathname: string, body: unknown) => {
+      const answer = await asMachine((await machine()).generation, pathname, body)
+      const text = await answer.text()
+      return {
+        status: answer.status,
+        body: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(text || "null"),
+      }
+    },
     asksRen: async (generation: number) => (await asMachine(generation, "/host/sync/checkpoints", {})).status,
     // oxlint-disable-next-line ren/no-comments -- The current machine has committed. A retired one must not even open another upload.
     writesToRen: async (chat: Chat, generations: ReadonlyArray<number>) => {
@@ -663,6 +723,7 @@ export interface Chat {
   readonly commands: ReadonlyArray<string>
   readonly access: () => Promise<typeof Access.Type>
   readonly live: () => Promise<(typeof Page.Type)["items"]>
+  readonly state: () => Promise<SessionHand.Info>
   readonly saved: () => Promise<(typeof Page.Type)["items"]>
   readonly open: (ms?: number) => Promise<unknown>
   readonly idle: (ms?: number) => Promise<true>
