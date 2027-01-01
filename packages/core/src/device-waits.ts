@@ -5,7 +5,23 @@ import { RelayFrames } from "@ren/hand-api/relay-frames"
 import { Hand } from "@ren/schema/hand"
 import type { Session } from "@ren/schema/session"
 import { SessionNote } from "@ren/schema/session-note"
-import { and, desc, eq, gt, inArray, isNotNull, isNull, like, lt, ne, not, notInArray, or, sql } from "drizzle-orm"
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  like,
+  lt,
+  ne,
+  not,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { Clock, DateTime, Duration, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { BrainHost } from "./brain-host.js"
@@ -232,42 +248,27 @@ const candidates = (client: Pick<Database.Transaction, "select">) =>
 // oxlint-disable-next-line ren/no-comments -- A person can write in the chat of a run later. That turn is not the run any more.
 const isLastTurn = sql`${runs.message_id} = ${SessionNotes.turnIn(runs.session_id)}`
 
-// oxlint-disable-next-line ren/no-comments -- Of the runs of one schedule that wait, only the newest is worth doing now. The others end in the transaction that continues the newest, so a later sweep does not find them.
-const skipOlderRuns = Effect.fnUntraced(function* (
+// oxlint-disable-next-line ren/no-comments -- Of the runs of one schedule only the newest is worth doing now, also when it went on or finished already. An older one ends here.
+const isOldRun = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   chat: { readonly sessionId: Session.ID; readonly deviceName: string },
-  at: Date,
 ) {
-  const own = (yield* transaction
-    .select({ scheduleId: runs.schedule_id })
-    .from(runs)
-    .where(and(eq(runs.session_id, chat.sessionId), eq(runs.status, "started"), isLastTurn))
-    .orderBy(desc(runs.scheduled_at))
-    .limit(1)).at(0)
-  if (!own) return true
-  const waiting = yield* transaction
-    .select({ id: runs.id, sessionId: runs.session_id })
-    .from(runs)
-    .innerJoin(hands, eq(hands.session_id, runs.session_id))
-    .where(and(eq(runs.schedule_id, own.scheduleId), eq(runs.status, "started"), isLastTurn, isWaiting(at)))
-    .orderBy(desc(runs.scheduled_at), desc(runs.id))
-  const newest = waiting.at(0)?.sessionId
-  if (newest !== chat.sessionId) return false
-  const older = waiting.filter((run) => run.sessionId !== newest)
-  if (older.length === 0) return true
+  const started = (where: SQL | undefined) =>
+    transaction
+      .select({ id: runs.id, scheduleId: runs.schedule_id })
+      .from(runs)
+      .where(and(eq(runs.status, "started"), where))
+      .orderBy(desc(runs.scheduled_at), desc(runs.id))
+      .limit(1)
+  const own = (yield* started(and(eq(runs.session_id, chat.sessionId), isLastTurn))).at(0)
+  if (!own) return false
+  const newest = (yield* started(eq(runs.schedule_id, own.scheduleId))).at(0)
+  if (newest?.id === own.id) return false
   yield* transaction
     .update(runs)
     .set({ status: "skipped", error: `skipped: ${chat.deviceName} was offline` })
-    .where(
-      inArray(
-        runs.id,
-        older.map((run) => run.id),
-      ),
-    )
-  yield* drop(
-    transaction,
-    older.map((run) => run.sessionId),
-  )
+    .where(eq(runs.id, own.id))
+  yield* drop(transaction, [chat.sessionId])
   return true
 })
 
@@ -279,7 +280,7 @@ const continueChat = Effect.fnUntraced(function* (transaction: Database.Transact
   if (!chat) return []
   // oxlint-disable-next-line ren/no-comments -- The mark is from the last finished save. The messages of the next turn can be here already, and then the save that brings its end takes the mark away.
   if (!(yield* failedInLastTurn(transaction, chat.sessionId))) return []
-  if (!(yield* skipOlderRuns(transaction, chat, at))) return []
+  if (yield* isOldRun(transaction, chat)) return []
   yield* SessionNotes.write(transaction, [
     {
       sessionId: chat.sessionId,

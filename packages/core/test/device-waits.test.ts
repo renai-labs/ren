@@ -572,6 +572,47 @@ describe("a chat whose laptop went to sleep", () => {
       }),
   )
 
+  it.live("an old run whose save comes after the newest run went on ends as skipped", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const device = yield* laptop
+      yield* device.comesBack(new Date(start - 60_000 * 10))
+      const scheduleId = yield* scheduleFor(device)
+      const runs = Database.Schema.schedule_run
+      const scheduled = Effect.fnUntraced(function* (at: Date) {
+        const chat = yield* chatOn(device)
+        yield* database.db.insert(runs).values({
+          id: ScheduleRun.ID.create(),
+          schedule_id: scheduleId,
+          scheduled_at: at,
+          trigger: "timed",
+          status: "started",
+          session_id: chat.sessionId,
+          message_id: chat.messageId(),
+        })
+        return chat
+      })
+      const older = yield* scheduled(after(0))
+      const newest = yield* scheduled(after("1 minute"))
+      yield* newest.save({ at: after("1 minute"), failsWith: "offline" })
+      const found = yield* Ref.make<ReadonlyArray<Session.ID>>([])
+      yield* older.save({
+        failsWith: "offline",
+        beforeCommit: Effect.flatMap(sweep(after("5 minutes")), (started) => Ref.set(found, started)),
+      })
+      expect(yield* Ref.get(found)).toEqual([newest.sessionId])
+      yield* newest.takesNote
+      expect(yield* sweep(after("6 minutes"))).toEqual([])
+      const saved = yield* database.db
+        .select({ status: runs.status })
+        .from(runs)
+        .where(eq(runs.session_id, older.sessionId))
+      expect(saved).toEqual([{ status: "skipped" }])
+      yield* older.writes({ at: after("7 minutes"), failsWith: "offline" })
+      expect(yield* sweep(after("10 minutes"))).toEqual([older.sessionId])
+    }),
+  )
+
   it.live("a person's own message in the chat of an old run goes on beside the newest run", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
