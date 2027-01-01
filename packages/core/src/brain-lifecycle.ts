@@ -621,8 +621,7 @@ export const layer = Layer.effect(
     yield* Effect.gen(function* () {
       yield* SessionNotes.adoptMarks(database)
       const at = yield* now
-      const before = (duration: Duration.Duration) =>
-        DateTime.toDateUtc(DateTime.subtractDuration(DateTime.makeUnsafe(at), duration))
+      const before = (duration: Duration.Duration) => MachineLifecycle.earlier(at, duration)
       const silent = yield* database.db
         .select({ id: brains.id })
         .from(brains)
@@ -699,6 +698,7 @@ export const layer = Layer.effect(
 
     const cleanup = Effect.gen(function* () {
       const chats = Database.Schema.agent_session
+      const hourAgo = MachineLifecycle.earlier(yield* now, "1 hour")
       const unused = (only?: SQL) =>
         database.db
           .select({ brain: brains, machine: table })
@@ -708,7 +708,11 @@ export const layer = Layer.effect(
           .where(
             and(
               only,
-              isNotNull(table.binding),
+              or(
+                isNotNull(table.binding),
+                inArray(table.phase, ["capacity", "replacing"]),
+                and(eq(table.phase, "creating"), gt(table.phase_since, hourAgo)),
+              ),
               or(
                 isNotNull(Database.Schema.space.archived_at),
                 notExists(
