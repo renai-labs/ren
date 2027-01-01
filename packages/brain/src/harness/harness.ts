@@ -38,6 +38,8 @@ export class NotFound extends Schema.TaggedError<NotFound>()("Harness.NotFound",
 
 export class Rejected extends Schema.TaggedError<Rejected>()("Harness.Rejected", { message: Schema.String }) {}
 
+export class Unsaved extends Schema.TaggedError<Unsaved>()("Harness.Unsaved", { message: Schema.String }) {}
+
 export class Conflict extends Schema.TaggedError<Conflict>()("Harness.Conflict", { message: Schema.String }) {}
 
 export interface Admission {
@@ -155,7 +157,7 @@ export interface Chat {
     sessionId: Session.ID,
     formId: Form.ID,
     answer: Form.Answer,
-  ) => Effect.Effect<void, NotFound | Conflict | Rejected>
+  ) => Effect.Effect<void, NotFound | Conflict | Rejected | Unsaved>
   readonly cancelForm: (sessionId: Session.ID, formId: Form.ID) => Effect.Effect<void, NotFound | Conflict>
   readonly shells: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<Shell.Info>, NotFound>
   readonly createShell: (
