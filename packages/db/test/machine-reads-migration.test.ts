@@ -60,7 +60,7 @@ test("lock calls already waiting when the old tables go away still lock the surv
       const calls = [
         sql`select ren_lock_machine('mch_h')`,
         sql`select ren_lock_session_hands('{ses_a}'::text[])`,
-        sql`select ren_lock_session_hands('{ses_b,ses_c}'::text[])`,
+        sql`select ren_lock_session_hands('{ses_b,ses_c}'::text[], true)`,
       ]
       yield* Effect.all([drop, ...calls.map((call) => locked.await.pipe(Effect.andThen(call)))], {
         concurrency: "unbounded",
@@ -123,6 +123,32 @@ test("a lock call that reached the old rows keeps the drop out until it commits"
       yield* Fiber.join(writer)
       expect(blocked).toEqual(Array(4).fill("LockTimeoutError"))
       yield* sql.withTransaction(sql`lock table brain, agent_session in access exclusive mode nowait`)
+    }),
+  )
+}, 20_000)
+
+test("a lock of one chat's hand that must not wait fails at once while an older server assigns that hand", async () => {
+  await Migration.before("machine_reads", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seeded(sql, run)
+      const held = yield* Latch.make()
+      const release = yield* Latch.make()
+      const assignment = yield* sql
+        .withTransaction(
+          all(sql, ServerRequests.older.assignHand.statements.slice(0, 1)).pipe(
+            Effect.andThen(held.open),
+            Effect.andThen(release.await),
+          ),
+        )
+        .pipe(Effect.forkChild)
+      yield* held.await
+      const failure = yield* sql`select ren_lock_session_hands('{ses_b}'::text[], true)`.pipe(
+        Effect.flip,
+        Effect.ensuring(release.open),
+      )
+      yield* Fiber.join(assignment)
+      expect(failure.reason._tag).toBe("LockTimeoutError")
     }),
   )
 }, 20_000)

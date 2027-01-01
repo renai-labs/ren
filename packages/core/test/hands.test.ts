@@ -235,7 +235,7 @@ describe("Hands", () => {
       const batch = yield* MachineRows.writeHands(database, (transaction) =>
         Effect.gen(function* () {
           yield* Ref.update(attempts, (n) => n + 1)
-          yield* MachineRows.lockHands(transaction, [first.sessionId, second.sessionId]).pipe(
+          yield* MachineRows.lockHands(transaction, [first.sessionId, second.sessionId], { noWait: true }).pipe(
             Effect.tapError((error) => Deferred.succeed(failed, String(error.cause))),
           )
         }),

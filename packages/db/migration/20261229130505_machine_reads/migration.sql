@@ -135,11 +135,12 @@ BEGIN
   PERFORM 1 FROM machine m WHERE m.id = ren_lock_machine.machine FOR NO KEY UPDATE;
 END $$;
 --> statement-breakpoint
-CREATE FUNCTION ren_lock_session_hands(sessions text[]) RETURNS void LANGUAGE plpgsql AS $$
+-- With no_wait it fails at once when a chat or its old row is locked. A transaction that holds the template or other
+-- chats must ask for that: an assignment locks the chat first and then the template.
+CREATE FUNCTION ren_lock_session_hands(sessions text[], no_wait boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   -- The chat is still there between unbind and bind, when neither hand row can be locked.
-  -- Shutdown and renewal can visit rows in any order. Never wait for the second row while holding the first.
-  IF cardinality(sessions) > 1 THEN
+  IF no_wait THEN
     PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) ORDER BY s.id FOR NO KEY UPDATE NOWAIT;
     IF to_regclass('session_environment') IS NOT NULL THEN
       PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) ORDER BY o.session_id FOR NO KEY UPDATE NOWAIT;
