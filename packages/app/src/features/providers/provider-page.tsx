@@ -19,7 +19,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EditableText } from "../../components/editable-text.js"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, useShapeId } from "../../components/page.js"
+import { Page, RowsSample, useShapeId } from "../../components/page.js"
+import { rateLabel } from "../../components/model-picker.js"
 import { ProviderMark } from "../../components/provider-mark.js"
 import { StatusBadge } from "../../components/status-badge.js"
 import { SubscriptionLimits } from "../../components/subscription-limits.js"
@@ -27,7 +28,7 @@ import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ConnectDialog, type Method } from "./connect-dialog.js"
 import { ModelTypes } from "./model-types.js"
-import { formatPerMillion } from "../../lib/format.js"
+import { formatPrice } from "../../lib/format.js"
 
 const route = getRouteApi("/_authed/_shell/settings/providers/$id/")
 
@@ -40,7 +41,7 @@ const shownBy: Readonly<Record<Filter, (model: ProviderModel) => boolean>> = {
   Free: (model) => model.free,
 }
 
-const usd = (value: number | undefined) => (value === undefined ? "–" : formatPerMillion(value))
+const usd = (value: number | undefined) => (value === undefined ? "–" : formatPrice(value))
 
 const tokens = (value: number | undefined) => {
   if (value === undefined) return "–"
@@ -97,6 +98,7 @@ function ModelName(props: { model: ProviderModel }) {
       <span className="flex flex-wrap items-center gap-2 break-words">
         {props.model.name}
         {props.model.free ? <Badge variant="secondary">Free</Badge> : null}
+        {props.model.unconfirmed ? <Badge variant="outline">Not available yet</Badge> : null}
       </span>
       <span className="font-mono text-xs break-all text-muted-foreground">{props.model.id}</span>
       {props.model.description ? (
@@ -106,31 +108,52 @@ function ModelName(props: { model: ProviderModel }) {
   )
 }
 
-function ModelHeader(props: { subscription: boolean }) {
+const byToken = (type: string) => type === "chat" || type === "decision"
+
+const priceText = (model: ProviderModel) => {
+  if (model.rate) return rateLabel(model.rate)
+  return model.price ? `${usd(model.price.input)} in, ${usd(model.price.output)} out / 1M tokens` : "–"
+}
+
+function ModelHeader(props: { subscription: boolean; type: string }) {
   return (
     <TableHeader>
       <TableRow>
         <TableHead>Model</TableHead>
         <TableHead>Features</TableHead>
         <TableHead className="text-right">Released</TableHead>
-        <TableHead className="text-right">Context</TableHead>
-        {props.subscription ? (
-          <TableHead>Plans</TableHead>
-        ) : (
+        {byToken(props.type) ? <TableHead className="text-right">Context</TableHead> : null}
+        {props.subscription ? <TableHead>Plans</TableHead> : null}
+        {!props.subscription && byToken(props.type) ? (
           <>
             <TableHead className="text-right">Input /1M</TableHead>
             <TableHead className="text-right">Output /1M</TableHead>
             <TableHead className="text-right">Cache read /1M</TableHead>
           </>
-        )}
+        ) : null}
+        {props.subscription || byToken(props.type) ? null : <TableHead className="text-right">Price</TableHead>}
         {props.subscription ? null : <TableHead className="w-16">On</TableHead>}
       </TableRow>
     </TableHeader>
   )
 }
 
+function PriceCells(props: { model: ProviderModel; type: string }) {
+  if (!byToken(props.type))
+    return <TableCell className="text-right whitespace-nowrap tabular-nums">{priceText(props.model)}</TableCell>
+  const price = props.model.price
+  return (
+    <>
+      <TableCell className="text-right tabular-nums">{usd(price?.input)}</TableCell>
+      <TableCell className="text-right tabular-nums">{usd(price?.output)}</TableCell>
+      <TableCell className="text-right tabular-nums">{usd(price?.cacheRead)}</TableCell>
+    </>
+  )
+}
+
 function ModelRow(props: {
   model: ProviderModel
+  type: string
   subscription: boolean
   onSwitch?: ((enabled: boolean) => void) | undefined
 }) {
@@ -144,16 +167,11 @@ function ModelRow(props: {
         <Features model={model} />
       </TableCell>
       <TableCell className="text-right whitespace-nowrap tabular-nums">{released(model.released)}</TableCell>
-      <TableCell className="text-right tabular-nums">{tokens(model.context)}</TableCell>
+      {byToken(props.type) ? <TableCell className="text-right tabular-nums">{tokens(model.context)}</TableCell> : null}
       {props.subscription ? (
         <TableCell className="whitespace-nowrap">{model.plans?.join(", ") ?? "–"}</TableCell>
-      ) : (
-        <>
-          <TableCell className="text-right tabular-nums">{usd(model.price?.input)}</TableCell>
-          <TableCell className="text-right tabular-nums">{usd(model.price?.output)}</TableCell>
-          <TableCell className="text-right tabular-nums">{usd(model.price?.cacheRead)}</TableCell>
-        </>
-      )}
+      ) : null}
+      {props.subscription ? null : <PriceCells model={model} type={props.type} />}
       {props.subscription ? null : (
         <TableCell>
           <Switch
@@ -211,50 +229,90 @@ function ModelFilters(props: {
   )
 }
 
-function Models(props: { providerId: string; name: string; provider: ProviderInfo | undefined }) {
-  const subscription = props.provider?.method === "subscription"
+const connections = (provider: ProviderInfo): ReadonlyArray<Method | undefined> => {
+  if (provider.builtIn) return [undefined]
+  const ready = provider.methods.filter((method) =>
+    method === "key" ? provider.key !== null : provider.subscriptions.length > 0,
+  )
+  return ready.length > 0 ? ready.toSorted((method) => (method === provider.method ? -1 : 1)) : [provider.method]
+}
+
+const listNames: Readonly<Record<Method, string>> = { key: "API key", subscription: "subscription" }
+
+function ModelTable(props: {
+  provider: ProviderInfo
+  method: Method | undefined
+  type: string
+  label: string
+  list: ProviderModelList
+}) {
   const { api } = RouterContext.useRouterContext()
-  const list = useQuery(api.provider.models.list.queryOptions({ id: props.providerId }))
   const update = useMutation(api.provider.models.update.mutationOptions())
+  const change = (model: { readonly id: string; readonly enabled: boolean }) =>
+    update.mutate(
+      { id: props.provider.id, models: [model] },
+      { onError: (error) => toast.error("Couldn’t change the models", { description: errorMessage(error) }) },
+    )
+  const subscription = props.method === "subscription"
+  return (
+    <Table aria-label={props.label}>
+      <ModelHeader subscription={subscription} type={props.type} />
+      <TableBody>
+        {props.list.models.map((model) => (
+          <ModelRow
+            key={model.id}
+            model={model}
+            type={props.type}
+            subscription={subscription}
+            onSwitch={
+              props.list.canManage && !subscription ? (enabled) => change({ id: model.id, enabled }) : undefined
+            }
+          />
+        ))}
+      </TableBody>
+    </Table>
+  )
+}
+
+const typeIn = (models: ReadonlyArray<ProviderModel>, chosen: string | undefined) => {
+  const types = ModelTypes.labels.filter((each) => models.some((model) => model.type === each[0]))
+  const type = types.find((each) => each[0] === chosen) ?? types.at(0)
+  return { types, type: type?.[0] ?? "chat" }
+}
+
+function Models(props: { provider: ProviderInfo; method: Method | undefined; name: string | undefined }) {
+  const provider = props.provider
+  const subscription = props.method === "subscription"
+  const { api } = RouterContext.useRouterContext()
+  const list = useQuery(
+    api.provider.models.list.queryOptions({ id: provider.id, ...(props.method && { method: props.method }) }),
+  )
   const [filter, setFilter] = useState<Filter>("All")
   const [typeChoice, setTypeChoice] = useState<string>()
-  const shapeId = useShapeId("provider-models")
+  const shapeId = useShapeId(`provider-models-${props.method ?? "built-in"}`)
   const data = list.data ?? sample
-  const types = ModelTypes.labels.filter((each) => data.models.some((model) => model.type === each[0]))
-  const type = typeChoice && types.some((each) => each[0] === typeChoice) ? typeChoice : (types.at(0)?.[0] ?? "chat")
+  const { types, type } = typeIn(data.models, typeChoice)
   const shown = data.models.filter((model) => model.type === type && shownBy[filter](model))
-  const failed = (error: unknown) => toast.error("Couldn’t change the models", { description: errorMessage(error) })
+  const title = subscription ? "Models your subscriptions serve" : "Models on your API key"
   return (
-    <section aria-label={`${props.name} models`} className="flex flex-col gap-3">
-      {subscription ? (
-        <h2 className="text-sm font-medium">Models your subscriptions serve ({data.models.length})</h2>
+    <section aria-label={props.name ?? `${provider.name} models`} className="flex flex-col gap-3">
+      {subscription || props.name ? (
+        <h2 className="text-sm font-medium">
+          {title} ({data.models.length})
+        </h2>
       ) : null}
       <ModelFilters filter={filter} type={type} types={types} onFilter={setFilter} onType={setTypeChoice} />
       <Loading id={shapeId} loading={list.isPending} label="Loading models">
-        {(list.isError || shown.length === 0) && !list.isPending ? (
-          <EmptyState>{list.isError ? errorMessage(list.error) : emptyText(props.name, type, filter)}</EmptyState>
+        {shown.length === 0 && !list.isPending ? (
+          <EmptyState>{list.isError ? errorMessage(list.error) : emptyText(provider.name, type, filter)}</EmptyState>
         ) : (
-          <Table aria-label="Models">
-            <ModelHeader subscription={subscription} />
-            <TableBody>
-              {shown.map((model) => (
-                <ModelRow
-                  key={model.id}
-                  model={model}
-                  subscription={subscription}
-                  onSwitch={
-                    data.canManage && !subscription
-                      ? (enabled) =>
-                          update.mutate(
-                            { id: props.providerId, models: [{ id: model.id, enabled }] },
-                            { onError: failed },
-                          )
-                      : undefined
-                  }
-                />
-              ))}
-            </TableBody>
-          </Table>
+          <ModelTable
+            provider={provider}
+            method={props.method}
+            type={type}
+            label={props.name ?? "Models"}
+            list={{ canManage: data.canManage, models: shown }}
+          />
         )}
       </Loading>
     </section>
@@ -342,7 +400,7 @@ function SeatCard(props: {
       ) : null}
       {connection.limits.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          {connection.canReconnect ? "Sign in again to keep using it." : "Usage appears after the first request."}
+          {connection.canReconnect ? "Sign in again to keep using it." : "Usage isn’t available yet."}
         </p>
       ) : (
         <SubscriptionLimits limits={connection.limits} />
@@ -562,12 +620,34 @@ function ProviderConnection(props: { provider: ProviderInfo }) {
   )
 }
 
+function ProviderDetails(props: { provider: ProviderInfo }) {
+  const provider = props.provider
+  const methods = connections(provider)
+  return (
+    <>
+      {provider.builtIn ? null : <ProviderConnection provider={provider} />}
+      {provider.enabled ? null : (
+        <p className="text-sm text-muted-foreground">Off. Its models are not in your team’s pickers.</p>
+      )}
+      {methods.map((method) => (
+        <Models
+          key={method ?? "built-in"}
+          provider={provider}
+          method={method}
+          name={methods.length > 1 && method ? `${provider.name} ${listNames[method]} models` : undefined}
+        />
+      ))}
+    </>
+  )
+}
+
 export function ProviderPage() {
   const { api } = RouterContext.useRouterContext()
   const id = route.useParams({ select: (params) => params.id })
   const list = useQuery({ ...api.provider.list.queryOptions(), retry: false })
   const provider = list.data?.providers.find((each) => each.id === id)
   const name = provider?.name ?? "Provider"
+  const shapeId = useShapeId("provider")
   return (
     <Page
       title={name}
@@ -587,17 +667,18 @@ export function ProviderPage() {
           })}
         >
           <IconArrowLeft />
-          Back to providers
+          Back to models
         </Link>
       }
       aside={provider ? <ProviderControls provider={provider} /> : null}
     >
       {list.isError ? <EmptyState>{errorMessage(list.error)}</EmptyState> : null}
-      {provider && !provider.builtIn ? <ProviderConnection provider={provider} /> : null}
-      {provider && !provider.enabled ? (
-        <p className="text-sm text-muted-foreground">Off. Its models are not in your team’s pickers.</p>
+      {list.isPending ? (
+        <Loading id={shapeId} loading label="Loading models">
+          <RowsSample count={8} />
+        </Loading>
       ) : null}
-      <Models providerId={id} name={name} provider={provider} />
+      {provider ? <ProviderDetails provider={provider} /> : null}
     </Page>
   )
 }

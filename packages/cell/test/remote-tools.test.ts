@@ -37,7 +37,11 @@ import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
 import { FrozenSandbox } from "./lib/frozen-sandbox.js"
 import { McpPeer } from "./lib/mcp.js"
 import { Pid } from "./lib/pid.js"
+import { ModelsTest } from "./lib/models.js"
+import { TestSettings } from "./lib/settings.js"
 import { Shared } from "./lib/shared.js"
+import { ChatSettings } from "../src/chat-settings.js"
+import type { Settings } from "@ren/schema/settings"
 import type { StubModel } from "./lib/stub-model.js"
 
 const environmentId = Hand.ID.create()
@@ -67,7 +71,10 @@ const onHand = (path: string) => join(handRoot, path)
 
 const open = Effect.fnUntraced(function* (
   beforeOpen: Effect.Effect<void> = Effect.void,
-  options: { readonly isRemoteHand?: boolean } = {},
+  options: {
+    readonly isRemoteHand?: boolean
+    readonly settings?: { readonly sessionId: Session.ID; readonly organization: Partial<Settings.Info> }
+  } = {},
 ) {
   const context = yield* Layer.build(TestAccess.memory(new Map()))
   const memory = Context.get(context, TestAccess.Memory)
@@ -89,6 +96,14 @@ const open = Effect.fnUntraced(function* (
   )
   const vars = Schema.decodeUnknownSync(Env.Vars)(Shared.vars(stub.url))
   const endpoints = Shared.access(undefined, stub.url).endpoints
+  const settings = Context.get(
+    yield* Layer.build(ChatSettings.layer.pipe(Layer.provide(ModelsTest.storage()))),
+    ChatSettings.Service,
+  )
+  if (options.settings)
+    yield* settings.save(TestSettings.layers({ organization: options.settings.organization }), [
+      { id: options.settings.sessionId, agent: null, archived: false },
+    ])
   const host = yield* OpenCodeServer.make(
     (replacements) =>
       createEmbeddedRoutes(
@@ -106,10 +121,10 @@ const open = Effect.fnUntraced(function* (
     endpoints,
     () => Effect.succeedNone,
     Option.some(environments),
-    { saved: Option.none(), directoryOf: () => local, isRemoteHand: options.isRemoteHand ?? false },
+    { saved: Option.some(settings.saved), directoryOf: () => local, isRemoteHand: options.isRemoteHand ?? false },
   )
   return {
-    harness: yield* OpenCodeHarness.make(host, endpoints),
+    harness: yield* OpenCodeHarness.make(host, endpoints, options.settings && Option.some(settings)),
     host,
     memory,
     opens: Ref.get(opens),
@@ -156,9 +171,10 @@ const begin = Effect.fnUntraced(function* (
     readonly url?: string
     readonly prepare?: (directory: string) => Promise<void>
     readonly folderOf?: (sessionId: Session.ID) => string
+    readonly sessionId?: Session.ID
   } = {},
 ) {
-  const sessionId = Session.ID.create()
+  const sessionId = options.sessionId ?? Session.ID.create()
   const onEnvironment = options.onEnvironment ?? true
   const directory = (options.folderOf ?? folder)(sessionId)
   if (onEnvironment)
@@ -222,7 +238,13 @@ it.live("the native image tool saves its default output in the chat's environmen
       ),
       (server) => Effect.promise(() => server.stop(true)),
     )
-    const opened = yield* open()
+    const sessionId = Session.ID.create()
+    const opened = yield* open(Effect.void, {
+      settings: {
+        sessionId,
+        organization: { defaultModels: { image_generation: { providerId: "image", modelId: "painter" } } },
+      },
+    })
     yield* opened.harness.configure({
       models: [
         ...Shared.access(undefined, stub.url).endpoints,
@@ -235,7 +257,7 @@ it.live("the native image tool saves its default output in the chat's environmen
         },
       ],
     })
-    const session = yield* begin(opened)
+    const session = yield* begin(opened, { sessionId })
     const notified = yield* opened.harness.chat.events.pipe(
       Stream.filter((event) => event.type === "session.inbox.enqueued" && event.data.item.type === "synthetic"),
       Stream.runHead,
@@ -671,7 +693,7 @@ const git = (directory: string, ...args: ReadonlyArray<string>) =>
 
 for (const place of places) {
   place.it.live(
-    `the Chat API lists a folder on ${place.name} and reads its files: text as utf8, anything else as base64, and the start of a large file`,
+    `the Chat API lists a folder on ${place.name} and reads its files: text as utf8, anything else as base64, an image whole, and the start of a large file`,
     () =>
       Effect.gen(function* () {
         const opened = yield* open(Effect.void, { isRemoteHand: place.isRemoteHand })
@@ -682,6 +704,7 @@ for (const place of places) {
               Bun.write(place.real(join(directory, "notes.md")), "# Notes ✓\n"),
               Bun.write(place.real(join(directory, "src/image.bin")), new Uint8Array([137, 80, 0, 255])),
               Bun.write(place.real(join(directory, "src/large.txt")), "a".repeat(2 * 1024 * 1024)),
+              Bun.write(place.real(join(directory, "src/photo.png")), new Uint8Array(3 * 1024 * 1024)),
             ]).then(() => undefined),
         })
         const chat = opened.harness.chat
@@ -696,6 +719,7 @@ for (const place of places) {
         expect((yield* chat.listFiles(session.sessionId, "src/")).entries).toEqual([
           { path: "src/image.bin", type: "file" },
           { path: "src/large.txt", type: "file" },
+          { path: "src/photo.png", type: "file" },
         ])
         expect(yield* chat.readFile(session.sessionId, "notes.md")).toEqual({
           path: "notes.md",
@@ -712,6 +736,8 @@ for (const place of places) {
         })
         const large = yield* chat.readFile(session.sessionId, "src/large.txt")
         expect([large.size, large.content.length, large.truncated]).toEqual([2 * 1024 * 1024, 1024 * 1024, true])
+        const photo = yield* chat.readFile(session.sessionId, "src/photo.png")
+        expect([photo.content.length, photo.truncated]).toEqual([4 * 1024 * 1024, false])
         expect(
           (yield* Effect.all([
             chat.readFile(session.sessionId, "missing.md").pipe(Effect.flip),

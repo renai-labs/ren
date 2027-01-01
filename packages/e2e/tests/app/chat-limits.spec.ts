@@ -65,7 +65,7 @@ test("the inference service's refusals show their error card at once, and Change
   await expect(outOfCredits).toBeVisible({ timeout: brainStart })
   await expect(outOfCredits.getByRole("link", { name: "Add credits" })).toBeVisible()
   await expect(outOfCredits.getByRole("button", { name: "Change model" })).toBeVisible()
-  await expect(outOfCredits.getByRole("link", { name: "Providers" })).toBeVisible()
+  await expect(outOfCredits.getByRole("link", { name: "Models" })).toBeVisible()
 
   const free = await script(page.request, { status: 429, code: "free_limit", headers: final })
   await composer.fill(`Try again ${free}`)

@@ -2,13 +2,12 @@ export * as BrainSettings from "./settings.js"
 
 import { Drive } from "@ren/schema/drive"
 import { ModelTypes } from "@ren/schema/model-types"
-import { Models } from "@ren/schema/models"
 import { Permission } from "@ren/schema/permission"
 import { Reference } from "@ren/schema/reference"
 import { Session } from "@ren/schema/session"
 import type { SessionSettings } from "@ren/schema/session/settings"
 import { Settings } from "@ren/schema/settings"
-import { Array, Effect, Option, Predicate, Result, Schema, Struct } from "effect"
+import { Array, Effect, Option, Result, Schema, Struct } from "effect"
 
 export class Unconfigured extends Schema.TaggedError<Unconfigured>()("BrainSettings.Unconfigured", {
   message: Schema.String,
@@ -55,7 +54,6 @@ export type Layers = SessionSettings.Layers
 export interface Placement {
   readonly agent: string | null
   readonly model: Option.Option<Session.Model>
-  readonly defaultModels?: ModelTypes.Defaults | undefined
   readonly drives?: Drive.Availability | undefined
   readonly hasHand?: boolean | undefined
 }
@@ -90,12 +88,7 @@ const available = (lookup: Lookup, model: Session.Model | undefined): Option.Opt
   })
 }
 
-export const resolve = (
-  layers: Layers,
-  chat: Placement,
-  lookup: Lookup,
-  catalog: Models.Catalog = { endpoints: [] },
-): Result.Result<Resolved, Unconfigured> => {
+export const resolve = (layers: Layers, chat: Placement, lookup: Lookup): Result.Result<Resolved, Unconfigured> => {
   const primary =
     layers.agents.find((agent) => !agent.isSubagent && agent.name === chat.agent) ??
     layers.agents.find((agent) => !agent.isSubagent)
@@ -104,29 +97,8 @@ export const resolve = (
     layer.settings ? [layer.settings] : [],
   )
   const own = [...shared, primary.settings]
-  const find = Models.lookup(catalog)
-  const defaultModels = (agent: Settings.Info) => {
-    const candidates = [
-      chat.defaultModels,
-      agent.defaultModels,
-      ...shared.toReversed().map((settings) => settings.defaultModels),
-    ]
-    const defaults = Object.fromEntries(
-      ModelTypes.Type.literals.flatMap((type) => {
-        const selected = candidates
-          .map((defaults) => {
-            const candidate = defaults?.[type]
-            if (!candidate) return
-            const found = find({ providerID: candidate.providerId, id: candidate.modelId })
-            if (found?.model.type !== ModelTypes.modelType[type]) return
-            return { providerId: found.ref.providerID, modelId: found.ref.id }
-          })
-          .find(Predicate.isNotUndefined)
-        return selected ? [[type, selected] as const] : []
-      }),
-    )
-    return Object.keys(defaults).length ? { defaultModels: defaults } : {}
-  }
+  const chosen = layers.organization.settings?.defaultModels
+  const defaultModels = chosen ? { defaultModels: chosen } : {}
   const model = Option.match(chat.model, {
     onSome: (picked) => Option.orElse(available(lookup, picked), () => Option.some(picked)),
     onNone: () => Array.findFirst(own.toReversed(), (settings) => available(lookup, settings.model)),
@@ -145,7 +117,7 @@ export const resolve = (
       instructions: instructions(own),
       permissions,
       model: model.value,
-      ...defaultModels(primary.settings),
+      ...defaultModels,
       steps: steps(own),
       timezone,
     },
@@ -162,7 +134,7 @@ export const resolve = (
             steps: steps([...shared, agent.settings]),
             timezone,
           },
-          defaultModels(agent.settings),
+          defaultModels,
         ),
       ),
     references: Array.fromIterable(

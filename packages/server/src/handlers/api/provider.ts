@@ -28,7 +28,20 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "provider", (handlers) 
       )
       .handle("provider.models.list", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) =>
-          Primitive.backendFailure(providers.models(actor, request.params.id)),
+          Primitive.backendFailure(providers.models(actor, request.params.id, request.query.method)),
+        ),
+      )
+      .handle("provider.choices", (request) =>
+        Effect.flatMap(Primitive.currentActor, (actor) =>
+          Primitive.backendFailure(providers.choices(actor, request.query.operation)),
+        ),
+      )
+      .handle("provider.defaults.list", () =>
+        Effect.flatMap(Primitive.currentActor, (actor) => Primitive.backendFailure(providers.defaults(actor))),
+      )
+      .handle("provider.defaults.set", (request) =>
+        Effect.flatMap(Primitive.currentActor, (actor) =>
+          Primitive.backendFailure(providers.setDefault(actor, request.params.operation, request.payload.model)),
         ),
       )
       .handle("provider.models.update", (request) =>

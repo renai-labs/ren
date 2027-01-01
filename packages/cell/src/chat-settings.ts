@@ -1,8 +1,6 @@
 export * as ChatSettings from "./chat-settings.js"
 
 import { BrainSettings } from "@ren/brain/settings"
-import type { ModelTypes } from "@ren/schema/model-types"
-import type { Models } from "@ren/schema/models"
 import { SyncUnavailableError } from "@ren/host-api/errors"
 import { PullChat } from "@ren/host-api/ren-host-api"
 import { Session } from "@ren/schema/session"
@@ -30,10 +28,6 @@ export interface Interface {
     sessionId: string,
     model: Option.Option<Session.Model>,
     lookup: BrainSettings.Lookup,
-    defaults?: {
-      readonly models?: ModelTypes.Defaults | undefined
-      readonly catalog: Models.Catalog
-    },
   ) => Effect.Effect<BrainSettings.Resolved, BrainSettings.Unconfigured | SyncUnavailableError>
 }
 
@@ -77,7 +71,7 @@ export const layer = Layer.effect(
           storage.put(resolvedKey, Schema.encodeSync(StoredResolved)(Object.fromEntries(next))),
         )
       }),
-      resolve: Effect.fn("ChatSettings.resolve")(function* (sessionId, model, lookup, defaults) {
+      resolve: Effect.fn("ChatSettings.resolve")(function* (sessionId, model, lookup) {
         const chat = (yield* Ref.get(chats)).find((each) => each.id === sessionId)
         if (!chat) return yield* new SyncUnavailableError({ message: "Ren did not give the chat’s settings" })
         return yield* Result.match(
@@ -88,10 +82,8 @@ export const layer = Layer.effect(
               model,
               drives: chat.drives,
               hasHand: chat.hasHand,
-              defaultModels: defaults?.models,
             },
             lookup,
-            defaults?.catalog,
           ),
           { onFailure: Effect.fail, onSuccess: Effect.succeed },
         )

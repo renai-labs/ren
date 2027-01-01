@@ -1,5 +1,6 @@
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue, useRef, useState } from "react"
 import type { ProviderInfo, ProviderPage } from "@ren/client"
+import type { ModelTypes as OperationTypes } from "@ren/schema/model-types"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { IconKey, IconSearch } from "@tabler/icons-react"
@@ -8,10 +9,12 @@ import { Button, buttonVariants } from "@ren/ui/button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@ren/ui/input-group"
 import { Loading } from "@ren/ui/loading"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, useShapeId } from "../../components/page.js"
+import { Page, Section, useShapeId } from "../../components/page.js"
 import { ProviderMark } from "../../components/provider-mark.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ConnectDialog } from "./connect-dialog.js"
+import { DefaultsSection } from "./defaults-section.js"
+import { Work } from "./work.js"
 import { ModelTypes } from "./model-types.js"
 import { errorMessage } from "../../lib/errors.js"
 
@@ -28,31 +31,25 @@ const sample: ProviderPage = {
     key: null,
     subscriptions: [],
     modelTypes: { chat: 10 },
+    offers: [],
     canManage: false,
   })),
 }
 
 const normalized = (value: string) => value.trim().toLowerCase()
 
-const connected = (provider: ProviderInfo) => {
-  if (provider.builtIn) return true
-  return provider.method === "subscription" ? provider.subscriptions.length > 0 : provider.key !== null
-}
+const connected = (provider: ProviderInfo) =>
+  provider.builtIn || provider.subscriptions.length > 0 || provider.key !== null
 
 function Connection(props: { provider: ProviderInfo }) {
   const provider = props.provider
   if (provider.builtIn) return <span>Built in</span>
-  if (provider.key && provider.method !== "subscription")
-    return (
-      <span>
-        Key <span className="font-mono">…{provider.key.last4}</span>
-      </span>
-    )
-  return (
-    <span>
-      {provider.subscriptions.length === 1 ? "1 subscription" : `${provider.subscriptions.length} subscriptions`}
-    </span>
-  )
+  const seats = provider.subscriptions.length
+  const parts = [
+    ...(seats > 0 ? [seats === 1 ? "1 subscription" : `${seats} subscriptions`] : []),
+    ...(provider.key ? [`Key …${provider.key.last4}`] : []),
+  ]
+  return <span>{parts.join(" · ")}</span>
 }
 
 function ProviderCard(props: { provider: ProviderInfo; onConnect: () => void }) {
@@ -107,15 +104,24 @@ export function ProvidersPage() {
   const { api } = RouterContext.useRouterContext()
   const list = useQuery({ ...api.provider.list.queryOptions(), retry: false })
   const [query, setQuery] = useState("")
+  const [needed, setNeeded] = useState<OperationTypes.Type>()
+  const providers = useRef<HTMLDivElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
   const [connecting, setConnecting] = useState<ProviderInfo>()
   const shapeId = useShapeId("providers")
   const search = normalized(useDeferredValue(query))
   const shown = (list.data ?? sample).providers.filter(
-    (provider) => !search || normalized(provider.name).includes(search) || normalized(provider.id).includes(search),
+    (provider) =>
+      (!search || normalized(provider.name).includes(search) || normalized(provider.id).includes(search)) &&
+      (!needed || (!provider.builtIn && provider.offers.includes(needed))),
   )
+  const showAll = () => {
+    setQuery("")
+    setNeeded(undefined)
+  }
   return (
     <Page
-      title="Providers"
+      title="Models"
       description="The models your team’s agents run on: Ren’s, your own keys and your team’s subscriptions."
       width="wide"
       aside={
@@ -125,38 +131,59 @@ export function ProvidersPage() {
         </Link>
       }
     >
-      <InputGroup>
-        <InputGroupAddon>
-          <IconSearch />
-        </InputGroupAddon>
-        <InputGroupInput
-          aria-label="Search providers"
-          placeholder="Search for provider…"
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-        />
-      </InputGroup>
-      <Loading id={shapeId} loading={list.isPending} label="Loading providers">
-        {list.isError ? <EmptyState>{errorMessage(list.error)}</EmptyState> : null}
-        {!list.isError && shown.length === 0 && !list.isPending ? (
-          <EmptyState
-            action={
-              <Button variant="outline" onClick={() => setQuery("")}>
-                Clear search
+      <DefaultsSection
+        onConnect={(operation) => {
+          setQuery("")
+          setNeeded(operation)
+          providers.current?.scrollIntoView({ block: "start" })
+          searchInput.current?.focus({ preventScroll: true })
+        }}
+      />
+      <div ref={providers} className="scroll-mt-8">
+        <Section title="Providers" description="Turn providers on, add keys and connect subscriptions.">
+          <InputGroup>
+            <InputGroupAddon>
+              <IconSearch />
+            </InputGroupAddon>
+            <InputGroupInput
+              ref={searchInput}
+              aria-label="Search providers"
+              placeholder="Search for provider…"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
+          </InputGroup>
+          {needed ? (
+            <output className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              Providers for “{Work.titleOf(needed)}”.
+              <Button variant="ghost" size="sm" onClick={showAll}>
+                Show all providers
               </Button>
-            }
-          >
-            {`No provider matches “${query}”`}
-          </EmptyState>
-        ) : null}
-        {!list.isError && shown.length > 0 ? (
-          <ul aria-label="Providers" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {shown.map((provider) => (
-              <ProviderCard key={provider.id} provider={provider} onConnect={() => setConnecting(provider)} />
-            ))}
-          </ul>
-        ) : null}
-      </Loading>
+            </output>
+          ) : null}
+          <Loading id={shapeId} loading={list.isPending} label="Loading providers">
+            {list.isError ? <EmptyState>{errorMessage(list.error)}</EmptyState> : null}
+            {!list.isError && shown.length === 0 && !list.isPending ? (
+              <EmptyState
+                action={
+                  <Button variant="outline" onClick={showAll}>
+                    Show all providers
+                  </Button>
+                }
+              >
+                {search ? `No provider matches “${query}”` : "No compatible providers available"}
+              </EmptyState>
+            ) : null}
+            {!list.isError && shown.length > 0 ? (
+              <ul aria-label="Providers" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {shown.map((provider) => (
+                  <ProviderCard key={provider.id} provider={provider} onConnect={() => setConnecting(provider)} />
+                ))}
+              </ul>
+            ) : null}
+          </Loading>
+        </Section>
+      </div>
       {connecting ? (
         <ConnectDialog
           provider={connecting}

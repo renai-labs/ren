@@ -29,9 +29,9 @@ export const ProviderGroup = HttpApiGroup.make("provider")
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "provider.update",
-        summary: "Turn a provider on or off, or change its method",
+        summary: "Turn a provider on or off, or change what chats use",
         description:
-          "Change one provider. Off removes the provider’s models from pickers at the next push. Only admins and owners.",
+          "Change one provider. Off removes its models from pickers at the next push, and an operation that uses it stops with a reason. The connection chats use changes nothing for other operations. Only admins and owners.",
       }),
     ),
   )
@@ -67,6 +67,7 @@ export const ProviderGroup = HttpApiGroup.make("provider")
   .add(
     HttpApiEndpoint.get("provider.models.list", "/providers/:id/models", {
       params: ProviderParams,
+      query: Provider.ModelsQuery,
       success: Provider.ModelList,
       error: errors,
     }).annotateMerge(
@@ -74,7 +75,49 @@ export const ProviderGroup = HttpApiGroup.make("provider")
         identifier: "provider.models.list",
         summary: "List a provider’s models",
         description:
-          "Each of the provider’s models with its price per 1M tokens, whether it is free, and whether it is on. A new model is always on.",
+          "Each model of one of the provider’s connections with its price, whether it is free, and whether it is on. A new model is always on.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("provider.choices", "/model-choices", {
+      query: Provider.ChoicesQuery,
+      success: Provider.Choices,
+      error: errors,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "provider.choices",
+        summary: "List the models for one operation",
+        description:
+          "The models that can do an operation, such as `image_edit`, once for each connected key or subscription that lists them, with who pays. Every member reads it.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("provider.defaults.list", "/model-defaults", {
+      success: Provider.Defaults,
+      error: errors,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "provider.defaults.list",
+        summary: "List the organization’s default model for each operation",
+        description:
+          "Every operation Ren supports, with the organization’s model and connection, if any, and why agents can’t use it now. Every member reads it.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.put("provider.defaults.set", "/model-defaults/:operation", {
+      params: Provider.DefaultParams,
+      payload: Provider.DefaultInput,
+      success: HttpApiSchema.NoContent,
+      error: errors,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "provider.defaults.set",
+        summary: "Choose the organization’s model for an operation",
+        description:
+          "Agents use this model and connection for the operation, and its connection pays. Null turns the operation off. Ren never runs it on another model or connection. Only admins and owners.",
       }),
     ),
   )

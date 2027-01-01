@@ -40,24 +40,69 @@ describe("ModelLists", () => {
     }),
   )
 
-  it.live("a model carries its price only when Ren charges for it", () =>
+  const openai = TestInferenceBackend.provider("openai", {
+    name: "OpenAI",
+    payer: "customer",
+    auth: [
+      { _tag: "key", fields: [] },
+      { _tag: "subscription", signIn: "Sign in", paste: "code" },
+    ],
+    models: "organization",
+  })
+
+  it.live(
+    "chats keep the provider's id on the connection they use; each connection's other models keep one of its own",
+    () =>
+      Effect.gen(function* () {
+        const test = yield* TestInferenceBackend.make({ providers: [openai] })
+        const organizationId = yield* Seed.organization()
+        const image = { ...TestInferenceBackend.model("gpt-image-2"), type: "image" as const }
+        yield* test.setModels(
+          "openai",
+          { revision: "1", models: [TestInferenceBackend.model("gpt-6"), image] },
+          organizationId,
+          "key",
+        )
+        yield* test.setModels(
+          "openai",
+          { revision: "1", models: [TestInferenceBackend.model("gpt-6-codex"), image] },
+          organizationId,
+          "subscription",
+        )
+        const lists = yield* ModelLists.Service.pipe(Effect.provide(ModelListsTest.layer(test.backend)))
+        const endpoints = Effect.map(lists.list(organizationId), (entries) =>
+          entries.map((entry) => [entry.id, entry.method, entry.models.map((model) => model.id)]),
+        )
+        const settings = { enabled: true, subscribed: true, key: { last4: "abcd" }, off: [] }
+        const media = [
+          ["openai:key", "key", ["gpt-image-2"]],
+          ["openai:subscription", "subscription", ["gpt-image-2"]],
+        ]
+        yield* test.setSettings(organizationId, "openai", { ...settings, method: "subscription" })
+        const onSubscription = yield* endpoints
+        expect(onSubscription).toHaveLength(3)
+        expect(onSubscription).toEqual(expect.arrayContaining([["openai", "subscription", ["gpt-6-codex"]], ...media]))
+        yield* test.setSettings(organizationId, "openai", { ...settings, method: "key" })
+        const onKey = yield* endpoints
+        expect(onKey).toHaveLength(3)
+        expect(onKey).toEqual(expect.arrayContaining([["openai", "key", ["gpt-6"]], ...media]))
+      }),
+  )
+
+  it.live("each connection the organization can't use is closed with the reason the Models page gives", () =>
     Effect.gen(function* () {
-      const priced = { ...TestInferenceBackend.model("vendor/model"), price: { input: 3, output: 15 } }
-      const test = yield* TestInferenceBackend.make({
-        providers: [
-          TestInferenceBackend.provider("ren"),
-          TestInferenceBackend.provider("owned", { payer: "customer" }),
-        ],
-      })
-      yield* test.setModels("ren", { revision: "1", models: [priced] })
-      yield* test.setModels("owned", { revision: "1", models: [priced] })
+      const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren"), openai] })
       const organizationId = yield* Seed.organization()
       const lists = yield* ModelLists.Service.pipe(Effect.provide(ModelListsTest.layer(test.backend)))
-      const prices = (yield* lists.list(organizationId)).map((entry) => [entry.id, entry.models[0]?.price])
-      expect(prices).toEqual([
-        ["ren", { input: 3, output: 15 }],
-        ["owned", undefined],
-      ])
+      const settings = { enabled: true, method: "subscription" as const, subscribed: true, off: [] }
+      yield* test.setSettings(organizationId, "openai", settings)
+      expect(yield* lists.closed(organizationId)).toEqual({ "openai:key": "OpenAI has no key." })
+      yield* test.setSettings(organizationId, "openai", { ...settings, enabled: false })
+      expect(yield* lists.closed(organizationId)).toEqual({
+        openai: "OpenAI is off.",
+        "openai:key": "OpenAI is off.",
+        "openai:subscription": "OpenAI is off.",
+      })
     }),
   )
 

@@ -15,6 +15,11 @@ export type GroupItem = SessionMessage.Content | { readonly type: "shell" } | { 
 const actions: Readonly<Record<string, string>> = {
   experimental_image_generate: "Creating image",
   generate_image: "Creating image",
+  generate_video: "Creating video",
+  generate_speech: "Creating speech",
+  audio_transcription: "Transcribing audio",
+  decisions: "Deciding",
+  classify: "Deciding",
   shell: "Running",
   bash: "Running",
   execute: "Executing",
@@ -78,6 +83,11 @@ const actions: Readonly<Record<string, string>> = {
 const results: Readonly<Record<string, string>> = {
   experimental_image_generate: "Image generation started",
   generate_image: "Image generation started",
+  generate_video: "Video generation started",
+  generate_speech: "Created speech",
+  audio_transcription: "Transcribed audio",
+  decisions: "Decided",
+  classify: "Decided",
   shell: "Ran",
   bash: "Ran",
   read: "Read",
@@ -103,6 +113,11 @@ const results: Readonly<Record<string, string>> = {
 const failures: Readonly<Record<string, string>> = {
   experimental_image_generate: "Failed to create image",
   generate_image: "Failed to create image",
+  generate_video: "Failed to create video",
+  generate_speech: "Failed to create speech",
+  audio_transcription: "Failed to transcribe audio",
+  decisions: "Failed to decide",
+  classify: "Failed to decide",
   shell: "Failed to run",
   bash: "Failed to run",
   execute: "Failed to execute",
@@ -148,6 +163,11 @@ const kinds: Readonly<Record<string, Kind>> = {
 const names: Readonly<Record<string, string>> = {
   experimental_image_generate: "Image generation",
   generate_image: "Image generation",
+  generate_video: "Video generation",
+  generate_speech: "Speech",
+  audio_transcription: "Transcription",
+  decisions: "Decisions",
+  classify: "Decisions",
   read: "Read",
   list: "List",
   glob: "Glob",
@@ -263,6 +283,9 @@ const delegated: Subject = (input, metadata) => text(input.description) ?? text(
 const subjects: Readonly<Record<string, Subject>> = {
   experimental_image_generate: (input) => text(input.prompt),
   generate_image: (input) => text(input.prompt),
+  generate_video: (input) => text(input.prompt),
+  generate_speech: (input) => text(input.text),
+  audio_transcription: (input) => basename(input.file),
   shell: shellCommand,
   bash: shellCommand,
   execute: (input) => text(input.code)?.split("\n").at(0),
@@ -295,14 +318,12 @@ export const command = (tool: SessionMessage.Tool) =>
     ? shellCommand(ToolState.input(tool), ToolState.metadata(tool))
     : undefined
 
+const jobTools = new Set(["generate_image", "experimental_image_generate", "generate_video"])
+
 export const output = (tool: SessionMessage.Tool) => {
   const value = ToolState.output(tool)
-  if (
-    (tool.name === "generate_image" || tool.name === "experimental_image_generate") &&
-    value &&
-    /^Image job \S+ started in (?:the )?background\b/u.test(value)
-  )
-    return "Image generation started"
+  if (value && jobTools.has(tool.name) && /^(?:Image|Video) job \S+ started in (?:the )?background\b/u.test(value))
+    return lookup(results, tool.name)
   return value && kind(tool) === "command" ? TimelineText.shellOutput(value) : value
 }
 

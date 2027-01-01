@@ -92,33 +92,33 @@ describe("TurnProblems.of", () => {
       }),
     ).toEqual({
       title: "Your Anthropic subscriptions that serve Opus 5.5 are at their limit.",
-      fix: "The next resets Fri 17:50. Please check them in Providers. You have $12.40 of Ren credit. Please use Ren / Opus 5.5 to keep going.",
+      fix: "The next resets Fri 17:50. Please check them in Models. You have $12.40 of Ren credit. Please use Ren / Opus 5.5 to keep going.",
       actions: ["providers", "ren", "model"],
     })
     expect(card({ code: "provider_credits", providerID: "groq", model: "llama", renCredit: 0 })).toEqual({
       title: "Your Groq account has run out of credits.",
-      fix: "Please check it in Providers. Please add Ren credits to use Ren models instead.",
+      fix: "Please check it in Models. Please add Ren credits to use Ren models instead.",
       actions: ["providers", "billing", "model"],
     })
     expect(card({ code: "provider_credits", providerID: "groq", model: "llama", admin: false, renCredit: 0 })).toEqual({
       title: "Your Groq account has run out of credits.",
-      fix: "Please ask an admin to check it in Providers.",
+      fix: "Please ask an admin to check it in Models.",
       actions: ["model"],
     })
     expect(card({ code: "provider_credits", admin: false, renCredit: 3_000_000 }).fix).toBe(
-      "Please ask an admin to check it in Providers. You have $3.00 of Ren credit. Please pick a Ren model to keep going.",
+      "Please ask an admin to check it in Models. You have $3.00 of Ren credit. Please pick a Ren model to keep going.",
     )
   })
 
   test("3. the provider connection: Providers for an admin", () => {
     expect(card({ code: "subscription_signed_out" })).toEqual({
       title: "Your Anthropic subscription needs a new sign-in.",
-      fix: "Please sign in again in Providers, or pick another model.",
+      fix: "Please sign in again in Models, or pick another model.",
       actions: ["providers", "model"],
     })
     expect(card({ code: "provider_not_connected", providerID: "groq", model: "llama", admin: false })).toEqual({
       title: "Groq isn’t connected or is switched off.",
-      fix: "Please ask an admin to check it in Providers, or pick another model.",
+      fix: "Please ask an admin to check it in Models, or pick another model.",
       actions: ["model"],
     })
     expect(card({ code: "model_unavailable" }).title).toBe("Opus 5.5 isn’t available anymore.")

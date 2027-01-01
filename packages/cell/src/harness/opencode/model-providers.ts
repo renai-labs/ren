@@ -13,14 +13,14 @@ const protocols = {
   "openai-responses": { canonical: Provider.ID.make("openai"), package: "@opencode/ai/providers/openai" },
   "openai-chat": { package: "@opencode/ai/providers/openai-compatible" },
   "openai-images": { package: "@opencode/ai/providers/openai-compatible/images" },
-  "openai-transcription": { package: "@opencode/ai/providers/openai-compatible" },
-  "openai-decisions": { package: "@opencode/ai/providers/openai-compatible" },
-  "openai-speech": { package: "@opencode/ai/providers/openai-compatible" },
+  "openai-transcription": { package: "@opencode/ai/providers/openai-compatible/transcriptions" },
+  "openai-decisions": { package: "@opencode/ai/providers/openai/decisions" },
+  "openai-speech": { package: "@opencode/ai/providers/openai-compatible/speech" },
   "openai-realtime": { package: "@opencode/ai/providers/openai-compatible" },
-  "openai-video": { package: "@opencode/ai/providers/openai-compatible" },
+  "openai-video": { package: "@opencode/ai/providers/openrouter/videos" },
 } satisfies Record<Models.ModelProtocol, { readonly canonical?: Provider.ID; readonly package: string }>
 
-const supportedTypes = new Set<Models.Type>(["chat", "image", "transcription", "decision"])
+const supportedTypes = new Set<Models.Type>(["chat", "image", "video", "transcription", "decision"])
 
 const applyClient = (info: Types.DeepMutable<Model.Info>, client: NonNullable<Models.Info["client"]>) => {
   if (client.effortUpdates === false) info.compatibility = { ...info.compatibility, supportsEffortUpdates: false }
@@ -68,7 +68,7 @@ export const apply = (editor: ProviderEditor, endpoints: ReadonlyArray<Models.En
       }
       if (endpoint.headers) provider.headers = { ...provider.headers, ...endpoint.headers }
     })
-    const supported = endpoint.models.filter((model) => supportedTypes.has(model.type))
+    const supported = endpoint.models.filter((model) => supportedTypes.has(model.type) && !model.unconfirmed)
     const listed = new Set(supported.map((model) => model.id))
     for (const id of editor.get(endpoint.id)?.models.keys() ?? [])
       if (!listed.has(id)) editor.models.remove(endpoint.id, id)

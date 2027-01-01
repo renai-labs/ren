@@ -23,25 +23,45 @@ export const Choice = Schema.Struct({
     description: "The provider the model comes from, as the Providers page names it. Omitted by an older Ren.",
   }),
   method: Schema.optionalKey(Models.Method),
-  ...Struct.pick(Models.Info.fields, ["price", "free", "description", "defaultEffort", "rank", "featured"]),
+  ...Struct.pick(Models.Info.fields, ["price", "rate", "free", "description", "defaultEffort", "rank", "featured"]),
 }).annotate({ identifier: "SessionModel.Choice" })
 
 export const listed = (
-  endpoint: Models.CatalogEndpoint,
+  endpoint: Pick<Models.CatalogEndpoint, "name" | "method">,
   model: Models.Info,
 ): Pick<
   Choice,
-  "providerName" | "method" | "price" | "free" | "description" | "defaultEffort" | "rank" | "featured"
+  "providerName" | "method" | "price" | "rate" | "free" | "description" | "defaultEffort" | "rank" | "featured"
 > => ({
   ...(endpoint.name && { providerName: endpoint.name }),
   ...(endpoint.method && { method: endpoint.method }),
   ...(model.price && { price: model.price }),
+  ...(model.rate && { rate: model.rate }),
   ...(model.free && { free: true }),
   ...(model.description && { description: model.description }),
   ...(model.defaultEffort && { defaultEffort: model.defaultEffort }),
   ...(model.rank && { rank: model.rank }),
   ...(model.featured && { featured: true }),
 })
+
+export const choice = (
+  endpoint: Pick<Models.CatalogEndpoint, "id" | "name" | "method">,
+  model: Models.Info,
+): Choice => ({
+  id: model.id,
+  providerID: endpoint.id,
+  name: model.name ?? model.id,
+  variants: (model.efforts ?? []).map((effort) => ({ id: effort })),
+  ...listed(endpoint, model),
+})
+
+export const choices = (
+  endpoints: ReadonlyArray<Pick<Models.CatalogEndpoint, "id" | "name" | "method" | "models">>,
+  type: Models.Type,
+): ReadonlyArray<Choice> =>
+  endpoints.flatMap((endpoint) =>
+    endpoint.models.filter((model) => model.type === type).map((model) => choice(endpoint, model)),
+  )
 
 export interface Choices extends Schema.Schema.Type<typeof Choices> {}
 export const Choices = Schema.Struct({

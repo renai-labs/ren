@@ -133,7 +133,7 @@ const configure = Effect.fnUntraced(function* (
   })
   if (plan.setupPlan.operations.length === 0)
     return yield* fail(
-      `Ren has no models that ${options.harnessId} can use yet. Connect a subscription in Settings → Providers.`,
+      `Ren has no models that ${options.harnessId} can use yet. Connect a subscription in Settings → Models.`,
     )
   const chosen = plan.setupPlan.operations.filter((operation) => options.withOptional || operation.optional !== true)
   const keyed = yield* Effect.forEach(chosen, (operation) => HarnessFiles.withKey(operation, key.secret))

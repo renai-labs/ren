@@ -343,6 +343,11 @@ import type {
   ProviderKeyRemoveOutput,
   ProviderModelsListInput,
   ProviderModelsListOutput,
+  ProviderChoicesInput,
+  ProviderChoicesOutput,
+  ProviderDefaultsListOutput,
+  ProviderDefaultsSetInput,
+  ProviderDefaultsSetOutput,
   ProviderModelsUpdateInput,
   ProviderModelsUpdateOutput,
   LimitsGetInput,
@@ -2915,6 +2920,7 @@ export function make(options: ClientOptions) {
             {
               method: "GET",
               path: `/providers/${encodeURIComponent(input.id)}/models`,
+              query: { method: input["method"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 403, 404, 409, 503],
               empty: false,
@@ -2927,6 +2933,43 @@ export function make(options: ClientOptions) {
               method: "PATCH",
               path: `/providers/${encodeURIComponent(input.id)}/models`,
               body: { models: input["models"] },
+              successStatus: 204,
+              declaredStatuses: [400, 401, 403, 404, 409, 503],
+              empty: true,
+            },
+            requestOptions,
+          ),
+      },
+      choices: (input: ProviderChoicesInput, requestOptions?: RequestOptions) =>
+        request<ProviderChoicesOutput>(
+          {
+            method: "GET",
+            path: `/model-choices`,
+            query: { operation: input["operation"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      defaults: {
+        list: (requestOptions?: RequestOptions) =>
+          request<ProviderDefaultsListOutput>(
+            {
+              method: "GET",
+              path: `/model-defaults`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        set: (input: ProviderDefaultsSetInput, requestOptions?: RequestOptions) =>
+          request<ProviderDefaultsSetOutput>(
+            {
+              method: "PUT",
+              path: `/model-defaults/${encodeURIComponent(input.operation)}`,
+              body: { model: input["model"] },
               successStatus: 204,
               declaredStatuses: [400, 401, 403, 404, 409, 503],
               empty: true,

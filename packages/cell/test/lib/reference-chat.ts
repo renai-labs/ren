@@ -44,6 +44,7 @@ export const open = Effect.fnUntraced(function* (
     readonly database?: string
     readonly restore?: Parameters<Harness.Instance["transcript"]["restore"]>[0]
     readonly ren?: OpenCodeMcp.RenAccess
+    readonly organization?: Partial<Settings.Info>
   } = {},
 ) {
   const stub = Shared.stub()
@@ -60,9 +61,10 @@ export const open = Effect.fnUntraced(function* (
     yield* Layer.build(ChatSettings.layer.pipe(Layer.provide(ModelsTest.storage()))),
     ChatSettings.Service,
   )
-  yield* settings.save(TestSettings.layers({ ren }), [
-    { id: sessionId, agent: null, archived: false, ...(drives && { drives }) },
-  ])
+  yield* settings.save(
+    TestSettings.layers({ ren, ...(options.organization && { organization: options.organization }) }),
+    [{ id: sessionId, agent: null, archived: false, ...(drives && { drives }) }],
+  )
   const endpoints = Shared.access(undefined, stub.url).endpoints
   const host = yield* OpenCodeServer.make(
     (replacements) =>

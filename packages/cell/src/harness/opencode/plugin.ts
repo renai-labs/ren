@@ -6,7 +6,6 @@ import type { Credential } from "@opencode/schema/credential"
 import { Agent, Model, Provider } from "@opencode/client/effect"
 import { SessionID } from "@opencode/schema/session-id"
 import { Tool } from "@opencode/schema/tool"
-import { ImageGenerateTool } from "@opencode/core/tool/plugin/image-generate"
 import { Wildcard } from "@opencode/core/util/wildcard"
 import { HandConnections } from "@ren/brain/hand/connections"
 import { HandCopies } from "@ren/brain/hand/copies"
@@ -19,7 +18,6 @@ import { HostMcp } from "@ren/host-api/host-mcp"
 import type { Memory } from "@ren/schema/memory"
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { Models } from "@ren/schema/models"
-import type { ModelTypes } from "@ren/schema/model-types"
 import { Channel } from "@ren/schema/channel"
 import { ChannelOrigin } from "@ren/schema/channel-origin"
 import { WebhookOrigin } from "@ren/schema/webhook-origin"
@@ -96,12 +94,6 @@ const memoryText = (tag: string, root: Memory.Root | null, attributes = "") =>
   [`<${tag}${attributes}${root?.truncated ? ' truncated="true"' : ""}>`, root?.content ?? "", `</${tag}>`].join("\n")
 
 const rank = { allow: 0, ask: 1, deny: 2 } as const
-
-const mediaTypes: Readonly<Partial<Record<string, ModelTypes.Type>>> = {
-  [ImageGenerateTool.name]: "image_generation",
-  audio_transcription: "audio_transcription",
-  decisions: "decisions",
-}
 
 export type Chat = BrainSettings.Chat
 
@@ -454,17 +446,6 @@ export const make = (
             }),
           )
         if (isSession) {
-          yield* tool.hook("execute.before", (event) =>
-            Effect.sync(() => {
-              if (
-                event.tool !== ImageGenerateTool.name ||
-                !Predicate.isObject(event.input) ||
-                Predicate.isNotUndefined(event.input.path)
-              )
-                return
-              event.input = { ...event.input, path: resolve(folder, ".ren", "images", `image_${crypto.randomUUID()}`) }
-            }),
-          )
           yield* tool.transform((editor) => {
             for (const name of channelReplies)
               editor.update(name, (found) => {
@@ -692,11 +673,6 @@ export const make = (
           yield* tool.hook("execute.before", (event) =>
             Effect.sync(() => {
               if (event.tool === "subagent") event.input = withoutModel(event.input)
-              const type = mediaTypes[event.tool]
-              if (!type || !Predicate.isObject(event.input)) return
-              const selected = Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type]
-              if (Predicate.isUndefined(event.input.model) && selected)
-                event.input = { ...event.input, model: `${selected.providerId}/${selected.modelId}` }
             }),
           )
           yield* context.permission.hook("evaluate", (event) =>
@@ -778,15 +754,16 @@ export const make = (
         const modelTools: OpenCodeModelTools.Input = {
           current: applied,
           sessionId,
-          directory: context.location.directory,
+          directory: folder,
           connections: Option.filter(connections, () => Boolean(workspaceID)),
           keyFor: refreshKey,
           permission: context.permission,
+          transcribe: context.experimental.generate.transcription,
           headers: (call) => claims({ session: call.sessionID, agent: call.agent, kind: "primary" }),
         }
         yield* tool.transform((editor) => {
           if (!isSession) {
-            editor.remove(ImageGenerateTool.name)
+            for (const name of OpenCodeModelTools.nativeNames) editor.remove(name)
             return
           }
           OpenCodeModelTools.register(editor, modelTools)

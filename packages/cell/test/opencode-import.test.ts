@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite"
 import { expect, setDefaultTimeout } from "bun:test"
 import { AbsolutePath, OpenCode, type OpenCodeClient, SessionMessage } from "@opencode/client/effect"
+import { VideoID } from "@opencode/schema/generate"
 import { Location } from "@opencode/schema/location"
 import { SessionID } from "@opencode/schema/session-id"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
@@ -10,9 +11,23 @@ import { TestAccess } from "@ren/brain/testing"
 import { Sync } from "@ren/schema/sync"
 import { testEffect } from "@ren/executor/testing"
 import { Session } from "@ren/schema/session"
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Stream, Struct } from "effect"
+import {
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Schedule,
+  Schema,
+  Stream,
+  Struct,
+} from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Env } from "../src/env.js"
@@ -491,6 +506,11 @@ it.live(
             { code: "images" },
             { toolCalls: [image("image_done", "/tmp/a"), image("image_lost", "/tmp/b")] },
           ),
+          started(
+            "generate_video",
+            { prompt: "Waves" },
+            { path: "/tmp/c.mp4", model: "openai:key/video", jobID: "video_lost" },
+          ),
           subagent(again, "Search more"),
           shell("sh_waiting", "sleep 1"),
         ),
@@ -537,9 +557,133 @@ it.live(
         ],
         [`The subagent “Look” ${unknown}`, { source: "subagent", childID: lost, state: "interrupted" }],
         [`The image for /tmp/b ${unknown}`, { source: "generate_image", jobID: "image_lost", state: "interrupted" }],
+        [
+          `The video for /tmp/c.mp4 ${unknown}`,
+          { source: "generate_video", jobID: "video_lost", state: "interrupted" },
+        ],
         [`The subagent “Search more” ${unknown}`, { source: "subagent", childID: again, state: "interrupted" }],
       ])
       expect(Object.keys(yield* target.opencode.session.active())).toEqual([])
+    }),
+)
+
+it.live(
+  "a chat restored on another machine waits for its running video without asking for it again, and tells about a video that is too old",
+  () =>
+    Effect.gen(function* () {
+      const asked = new Array<string>()
+      const gateway = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            port: 0,
+            hostname: "127.0.0.1",
+            fetch: (request) => {
+              const url = new URL(request.url)
+              asked.push(`${request.method} ${url.pathname}`)
+              if (url.pathname.endsWith("/content"))
+                return new Response("filmed", { headers: { "content-type": "video/mp4" } })
+              return Response.json({
+                id: "remote_1",
+                status: "completed",
+                unsigned_urls: [`${url.origin}/v1/videos/remote_1/content`],
+              })
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      )
+      const source = yield* open()
+      yield* source.start()
+      yield* turn(source, `${stub.script().marker} first`)
+      const session = yield* Schema.decodeUnknownEffect(Sync.OpenCodeSessionRow)(
+        (yield* all(
+          source.database,
+          `select ${Object.keys(Sync.OpenCodeSessionRow.fields).join(", ")} from session_v2 where id = ?`,
+          source.id,
+        )).at(0),
+      )
+      const messages = yield* synced(source.database, source.id)
+      const now = yield* Clock.currentTimeMillis
+      const film = (jobID: string, created: number) => ({
+        type: "tool",
+        id: `call_${crypto.randomUUID()}`,
+        name: "generate_video",
+        state: {
+          status: "completed",
+          input: { prompt: "Waves" },
+          metadata: {
+            jobID,
+            path: `${source.directory}/${jobID}.mp4`,
+            model: "camera:key/film",
+            remote: "remote_1",
+            provider: "camera:key",
+            modelID: "film",
+            created,
+          },
+          content: [{ type: "text", text: "started" }],
+        },
+        time: { created: 1, completed: 2 },
+      })
+      const running = VideoID.create()
+      const old = VideoID.create()
+      const target = yield* open(source.id)
+      yield* target.configure({
+        models: [
+          ...Shared.access(undefined, stub.url).endpoints,
+          {
+            id: "camera:key",
+            protocol: "openai-chat",
+            baseUrl: `${gateway.url.origin}/v1`,
+            apiKey: { key: Redacted.make("key") },
+            models: [{ id: "film", type: "video", protocol: "openai-video" }],
+          },
+        ],
+      })
+      const restored = { ...session, directory: source.directory }
+      yield* target.transcript.restore({
+        session: restored,
+        messages: [
+          ...messages,
+          {
+            id: SessionMessage.ID.create(),
+            session_id: source.id,
+            type: "assistant",
+            seq: 1000,
+            data: JSON.stringify({
+              time: { created: 1, completed: 2 },
+              agent: "build",
+              model: { id: "stub-model", providerID: "stub" },
+              content: [film(running, now - 60_000), film(old, now - 3 * 60 * 60_000)],
+            }),
+          },
+        ].map((message, index) => Struct.assign(message, { seq: index + 1 })),
+        chat: {
+          id: source.id,
+          harness: "opencode",
+          harnessVersion: null,
+          parentId: null,
+          revertMessageId: null,
+          session: restored,
+          inbox: [],
+        },
+      })
+      const rows = all(
+        target.database,
+        "select payload as data from session_inbox where session_id = ? union all select data from session_message where session_id = ?",
+        source.id,
+        source.id,
+      ).pipe(Effect.map((found) => JSON.stringify(found)))
+      const told = yield* rows.pipe(
+        Effect.repeat({
+          until: (text) => text.includes("Video request finished"),
+          schedule: Schedule.spaced("100 millis"),
+        }),
+        Effect.timeout("20 seconds"),
+      )
+      expect(told).toContain(`The video for ${source.directory}/${old}.mp4 was interrupted`)
+      expect(told).not.toContain(`The video for ${source.directory}/${running}.mp4 was interrupted`)
+      expect(yield* Effect.promise(() => readFile(join(source.directory, `${running}.mp4`), "utf8"))).toBe("filmed")
+      expect(new Set(asked)).toEqual(new Set(["GET /v1/videos/remote_1", "GET /v1/videos/remote_1/content"]))
     }),
 )
 

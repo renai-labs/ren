@@ -47,6 +47,15 @@ const open = Effect.gen(function* () {
     github,
     {},
     drives,
+    {
+      organization: {
+        defaultModels: {
+          image_generation: { providerId: "image", modelId: "painter" },
+          video_generation: { providerId: "image", modelId: "camera" },
+          audio_speech: { providerId: "image", modelId: "speaker" },
+        },
+      },
+    },
   )
   return { environment, chat }
 })
@@ -163,6 +172,86 @@ describe.skipIf(!DriveHand.hasDocker)("drive files", () => {
           opened.environment.exec(`base64 -w0 /tmp/s3/drives/org_1/drives/spaces/spc_1/${path}`),
         ).pipe(Effect.retry({ schedule: Schedule.spaced("200 millis"), times: 50 }))
         expect(yield* uploaded).toBe(png)
+      }),
+  )
+
+  it.live(
+    "show_file puts a finished video and a spoken text in the drive, and the transcript gives each as a card",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* open
+        const chat = opened.chat
+        const gateway = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              port: 0,
+              hostname: "127.0.0.1",
+              fetch: (request) => {
+                const url = new URL(request.url)
+                if (url.pathname === "/v1/audio/speech")
+                  return new Response("spoken", { headers: { "content-type": "audio/mpeg" } })
+                if (url.pathname.endsWith("/content"))
+                  return new Response("filmed", { headers: { "content-type": "video/mp4" } })
+                if (request.method === "POST") return Response.json({ id: "job_1", status: "pending" })
+                return Response.json({
+                  id: "job_1",
+                  status: "completed",
+                  unsigned_urls: [`${url.origin}/v1/videos/job_1/content`],
+                })
+              },
+            }),
+          ),
+          (server) => Effect.promise(() => server.stop(true)),
+        )
+        yield* chat.configure({
+          models: [
+            ...Shared.access(undefined, stub.url).endpoints,
+            {
+              id: "image",
+              protocol: "openai-chat",
+              baseUrl: `${gateway.url.origin}/v1`,
+              apiKey: { key: Redacted.make("key") },
+              models: [
+                { id: "camera", type: "video", protocol: "openai-video" },
+                { id: "speaker", type: "speech", protocol: "openai-speech" },
+              ],
+            },
+          ],
+        })
+        const notified = yield* chat.events.pipe(
+          Stream.filter((event) => event.type === "session.inbox.enqueued" && event.data.item.type === "synthetic"),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        )
+        const started = yield* chat.tool("execute", {
+          code: 'return [await tools.generate_video({ prompt: "A dot" }), await tools.generate_speech({ text: "A dot", voice: "alloy" })]',
+        })
+        yield* Fiber.join(notified)
+        const said = JSON.stringify(started.body.messages.findLast((message) => message.role === "tool")?.content ?? "")
+        expect(JSON.stringify((yield* chat.transcript).items)).toContain('"remote":"job_1"')
+        const made = [
+          { mime: "video/mp4", content: "filmed", path: /(\S+\.mp4)/u.exec(said)?.[1] ?? "" },
+          {
+            mime: "audio/mpeg",
+            content: "spoken",
+            path: /([\w/.-]+\/\.ren\/audio\/speech_[\w-]+\.mp3)/u.exec(said)?.[1] ?? "",
+          },
+        ]
+        for (const { path } of made) yield* chat.tool("show_file", { path })
+        const shown = (yield* chat.transcript).items
+          .flatMap((message) => (message.type === "assistant" ? message.content : []))
+          .flatMap((part) =>
+            part.type === "tool" && part.name === SessionMessage.showFileTool && part.state.status === "completed"
+              ? [part.state.metadata]
+              : [],
+          )
+        const expected = made.map(({ mime, content, path }) => {
+          const name = path.split("/").at(-1)
+          return { file: { path: `chats/${chat.sessionId}/outputs/${name}`, name, mime, size: content.length } }
+        })
+        expect(shown.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toMatchObject(
+          expected.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        )
       }),
   )
 })

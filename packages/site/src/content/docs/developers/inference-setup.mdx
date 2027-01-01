@@ -107,7 +107,7 @@ Run that check command. Then confirm the call reached Ren:
 ren inference key usage --period 7d
 ```
 
-It lists the calls, tokens and charges of each key, by model. **Settings → Providers → Inference keys** shows the same in the app.
+It lists the calls, tokens and charges of each key, by model. **Settings → Models → Inference keys** shows the same in the app.
 
 Setup touches only Ren's entries, so your comments, key order and other providers stay as they are. It uses your newest active inference key, or creates one named `ren on <your computer's name>` that never expires. It writes the key into the tool's files, makes those files readable only by you, and never prints the key. To list your keys without their values, run `ren inference key list`.
 
@@ -141,5 +141,5 @@ After you type `yes`, it restores each file from the newest backup and deletes e
 
 Undo leaves two things in place:
 
-- Your key. To revoke it, run `ren inference key revoke <key>` with the ID from `ren inference key list`, or select **Revoke** in **Settings → Providers → Inference keys**.
+- Your key. To revoke it, run `ren inference key revoke <key>` with the ID from `ren inference key list`, or select **Revoke** in **Settings → Models → Inference keys**.
 - The tool's entry in `~/.config/ren/inference.json`, so `ren inference sync` would set it up again. Remove the entry to stop that.

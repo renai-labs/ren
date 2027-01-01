@@ -7,6 +7,7 @@ import { SessionMessage } from "@opencode/schema/session-message"
 import type { Session as OpenCodeSession } from "@opencode/schema/session"
 import { RelativePath } from "@opencode/schema/schema"
 import { Skill } from "@opencode/schema/skill"
+import { HandApi } from "@ren/hand-api/hand-api"
 import { FileSystem } from "@ren/schema/file-system"
 import type { Models } from "@ren/schema/models"
 import type { Session } from "@ren/schema/session"
@@ -376,7 +377,13 @@ export const make = (
             (file.size === 0
               ? Effect.succeed(new Uint8Array())
               : file
-                  .stream({ bytesToRead: Math.min(file.size, FileSystem.readLimit) })
+                  .stream({
+                    // oxlint-disable-next-line ren/no-comments -- The start of an image shows nothing, and one that a model made is often over 1 MiB. One read from a hand holds at most maxFileBytes.
+                    bytesToRead: Math.min(
+                      file.size,
+                      file.mime.startsWith("image/") ? HandApi.maxFileBytes : FileSystem.readLimit,
+                    ),
+                  })
                   .pipe(Stream.mkUint8Array, Effect.orDie)
             ).pipe(Effect.map((bytes) => FileSystem.contentOf({ path, mime: file.mime, size: file.size, bytes }))),
           ),

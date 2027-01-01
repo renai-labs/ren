@@ -88,7 +88,7 @@ const offeringRen = (input: Context, problem: Problem): Problem => {
 
 const checkInProviders = (input: Context, title: string, what: "it" | "them", before = ""): Problem => ({
   title,
-  fix: `${before}${input.admin ? `Please check ${what} in Providers.` : `Please ask an admin to check ${what} in Providers.`}`,
+  fix: `${before}${input.admin ? `Please check ${what} in Models.` : `Please ask an admin to check ${what} in Models.`}`,
   actions: input.admin ? ["providers", "model"] : ["model"],
 })
 
@@ -148,33 +148,33 @@ const byCode: Readonly<Record<SessionError.Code, (input: Context) => Problem>> =
     }),
   provider_not_connected: (input) =>
     inProviders(input, `${input.provider} isn’t connected or is switched off.`, {
-      admin: "Please check it in Providers, or pick another model.",
-      member: "Please ask an admin to check it in Providers, or pick another model.",
+      admin: "Please check it in Models, or pick another model.",
+      member: "Please ask an admin to check it in Models, or pick another model.",
     }),
   model_off: (input) =>
     inProviders(input, `${input.model} is switched off.`, {
-      admin: "Please switch it on in Providers, or pick another model.",
+      admin: "Please switch it on in Models, or pick another model.",
       member: "Please ask an admin to switch it on, or pick another model.",
     }),
   model_unavailable: (input) =>
     inProviders(input, `${input.model} isn’t available anymore.`, {
-      admin: `Please check ${input.provider} in Providers, or pick another model.`,
+      admin: `Please check ${input.provider} in Models, or pick another model.`,
       member: "Please pick another model, or ask an admin.",
     }),
   auth_lost: (input) =>
     inProviders(input, `Your ${input.provider} key was rejected.`, {
-      admin: "Please fix it in Providers, or pick another model.",
-      member: "Please ask an admin to fix it in Providers, or pick another model.",
+      admin: "Please fix it in Models, or pick another model.",
+      member: "Please ask an admin to fix it in Models, or pick another model.",
     }),
   subscription_signed_out: (input) =>
     inProviders(input, `Your ${input.provider} subscription needs a new sign-in.`, {
-      admin: "Please sign in again in Providers, or pick another model.",
-      member: "Please ask an admin to sign in again in Providers, or pick another model.",
+      admin: "Please sign in again in Models, or pick another model.",
+      member: "Please ask an admin to sign in again in Models, or pick another model.",
     }),
   provider_blocked: (input) =>
     inProviders(input, `${input.provider} blocked this organization’s account.`, {
-      admin: "Please check it in Providers, or pick another model.",
-      member: "Please ask an admin to check it in Providers, or pick another model.",
+      admin: "Please check it in Models, or pick another model.",
+      member: "Please ask an admin to check it in Models, or pick another model.",
     }),
   no_access: (input) => ({
     title: `Your ${input.provider} account doesn’t have access to ${input.model}.`,

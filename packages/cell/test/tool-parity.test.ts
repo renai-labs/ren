@@ -71,6 +71,7 @@ const localHarness = Effect.gen(function* () {
         sessions: Context.get(services, OpenCodeSession.Service),
         transfer: Context.get(services, SessionTransfer.Service),
         workspaces: Context.get(services, Workspace.Service),
+        resumeVideo: () => Effect.die(new Error("The tool parity host resumes no videos")),
         hasEnvironmentConnections: false,
         isRemoteHand: false,
         directoryOf: (sessionId) => join(root, sessionId),

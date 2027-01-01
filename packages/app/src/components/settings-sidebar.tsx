@@ -58,7 +58,7 @@ export const settingsSections = [
         admin: true,
       },
       { id: "memory", to: "/settings/memory", label: "Memory", icon: IconBrain },
-      { id: "providers", to: "/settings/providers", label: "Providers", icon: IconServer },
+      { id: "providers", to: "/settings/providers", label: "Models", icon: IconServer },
       { id: "credentials", to: "/settings/credentials", label: "Credentials", icon: IconKey },
       { id: "channels", to: "/settings/channels", label: "Channels", icon: IconMessagesFilled },
       { id: "usage", to: "/settings/usage", label: "Usage", icon: IconChartBar, admin: true },

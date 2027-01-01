@@ -3,6 +3,7 @@ export * as InferenceBackend from "./inference-backend.js"
 import { Schema } from "effect"
 // ast-grep-ignore: no-import-alias -- this module's own Auth is how a provider connects
 import { Auth as RenAuth } from "./auth.js"
+import { ModelTypes } from "./model-types.js"
 import { Models } from "./models.js"
 
 export interface Field extends Schema.Schema.Type<typeof Field> {}
@@ -48,6 +49,7 @@ export const Provider = Schema.Struct({
   }),
   auth: Schema.NonEmptyArray(Auth),
   models: Scope,
+  operations: Schema.optionalKey(Schema.Array(ModelTypes.Type)),
   modelTypes: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int)).annotate({
     description: "How many models of each type the provider offers, such as `{ chat: 30, image: 4 }`.",
   }),
@@ -111,7 +113,10 @@ export type Limit = typeof Limit.Type
 export interface Settings extends Schema.Schema.Type<typeof Settings> {}
 export const Settings = Schema.Struct({
   enabled: Schema.Boolean,
-  method: Schema.optionalKey(Models.Method),
+  method: Schema.optionalKey(Models.Method).annotate({ description: "The connection chats use." }),
+  subscribed: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "The organization has a subscription of the provider. Absent from an older service.",
+  }),
   key: Schema.optionalKey(Schema.Struct({ last4: Schema.String, savedBy: Schema.optionalKey(RenAuth.MemberID) })),
   off: Schema.Array(Schema.String),
 }).annotate({ identifier: "InferenceBackend.Settings", description: "An organization’s settings of one provider." })

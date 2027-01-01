@@ -2,6 +2,7 @@ import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import { IntakeThread } from "@ren/schema/intake-thread"
+import { ModelTypes } from "@ren/schema/model-types"
 import type { Session as SessionSchema } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import type { Space as SpaceSchema } from "@ren/schema/space"
@@ -238,6 +239,30 @@ describe("Session", () => {
       yield* sessions.create(ada, { id, spaceId })
       expect(yield* sessions.create(ada, { id, spaceId })).toMatchObject({ id })
       expect((yield* Effect.flip(sessions.create(admin, { id, spaceId })))._tag).toBe("Primitive.Conflict")
+    }),
+  )
+
+  it.live("a chat can't start with another tool model than the organization's, nor turn on work that is off", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const chosen = { providerId: "openai:subscription", modelId: "gpt-image" }
+      yield* SettingsRows.updateDefaultModels(database, owner.organizationId, () => ({ image_generation: chosen }))
+      const start = (defaultModels: ModelTypes.Defaults) =>
+        sessions.create(actorOf(owner), { id: Session.ID.create(), spaceId: owner.spaceId, defaultModels })
+      expect(
+        yield* Effect.flip(start({ image_generation: { providerId: "openai:key", modelId: "gpt-image" } })),
+      ).toMatchObject({
+        _tag: "Primitive.Invalid",
+        field: "defaultModels",
+        message:
+          "This organization uses openai:subscription/gpt-image for image_generation. A chat can’t use another model; an admin can change it in Settings → Models.",
+      })
+      expect(yield* Effect.flip(start({ decisions: { providerId: "openai:key", modelId: "judge" } }))).toMatchObject({
+        _tag: "Primitive.Invalid",
+      })
+      yield* start({ image_generation: chosen, decisions: ModelTypes.none })
     }),
   )
 

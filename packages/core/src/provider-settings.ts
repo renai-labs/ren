@@ -2,8 +2,11 @@ export * as ProviderSettings from "./provider-settings.js"
 
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
+import { ModelTypes } from "@ren/schema/model-types"
 import type { Models } from "@ren/schema/models"
 import type { Provider } from "@ren/schema/provider"
+import type { RenInference } from "@ren/schema/ren-inference"
+import { SessionModel } from "@ren/schema/session/model"
 import { Settings } from "@ren/schema/settings"
 import { eq, inArray } from "drizzle-orm"
 import { Config, Context, Effect, Layer, Option, Schema } from "effect"
@@ -13,6 +16,7 @@ import { ModelLists } from "./model-lists.js"
 import { InferenceBackend } from "./inference-backend.js"
 import { Primitive } from "./primitive.js"
 import { ProviderPolicy } from "./provider-settings/policy.js"
+import { SettingsRows } from "./settings/rows.js"
 
 export type Failure = InferenceBackend.Failure
 
@@ -23,7 +27,18 @@ export interface Interface {
   readonly update: (actor: Actor.Info, providerId: string, input: Provider.UpdateInput) => Effect.Effect<void, Failure>
   readonly saveKey: (actor: Actor.Info, providerId: string, fields: Fields) => Effect.Effect<void, Failure>
   readonly removeKey: (actor: Actor.Info, providerId: string) => Effect.Effect<void, Failure>
-  readonly models: (actor: Actor.Info, providerId: string) => Effect.Effect<Provider.ModelList, Failure>
+  readonly models: (
+    actor: Actor.Info,
+    providerId: string,
+    method?: Models.Method,
+  ) => Effect.Effect<Provider.ModelList, Failure>
+  readonly choices: (actor: Actor.Info, operation: ModelTypes.Type) => Effect.Effect<Provider.Choices, Failure>
+  readonly defaults: (actor: Actor.Info) => Effect.Effect<Provider.Defaults, Failure>
+  readonly setDefault: (
+    actor: Actor.Info,
+    operation: ModelTypes.Type,
+    chosen: ModelTypes.ModelRef | null,
+  ) => Effect.Effect<void, Failure>
   readonly updateModels: (
     actor: Actor.Info,
     providerId: string,
@@ -40,9 +55,107 @@ const forbidden = new Primitive.Forbidden({ message: "Only organization admins a
 const keyFields = (provider: InferenceBackend.Provider) =>
   provider.auth.flatMap((auth) => (auth._tag === "key" ? auth.fields : []))
 
+const nouns: Readonly<Record<Models.Type, string>> = {
+  chat: "chat",
+  image: "images",
+  video: "videos",
+  speech: "speech",
+  transcription: "transcripts",
+  decision: "decisions",
+  realtime: "realtime audio",
+}
+
+const connectionNames: Readonly<Record<Models.Method, (name: string) => string>> = {
+  key: (name) => `the ${name} key`,
+  subscription: (name) => `the ${name} subscriptions`,
+}
+
+const connectionName = (entry: Pick<ModelLists.Entry, "name" | "method">) =>
+  entry.method ? connectionNames[entry.method](entry.name) : entry.name
+
+const until = (at: string | null) => (at ? ` until ${new Date(at).toUTCString()}` : "")
+
+const healthOf = (entry: ModelLists.Entry, subscriptions: ReadonlyArray<RenInference.Connection>) => {
+  if (entry.method !== "subscription") return
+  const seats = subscriptions.filter((subscription) => subscription.providerId === entry.providerId)
+  if (seats.length === 0 || seats.some((seat) => seat.availability === "ready")) return
+  const limited = seats.filter((seat) => seat.availability === "limited")
+  if (limited.length > 0)
+    return {
+      status: "limited",
+      reason: `${entry.name} subscriptions are at their limit${until(
+        limited.reduce<string | null>(
+          (soonest, seat) =>
+            seat.availableAt && (!soonest || seat.availableAt < soonest) ? seat.availableAt : soonest,
+          null,
+        ),
+      )}.`,
+    } satisfies Provider.Problem
+  return { status: "revoked", reason: `${entry.name} subscriptions need a new sign-in.` } satisfies Provider.Problem
+}
+
+const problemOf = (
+  entry: ModelLists.Entry,
+  model: Models.Info,
+  operation: ModelTypes.Type,
+  health: Provider.Problem | undefined,
+): Provider.Problem | undefined => {
+  const name = model.name ?? model.id
+  if (!ModelTypes.serves(model, operation))
+    return { status: "unsupported", reason: `${name} makes ${nouns[model.type]}; it can’t edit them.` }
+  if (model.unconfirmed)
+    return {
+      status: "unconfirmed",
+      reason: `Ren can’t confirm yet that ${name} runs on ${connectionName(entry)}.`,
+    }
+  return health
+}
+
+const missingProblem = (
+  ref: ModelTypes.ModelRef,
+  owned: ReadonlyArray<InferenceBackend.Owned>,
+  stateOf: (provider: InferenceBackend.Provider) => ModelLists.State,
+): Provider.Problem => {
+  const connection = ModelTypes.connectionOf(ref.providerId)
+  const found = owned.find((each) => each.provider.id === connection.providerId)
+  if (!found) return { status: "gone", reason: `Ren no longer offers ${connection.providerId}.` }
+  if (!connection.method && !ModelLists.builtIn(found.provider))
+    return { status: "gone", reason: `Ren can’t tell which ${found.provider.name} connection paid for this model.` }
+  const reason = ModelLists.closedReason(found.provider, stateOf(found.provider), connection.method)
+  if (reason) return { status: "off", reason }
+  return { status: "gone", reason: `${found.provider.name} doesn’t list ${ref.modelId} now, or it is off.` }
+}
+
+const blocking: ReadonlySet<Provider.Status> = new Set(["unsupported", "unconfirmed"])
+
+const isEligible = (choice: Provider.Choice) =>
+  choice.payer !== "ren" && !(choice.problem && blocking.has(choice.problem.status))
+
+const matches = (ref: ModelTypes.ModelRef) => (choice: Provider.Choice) =>
+  choice.providerID === ref.providerId && choice.id === ref.modelId
+
+const defaultOf = (
+  operation: ModelTypes.Type,
+  listed: ReadonlyArray<Provider.Choice>,
+  chosen: ModelTypes.ModelRef | undefined,
+  missing: (ref: ModelTypes.ModelRef) => Provider.Problem,
+): Provider.Default => {
+  const offered = listed.filter((choice) => isEligible(choice) && !choice.problem).length
+  if (!chosen || ModelTypes.isNone(chosen)) return { operation, off: Boolean(chosen), offered }
+  const choice = listed.find(matches(chosen))
+  const problem = choice ? choice.problem : missing(chosen)
+  return { operation, chosen, off: false, offered, ...(choice && { choice }), ...(problem && { problem }) }
+}
+
+const switchable = (provider: InferenceBackend.Provider) =>
+  ModelLists.methodsOf(provider).includes("key") ? ("key" as const) : undefined
+
 const countTypes = (models: ReadonlyArray<Models.Info>) =>
   Object.fromEntries(
-    Object.entries(Object.groupBy(models, (model) => model.type)).map(([type, found]) => [type, found.length]),
+    Object.entries(Object.groupBy(models, (model) => model.type)).map(([type, found]) => [
+      type,
+      new Set(found.map((model) => model.id)).size,
+    ]),
   )
 
 export const layer = Layer.effect(
@@ -94,21 +207,44 @@ export const layer = Layer.effect(
         return yield* new Primitive.Invalid({ message: `Enter ${missing.map((field) => field.label).join(", ")}.` })
     })
 
-    const page = Effect.fn("ProviderSettings.page")(function* (actor: Actor.Info) {
-      yield* requireView(actor)
-      const owned = yield* lists.providers
-      const settings = yield* settingsOf(actor.organizationId)
-      const subscriptions = yield* Effect.forEach(
-        new Set(owned.map((each) => each.backend)),
-        (backend) => backend.subscriptions(actor),
-        { concurrency: "unbounded" },
-      ).pipe(
+    const subscriptionsOf = (actor: Actor.Info, owned: ReadonlyArray<InferenceBackend.Owned>) =>
+      Effect.forEach(new Set(owned.map((each) => each.backend)), (backend) => backend.subscriptions(actor), {
+        concurrency: "unbounded",
+      }).pipe(
         Effect.map((all) => all.flat()),
         Effect.tapError((error) =>
           Effect.logWarning("The subscriptions are unavailable for the Providers page", error),
         ),
-        Effect.orElseSucceed(() => []),
+        Effect.orElseSucceed((): ReadonlyArray<RenInference.Connection> => []),
       )
+
+    const connectionsOf = Effect.fnUntraced(function* (actor: Actor.Info) {
+      const entries = yield* lists.list(actor.organizationId)
+      const subscriptions = entries.some((entry) => entry.method === "subscription")
+        ? yield* subscriptionsOf(actor, yield* lists.providers)
+        : []
+      return entries.map((entry) => ({ entry, health: healthOf(entry, subscriptions) }))
+    })
+
+    const choicesFor = (connections: Effect.Success<ReturnType<typeof connectionsOf>>, operation: ModelTypes.Type) =>
+      connections.flatMap((connection) =>
+        connection.entry.models
+          .filter((model) => model.type === ModelTypes.modelType[operation])
+          .map((model): Provider.Choice => {
+            const problem = problemOf(connection.entry, model, operation, connection.health)
+            return Object.assign(
+              SessionModel.choice(connection.entry, model),
+              { payer: connection.entry.payer },
+              problem && { problem },
+            )
+          }),
+      )
+
+    const page = Effect.fn("ProviderSettings.page")(function* (actor: Actor.Info) {
+      yield* requireView(actor)
+      const owned = yield* lists.providers
+      const settings = yield* settingsOf(actor.organizationId)
+      const subscriptions = yield* subscriptionsOf(actor, owned)
       const listed = (provider: InferenceBackend.Provider) =>
         ModelLists.builtIn(provider) || provider.id in settings.all
       const keySavers = Object.values(settings.all).flatMap((each) => (each.key?.savedBy ? [each.key.savedBy] : []))
@@ -133,13 +269,21 @@ export const layer = Layer.effect(
           Effect.gen(function* () {
             const state = settings.stateOf(each.provider)
             const key = settings.all[each.provider.id]?.key
-            const modelTypes = listed(each.provider)
-              ? countTypes(
-                  (yield* lists.models(actor.organizationId, each)).filter(
-                    (model) => !state.off.includes(ModelLists.inferenceId(model)),
-                  ),
-                )
-              : (each.provider.modelTypes ?? {})
+            const modelTypes =
+              ModelLists.builtIn(each.provider) || state.connected.length > 0
+                ? countTypes(
+                    (yield* Effect.forEach(
+                      ModelLists.builtIn(each.provider) ? [undefined] : state.connected,
+                      (method) =>
+                        Effect.map(lists.models(actor.organizationId, each, method), (models) =>
+                          ModelLists.enabledOf(state, method, models).filter(
+                            (model) => model.type !== "chat" || method === state.method,
+                          ),
+                        ),
+                      { concurrency: "unbounded" },
+                    )).flat(),
+                  )
+                : (each.provider.modelTypes ?? {})
             const subscriptionAuth = each.provider.auth
               .flatMap((auth) => (auth._tag === "subscription" ? [auth] : []))
               .at(0)
@@ -163,6 +307,7 @@ export const layer = Layer.effect(
                   }
                 : null,
               modelTypes,
+              offers: ModelTypes.released.filter((operation) => each.provider.operations?.includes(operation)),
               canManage: manages,
             } satisfies Provider.Info
           }),
@@ -171,13 +316,19 @@ export const layer = Layer.effect(
       return { providers } satisfies Provider.Page
     })
 
-    const models = Effect.fn("ProviderSettings.models")(function* (actor: Actor.Info, providerId: string) {
+    const models = Effect.fn("ProviderSettings.models")(function* (
+      actor: Actor.Info,
+      providerId: string,
+      asked?: Models.Method,
+    ) {
       yield* requireView(actor)
       const owned = yield* ownedOf(providerId)
-      const state = (yield* settingsOf(actor.organizationId)).stateOf(owned.provider)
+      const settings = yield* settingsOf(actor.organizationId)
+      const state = settings.stateOf(owned.provider)
+      const method = asked ?? state.method
       return {
         canManage: canManage(actor),
-        models: (yield* lists.models(actor.organizationId, owned))
+        models: (yield* lists.models(actor.organizationId, owned, method))
           .toSorted(
             (left, right) =>
               (left.rank ?? Number.MAX_SAFE_INTEGER) - (right.rank ?? Number.MAX_SAFE_INTEGER) ||
@@ -192,10 +343,12 @@ export const layer = Layer.effect(
             context: model.limit?.context,
             released: model.released,
             price: model.price,
+            rate: model.rate,
+            unconfirmed: model.unconfirmed,
             free: model.free === true,
             plans: model.plans,
             description: model.description,
-            enabled: !state.off.includes(ModelLists.inferenceId(model)),
+            enabled: method === "subscription" || !state.off.includes(ModelLists.inferenceId(model)),
           })),
       } satisfies Provider.ModelList
     })
@@ -206,7 +359,7 @@ export const layer = Layer.effect(
         yield* requireManage(actor)
         const owned = yield* ownedOf(providerId)
         if (input.method && !ModelLists.methodsOf(owned.provider).includes(input.method))
-          return yield* new Primitive.Invalid({ message: `${owned.provider.name} has no ${input.method} method.` })
+          return yield* new Primitive.Invalid({ message: `${owned.provider.name} has no ${input.method}.` })
         yield* owned.backend.update(actor.organizationId, providerId, input)
         yield* lists.notifyBrains(actor.organizationId)
       }),
@@ -229,10 +382,52 @@ export const layer = Layer.effect(
         yield* lists.notifyBrains(actor.organizationId)
       }),
       models,
+      choices: Effect.fn("ProviderSettings.choices")(function* (actor, operation) {
+        yield* requireView(actor)
+        return { models: choicesFor(yield* connectionsOf(actor), operation).filter(isEligible) }
+      }),
+      defaults: Effect.fn("ProviderSettings.defaults")(function* (actor) {
+        yield* requireView(actor)
+        const chosen = yield* SettingsRows.defaultModels(database.db, actor.organizationId)
+        const connections = yield* connectionsOf(actor)
+        const owned = yield* lists.providers
+        const settings = yield* settingsOf(actor.organizationId)
+        return {
+          canManage: canManage(actor),
+          defaults: ModelTypes.released.map((operation) =>
+            defaultOf(operation, choicesFor(connections, operation), chosen[operation], (ref) =>
+              missingProblem(ref, owned, settings.stateOf),
+            ),
+          ),
+        } satisfies Provider.Defaults
+      }),
+      setDefault: Effect.fn("ProviderSettings.setDefault")(function* (actor, operation, chosen) {
+        yield* requireManage(actor)
+        if (!ModelTypes.released.includes(operation))
+          return yield* new Primitive.Invalid({ message: `Agents have no tool for ${operation} yet.` })
+        if (chosen) {
+          const choice = choicesFor(yield* connectionsOf(actor), operation).find(matches(chosen))
+          if (!choice)
+            return yield* new Primitive.Invalid({ message: `${chosen.providerId}/${chosen.modelId} is not offered.` })
+          if (choice.payer === "ren")
+            return yield* new Primitive.Invalid({
+              message: "Ren credits don’t pay for this work. Choose a model on a provider your organization connected.",
+            })
+          if (choice.problem && !isEligible(choice))
+            return yield* new Primitive.Invalid({ message: choice.problem.reason })
+        }
+        yield* SettingsRows.updateDefaultModels(database, actor.organizationId, (defaults) => ({
+          ...defaults,
+          [operation]: chosen ?? ModelTypes.none,
+        }))
+        yield* lists.notifyBrains(actor.organizationId)
+      }),
       updateModels: Effect.fn("ProviderSettings.updateModels")(function* (actor, providerId, input) {
         yield* requireManage(actor)
         const owned = yield* ownedOf(providerId)
-        const known = new Set((yield* lists.models(actor.organizationId, owned)).map(ModelLists.inferenceId))
+        const known = new Set(
+          (yield* lists.models(actor.organizationId, owned, switchable(owned.provider))).map(ModelLists.inferenceId),
+        )
         const unknown = input.models.filter((model) => !known.has(model.id))
         if (unknown.length > 0)
           return yield* new Primitive.Invalid({

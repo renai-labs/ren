@@ -14546,8 +14546,8 @@
             }
           }
         },
-        "description": "Change one provider. Off removes the provider’s models from pickers at the next push. Only admins and owners.",
-        "summary": "Turn a provider on or off, or change its method",
+        "description": "Change one provider. Off removes its models from pickers at the next push, and an operation that uses it stops with a reason. The connection chats use changes nothing for other operations. Only admins and owners.",
+        "summary": "Turn a provider on or off, or change what chats use",
         "requestBody": {
           "content": {
             "application/json": {
@@ -14765,6 +14765,19 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Models.Method"
+                }
+              ],
+              "description": "The connection. Absent: the one chats use."
+            },
+            "required": false
           }
         ],
         "security": [
@@ -14847,7 +14860,7 @@
             }
           }
         },
-        "description": "Each of the provider’s models with its price per 1M tokens, whether it is free, and whether it is on. A new model is always on.",
+        "description": "Each model of one of the provider’s connections with its price, whether it is free, and whether it is on. A new model is always on.",
         "summary": "List a provider’s models"
       },
       "patch": {
@@ -14944,6 +14957,294 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Provider.ModelListInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/model-choices": {
+      "get": {
+        "tags": ["provider"],
+        "operationId": "provider.choices",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/ModelTypes.Type"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Provider.Choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider.Choices"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "The models that can do an operation, such as `image_edit`, once for each connected key or subscription that lists them, with who pays. Every member reads it.",
+        "summary": "List the models for one operation"
+      }
+    },
+    "/model-defaults": {
+      "get": {
+        "tags": ["provider"],
+        "operationId": "provider.defaults.list",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The organization’s model for each operation agents ask for. Ren never runs one on another connection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider.Defaults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Every operation Ren supports, with the organization’s model and connection, if any, and why agents can’t use it now. Every member reads it.",
+        "summary": "List the organization’s default model for each operation"
+      }
+    },
+    "/model-defaults/{operation}": {
+      "put": {
+        "tags": ["provider"],
+        "operationId": "provider.defaults.set",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/ModelTypes.Type"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Agents use this model and connection for the operation, and its connection pays. Null turns the operation off. Ren never runs it on another model or connection. Only admins and owners.",
+        "summary": "Choose the organization’s model for an operation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Provider.DefaultInput"
               }
             }
           },
@@ -24995,19 +25296,25 @@
           "image_generation": {
             "$ref": "#/components/schemas/ModelTypes.ModelRef"
           },
+          "image_edit": {
+            "$ref": "#/components/schemas/ModelTypes.ModelRef"
+          },
+          "video_generation": {
+            "$ref": "#/components/schemas/ModelTypes.ModelRef"
+          },
+          "video_edit": {
+            "$ref": "#/components/schemas/ModelTypes.ModelRef"
+          },
+          "audio_speech": {
+            "$ref": "#/components/schemas/ModelTypes.ModelRef"
+          },
           "audio_transcription": {
             "$ref": "#/components/schemas/ModelTypes.ModelRef"
           },
           "decisions": {
             "$ref": "#/components/schemas/ModelTypes.ModelRef"
           },
-          "audio_speech": {
-            "$ref": "#/components/schemas/ModelTypes.ModelRef"
-          },
           "realtime": {
-            "$ref": "#/components/schemas/ModelTypes.ModelRef"
-          },
-          "video_generation": {
             "$ref": "#/components/schemas/ModelTypes.ModelRef"
           }
         },
@@ -25019,7 +25326,7 @@
           "providerId": {
             "type": "string",
             "minLength": 1,
-            "description": "The endpoint ID."
+            "description": "The provider and how it is paid, such as `openai:key` or `openai:subscription`; `ren` for Ren credits."
           },
           "modelId": {
             "type": "string",
@@ -25030,6 +25337,38 @@
         "required": ["providerId", "modelId"],
         "additionalProperties": false
       },
+      "ModelTypes.ModelRef_1": {
+        "type": "object",
+        "properties": {
+          "providerId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The provider and how it is paid, such as `openai:key` or `openai:subscription`; `ren` for Ren credits."
+          },
+          "modelId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The model ID on the endpoint."
+          }
+        },
+        "required": ["providerId", "modelId"],
+        "additionalProperties": false,
+        "description": "The organization’s choice. Absent: None, and agents don’t do the operation."
+      },
+      "ModelTypes.Type": {
+        "type": "string",
+        "enum": [
+          "image_generation",
+          "image_edit",
+          "video_generation",
+          "video_edit",
+          "audio_speech",
+          "audio_transcription",
+          "decisions",
+          "realtime"
+        ],
+        "description": "An operation an agent asks a model for, such as making or editing an image."
+      },
       "Models.Method": {
         "type": "string",
         "enum": ["key", "subscription"],
@@ -25038,7 +25377,7 @@
       "Models.Method_1": {
         "type": "string",
         "enum": ["key", "subscription"],
-        "description": "Absent on a built-in provider."
+        "description": "The connection chats use. Absent on a built-in provider."
       },
       "Models.Modality": {
         "type": "string",
@@ -25147,6 +25486,52 @@
         "required": ["input", "output"],
         "additionalProperties": false,
         "description": "US dollars per 1M tokens, as models.dev states them."
+      },
+      "Models.Rate": {
+        "type": "object",
+        "properties": {
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              }
+            ]
+          },
+          "per": {
+            "type": "string",
+            "enum": ["image", "second", "minute", "character_million", "token_million"]
+          }
+        },
+        "required": ["usd", "per"],
+        "additionalProperties": false,
+        "description": "Absent when the price is not known, which is not free."
+      },
+      "Models.Rate_1": {
+        "type": "object",
+        "properties": {
+          "usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              }
+            ]
+          },
+          "per": {
+            "type": "string",
+            "enum": ["image", "second", "minute", "character_million", "token_million"]
+          }
+        },
+        "required": ["usd", "per"],
+        "additionalProperties": false,
+        "description": "What a model that is not a chat model costs, in the unit its provider charges."
       },
       "Models.Type": {
         "type": "string",
@@ -26247,6 +26632,215 @@
         "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
         "description": "The slug of an app that the space reaches."
       },
+      "Provider.Choice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "providerID": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionModel.Variant"
+            }
+          },
+          "providerName": {
+            "type": "string",
+            "description": "The provider the model comes from, as the Providers page names it. Omitted by an older Ren."
+          },
+          "method": {
+            "$ref": "#/components/schemas/Models.Method"
+          },
+          "price": {
+            "$ref": "#/components/schemas/Models.Price"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/Models.Rate"
+          },
+          "free": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The vendor’s one-line description of the model."
+          },
+          "defaultEffort": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The effort a chat starts with, when the vendor names one."
+          },
+          "rank": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0,
+            "description": "The vendor’s order of its models, 1 first. Absent: the vendor does not order them."
+          },
+          "featured": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "One of the models the vendor shows first; a picker puts the others behind “More models”."
+          },
+          "payer": {
+            "$ref": "#/components/schemas/InferenceBackend.Payer"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/Provider.Problem"
+          }
+        },
+        "required": ["id", "providerID", "name", "variants", "payer"],
+        "additionalProperties": false,
+        "description": "A model on one connection that can do an operation. A model two connections serve is listed once for each."
+      },
+      "Provider.Choice_1": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "providerID": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionModel.Variant"
+            }
+          },
+          "providerName": {
+            "type": "string",
+            "description": "The provider the model comes from, as the Providers page names it. Omitted by an older Ren."
+          },
+          "method": {
+            "$ref": "#/components/schemas/Models.Method"
+          },
+          "price": {
+            "$ref": "#/components/schemas/Models.Price"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/Models.Rate"
+          },
+          "free": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The vendor’s one-line description of the model."
+          },
+          "defaultEffort": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The effort a chat starts with, when the vendor names one."
+          },
+          "rank": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0,
+            "description": "The vendor’s order of its models, 1 first. Absent: the vendor does not order them."
+          },
+          "featured": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "One of the models the vendor shows first; a picker puts the others behind “More models”."
+          },
+          "payer": {
+            "$ref": "#/components/schemas/InferenceBackend.Payer"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/Provider.Problem"
+          }
+        },
+        "required": ["id", "providerID", "name", "variants", "payer"],
+        "additionalProperties": false,
+        "description": "Absent when the connection no longer lists the model."
+      },
+      "Provider.Choices": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider.Choice"
+            }
+          }
+        },
+        "required": ["models"],
+        "additionalProperties": false
+      },
+      "Provider.Default": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/ModelTypes.Type"
+          },
+          "chosen": {
+            "$ref": "#/components/schemas/ModelTypes.ModelRef_1"
+          },
+          "off": {
+            "type": "boolean",
+            "description": "An admin chose None. False when nobody chose yet."
+          },
+          "offered": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many models on connected providers can do the operation now."
+          },
+          "choice": {
+            "$ref": "#/components/schemas/Provider.Choice_1"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/Provider.Problem_1"
+          }
+        },
+        "required": ["operation", "off", "offered"],
+        "additionalProperties": false
+      },
+      "Provider.DefaultInput": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelTypes.ModelRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: None, which turns the operation off."
+          }
+        },
+        "required": ["model"],
+        "additionalProperties": false
+      },
+      "Provider.Defaults": {
+        "type": "object",
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "defaults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Provider.Default"
+            }
+          }
+        },
+        "required": ["canManage", "defaults"],
+        "additionalProperties": false,
+        "description": "The organization’s model for each operation agents ask for. Ren never runs one on another connection."
+      },
       "Provider.Info": {
         "type": "object",
         "properties": {
@@ -26327,6 +26921,13 @@
             },
             "description": "How many of the provider’s models of each type are on; for a provider the organization did not add, how many it offers."
           },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelTypes.Type"
+            },
+            "description": "The operations available through a confirmed connection to this provider."
+          },
           "canManage": {
             "type": "boolean",
             "description": "True for admins and owners (Providers P7)."
@@ -26344,6 +26945,7 @@
           "key",
           "subscriptions",
           "modelTypes",
+          "offers",
           "canManage"
         ],
         "additionalProperties": false,
@@ -26445,6 +27047,29 @@
             ],
             "description": "Absent for a model the organization pays itself."
           },
+          "rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Models.Rate_1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent when the price is not known, which is not free."
+          },
+          "unconfirmed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Listed, but Ren can’t run it yet."
+          },
           "free": {
             "type": "boolean"
           },
@@ -26534,6 +27159,41 @@
         },
         "required": ["providers"],
         "additionalProperties": false
+      },
+      "Provider.Problem": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Provider.Status"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["status", "reason"],
+        "additionalProperties": false,
+        "description": "Absent when the model can do the operation now."
+      },
+      "Provider.Problem_1": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Provider.Status"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["status", "reason"],
+        "additionalProperties": false,
+        "description": "Why agents can’t use the choice now."
+      },
+      "Provider.Status": {
+        "type": "string",
+        "enum": ["limited", "revoked", "unconfirmed", "unsupported", "gone", "off"],
+        "description": "Why a model can’t do an operation on its connection: `limited` the subscriptions are at their limit, `revoked` they need a new sign-in, `unconfirmed` Ren can’t confirm that it runs there or who pays, `unsupported` the model can’t do it, `gone` the connection no longer lists the model or it is off, `off` the provider is off or not connected."
       },
       "Provider.UpdateInput": {
         "type": "object",
@@ -28233,7 +28893,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Refused unless it matches the organization’s models for tools, which no chat can override."
           },
           "model": {
             "anyOf": [
@@ -29932,6 +30593,9 @@
           },
           "price": {
             "$ref": "#/components/schemas/Models.Price"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/Models.Rate"
           },
           "free": {
             "type": "boolean"
