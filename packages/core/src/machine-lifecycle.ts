@@ -237,9 +237,11 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
   return "unknown" as const
 }
 
-// oxlint-disable-next-line ren/no-comments -- A clean-up or a loss leaves an unused machine in the first phase of a start, with no run until the next access. The phases of a real start follow the access that began it within minutes.
-export const isUnstarted = (row: Pick<Row<string>, "phase_since" | "last_active_at">) =>
-  !row.last_active_at || row.phase_since.getTime() - row.last_active_at.getTime() > unstartedAfterMs
+// oxlint-disable-next-line ren/no-comments -- A clean-up or a loss leaves an unused machine in the first phase of a start, with no run until the next access. The first phase of a real start follows the access that began it within minutes, and a later phase or a next try always has its run.
+export const isUnstarted = (row: Pick<Row<string>, "phase" | "failures" | "phase_since" | "last_active_at">) =>
+  row.phase === "creating" &&
+  row.failures === 0 &&
+  (!row.last_active_at || row.phase_since.getTime() - row.last_active_at.getTime() > unstartedAfterMs)
 
 const startKindOf = (row: Pick<Row<string>, "phase" | "binding" | "lost_at">, at: Date) => {
   if (row.phase === "replacing") return "replace"
@@ -1143,7 +1145,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   // oxlint-disable-next-line ren/no-comments -- The wait counts from the access that begins the start, not from when an unused machine got its phase.
   const begin = Effect.fnUntraced(function* (row: R, at: Date) {
-    const isNew = row.phase === "creating" && isUnstarted(row)
+    const isNew = isUnstarted(row)
     const isAsleep = row.phase === "failed" || (row.phase === "ready" && !row.stopping)
     if (isAsleep) yield* workArrived(row)
     if (isNew || isAsleep) yield* update(row, { last_active_at: at, ...(isNew && { phase_since: at }) })
@@ -1272,7 +1274,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
         yield* transition(
           row,
           (state, at) => MachineState.next(state, { _tag: "RetryAsked", generation: state.generation, at }),
-          { endsWait: true },
+          { endsWait: true, values: { last_active_at: yield* now } },
         )
       yield* ensure(id)
     }),
