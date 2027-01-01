@@ -593,6 +593,7 @@ export const layerWith = (opener: Opener) =>
                 Option.some({ catalog, refreshKey }),
                 Option.isSome(memory) ? yield* memory.value.current : Option.none(),
                 fence,
+                storage,
               )
               yield* Jobs.watch(opened).pipe(
                 Effect.provideService(Scheduler.Service, scheduler),
@@ -644,6 +645,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
   }> = Option.none(),
   memory: Option.Option<PullMemory> = Option.none(),
   admission?: Fence.Interface,
+  storage?: BrainStorage.Service["Service"],
 ) {
   const client = server.client
   const fence = admission ?? (yield* Fence.make)
@@ -803,6 +805,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       Effect.sync(() => Models.catalog({ endpoints: state.models })),
       Stream.fromPubSub(modelsChanged),
       admit,
+      storage,
     ),
     configure: (update: HarnessConfig.Update) => mutations.withPermit(configure(update)),
     configuration: server.configuration,
