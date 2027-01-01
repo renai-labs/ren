@@ -520,9 +520,14 @@ const handlers = Layer.mergeAll(
         )
         .handle("session.form.reply", (request) =>
           run((harness) =>
-            harness.chat
-              .replyForm(request.params.sessionID, request.params.formID, request.payload.answer)
-              .pipe(notFound, conflict, rejected),
+            harness.chat.replyForm(request.params.sessionID, request.params.formID, request.payload.answer).pipe(
+              notFound,
+              conflict,
+              rejected,
+              Effect.catchTag("Harness.Unsaved", (error) =>
+                Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 })),
+              ),
+            ),
           ),
         )
         .handle("session.form.cancel", (request) =>

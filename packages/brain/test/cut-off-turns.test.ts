@@ -535,6 +535,34 @@ it.live(
 )
 
 it.live(
+  "an answer whose result cannot be written is not accepted",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ tool: question })
+      const params = { sessionID: chat.brain.id }
+      yield* chat.brain.send(`ask ${script.marker}`)
+      const forms = yield* chat.brain.chat.session["session.form.list"]({ params }).pipe(
+        Effect.repeat({ until: (all) => all.length > 0, schedule: Schedule.spaced("20 millis") }),
+      )
+      const form = forms.at(0)
+      if (!form) return yield* Effect.die(new Error("No question"))
+      const database = new Database(join(chat.folder, "first.db"))
+      database.run(
+        `create trigger full_disk before update on session_part when new.data like '%Violet%'
+         begin select raise(abort, 'the disk is full'); end`,
+      )
+      database.close()
+      const reply = chat.brain.chat.session["session.form.reply"]({
+        params: { ...params, formID: form.id },
+        payload: { answer: { q0: "Violet" } },
+      })
+      expect(yield* Effect.result(reply)).toMatchObject({ _tag: "Failure" })
+    }),
+  limit,
+)
+
+it.live(
   "a stop while a question is asked again ends the turn and the question",
   () =>
     Effect.gen(function* () {

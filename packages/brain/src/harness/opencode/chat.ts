@@ -45,6 +45,11 @@ const shellMissing = (shellId: string) =>
 const located = { SessionNotFoundError: missing, LocationNotFoundError: missing }
 const hiddenCommands = new Set(["goal"])
 
+const FormOfCall = Schema.Struct({
+  kind: Schema.Literal("question"),
+  tool: Schema.Struct({ messageID: SessionMessage.ID, id: Schema.String }),
+})
+
 const readOne = <A, B>(item: A, translate: (item: A) => Option.Option<B>) =>
   Option.match(translate(item), {
     onNone: () =>
@@ -107,6 +112,29 @@ export const make = (
         Effect.as(true),
         Effect.catchTags({ SessionNotFoundError: absent, MessageNotFoundError: absent }, Effect.die),
       )
+
+  // oxlint-disable-next-line ren/no-comments -- OpenCode gives an answer to the waiting call in memory only, and the result of the call is its first copy on the disk. A brain that dies before asks the question again.
+  const answerSaved = Effect.fnUntraced(function* (sessionID: SessionID, form: { readonly metadata?: unknown }) {
+    const call = Schema.decodeUnknownOption(FormOfCall)(form.metadata)
+    if (Option.isNone(call)) return
+    const status = yield* api.session.message.get({ sessionID, messageID: call.value.tool.messageID }).pipe(
+      Effect.map((message) =>
+        message.type === "assistant"
+          ? message.content
+              .flatMap((part) => (part.type === "tool" && part.id === call.value.tool.id ? [part.state.status] : []))
+              .at(0)
+          : undefined,
+      ),
+      Effect.catchTags({ SessionNotFoundError: missing, MessageNotFoundError: missing }, Effect.die),
+      Effect.repeat({ while: (status) => status === "running", schedule: Schedule.spaced("20 millis") }),
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.fail(new Harness.Unsaved({ message: "Your answer is not saved yet. Send it again." })),
+      }),
+    )
+    if (status === "error")
+      return yield* new Harness.Conflict({ message: "The turn ended before your answer was saved." })
+  })
 
   const active = api.session.active().pipe(Effect.orDie, Effect.map(Object.keys))
 
@@ -422,18 +450,26 @@ export const make = (
         })
         .pipe(Effect.catchTags({ ...located, PermissionNotFoundError: missing }, Effect.die)),
     replyForm: (sessionId, formId, answer) =>
-      api.session.form.reply({ sessionID: sessionId, formID: formId, answer }).pipe(
-        Effect.catchTags(
-          {
-            ...located,
-            FormNotFoundError: missing,
-            FormAlreadySettledError: conflict,
-            FormInvalidAnswerError: rejected,
-            InvalidRequestError: rejected,
-          },
-          Effect.die,
-        ),
-      ),
+      Effect.gen(function* () {
+        const sessionID = SessionID.make(sessionId)
+        const form = yield* api.session.form
+          .get({ sessionID, formID: formId })
+          .pipe(Effect.catchTags({ ...located, FormNotFoundError: missing }, Effect.die))
+        yield* api.session.form.reply({ sessionID, formID: formId, answer }).pipe(
+          Effect.catchTags(
+            {
+              ...located,
+              FormNotFoundError: missing,
+              FormAlreadySettledError: (error: { readonly message: string }) =>
+                Effect.andThen(answerSaved(sessionID, form), conflict(error)),
+              FormInvalidAnswerError: rejected,
+              InvalidRequestError: rejected,
+            },
+            Effect.die,
+          ),
+        )
+        yield* answerSaved(sessionID, form)
+      }),
     cancelForm: (sessionId, formId) =>
       api.session.form
         .cancel({ sessionID: sessionId, formID: formId })
