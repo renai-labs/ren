@@ -92,6 +92,8 @@ export const keepMovedTurns = Effect.fnUntraced(function* (storage: Storage, ids
   yield* Effect.promise(() => storage.put(movedKey, Schema.encodeSync(Moved)(ids)))
 })
 
+export const forgetMove = (storage: Storage) => Effect.promise(() => storage.delete(movedKey))
+
 // oxlint-disable-next-line ren/no-comments -- The brain died during a move and works again, and the turn went on here or a person stopped it. From then only what the chat does now says whether it continues elsewhere. A key of its own for each chat, because two chats can do this at once.
 const leaveMove = Effect.fnUntraced(function* (storage: Storage, id: string) {
   const all = yield* allMoved(storage)

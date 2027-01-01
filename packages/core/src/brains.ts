@@ -898,18 +898,19 @@ export const layer = Layer.effect(
               Effect.fail(new ForbiddenError({ message: error.message })),
             ),
           )
-        const isRecorded = yield* MachineRows.change(database, (transaction) =>
+        const machine = yield* MachineRows.change(database, (transaction) =>
           Effect.gen(function* () {
-            if (!(yield* MachineRows.lockBrain(transaction, caller)).length) return false
+            const found = (yield* MachineRows.lockBrain(transaction, caller)).at(0)
+            if (!found) return Option.none()
             yield* transaction
               .update(Database.Schema.brain)
               .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
               .where(eq(Database.Schema.brain.id, caller.brainId))
-            return true
+            return Option.some(found.machine)
           }),
         )
         // oxlint-disable-next-line ren/no-comments -- Ren can retire the calling machine after it checked the token. Its report is then not about the machine that the brain has now.
-        if (!isRecorded || !(yield* brainHost.observe(caller, request.sessions)))
+        if (Option.isNone(machine) || !(yield* brainHost.observe(caller, request.sessions)))
           return yield* new GenerationRetiredError({
             message: `Generation ${caller.generation} of brain ${caller.brainId} is retired`,
           })
@@ -997,6 +998,7 @@ export const layer = Layer.effect(
             ? env
             : { variables: { ...env.variables, ...env.delivered }, placeholders: env.placeholders },
           decryptList,
+          isStopping: Boolean(machine.value.stopping),
           ...(takesNotes && { notes: (yield* DeviceWaits.notesFor(database, caller)).map(SessionNotes.pullNote) }),
         } satisfies PullReply
       }),

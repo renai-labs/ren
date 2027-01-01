@@ -20,6 +20,7 @@ import { CurrentToken } from "./current-token.js"
 import { MemoryStore } from "./memory-store.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { RenAddress } from "./ren-address.js"
+import { Stop } from "./stop.js"
 
 const deletedKey = "ren:deleted"
 
@@ -60,6 +61,7 @@ export const layer = Layer.effect(
     const ren = yield* CurrentToken.client(url).pipe(
       Effect.provide(RenAddress.http.pipe(Layer.provide(FetchHttpClient.layer))),
     )
+    const stopServices = yield* Effect.context<Fence.Service | Harness.Service | BrainStorage.Service>()
     const pulls = yield* Semaphore.make(1)
     const computeRevision = yield* Ref.make(Option.none<number>())
     const receivedFingerprint = yield* Ref.make(Option.none<string>())
@@ -102,6 +104,8 @@ export const layer = Layer.effect(
         yield* Effect.logWarning("The brain has no valid token; it skips a pull")
         return false
       }
+      // oxlint-disable-next-line ren/no-comments -- Read before Ren answers: an answer from before the stop knows nothing of it.
+      const wasStopped = yield* Stop.isStopped.pipe(Effect.provide(stopServices))
       const inFlight = yield* Ref.get(activity.inFlight)
       const held = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -213,6 +217,7 @@ export const layer = Layer.effect(
           if (!Equal.equals(next, since)) yield* Effect.promise(() => storage.put(deletedKey, JSON.stringify(next)))
         }),
       )
+      if (wasStopped && reply.isStopping === false) yield* Stop.undo.pipe(Effect.provide(stopServices))
       return true
     }).pipe(
       Effect.catchTag("GenerationRetiredError", (error) => fence.retire(error.message).pipe(Effect.as(false))),

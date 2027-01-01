@@ -177,6 +177,9 @@ export const fileLoss = (chats: ReadonlyArray<WithFiles>) => {
   return `The change would delete the files that ${counted} ${chats.length === 1 ? "has" : "have"} on the brain’s machine. Look at the change again and agree to it first.`
 }
 
+export const notSaved = (count: number) =>
+  `The brain of ${plural(count)} could not save the last messages. Ren deleted none of them, so the change ended. Change the brain again when Ren and the brain can reach each other.`
+
 // oxlint-disable-next-line ren/no-comments -- The chats that go to another device now. A change of the brain replaces hands, and a move that loses the hand that it started from would end without a result.
 export const movingChats = (transaction: Database.Transaction, spaceId: Space.ID) =>
   transaction

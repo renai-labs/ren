@@ -21,11 +21,6 @@ const refusals = {
   move: "This chat moves to another machine. Send the message again in a moment.",
 } as const satisfies Record<StopReason, string>
 
-const retired = {
-  shutdown: "The space was shut down",
-  move: "Ren moved the brain to another machine",
-} as const satisfies Record<StopReason, string>
-
 // oxlint-disable-next-line ren/no-comments -- The top chats whose turn goes on elsewhere: also a turn that a restart cut off and that did not continue yet. With an inbox, only a message waits. A person's stop ends its turn for good, also when the brain died before the turn ended. A chat whose note did not reach it yet still continues with that note, unless a person stopped it.
 const inTurnOf = Effect.fnUntraced(function* (opened: Option.Option<Harness.Instance>) {
   const storage = yield* BrainStorage.Service
@@ -58,7 +53,7 @@ const inTurnOf = Effect.fnUntraced(function* (opened: Option.Option<Harness.Inst
   return [...noted, ...cutOff.map((turn) => turn.id)]
 })
 
-// oxlint-disable-next-line ren/no-comments -- Ends every turn, saves every chat, then ends this brain. Ren deletes what the brain holds after it, so `drained` is false while anything is only here. The chats that a move cut off are stored first: Ren asks again when it lost the answer, and by then no turn runs. A brain that has no chats yet names none, and Ren takes the ones that it knows to be busy.
+// oxlint-disable-next-line ren/no-comments -- Ends every turn and saves every chat. From then the brain takes no work and goes on with its saves, until Ren ends its generation or gives up the stop. Ren deletes what the brain holds once `drained` is true, so it is false while anything is only here. The chats that a move cut off are stored first: Ren asks again when it lost the answer, and by then no turn runs. A brain that has no chats yet names none, and Ren takes the ones that it knows to be busy.
 export const stop = Effect.fn("Brain.stop")(function* (reason: StopReason) {
   const fence = yield* Fence.Service
   const harness = yield* Harness.Service
@@ -97,9 +92,30 @@ export const stop = Effect.fn("Brain.stop")(function* (reason: StopReason) {
       Effect.logWarning("The brain could not confirm that it stopped and saved", cause).pipe(Effect.as(false)),
     ),
   )
-  yield* fence.retire(retired[reason])
   return {
     drained,
     ...Option.match(yield* Ref.get(cutOff), { onNone: () => ({}), onSome: (interrupted) => ({ interrupted }) }),
   } satisfies Stopped
 })
+
+// oxlint-disable-next-line ren/no-comments -- Whether a stop closed this brain, or cut off turns that did not go on yet. The second outlives the process, the first does not.
+export const isStopped = Effect.gen(function* () {
+  const fence = yield* Fence.Service
+  const reasons = new Set<string>(Object.values(refusals))
+  if (Option.exists(yield* fence.closed, (reason) => reasons.has(reason))) return true
+  return Option.exists(yield* CutOffTurns.movedTurns(yield* BrainStorage.Service), (ids) => ids.length > 0)
+})
+
+// oxlint-disable-next-line ren/no-comments -- Ren gave up the stop, because this brain could not save its chats. They stay here, and the turns that the stop cut off go on.
+export const undo = Effect.gen(function* () {
+  const fence = yield* Fence.Service
+  const harness = yield* Harness.Service
+  const storage = yield* BrainStorage.Service
+  const cutOff = Option.getOrElse(yield* CutOffTurns.movedTurns(storage), () => [])
+  yield* fence.reopen
+  if (cutOff.length > 0) {
+    const opened = yield* harness.get
+    yield* Effect.forEach(cutOff, (id) => opened.transcript.resume(id), { discard: true })
+  }
+  yield* CutOffTurns.forgetMove(storage)
+}).pipe(Effect.scoped, Effect.withSpan("Brain.undoStop"))

@@ -160,6 +160,8 @@ export const start = (
     loseDeployAnswer: false,
     refuseHosts: false,
     refuseRenewals: false,
+    refuseUploads: false,
+    isStopping: undefined as boolean | undefined,
     generation: 1,
     refreshGate: undefined as (() => Promise<void>) | undefined,
     settings: TestSettings.layers(),
@@ -391,6 +393,7 @@ export const start = (
               layers: state.settings,
               chats: chatsOf(request.payload, { chats: state.chats, deleted: [...state.deleted] }),
               deleted: (request.payload.roots ?? []).filter((id) => state.deleted.has(id)),
+              ...(state.isStopping !== undefined && { isStopping: state.isStopping }),
             }
           }),
         ),
@@ -436,6 +439,7 @@ export const start = (
         )
         .handle("sync.startUpload", (request) =>
           Effect.sync(() => {
+            if (state.refuseUploads) throw new Error("The fake Ren takes no upload")
             synced.count += 1
             synced.uploads.set(request.params.id, { upload: synced.count, messages: [] })
             return { upload: synced.count }
@@ -617,6 +621,12 @@ export const start = (
     },
     refuseRenewals: (refusing: boolean) => {
       state.refuseRenewals = refusing
+    },
+    refuseUploads: (refusing: boolean) => {
+      state.refuseUploads = refusing
+    },
+    stopping: (isStopping: boolean | undefined) => {
+      state.isStopping = isStopping
     },
     holdRefresh: (gate: (() => Promise<void>) | undefined) => {
       state.refreshGate = gate

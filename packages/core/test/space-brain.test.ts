@@ -178,7 +178,7 @@ const fakeHost = Effect.fnUntraced(function* (
 })
 
 // oxlint-disable-next-line ren/no-comments -- Cloudflare as Ren sees it: one address for every brain, which the token of each call names.
-const fakeObjects = Effect.fnUntraced(function* (calls: Array<Call>) {
+const fakeObjects = Effect.fnUntraced(function* (calls: Array<Call>, state = { isDrained: true }) {
   const server = yield* Effect.acquireRelease(
     Effect.sync(() =>
       Bun.serve({
@@ -191,7 +191,7 @@ const fakeObjects = Effect.fnUntraced(function* (calls: Array<Call>) {
           const [, call, sessionId = ""] = new URL(request.url).pathname.split("/").slice(1)
           if (call === "stop") {
             calls.push({ ...at, call })
-            return Response.json({ drained: true })
+            return Response.json({ drained: state.isDrained })
           }
           if (call === "erase") {
             calls.push({ ...at, call })
@@ -232,6 +232,7 @@ const startRen = Effect.fnUntraced(function* (
   options: {
     readonly hasStandardMachine?: boolean
     readonly objects?: string
+    readonly config?: Record<string, string>
     readonly limits?: Partial<SpaceBrain.Limits>
   } = {},
 ) {
@@ -251,7 +252,7 @@ const startRen = Effect.fnUntraced(function* (
           Host.stack({
             port: 1,
             root: "/nonexistent",
-            config: options.objects ? { CELL_URL: options.objects } : {},
+            config: { ...options.config, ...(options.objects && { CELL_URL: options.objects }) },
             each: options.objects !== undefined,
             models: Configured.models,
             hands: Host.noTemplates,
@@ -549,6 +550,38 @@ describe("a change of a space's brain", () => {
       yield* send(ren, other)
       expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, brain, generation: 2 }])
       expect(sendsOf(world, other)).toMatchObject([{ host: cloudflare, brain: Brain.ofSession(other) }])
+    }),
+  )
+
+  it.live("a change ends with a reason when a brain cannot save its chats, erases nothing, and can be made again", () =>
+    Effect.gen(function* () {
+      const world = yield* hosts
+      const objects = { isDrained: false }
+      const ren = yield* startRen(world, {
+        objects: yield* fakeObjects(world.calls, objects),
+        config: { BRAIN_SAVE_TIMEOUT: "1 second" },
+      })
+      const subject = yield* seeded
+      const [chat] = subject.chats
+      yield* change(ren, subject, to(cloudflare))
+      yield* settled(subject)
+      yield* send(ren, chat)
+      yield* change(ren, subject, to(alpha))
+      const space = yield* settled(subject)
+      expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+        cloudflare,
+        {
+          isChanged: false,
+          problems: [expect.stringContaining("The brain of 1 chat could not save"), expect.any(String)],
+        },
+      ])
+      expect(world.calls.filter((each) => each.call === "erase")).toEqual([])
+      world.calls.length = 0
+      yield* send(ren, chat)
+      expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, generation: 1 }])
+      objects.isDrained = true
+      yield* change(ren, subject, to(alpha))
+      expect(yield* settled(subject)).toMatchObject({ brain_provider: alpha })
     }),
   )
 

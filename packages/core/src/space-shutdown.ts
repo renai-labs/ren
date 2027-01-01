@@ -26,7 +26,7 @@ const spaces = Database.Schema.space
 
 const failedReport = "Ren failed while it shut the space down. Machines can still run. Shut the space down again."
 
-// oxlint-disable-next-line ren/no-comments -- A shutdown run stops all brains of the space at once (each within 60 seconds, then its generation is retired and its machine destroyed), then destroys every hand machine of the space. The report names what it could not confirm.
+// oxlint-disable-next-line ren/no-comments -- A shutdown run stops all brains of the space at once (each within 60 seconds, or longer when a brain on Cloudflare could not save everything; then its generation is retired and its machine destroyed), then destroys every hand machine of the space. The report names what it could not confirm.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -74,7 +74,17 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
       const stopped = yield* Effect.forEach(
         brains,
-        (brain) => attempt(`Brain ${brain.id}`, brainHost.stop(brain.id, "shutdown")),
+        (brain) =>
+          attempt(
+            `Brain ${brain.id}`,
+            brainHost
+              .stop(brain.id, "shutdown")
+              .pipe(
+                Effect.catchTag("BrainUnsaved", (error) =>
+                  Effect.succeed([`${error.message}. Shut the space down again.`]),
+                ),
+              ),
+          ),
         { concurrency: "unbounded" },
       )
       const destroyed = yield* attempt("A device of the space", hands.shutdown(payload.spaceId))

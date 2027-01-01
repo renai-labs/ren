@@ -1178,6 +1178,26 @@ describe("BrainHost on Cloudflare", () => {
     }),
   )
 
+  it.effect("a brain whose stop was lost takes work again", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* seeded
+      const brainId = Brain.ofSession(subject.sessionId)
+      yield* Seed.updateMachine(brainId, { stopping: "shutdown", stopping_since: new Date(-13 * 60_000) })
+      const brain = yield* answering({ "/ren/pull": () => new Response(null, { status: 202 }) })
+      yield* BrainHost.Service.use(() =>
+        realTime.pipe(Effect.repeat({ until: () => brain.paths.length > 0, times: 200 })),
+      ).pipe(Effect.provide(cloudflareBrain(brain.url)))
+      expect(brain.paths).toEqual(["/ren/pull"])
+      expect(
+        yield* database.db
+          .select({ stopping: Database.Schema.machine.stopping, generation: Database.Schema.machine.generation })
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.id, Machine.ofBrain(brainId))),
+      ).toEqual([{ stopping: null, generation: 1 }])
+    }),
+  )
+
   it.effect("a brain that got a machine while its wake waited in line is not woken at Cloudflare", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
@@ -1216,51 +1236,108 @@ describe("BrainHost on Cloudflare", () => {
     }),
   )
 
-  it.effect("a stop of a brain that does not answer ends its turns, and tells its chat what was lost", () =>
-    Effect.gen(function* () {
-      const subject = yield* seeded
-      const database = yield* Database.Service
-      const caller = SyncFixture.caller(subject.owner.organizationId, subject.sessionId)
-      yield* SyncFixture.pass(
-        caller,
-        SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
-        1,
-        [],
-      ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
-      yield* SessionSync.recordHeld(database, caller, [{ id: subject.sessionId, seq: 5 }])
-      yield* database.transaction((transaction) => SessionNotes.noteBusyChats(transaction, caller.brainId))
-      const brain = yield* answering({
-        "/ren/stop": () => new Response(null, { status: 500 }),
-        "/ren/erase": () => new Response(null, { status: 500 }),
-      })
-      const stopping = yield* BrainHost.Service.use((host) => host.stop(caller.brainId, "shutdown")).pipe(
-        Effect.provide(cloudflareBrain(brain.url)),
-        Effect.forkChild,
-      )
-      yield* TestClock.adjust("1 second").pipe(
-        Effect.andThen(realTime),
-        Effect.repeat({ until: () => stopping.pollUnsafe() !== undefined }),
-      )
-      expect(yield* Fiber.join(stopping)).toHaveLength(2)
-      const machine = (yield* database.db
-        .select({ generation: Database.Schema.machine.generation, phase: Database.Schema.machine.phase })
-        .from(Database.Schema.machine)
-        .where(eq(Database.Schema.machine.id, Machine.ofBrain(caller.brainId)))).at(0)
-      expect(machine).toEqual({ generation: 2, phase: "stopped" })
-      const turn = (yield* database.db
-        .select({
-          busy: Database.Schema.opencode_session.time_suspended,
-          outcome: Database.Schema.opencode_session.idle_outcome,
+  for (const silent of [false, true])
+    it.effect(
+      `a brain that ${silent ? "does not answer" : "cannot save"} keeps its chats: its stop waits for it, then ends, and it works again`,
+      () =>
+        Effect.gen(function* () {
+          const subject = yield* seeded
+          const database = yield* Database.Service
+          const caller = SyncFixture.caller(subject.owner.organizationId, subject.sessionId)
+          yield* SyncFixture.pass(
+            caller,
+            SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
+            1,
+            [],
+          ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
+          const asked = Latch.makeUnsafe()
+          const brain = yield* answering({
+            "/ren/stop": () => {
+              asked.openUnsafe()
+              return silent
+                ? new Response(null, { status: 500 })
+                : Response.json({ drained: false, interrupted: [subject.sessionId] })
+            },
+            "/ren/pull": () => new Response(null, { status: 202 }),
+          })
+          yield* Effect.gen(function* () {
+            const brains = yield* Brains.Service
+            const host = yield* BrainHost.Service
+            const isStopping = brains
+              .pull({ ...caller, spaceId: subject.owner.spaceId }, { version: "test", keyIds: [], sessions: [] })
+              .pipe(Effect.map((reply) => reply.isStopping))
+            expect(yield* isStopping).toBe(false)
+            const began = yield* Clock.currentTimeMillis
+            const stopping = yield* Effect.forkChild(Effect.flip(host.stop(caller.brainId, "move")))
+            yield* asked.await
+            expect(yield* isStopping).toBe(true)
+            yield* TestClock.adjust("1 second").pipe(
+              Effect.andThen(realTime),
+              Effect.repeat({ until: () => stopping.pollUnsafe() !== undefined }),
+            )
+            expect((yield* Fiber.join(stopping))._tag).toBe("BrainUnsaved")
+            expect((yield* Clock.currentTimeMillis) - began).toBeGreaterThanOrEqual(90_000)
+            expect(yield* isStopping).toBe(false)
+          }).pipe(Effect.provide(cloudflareBrain(brain.url, { BRAIN_SAVE_TIMEOUT: "90 seconds" })))
+          expect(brain.paths).not.toContain("/ren/erase")
+          expect(brain.paths.at(-1)).toBe("/ren/pull")
+          expect(
+            yield* database.db
+              .select({ generation: Database.Schema.machine.generation, stopping: Database.Schema.machine.stopping })
+              .from(Database.Schema.machine)
+              .where(eq(Database.Schema.machine.id, Machine.ofBrain(caller.brainId))),
+          ).toEqual([{ generation: 1, stopping: null }])
+          expect(yield* database.db.select().from(Database.Schema.session_note)).toEqual([])
+        }),
+    )
+
+  it.effect(
+    "a stop of a brain that never reached Ren and does not answer ends its turns, and tells its chat what was lost",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const caller = SyncFixture.caller(subject.owner.organizationId, subject.sessionId)
+        yield* SyncFixture.pass(
+          caller,
+          SyncFixture.session(subject.sessionId, { time_suspended: SyncFixture.now }),
+          1,
+          [],
+        ).pipe(Effect.provide(SessionSync.layer.pipe(Layer.provide(DurableRunner.layerMemory))))
+        yield* SessionSync.recordHeld(database, caller, [{ id: subject.sessionId, seq: 5 }])
+        yield* database.transaction((transaction) => SessionNotes.noteBusyChats(transaction, caller.brainId))
+        const brain = yield* answering({
+          "/ren/stop": () => new Response(null, { status: 500 }),
+          "/ren/erase": () => new Response(null, { status: 500 }),
         })
-        .from(Database.Schema.opencode_session)
-        .where(eq(Database.Schema.opencode_session.session_id, subject.sessionId))).at(0)
-      expect(turn).toEqual({ busy: null, outcome: "interrupted" })
-      const notes = yield* database.db
-        .select({ note: Database.Schema.session_note.note, continues: Database.Schema.session_note.continues })
-        .from(Database.Schema.session_note)
-        .where(eq(Database.Schema.session_note.session_id, subject.sessionId))
-      expect(notes).toMatchObject([{ note: { type: "messagesLost" }, continues: false }])
-    }),
+        const stopping = yield* BrainHost.Service.use((host) => host.stop(caller.brainId, "shutdown")).pipe(
+          Effect.provide(cloudflareBrain(brain.url)),
+          Effect.forkChild,
+        )
+        yield* TestClock.adjust("1 second").pipe(
+          Effect.andThen(realTime),
+          Effect.repeat({ until: () => stopping.pollUnsafe() !== undefined }),
+        )
+        expect(yield* Fiber.join(stopping)).toHaveLength(2)
+        const machine = (yield* database.db
+          .select({ generation: Database.Schema.machine.generation, phase: Database.Schema.machine.phase })
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.id, Machine.ofBrain(caller.brainId)))).at(0)
+        expect(machine).toEqual({ generation: 2, phase: "stopped" })
+        const turn = (yield* database.db
+          .select({
+            busy: Database.Schema.opencode_session.time_suspended,
+            outcome: Database.Schema.opencode_session.idle_outcome,
+          })
+          .from(Database.Schema.opencode_session)
+          .where(eq(Database.Schema.opencode_session.session_id, subject.sessionId))).at(0)
+        expect(turn).toEqual({ busy: null, outcome: "interrupted" })
+        const notes = yield* database.db
+          .select({ note: Database.Schema.session_note.note, continues: Database.Schema.session_note.continues })
+          .from(Database.Schema.session_note)
+          .where(eq(Database.Schema.session_note.session_id, subject.sessionId))
+        expect(notes).toMatchObject([{ note: { type: "messagesLost" }, continues: false }])
+      }),
   )
 
   for (const reason of ["shutdown", "move"] as const)

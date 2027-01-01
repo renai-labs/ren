@@ -38,6 +38,7 @@ const open = () => {
     })
   return {
     id,
+    brain,
     as,
     asClient: async (generation: number, path: string, body?: unknown) =>
       fetch(`${shared.url}${path}`, {
@@ -138,4 +139,38 @@ test("a move names the chat whose turn it cut off, also when Ren asks again afte
   await shared.start()
   expect(await stop()).toMatchObject({ interrupted: [brain.id] })
   script.release()
+})
+
+test("a brain that cannot save takes no work during a move, and goes on with its turn when Ren gives the move up", async () => {
+  const brain = open()
+  const script = stub.script({ hold: true, reply: "too late" })
+  await brain.start(1, script)
+  shared.ren.refuseUploads(true)
+  shared.ren.stopping(true)
+  try {
+    const stopped = await brain.as(1, "/ren/stop?reason=move", {})
+    expect(await stopped.json()).toMatchObject({ drained: false, interrupted: [brain.id] })
+    script.set({ reply: "finished here" })
+    const send = (text: string) =>
+      brain.as(1, `/ren/sessions/${brain.id}/messages`, {
+        messageId: Session.MessageID.create(),
+        prompt: { text },
+        delivery: "steer",
+        sender: { userId: "user_1" },
+      })
+    await brain.as(1, "/ren/pull", {})
+    await shared.ren.reached(brain.brain, 2)
+    expect((await send("too early")).status).toBe(503)
+    expect(script.calls).toHaveLength(1)
+
+    shared.ren.stopping(false)
+    await brain.as(1, "/ren/pull", {})
+    await script.called(2)
+    const next = stub.script()
+    expect((await send(next.marker)).status).toBe(200)
+    await next.called()
+  } finally {
+    shared.ren.refuseUploads(false)
+    shared.ren.stopping(undefined)
+  }
 })

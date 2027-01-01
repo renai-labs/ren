@@ -146,22 +146,56 @@ const make = (limits: Limits) =>
 
     const ofSpace = (payload: Payload) => and(eq(brains.space_id, payload.spaceId), eq(machines.kind, "brain"))
 
-    // oxlint-disable-next-line ren/no-comments -- `problems` gets what the old brains could not confirm, for the report. A restart of Ren in this step forgets what it had heard.
+    // oxlint-disable-next-line ren/no-comments -- `problems` gets what the old brains could not confirm, for the report. A restart of Ren in this step forgets what it had heard. Gives the brains that could not save their chats, which still work.
     const stopAll = (payload: Payload, problems: Ref.Ref<ReadonlyArray<string>>) =>
       Effect.gen(function* () {
-        if (Option.isNone(yield* inputOf(payload))) return true
+        if (Option.isNone(yield* inputOf(payload))) return Option.some([])
         const running = yield* database.db
           .select({ id: brains.id })
           .from(brains)
           .innerJoin(machines, eq(machines.id, brains.machine_id))
           .where(and(ofSpace(payload), ne(machines.phase, "stopped")))
           .pipe(Effect.orDie)
-        const unconfirmed = yield* Effect.forEach(running, (brain) => brainHost.stop(brain.id, "move"), {
-          concurrency: "unbounded",
-        })
-        yield* Ref.update(problems, (all) => [...all, ...unconfirmed.flat()])
-        return running.length === 0
-      }).pipe(Effect.repeat({ until: (isDone) => isDone, schedule: Schedule.spaced(checkEvery) }))
+        const stopped = yield* Effect.forEach(
+          running,
+          (brain) =>
+            brainHost.stop(brain.id, "move").pipe(
+              Effect.map((unconfirmed) => ({ unconfirmed, unsaved: [] })),
+              Effect.catchTag("BrainUnsaved", (error) =>
+                Effect.as(Effect.logWarning(error.message, error.cause), { unconfirmed: [], unsaved: [brain.id] }),
+              ),
+            ),
+          { concurrency: "unbounded" },
+        )
+        yield* Ref.update(problems, (all) => [...all, ...stopped.flatMap((each) => each.unconfirmed)])
+        const unsaved = stopped.flatMap((each) => each.unsaved)
+        return unsaved.length > 0 || running.length === 0 ? Option.some(unsaved) : Option.none()
+      }).pipe(
+        Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced(checkEvery) }),
+        Effect.map(Option.getOrElse((): ReadonlyArray<Brain.ID> => [])),
+      )
+
+    const endUnsaved = (payload: Payload, unsaved: ReadonlyArray<Brain.ID>) =>
+      database.transaction((transaction) =>
+        Effect.gen(function* () {
+          const { space } = yield* lock(transaction, payload)
+          if (!space) return
+          const count = yield* transaction.$count(
+            chats,
+            and(inArray(chats.brain_id, [...unsaved]), isNull(chats.parent_id)),
+          )
+          yield* transaction
+            .update(spaces)
+            .set(
+              yield* finished(
+                space,
+                { isChanged: false, chatsNotCopied: 0, problems: [SpaceQueries.notSaved(count), endedLate] },
+                { hasStopped: true },
+              ),
+            )
+            .where(eq(spaces.id, space.id))
+        }),
+      )
 
     const earlierOf = (payload: Payload) =>
       database.db
@@ -482,7 +516,8 @@ const make = (limits: Limits) =>
       yield* Effect.gen(function* () {
         if (!(yield* begin(payload, input, missing).pipe(Effect.orDie))) return true
         yield* giveMissingHands(payload)
-        yield* stopAll(payload, problems)
+        const unsaved = yield* stopAll(payload, problems)
+        if (unsaved.length > 0) return yield* Effect.as(endUnsaved(payload, unsaved).pipe(Effect.orDie), true)
         const stays = yield* dropEarlier(payload, problems)
         if (!(yield* enter(payload, "switch"))) return true
         yield* giveMissingHands(payload)
