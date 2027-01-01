@@ -46,6 +46,8 @@ export class Failed extends Schema.TaggedError<Failed>()("MachineLifecycle.Faile
 
 export class Replaced extends Schema.TaggedError<Replaced>()("MachineLifecycle.Replaced", { message: Schema.String }) {}
 
+export class Unsaved extends Schema.TaggedError<Unsaved>()("MachineLifecycle.Unsaved", { message: Schema.String }) {}
+
 export class Frozen extends Schema.TaggedError<Frozen>()("MachineLifecycle.Frozen", {
   message: Schema.String,
   reason: Schema.Literals(["memory", "disk", "unknown"]),
@@ -182,6 +184,8 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   readonly hasEnded: (row: R) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Asks an awake machine to save its work and stop. A kind without it has nothing to save.
   readonly askToStop?: (target: Target, reason: "shutdown" | "move") => Effect.Effect<Stopped>
+  // oxlint-disable-next-line ren/no-comments -- How long a machine that moves can take to save its work. After it, the machine keeps the work and does not move.
+  readonly savesWithin?: Duration.Duration
   // oxlint-disable-next-line ren/no-comments -- What a new machine starts with, and the write of the kind's own columns that records it. Both come from one read, so the row says what the machine got.
   readonly startup: (
     row: R,
@@ -240,8 +244,8 @@ export interface Lifecycle<Id extends string, R, Target> extends Machines.Interf
   // oxlint-disable-next-line ren/no-comments -- Starts the lost run of a machine again.
   readonly recover: (id: Id) => Effect.Effect<void>
   readonly destroyIdle: (row: R) => Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- Gives what the stop could not confirm.
-  readonly stop: (id: Id, reason: "shutdown" | "move") => Effect.Effect<ReadonlyArray<string>>
+  // oxlint-disable-next-line ren/no-comments -- Gives what the stop could not confirm. Unsaved only for a move: then the machine still runs, with its work.
+  readonly stop: (id: Id, reason: "shutdown" | "move") => Effect.Effect<ReadonlyArray<string>, Unsaved>
 }
 
 const kindNames = {
@@ -1084,7 +1088,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* wake(row)
   })
 
-  // oxlint-disable-next-line ren/no-comments -- A machine that sleeps gets no call: it has nothing that runs. A second call of the same stop gives the same answer, so the run and the caller of a stop can both do this.
+  // oxlint-disable-next-line ren/no-comments -- Only this machine has the work that it could not save. One that its provider does not have any more has none, so its owner can always leave it.
+  const mustWait = Effect.fnUntraced(function* (row: R, stopped: Stopped) {
+    if (row.stopping !== "move" || stopped.problems.length === 0) return false
+    const status = yield* statusOf(row).pipe(Effect.option)
+    return !Option.contains(status, "gone")
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- A machine that sleeps gets no call: it has nothing that runs. A second call of the same stop gives the same answer, so the run and the caller of a stop can both do this. None while a machine that moves still has work to save: the caller asks again.
   const endStop = Effect.fnUntraced(function* (row: R) {
     const at = yield* now
     const target = Option.filter(definition.target(row), () => (row.keep_alive_until?.getTime() ?? 0) > at.getTime())
@@ -1092,13 +1103,41 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Option.isSome(target) && definition.askToStop
         ? yield* definition.askToStop(target.value, row.stopping === "shutdown" ? "shutdown" : "move")
         : { problems: [], interrupted: Option.none() }
+    if (yield* mustWait(row, stopped)) {
+      const since = (row.stopping_since ?? at).getTime()
+      if ((yield* now).getTime() < since + Duration.toMillis(definition.savesWithin ?? Duration.zero)) {
+        yield* keepAlive(row, timing.idle).pipe(Effect.catch((error) => Effect.logWarning("keepAlive failed", error)))
+        return Option.none<ReadonlyArray<string>>()
+      }
+      yield* transition(
+        row,
+        (state, time) => MachineState.next(state, { _tag: "StopGivenUp", ...resultOf(row), at: time }),
+        { interrupted: Option.some([]) },
+      )
+      return yield* new Unsaved({ message: stopped.problems.join(" ") })
+    }
     const changed = yield* transition(
       row,
       (state, time) => MachineState.next(state, { _tag: "StopEnded", ...resultOf(row), at: time }),
       { interrupted: stopped.interrupted },
     )
-    return [...stopped.problems, ...Option.match(changed, { onNone: () => [], onSome: (found) => found.problems })]
+    return Option.some([
+      ...stopped.problems,
+      ...Option.match(changed, { onNone: () => [], onSome: (found) => found.problems }),
+    ])
   })
+
+  // oxlint-disable-next-line ren/no-comments -- The run can end the same stop, so each try reads the row again and never asks a machine that works again.
+  const waitForStop = (row: R): Effect.Effect<ReadonlyArray<string>, Unsaved> =>
+    Effect.gen(function* () {
+      const ended = yield* endStop(row)
+      if (Option.isSome(ended)) return ended.value
+      yield* Effect.sleep(timing.poll)
+      const next = Option.filter(yield* definition.find(row.id), (found) => found.generation === row.generation)
+      if (Option.isNone(next)) return []
+      if (next.value.stopping) return yield* waitForStop(next.value)
+      return yield* new Unsaved({ message: `${noun} ${row.id} could not save its work` })
+    })
 
   // oxlint-disable-next-line ren/no-comments -- For a machine that is on its way for too long. One that Ren lost and that no work waits for gets no next machine.
   const recover = Effect.fn(`${name}.recover`)(function* (id: Id) {
@@ -1118,7 +1157,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       capacity: waitForCapacity,
       replacing: (found) => leaveReplacing(found),
     }
-    const run = row.stopping ? endStop : steps[row.phase]
+    const run = row.stopping ? (found: R) => Effect.ignore(endStop(found)) : steps[row.phase]
     if (!run) return Effect.void
     return run(row).pipe(
       Effect.catchIf(Schema.is(Unreachable), (error) => noAnswer(row, error.message)),
@@ -1297,7 +1336,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       const row = yield* definition.find(id)
       if (!Option.exists(row, (found) => found.phase !== "stopped")) return Option.some<ReadonlyArray<string>>([])
       if (Option.isNone(row) || !row.value.stopping) return Option.none<ReadonlyArray<string>>()
-      return Option.some(yield* endStop(row.value))
+      return Option.some(yield* waitForStop(row.value))
     }).pipe(Effect.repeat({ until: Option.isSome, times: stopTries, schedule: Schedule.spaced(timing.poll) }))
     return Option.getOrElse(problems, () => [`${noun} ${id} did not stop, because its machine kept changing`])
   })

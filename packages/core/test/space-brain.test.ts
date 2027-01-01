@@ -88,6 +88,7 @@ const fakeHost = Effect.fnUntraced(function* (
     isFull: false,
     isDrained: true,
     isDestroying: true,
+    isGone: false,
     onCreate: (): Promise<void> => Promise.resolve(),
     onStop: (): Promise<void> => Promise.resolve(),
     destroyed: [] as Array<string>,
@@ -171,7 +172,7 @@ const fakeHost = Effect.fnUntraced(function* (
           ? Effect.sync(() => void state.destroyed.push(`${binding.brain}/${binding.generation}`))
           : Effect.fail(new MachineProvider.Failed({ message: "the provider does not answer" })),
       list: Effect.succeed([]),
-      status: () => Effect.succeed("running" as const),
+      status: () => Effect.sync(() => (state.isGone ? "gone" : "running")),
     },
   })
   return { state, provider, origin: server.url.origin }
@@ -553,37 +554,44 @@ describe("a change of a space's brain", () => {
     }),
   )
 
-  it.live("a change ends with a reason when a brain cannot save its chats, erases nothing, and can be made again", () =>
-    Effect.gen(function* () {
-      const world = yield* hosts
-      const objects = { isDrained: false }
-      const ren = yield* startRen(world, {
-        objects: yield* fakeObjects(world.calls, objects),
-        config: { BRAIN_SAVE_TIMEOUT: "1 second" },
-      })
-      const subject = yield* seeded
-      const [chat] = subject.chats
-      yield* change(ren, subject, to(cloudflare))
-      yield* settled(subject)
-      yield* send(ren, chat)
-      yield* change(ren, subject, to(alpha))
-      const space = yield* settled(subject)
-      expect([space.brain_provider, space.brain_change_report]).toMatchObject([
-        cloudflare,
-        {
-          isChanged: false,
-          problems: [expect.stringContaining("The brain of 1 chat could not save"), expect.any(String)],
-        },
-      ])
-      expect(world.calls.filter((each) => each.call === "erase")).toEqual([])
-      world.calls.length = 0
-      yield* send(ren, chat)
-      expect(sendsOf(world, chat)).toMatchObject([{ host: cloudflare, generation: 1 }])
-      objects.isDrained = true
-      yield* change(ren, subject, to(alpha))
-      expect(yield* settled(subject)).toMatchObject({ brain_provider: alpha })
-    }),
-  )
+  for (const from of [cloudflare, beta])
+    it.live(
+      `a change ends with a reason when a brain on ${from} cannot save, deletes nothing, and can be made again`,
+      () =>
+        Effect.gen(function* () {
+          const world = yield* hosts
+          const objects = { isDrained: false }
+          world.beta.state.isDrained = false
+          const ren = yield* startRen(world, {
+            objects: yield* fakeObjects(world.calls, objects),
+            config: { BRAIN_SAVE_TIMEOUT: "1 second" },
+          })
+          const subject = yield* seeded
+          const [chat] = subject.chats
+          yield* change(ren, subject, to(from))
+          yield* settled(subject)
+          yield* send(ren, chat)
+          yield* change(ren, subject, to(alpha))
+          const space = yield* settled(subject)
+          expect([space.brain_provider, space.brain_change_report]).toMatchObject([
+            from,
+            {
+              isChanged: false,
+              problems: [expect.stringContaining("The brain of 1 chat could not save"), expect.any(String)],
+            },
+          ])
+          expect(world.calls.filter((each) => each.call === "erase")).toEqual([])
+          expect(world.beta.state.destroyed).toEqual([])
+          const generation = (yield* brainOf(chat)).machine.generation
+          world.calls.length = 0
+          yield* send(ren, chat)
+          expect(sendsOf(world, chat)).toMatchObject([{ host: from, generation }])
+          objects.isDrained = true
+          world.beta.state.isDrained = true
+          yield* change(ren, subject, to(alpha))
+          expect(yield* settled(subject)).toMatchObject({ brain_provider: alpha })
+        }),
+    )
 
   it.live("a space says when a stop waits for a brain that could not save, and not while a stop is young", () =>
     Effect.gen(function* () {
@@ -1576,6 +1584,7 @@ describe("a change of a space's brain", () => {
       const ren = yield* startRen(world)
       const subject = yield* seeded
       yield* send(ren, subject.chats[0])
+      world.alpha.state.isGone = true
       world.alpha.state.isDrained = false
       yield* change(ren, subject, to(beta))
       expect((yield* settled(subject)).brain_change_report).toMatchObject({

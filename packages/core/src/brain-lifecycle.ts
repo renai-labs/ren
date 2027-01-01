@@ -62,8 +62,11 @@ export interface Interface extends Machines.Interface<Brain.ID, BrainClient.Targ
   readonly hand: (brainId: Brain.ID) => Effect.Effect<Option.Option<Hands.Hand>>
   readonly refreshNetwork: (brainId: Brain.ID) => Effect.Effect<void>
   readonly cleanup: Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- Stops the brain: an awake one refuses new work and saves within timing.stop; then Ren retires its generation, destroys its machine and keeps it stopped until new work. After a shutdown no turn continues; after a move each cut-off turn continues on the next brain. Returns what it could not confirm.
-  readonly stop: (brainId: Brain.ID, reason: StopReason) => Effect.Effect<ReadonlyArray<string>>
+  // oxlint-disable-next-line ren/no-comments -- Stops the brain: an awake one refuses new work and saves within timing.stop; then Ren retires its generation, destroys its machine and keeps it stopped until new work. After a shutdown no turn continues; after a move each cut-off turn continues on the next brain. Returns what it could not confirm. A brain that runs and cannot save within timing.save does not move: it works on as before.
+  readonly stop: (
+    brainId: Brain.ID,
+    reason: StopReason,
+  ) => Effect.Effect<ReadonlyArray<string>, MachineLifecycle.Unsaved>
   readonly onInterrupted: (listener: (interrupted: Interrupted) => Effect.Effect<void>) => Effect.Effect<void>
 }
 
@@ -77,6 +80,8 @@ export interface Interrupted {
 export const timing = {
   stop: Duration.millis(MachineState.limitsMs.stop),
   pull: Duration.seconds(90),
+  // oxlint-disable-next-line ren/no-comments -- How long a stop waits for a brain that could not save everything. Only the brain has those messages, so Ren does not delete them. The chats take no message meanwhile, so after this time the stop ends and they work on where they are. An outage or a deploy is normally over by then.
+  save: Duration.minutes(10),
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainLifecycle") {}
@@ -123,6 +128,7 @@ export const layer = Layer.effect(
       Config.withDefault(MachineLifecycle.timing.boot),
     )
     const pullWithin = yield* Config.Duration("BRAIN_PULL_TIMEOUT").pipe(Config.withDefault(timing.pull))
+    const savesWithin = yield* Config.Duration("BRAIN_SAVE_TIMEOUT").pipe(Config.withDefault(timing.save))
     const machineVariables = yield* Deployment.machineVariables
     const scope = yield* Effect.scope
     const interruptedListeners = yield* Ref.make<ReadonlyArray<(interrupted: Interrupted) => Effect.Effect<void>>>([])
@@ -384,6 +390,7 @@ export const layer = Layer.effect(
       providerOf,
       bootWithin,
       wakeWithin,
+      savesWithin,
       find,
       update,
       change,

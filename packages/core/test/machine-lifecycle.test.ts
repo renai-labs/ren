@@ -40,6 +40,7 @@ const kindWith = (options: {
     const rows = new Map<Hand.ID, MachineLifecycle.Row<Hand.ID>>()
     const switches = {
       hasWork: false,
+      isSaved: false,
       boots: false,
       // oxlint-disable-next-line ren/no-comments -- Ren itself has an error in the step that makes a machine.
       isBroken: false,
@@ -58,6 +59,7 @@ const kindWith = (options: {
       wakes: true,
       // oxlint-disable-next-line ren/no-comments -- The provider paused the machine, while Ren counts it as awake. Only a resume or its status then says that it still exists.
       isPaused: false,
+      isGone: false,
       hasStatus: true,
       // oxlint-disable-next-line ren/no-comments -- Its provider knows of the pause when it refuses to keep it awake, or only that the call failed.
       saysPaused: false,
@@ -175,11 +177,12 @@ const kindWith = (options: {
         status: () =>
           Effect.suspend(() => switches.onStatus).pipe(
             Effect.andThen(
-              Effect.suspend(() =>
-                switches.hasStatus
-                  ? Effect.succeed(switches.isPaused ? ("paused" as const) : ("running" as const))
-                  : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" })),
-              ),
+              Effect.suspend(() => {
+                if (!switches.hasStatus)
+                  return Effect.fail(new MachineProvider.Failed({ message: "the provider answered 503" }))
+                if (switches.isGone) return Effect.succeed("gone" as const)
+                return Effect.succeed(switches.isPaused ? ("paused" as const) : ("running" as const))
+              }),
             ),
           ),
         list: Effect.sync(() =>
@@ -349,8 +352,9 @@ const kindWith = (options: {
       askToStop: (target, reason) =>
         Effect.sync(() => {
           log.push(`${reason} ${target}`)
-          return { problems: [`${target} saved late`], interrupted: Option.none() }
+          return { problems: switches.isSaved ? [] : [`${target} saved late`], interrupted: Option.none() }
         }),
+      savesWithin: Duration.minutes(10),
     })
     holder.run = machines.run
     const add = (values: Partial<MachineLifecycle.Row<Hand.ID>> = {}) => {
@@ -1376,7 +1380,7 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
     Effect.gen(function* () {
       const found = yield* awake
       found.memory.switches.hasLeases = false
-      found.memory.switches.onStatus = found.memory.machines.stop(found.id, "shutdown")
+      found.memory.switches.onStatus = found.memory.machines.stop(found.id, "shutdown").pipe(Effect.orDie)
       expect(yield* found.memory.machines.access(found.id)).toEqual({ _tag: "Stopped" })
     }),
   )
@@ -1764,7 +1768,7 @@ describe("MachineLifecycle stops", () => {
         yield* memory.machines.access(id)
         yield* TestClock.adjust(Duration.minutes(11))
         const row = yield* memory.read(id)
-        memory.between.work = memory.machines.stop(id, "shutdown")
+        memory.between.work = memory.machines.stop(id, "shutdown").pipe(Effect.orDie)
         yield* entry === "run" ? memory.machines.run(id, row.run_epoch) : memory.machines[entry](id)
         expect(memory.between.work).toBeUndefined()
         expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2, binding: null })
@@ -1774,10 +1778,47 @@ describe("MachineLifecycle stops", () => {
       }),
     )
 
+  for (const by of ["caller", "run"] as const)
+    it.effect(`a machine that runs and cannot save its work does not move, asked by the ${by}, and moves later`, () =>
+      Effect.gen(function* () {
+        const memory = yield* brain
+        memory.switches.boots = true
+        const id = memory.add()
+        yield* memory.machines.access(id)
+        if (by === "run")
+          yield* memory.update({ id }, { stopping: "move", stopping_since: new Date(yield* Clock.currentTimeMillis) })
+        const stopping = yield* (
+          by === "run" ? memory.machines.ensure(id) : Effect.flip(memory.machines.stop(id, "move"))
+        ).pipe(Effect.forkChild)
+        yield* TestClock.adjust(Duration.minutes(9))
+        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1, stopping: "move" })
+        yield* TestClock.adjust(Duration.minutes(2))
+        yield* Fiber.join(stopping)
+        expect(memory.log).not.toContain("destroy 1")
+        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", generation: 1, stopping: null })
+        memory.switches.isSaved = true
+        expect(yield* memory.machines.stop(id, "move")).toEqual([])
+        expect(memory.log.at(-1)).toBe("destroy 1")
+      }),
+    )
+
+  it.effect("a move leaves a machine at once that did not save and that its provider does not have any more", () =>
+    Effect.gen(function* () {
+      const memory = yield* brain
+      memory.switches.boots = true
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      memory.switches.isGone = true
+      expect(yield* memory.machines.stop(id, "move")).toEqual(["http://machine-1.test saved late"])
+      expect(yield* memory.read(id)).toMatchObject({ phase: "stopped", generation: 2, binding: null })
+    }),
+  )
+
   it.effect("a stop that Ren began and lost in a crash ends in the next run", () =>
     Effect.gen(function* () {
       const memory = yield* brain
       memory.switches.boots = true
+      memory.switches.isSaved = true
       const id = memory.add()
       yield* memory.machines.access(id)
       yield* memory.update({ id }, { stopping: "move", stopping_since: new Date(yield* Clock.currentTimeMillis) })

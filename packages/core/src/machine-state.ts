@@ -57,6 +57,8 @@ export type Event =
   | ResultOf<"TimeLimitReached">
   | (Of<"StopAsked"> & { readonly reason: Exclude<StopReason, "replace"> })
   | ResultOf<"StopEnded">
+  // oxlint-disable-next-line ren/no-comments -- The machine runs and could not save its work before it moves. It keeps the work and goes on where it is.
+  | ResultOf<"StopGivenUp">
   | Of<"RetryAsked">
 
 export type Action =
@@ -206,6 +208,8 @@ const endStop = (state: State, event: Event): Next => {
 const whileStopping = (state: State, event: Event): Next => {
   if (event._tag === "StopAsked" && state.stopping && rank[event.reason] > rank[state.stopping])
     return askToStop(state, event.reason, event.at)
+  if (event._tag === "StopGivenUp" && state.stopping === "move")
+    return unchanged({ ...state, attempt: state.attempt + 1, stopping: null, stoppingSince: null })
   if (event._tag === "StopEnded" || lost(state, event)) return endStop(state, event)
   return unchanged(state)
 }

@@ -115,9 +115,6 @@ const answersFor = Duration.minutes(5)
 // oxlint-disable-next-line ren/no-comments -- A save that fails answers at once, so a count would end the stop during a short outage.
 const stopAgain = { schedule: Schedule.spaced("2 seconds") }
 
-// oxlint-disable-next-line ren/no-comments -- How long a stop waits for a brain that could not save everything. Only the object has those messages, so Ren does not erase it. The chats take no message meanwhile, so after this time the stop ends and they work on where they are. An outage or a deploy is normally over by then.
-const saveWithin = Duration.minutes(10)
-
 // oxlint-disable-next-line ren/no-comments -- A brain gets its row before its chat, so a new row without a chat is not an unused one.
 const unusedAfter = Duration.days(1)
 
@@ -153,7 +150,9 @@ export const layerCloudflare = Layer.effect(
     const engine = yield* WorkflowEngine.WorkflowEngine
     const machines = Database.Schema.machine
     const objects = yield* BrainErase.make
-    const savesWithin = yield* Config.Duration("BRAIN_SAVE_TIMEOUT").pipe(Config.withDefault(saveWithin))
+    const savesWithin = yield* Config.Duration("BRAIN_SAVE_TIMEOUT").pipe(
+      Config.withDefault(BrainLifecycle.timing.save),
+    )
     const find = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = (yield* database.db
         .select({
@@ -593,7 +592,12 @@ export const layerManaged = Layer.effect(
       unavailable: lifecycle.check,
       retry: lifecycle.retry,
       notify: (brainId) => pushTo(client, brainId, lifecycle.awake(brainId)),
-      stop: lifecycle.stop,
+      // oxlint-disable-next-line ren/no-comments -- The pull tells the brain at once that it works again.
+      stop: (brainId, reason) =>
+        lifecycle.stop(brainId, reason).pipe(
+          Effect.tapError(() => pushTo(client, brainId, lifecycle.awake(brainId))),
+          Effect.mapError((cause) => new BrainUnsaved({ brainId, cause })),
+        ),
       egressLogin: () => Effect.succeedNone,
       cleanup: lifecycle.cleanup,
       onInterrupted: lifecycle.onInterrupted,
