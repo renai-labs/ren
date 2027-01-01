@@ -12,6 +12,8 @@ const table = `create table if not exists ren_change (
   message_id text not null
 )`
 
+const sessionIndex = "create index if not exists ren_change_session on ren_change (session_id)"
+
 const log = (row: "new" | "old", id: string) =>
   `begin insert into ren_change (session_id, message_id) values (${row}.session_id, ${row}.${id}); end`
 
@@ -62,11 +64,13 @@ export const isReady = (query: OpenCodeSync.Query) =>
   isTable(query, "ren_change") &&
   isTable(query, "ren_saved") &&
   isTable(query, "ren_disk") &&
+  [...query("select 1 from sqlite_master where type = 'index' and name = 'ren_change_session'")].length > 0 &&
   missingTriggers(query).length === 0
 
 export const prepare = (query: OpenCodeSync.Query) => {
   const hasLog = isTable(query, "ren_change")
   query(table)
+  query(sessionIndex)
   query(wholeTable)
   for (const create of LastWriter.tables) query(create)
   const missing = missingTriggers(query)

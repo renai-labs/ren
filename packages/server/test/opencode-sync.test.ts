@@ -45,6 +45,22 @@ describe("OpenCodeSync", () => {
     }),
   )
 
+  it.live("a disk from before the index of its changes gets it, and sends nothing again", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      const sync = yield* host.sync()
+      yield* host.turn(host.root)
+      yield* sync.step()
+      host.db.run("drop index ren_change_session")
+      host.proxy.clear()
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect(OpenCodeSyncTest.paths(host.proxy.requests)).toEqual([OpenCodeSyncTest.checkpoints])
+      expect(
+        host.db.query("select name from sqlite_master where type = 'index' and tbl_name = 'ren_change'").all(),
+      ).toEqual([{ name: "ren_change_session" }])
+    }),
+  )
+
   it.live("a claim that changes only time_suspended makes Ren show busy. A release makes Ren show idle", () =>
     Effect.gen(function* () {
       const host = yield* OpenCodeSyncTest.setup()
