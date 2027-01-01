@@ -626,6 +626,17 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
     }),
   )
 
+  it.effect("an access waits at most the probe time for a provider that does not say whether it paused it", () =>
+    Effect.gen(function* () {
+      const found = yield* awake
+      found.memory.switches.onStatus = Effect.never
+      const access = yield* found.memory.machines.access(found.id).pipe(Effect.forkChild)
+      yield* TestClock.adjust(MachineLifecycle.timing.probeTimeout)
+      expect(access.pollUnsafe()).toBeDefined()
+      expect((yield* Fiber.join(access))._tag).toBe("Ready")
+    }),
+  )
+
   it.effect("a wake that finds it paused again resumes the same machine", () =>
     Effect.gen(function* () {
       const found = yield* awake
