@@ -1,6 +1,6 @@
 import { useKeyboardChatComposerInset } from "@legendapp/list/keyboard"
 import { useAtomRefresh } from "@effect/atom-react"
-import { ChatState, Composer, ModelChoice, SessionLive, SessionTitle } from "@ren/chat"
+import { ChatState, Composer, ModelChoice, SessionLive, SessionState, SessionTitle } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
 import type { SessionCapabilities } from "@ren/schema/session/capabilities"
@@ -210,6 +210,21 @@ function useRenOffer(id: Session.ID, models: ReturnType<typeof useSessionModel>)
   return { credit, modelName: model?.name, use: usable && (() => models.choose(ModelChoice.choose(usable, undefined))) }
 }
 
+function UnreadHistory(props: { readonly root: Session.ID; readonly reason: string | undefined }) {
+  const readAgain = ChatReact.useAction(props.root, (opened) =>
+    opened.resync("The person asked for the messages again"),
+  )
+  if (!props.reason) return null
+  return (
+    <Appear className="mx-3 mb-2 flex-row items-center gap-3 rounded-xl border border-border bg-card px-4 py-2">
+      <Text className="flex-1 text-sm text-destructive">{SessionState.unreadText(props.reason)}</Text>
+      <Button variant="outline" size="sm" onPress={() => void readAgain()}>
+        <Text>Retry</Text>
+      </Button>
+    </Appear>
+  )
+}
+
 function Chat(props: { readonly id: Session.ID }) {
   const id = props.id
   const queryClient = useQueryClient()
@@ -308,6 +323,7 @@ function Chat(props: { readonly id: Session.ID }) {
           renModel={ren.modelName}
           onUseRenModel={ren.use}
           more={ChatState.more(view.state, id)}
+          loading={view.loading}
           loadingHistory={ChatState.loadingHistory(view.state, id)}
           onLoadMore={() => attempt(loadMore, "Couldn’t load earlier messages.")}
           onRetry={(message) => attempt(() => retryMessage(message), "Couldn’t send your message.")}
@@ -357,6 +373,7 @@ function Chat(props: { readonly id: Session.ID }) {
             formTitle={view.formTitle}
             formExpired={view.formExpired}
           />
+          <UnreadHistory root={id} reason={view.unread} />
           {error ? (
             <Appear className="mx-3 mb-2 rounded-xl border border-border bg-card px-4 py-2">
               <Text className="text-sm text-destructive">{error}</Text>

@@ -236,6 +236,7 @@ function Transcript(props: {
   readonly renModel: string | undefined
   readonly onUseRenModel: (() => void) | undefined
   readonly more: boolean
+  readonly loading: boolean
   readonly loadingHistory: boolean
   readonly onLoadMore: () => void
   readonly onRetry: (id: SessionMessage.ID) => void
@@ -320,7 +321,13 @@ function Transcript(props: {
         ListHeaderComponent={
           props.loadingHistory ? <ActivityIndicator colorClassName="accent-muted-foreground" className="py-4" /> : null
         }
-        ListEmptyComponent={<Text className="p-6 text-center text-muted-foreground">No messages yet.</Text>}
+        ListEmptyComponent={
+          props.loading ? (
+            <ActivityIndicator colorClassName="accent-muted-foreground" className="p-6" />
+          ) : (
+            <Text className="p-6 text-center text-muted-foreground">No messages yet.</Text>
+          )
+        }
         ListFooterComponent={
           props.working ? (
             <View className="flex-row items-center gap-2 px-5 py-3">

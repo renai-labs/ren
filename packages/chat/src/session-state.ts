@@ -18,6 +18,7 @@ export interface Input {
   readonly hand?: SessionHandInfo | undefined
   readonly live?: Live | undefined
   readonly connection?: ChatSession.Reconnecting | null | undefined
+  readonly unread?: string | undefined
   readonly isWorking: boolean
   readonly now: number
 }
@@ -106,6 +107,7 @@ export const line = (input: Input): Line | null => {
   const found = [
     input.boot && bootLine(input.boot, input.now),
     input.connection && reconnectingLine(input.connection, input.now),
+    input.unread ? ({ state: "unread", reason: input.unread } as const) : undefined,
     input.hand && handLine(input.hand, input),
     input.hand?.move && moveLine(input.hand.move),
     ...(input.live ? liveLines(input.live, input.now) : []),
@@ -113,6 +115,8 @@ export const line = (input: Input): Line | null => {
   const byState = new Map(found.flatMap((each) => (each ? [[each.state, each] as const] : [])))
   return order.flatMap((state) => byState.get(state) ?? []).at(0) ?? null
 }
+
+export const unreadText = (reason: string) => `Couldn’t load this chat’s messages: ${reason}.`
 
 export interface Shown {
   readonly tone: "busy" | "warn" | "error" | "info"
@@ -146,6 +150,7 @@ export const describe = (
       startingLong: () => ({ tone: "busy", text: "Starting is taking longer than usual…" }),
       brainChanging: (each) => ({ tone: "busy", text: `Switching to ${each.to}. Your messages wait here.` }),
       reconnecting: (each) => ({ tone: "busy", text: reconnecting(each.retryAt) }),
+      unread: (each) => ({ tone: "error", text: unreadText(each.reason) }),
       deviceOffline: (each) =>
         each.isWaiting
           ? { tone: "warn", text: `Waiting for ${each.name}`, detail: `Offline since ${time(each.since)}` }

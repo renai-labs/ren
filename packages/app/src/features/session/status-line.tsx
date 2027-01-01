@@ -71,6 +71,7 @@ interface Actions {
   readonly onNew: (() => void) | undefined
   readonly onRetry: () => void
   readonly onRetryNow: () => void
+  readonly onReadAgain: () => void
 }
 
 function LineActions(props: Actions & { line: NonNullable<ReturnType<typeof SessionState.line>>; root: Session.ID }) {
@@ -96,6 +97,12 @@ function LineActions(props: Actions & { line: NonNullable<ReturnType<typeof Sess
         Try now
       </Button>
     )
+  if (line.state === "unread")
+    return (
+      <Button variant="outline" size="sm" onClick={props.onReadAgain}>
+        Retry
+      </Button>
+    )
   return line.state === "handFailed" && line.retryAt ? <RetryDevice root={props.root} /> : null
 }
 
@@ -104,6 +111,7 @@ export function StatusLine(
     root: Session.ID
     boot: ChatSession.Boot | undefined
     hand: SessionHandInfo | undefined
+    unread: string | undefined
     working: boolean
   },
 ) {
@@ -111,6 +119,7 @@ export function StatusLine(
   const line = SessionState.line({
     boot: props.boot,
     hand: props.hand,
+    unread: props.unread,
     live: ChatReact.useLive(props.root),
     connection: ChatReact.useReconnecting(props.root),
     isWorking: props.working,
@@ -137,6 +146,7 @@ export function StatusLine(
             onNew={props.onNew}
             onRetry={props.onRetry}
             onRetryNow={props.onRetryNow}
+            onReadAgain={props.onReadAgain}
           />
         </div>
       </div>
