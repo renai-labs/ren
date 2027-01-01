@@ -246,6 +246,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
   const checking = yield* Semaphore.make(1)
   const disk = { isChecked: false }
   const lastPass = new Map<Session.ID, number>()
+  const lastUpload = new Map<Session.ID, number>()
 
   const read = <A>(evaluate: (query: Query) => A) =>
     Effect.try({
@@ -351,6 +352,13 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     return rows.length === 0 || (yield* send(rows))
   })
 
+  // oxlint-disable-next-line ren/no-comments -- Ren counts the uploads of a chat and has an uncommitted batch in its copy. So a number that this disk did not use can be of another disk, which left its changes there. After a restart it can also be of this disk, and then all is sent once more.
+  const takeBack = Effect.fnUntraced(function* (held: typeof Held.Type, upload: number) {
+    const known = Math.max(lastUpload.get(held.id) ?? 0, LastWriter.base(held).upload ?? upload)
+    if (!options.hasOneDisk && upload > known + 1) yield* write((query) => OpenCodeChanges.sendAll(query, held.id))
+    lastUpload.set(held.id, upload)
+  })
+
   const pass = Effect.fnUntraced(function* (
     session: Local,
     root: Session.ID,
@@ -362,6 +370,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     const started = yield* start(session, LastWriter.base(held), { known: checkpoints.has(session.id) })
     if (Option.isNone(started)) return "refused" as const
     const params = { id: session.id, upload: started.value }
+    yield* takeBack(held, params.upload)
     if ((yield* options.restoring.current).has(root)) return "late" as const
     // oxlint-disable-next-line ren/no-comments -- One read: a message that is in the changes and not in the list of all messages would be sent and then removed, and a turn that ended after the list was read would reach Ren without its last message.
     const snapshot = yield* read((query) => ({

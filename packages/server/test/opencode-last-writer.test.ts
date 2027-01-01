@@ -275,6 +275,35 @@ for (const first of ["saves", "opens a missing child"])
     }),
   )
 
+SyncTest.live("a save that loses to another disk leaves nothing of it in the chat", () =>
+  Effect.gen(function* () {
+    const test = yield* twoDisks()
+    const loser = yield* test.disk.sync()
+    yield* loser.check
+    yield* test.disk.brain.driver.rename(test.root, "Named here")
+    OpenCodeSyncTest.copyMessage(test.disk.db, messagesOn(test.disk.db).at(0) ?? "", ["msg_only_here"])
+    test.disk.db.run("update session_part set data = json_set(data, '$.text', 'edited here') where type = 'text'")
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    yield* Effect.addFinalizer(() => Effect.sync(release.resolve))
+    test.source.proxy.once({
+      match: OpenCodeSyncTest.isCommit(test.root),
+      before: () => {
+        entered.resolve()
+        return release.promise
+      },
+    })
+    const pending = yield* loser.step().pipe(Effect.forkChild)
+    yield* Effect.promise(() => entered.promise)
+    expect(JSON.stringify((yield* test.remote).rows.messages)).toContain("edited here")
+    yield* test.source.turn(test.root)
+    expect(yield* test.first.step()).toEqual({ drained: true })
+    release.resolve()
+    expect((yield* Fiber.join(pending)).drained).toBe(false)
+    yield* test.source.expectEqual
+  }),
+)
+
 SyncTest.live("a sandbox that woke with an older disk does not undo a cancel when its event number caught up", () =>
   Effect.gen(function* () {
     const test = yield* twoDisks({ queued: true })
