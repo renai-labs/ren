@@ -62,10 +62,11 @@ it.live("a failed update says why and leaves the executor running", () =>
   }),
 )
 
-it.live("an update that loses its caller runs to its end, and the retry waits for it", () =>
+it.live("an update that loses its caller runs to its end, and the retry waits for it while its time runs", () =>
   Effect.gen(function* () {
     const release = Promise.withResolvers<Response>()
     const seen: Array<string> = []
+    const received: Array<number> = []
     const started = yield* Deferred.make<void>()
     const server = yield* Effect.acquireRelease(
       Effect.sync(() =>
@@ -73,7 +74,9 @@ it.live("an update that loses its caller runs to its end, and the retry waits fo
           hostname: "127.0.0.1",
           port: 0,
           fetch: (request) => {
-            seen.push(new URL(request.url).pathname)
+            const url = new URL(request.url)
+            seen.push(url.pathname)
+            if (url.pathname === "/begins") received.push(Number(url.searchParams.get("received")))
             if (seen.length > 1) return new Response()
             Effect.runSync(Deferred.succeed(started, undefined))
             return release.promise
@@ -82,16 +85,20 @@ it.live("an update that loses its caller runs to its end, and the retry waits fo
       ),
       (opened) => Effect.promise(() => opened.stop(true)),
     )
-    const found = yield* machine(`await fetch("${server.url.href}begins"); await fetch("${server.url.href}ends")`)
+    const found = yield* machine(
+      `await fetch("${server.url.href}begins?received=" + process.argv[4]); await fetch("${server.url.href}ends")`,
+    )
     const input = { parts: [], steps: [{ command: "apt-get install -y ffmpeg", user: "root" as const }] }
     const lost = yield* found.update(input).pipe(Effect.forkScoped)
     yield* Deferred.await(started)
     const cut = yield* Fiber.interrupt(lost).pipe(Effect.forkScoped)
     const retry = yield* found.update(input).pipe(Effect.forkScoped)
     yield* Effect.yieldNow
+    const released = Date.now()
     release.resolve(new Response())
     yield* Fiber.join(cut)
     yield* Fiber.join(retry)
     expect(seen).toEqual(["/begins", "/ends", "/begins", "/ends"])
+    expect(received.at(1)).toBeLessThanOrEqual(released)
   }),
 )

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { Processes } from "@ren/executor/testing"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Bundle } from "@ren/schema/bundle"
-import { Schema, Struct } from "effect"
+import { Effect, Schema, Struct } from "effect"
 import { createHash } from "node:crypto"
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -590,7 +590,8 @@ describe("start.js update", () => {
       await first.exited
       const retry = updating(home, { steps })
       const queued = async (): Promise<void> => {
-        const waiting = Processes.matching(join(home, ".ren/steps.lock")).length
+        const waiting = Processes.matching(`^flock -o ${join(home, ".ren/steps.lock")}`).length
+        // ast-grep-ignore: no-test-sleep -- the process list has no event
         if (waiting < 2 && retry.exitCode === null) return Bun.sleep(20).then(queued)
       }
       await Promise.race([queued(), gate.arrived[1].promise])
@@ -598,6 +599,17 @@ describe("start.js update", () => {
       expect(await retry.exited).toBe(0)
       expect(await Bun.file(join(home, "ran")).text()).toBe("start\nend\nstart\nend\n")
     })
+
+    test("a step that does not end is stopped with all that it started and named, and the next update runs", async () => {
+      const home = await mkdtemp(join(work, "home-"))
+      const step = "trap '' TERM; sleep 300 & echo $! >pid; wait"
+      const stuck = updating(home, { steps: [step] }, { EXECUTOR_UPDATE_MS: "2000" })
+      expect(await stuck.exited).toBe(1)
+      expect(await new Response(stuck.stderr).text()).toContain(`The step ${step} did not end in time`)
+      expect(await Effect.runPromise(Processes.exits(Number(await Bun.file(join(home, "pid")).text())))).toBe(true)
+      expect(await updating(home, { steps: ["echo fixed >ran"] }).exited).toBe(0)
+      expect(await Bun.file(join(home, "ran")).text()).toBe("fixed\n")
+    }, 15_000)
   })
 
   test("runs each step one time, before the new parts, and never shows it the variables that Ren hides", async () => {
@@ -779,6 +791,7 @@ describe("start.sh", () => {
     await end(1)
     await startsOf(home, "executor", 2)
     const proven = async (): Promise<void> => {
+      // ast-grep-ignore: no-test-sleep -- start.js writes the file in another process
       if (!(await Bun.file(join(home, ".ren/current/proven")).exists())) return Bun.sleep(50).then(proven)
     }
     await proven()

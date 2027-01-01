@@ -2,7 +2,7 @@ export * as Update from "./update.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Bundle } from "@ren/schema/bundle"
-import { Effect, Option, Schema, Semaphore, Stream } from "effect"
+import { Clock, Effect, Option, Schema, Semaphore, Stream } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 
 const keptChars = 1000
@@ -19,9 +19,9 @@ export const make = (options: {
 }) => {
   const running = Semaphore.makeUnsafe(1)
 
-  const install = Effect.fnUntraced(function* (script: string, input: HandApi.UpdateInput) {
+  const install = Effect.fnUntraced(function* (script: string, input: HandApi.UpdateInput, receivedAt: number) {
     const child = yield* options.spawner.spawn(
-      ChildProcess.make(process.execPath, [script, "update", encodeInput(input)], {
+      ChildProcess.make(process.execPath, [script, "update", encodeInput(input), String(receivedAt)], {
         extendEnv: true,
         stdin: "ignore",
         stdout: "ignore",
@@ -39,10 +39,10 @@ export const make = (options: {
     if (ran.code !== 0) return yield* failed(ran.error.trim())
   }, Effect.scoped)
 
-  return Effect.fn("Update.update")(
-    function* (input: HandApi.UpdateInput) {
+  const run = Effect.fnUntraced(
+    function* (input: HandApi.UpdateInput, receivedAt: number) {
       if (Option.isNone(options.script)) return yield* failed("This machine has no start script; Ren replaces it")
-      yield* install(options.script.value, input).pipe(
+      yield* install(options.script.value, input, receivedAt).pipe(
         Effect.catchTag("PlatformError", (error) => Effect.fail(failed(`The update did not start: ${error.message}`))),
       )
       const wanted = Bundle.executorVersion(
@@ -54,4 +54,8 @@ export const make = (options: {
     Effect.uninterruptible,
     running.withPermits(1),
   )
+
+  return Effect.fn("Update.update")(function* (input: HandApi.UpdateInput) {
+    yield* run(input, yield* Clock.currentTimeMillis)
+  })
 }
