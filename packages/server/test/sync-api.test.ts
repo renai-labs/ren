@@ -62,13 +62,15 @@ describe("SyncApi", () => {
         (yield* sync["sync.restore"]({ payload: { sessionId: host.rootId } })).chats.map((chat) => chat.session),
       ).toEqual([row])
       const first = yield* sync["sync.messages"]({ params, query: { limit: 2 } })
-      expect(first).toEqual({ messages: messages.slice(0, 2), next: { seq: 2 ** 40, id: "msg_b" } })
+      const cleaned = JSON.stringify({ text: "tool output with \u0000" }).replace("\\u0000", "\\ufffd")
+      const saved = [SyncFixture.message(host.rootId, "msg_a", 2, { data: cleaned }), ...messages.slice(1)]
+      expect(first).toEqual({ messages: saved.slice(0, 2), next: { seq: 2 ** 40, id: "msg_b" } })
       expect(
         yield* sync["sync.messages"]({
           params,
           query: { afterSeq: 2 ** 40, afterId: "msg_b", limit: 2 },
         }),
-      ).toEqual({ messages: messages.slice(2), next: null })
+      ).toEqual({ messages: saved.slice(2), next: null })
     }),
   )
 

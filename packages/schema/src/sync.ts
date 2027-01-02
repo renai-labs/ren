@@ -5,6 +5,11 @@ import { Session } from "./session.js"
 
 const Json = Schema.String.annotate({ description: "The exact JSON text of the OpenCode column." })
 
+const SavedJson = Schema.String.annotate({
+  description:
+    "The JSON text of the OpenCode column. Ren saves each escape of a zero byte or of half an emoji in it as U+FFFD, because Postgres refuses these in `jsonb`.",
+})
+
 const EpochMillis = Schema.Int.annotate({ description: "Epoch milliseconds." })
 
 export const OpenCodeSessionRow = Schema.Struct({
@@ -53,7 +58,7 @@ export const OpenCodeInboxRow = Schema.Struct({
   id: Schema.String,
   session_id: Session.ID,
   type: Schema.String,
-  payload: Json,
+  payload: SavedJson,
   delivery: Schema.String,
   enqueued_seq: Schema.Int.annotate({ description: "The order of the inbox: a lower value is delivered first." }),
   time_created: EpochMillis,
@@ -93,7 +98,7 @@ export const OpenCodeMessageRow = Schema.Struct({
   seq: Schema.Int.annotate({
     description: "The OpenCode event that made the row. Restore reads messages in `(seq, id)` order.",
   }),
-  data: Json,
+  data: SavedJson,
 }).annotate({
   identifier: "Sync.OpenCodeMessageRow",
   description:
