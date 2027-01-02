@@ -12,6 +12,7 @@ import { MachineTemplates } from "../src/machine-templates.js"
 import { Space } from "../src/space.js"
 import { testEffect } from "./lib/effect.js"
 import { InfraFixture } from "./lib/infra.js"
+import { Seed } from "./lib/seed.js"
 
 const it = testEffect(InfraFixture.layer(ChannelProvider.layer(Effect.succeed([]))))
 
@@ -221,6 +222,47 @@ describe("InfraSpecs machines", () => {
         },
       ])
     }),
+  )
+
+  it.live(
+    "a plan says how many running copies a changed config replaces, and only the first one changes its digest",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const infra = yield* InfraSpecs.Service
+        const o = yield* InfraFixture.org
+        const declared = folder(o, { home: { name: "Home" } }, { Python: python })
+        const created = yield* infra.plan(o.admin, declared)
+        yield* infra.apply(o.admin, { ...declared, digest: created.digest })
+        const made = (yield* listed(o.admin)).at(0)
+        if (!made) return yield* Effect.die(new Error("no template"))
+        const run = Effect.gen(function* () {
+          const id = yield* Seed.hand(o.home.id, made.id, { binding: {} })
+          yield* database.db
+            .update(Database.Schema.machine)
+            .set({ image_template: { machineTemplateId: made.id, config: made.config, system: null } })
+            .where(eq(Database.Schema.machine.id, id))
+        })
+        const planned = Effect.fnUntraced(function* (python: Record<string, unknown>) {
+          const input = yield* InfraFixture.current(o.admin, folder(o, { home: { name: "Home" } }, { Python: python }))
+          const plan = yield* infra.plan(o.admin, input)
+          return { digest: plan.digest, consequences: plan.changes.at(0)?.consequences }
+        })
+        const changed = { ...python, config: { label: "python3" } }
+        const harmless = yield* planned(changed)
+        expect(harmless.consequences).toBeUndefined()
+        yield* run
+        expect((yield* planned({ ...python, chatsPerMachine: 4 })).consequences).toBeUndefined()
+        const first = yield* planned(changed)
+        yield* run
+        const second = yield* planned(changed)
+        expect([first, second].map((each) => each.consequences)).toEqual([
+          [{ type: "machinesReplaced", machines: 1, files: "deleted" }],
+          [{ type: "machinesReplaced", machines: 2, files: "deleted" }],
+        ])
+        expect(second.digest).toBe(first.digest)
+        expect(first.digest).not.toBe(harmless.digest)
+      }),
   )
 
   it.live("a change in Ren to a template since the lock is changed, and a change on both sides is a conflict", () =>

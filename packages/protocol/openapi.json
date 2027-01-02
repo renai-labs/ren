@@ -2474,6 +2474,94 @@
         }
       }
     },
+    "/machine-templates/{id}/preview-update": {
+      "post": {
+        "tags": ["machineTemplate"],
+        "operationId": "machineTemplate.previewUpdate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentTemplate.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MachineTemplate.UpdatePreview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineTemplate.UpdatePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return how many running copies the change updates in place, and how many it replaces with the files on them. It changes nothing.",
+        "summary": "Preview a change of a machine",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentTemplate.UpdateInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/environment-providers": {
       "get": {
         "tags": ["environmentProvider"],
@@ -22839,10 +22927,103 @@
             "items": {
               "$ref": "#/components/schemas/Infra.Value"
             }
+          },
+          "consequences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Infra.Consequence"
+            }
           }
         },
         "required": ["action", "kind", "path", "fields"],
         "additionalProperties": false
+      },
+      "Infra.Consequence": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["brainSwitches"]
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "chats": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "working": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["type", "from", "to", "chats", "working"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["filesMove"]
+              },
+              "chats": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "chats", "to"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["machinesReplaced"]
+              },
+              "machines": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "files": {
+                "type": "string",
+                "enum": ["deleted", "moved"]
+              }
+            },
+            "required": ["type", "machines", "files"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["machinesUpdated"]
+              },
+              "machines": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["type", "machines"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "What apply does to chats and files, beyond the setting itself."
       },
       "Infra.FactoryDeclaration": {
         "type": "object",
@@ -24664,6 +24845,29 @@
         "type": "string",
         "enum": ["HasOwnHand", "NeedsHand"],
         "description": "HasOwnHand: a machine that runs a brain can run its tools too. NeedsHand: the brain needs a separate hand."
+      },
+      "MachineTemplate.UpdatePreview": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Machines that run the added steps at their next wake and keep their files. After a crash, a step can run a second time."
+          },
+          "replaced": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Machines that a new one replaces at their next wake."
+          },
+          "files": {
+            "type": "string",
+            "enum": ["deleted", "moved"]
+          }
+        },
+        "required": ["updated", "replaced", "files"],
+        "additionalProperties": false
       },
       "Mcp.Auth": {
         "anyOf": [
@@ -36042,6 +36246,9 @@
     },
     {
       "name": "environment-template"
+    },
+    {
+      "name": "machineTemplate"
     },
     {
       "name": "environmentProvider"

@@ -2,6 +2,7 @@ export * as CodeUpdate from "./code-update.js"
 
 import type { Packages } from "@ren/schema/packages"
 import { BrainRejectedError } from "@ren/brain-api/errors"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { Bundle } from "@ren/schema/bundle"
 import { Context, Effect, FileSystem, Layer, Path, Schema, Semaphore, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -11,6 +12,7 @@ export interface Interface {
   readonly update: (
     bundles: ReadonlyArray<Bundle.Download>,
     steps: ReadonlyArray<Packages.Step>,
+    image?: string,
   ) => Effect.Effect<void, BrainRejectedError>
 }
 
@@ -30,7 +32,7 @@ export const layerProcess = (options: {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const updates = yield* Semaphore.make(1)
       return Service.of({
-        update: Effect.fn("CodeUpdate.update")(function* (bundles, steps) {
+        update: Effect.fn("CodeUpdate.update")(function* (bundles, steps, image) {
           const run = Effect.fnUntraced(function* (command: string, args: ReadonlyArray<string>, failed: string) {
             const ran = yield* Effect.gen(function* () {
               const child = yield* spawner.spawn(
@@ -61,21 +63,22 @@ export const layerProcess = (options: {
             )
             if (ran.code !== 0) return yield* new BrainRejectedError({ message: `${failed}: ${ran.error}` })
           })
-          yield* Effect.forEach(
-            steps,
-            (step) =>
-              run(
-                step.user === "root" ? "sudo" : "sh",
-                step.user === "root" ? ["-n", "sh", "-c", step.command] : ["-c", step.command],
-                `The step ${step.command} failed`,
-              ),
-            { discard: true },
-          )
-          yield* run(
-            process.execPath,
-            [options.script, "prepare", Schema.encodeSync(Bundle.Downloads)(bundles)],
-            "The bundles did not unpack",
-          )
+          const start = (script: string, command: "prepare" | "update", input: string) =>
+            run(process.execPath, [script, command, input], "The update failed")
+          const starter = bundles.find((part) => part.kind === "starter")
+          const isImage = !options.parts.starter && starter
+          if (!steps.length || isImage)
+            yield* start(options.script, "prepare", Schema.encodeSync(Bundle.Downloads)(bundles))
+          if (steps.length)
+            yield* start(
+              isImage ? path.join(options.home, ".ren", "code", "starter", starter.tree, "start.js") : options.script,
+              "update",
+              Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
+                parts: bundles,
+                steps,
+                ...(image && { image }),
+              }),
+            )
           const running = Object.keys(options.parts)
           if (bundles.length && running.some((kind) => !bundles.some((part) => part.kind === kind)))
             return yield* options.restart

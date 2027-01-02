@@ -47,6 +47,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Result,
   Schedule,
   Schema,
   Struct,
@@ -375,7 +376,6 @@ export const layer = Layer.effect(
               spaceId: chats.space_id,
               machineTemplateId: sessions.template_id,
               machineId: sessions.machine_id,
-              target: sessions.target,
               reservedUntil: sessions.reserved_until,
             })
             .from(sessions)
@@ -390,9 +390,8 @@ export const layer = Layer.effect(
             )
             .for("update", { of: sessions })
           const session = sessionRows.at(0)
-          if (!session?.machineTemplateId || !session.target)
+          if (!session?.machineTemplateId)
             return yield* new NotFound({ reason: "noHand", message: `Session ${subject.sessionId} has no environment` })
-          const target = session.target
           // oxlint-disable-next-line ren/no-comments -- The template lock orders every assign and cleanup of its machines, on every Ren: two chats never take the last reservation at once.
           const templateRows = yield* transaction
             .select()
@@ -411,7 +410,6 @@ export const layer = Layer.effect(
               reason: "typeRemoved",
               message: `Session ${subject.sessionId} has no environment template this Ren can run`,
             })
-          // oxlint-disable-next-line ren/no-comments -- The machines of the chat's version in its space, oldest first, with the reservations that other chats hold on each now.
           const held = alias(sessions, "held")
           const machines = yield* transaction
             .select({ id: table.id, held: count(held.session_id) })
@@ -420,14 +418,7 @@ export const layer = Layer.effect(
               held,
               and(eq(held.machine_id, table.id), gt(held.reserved_until, at), ne(held.session_id, subject.sessionId)),
             )
-            .where(
-              and(
-                isHand,
-                eq(table.template_id, template.id),
-                eq(table.space_id, session.spaceId),
-                eq(table.target, target),
-              ),
-            )
+            .where(and(isHand, eq(table.template_id, template.id), eq(table.space_id, session.spaceId)))
             .groupBy(table.id, table.created_at)
             .orderBy(asc(table.created_at))
           const hasRoom = (machine: { readonly held: number }) => machine.held < template.sessions_per_machine
@@ -446,7 +437,12 @@ export const layer = Layer.effect(
                   organization_id: template.organization_id,
                   space_id: session.spaceId,
                   template_id: template.id,
-                  target,
+                  target: {
+                    machineTemplateId: template.id,
+                    image: template.image,
+                    config: template.image_config ?? template.config,
+                    system: template.image_system,
+                  },
                 })
                 return id
               })))
@@ -454,6 +450,7 @@ export const layer = Layer.effect(
             .update(sessions)
             .set({
               machine_id: machineId,
+              target: sql`(select ${table.target} from ${table} where ${table.id} = ${machineId})`,
               reserved_until: MachineLifecycle.later(at, reservation),
             })
             .where(and(eq(sessions.session_id, subject.sessionId), current))
@@ -467,9 +464,9 @@ export const layer = Layer.effect(
     const network = yield* MachineNetwork.Service
     const renUrl = yield* Deployment.renUrl
 
-    type Row = Omit<typeof table.$inferSelect, "space_id" | "target"> & {
+    type Row = Omit<typeof table.$inferSelect, "space_id" | "template_id"> & {
       readonly space_id: Space.ID
-      readonly target: Machine.Version
+      readonly template_id: MachineTemplate.ID
     }
 
     const currentBundles = (format: "current" | "legacy") =>
@@ -477,6 +474,8 @@ export const layer = Layer.effect(
         code[format],
         Option.map((bundles) => bundles.filter((bundle) => Bundle.needs.hand.includes(bundle.kind))),
       )
+    const bundlesOf = (row: Row, format: "current" | "legacy") =>
+      Effect.flatMap(providerOf(row), (provider) => (provider.hasOwnCode ? Effect.succeedNone : currentBundles(format)))
     const versionsOf = (bundles: ReadonlyArray<Bundle.Info>) => {
       const versions = Bundle.versionsOf(bundles)
       return {
@@ -488,8 +487,13 @@ export const layer = Layer.effect(
 
     const rowOf = Effect.fnUntraced(function* (found: typeof table.$inferSelect) {
       if (!found.space_id) return yield* Effect.die(new Error(`Hand ${found.id} has no space`))
-      if (!found.target) return yield* Effect.die(new Error(`Hand ${found.id} has no version`))
-      return { ...found, space_id: found.space_id, target: found.target } satisfies Row
+      if (!found.template_id) return yield* Effect.die(new Error(`Hand ${found.id} has no template`))
+      return {
+        ...found,
+        space_id: found.space_id,
+        template_id: found.template_id,
+        image_template: MachineRows.madeFrom(found),
+      } satisfies Row
     })
 
     const find = (machineId: Machine.ID) =>
@@ -514,17 +518,48 @@ export const layer = Layer.effect(
         }),
       )
 
+    const targetFor = Effect.fnUntraced(function* (
+      row: Pick<Row, "provider">,
+      values: Partial<MachineLifecycle.Row<Machine.ID>>,
+    ) {
+      const template = values.image_template
+      if (!template) return Option.none<Machine.Version>()
+      const provider = yield* registry.get(values.provider ?? row.provider ?? "").pipe(Effect.orDie)
+      const image = values.image ?? null
+      return Option.some(
+        image === provider.systemImage ? { ...template, image: null, system: null } : { ...template, image },
+      )
+    })
+
+    const moveChats = (machineId: Machine.ID, target: Machine.Version) =>
+      database.db
+        .update(sessions)
+        .set({ target })
+        .where(and(eq(sessions.machine_id, machineId), current))
+        .pipe(Effect.orDie)
+
     // oxlint-disable-next-line ren/no-comments -- The provider and the labels of a hand come from its template and space, so only its own columns change.
-    const update: MachineLifecycle.Definition<Machine.ID, Row, Target, never>["update"] = (row, values, only) =>
-      MachineRows.update(
+    const update = Effect.fnUntraced(function* (
+      owned: MachineLifecycle.Owned<Machine.ID>,
+      values: Partial<MachineLifecycle.Row<Machine.ID>>,
+      only?: Pick<MachineLifecycle.Row<Machine.ID>, "phase" | "generation">,
+    ) {
+      const row = values.image_template ? yield* find(owned.id) : Option.none<Row>()
+      const target = Option.isSome(row) ? yield* targetFor(row.value, values) : Option.none<Machine.Version>()
+      const isWritten = yield* MachineRows.update(
         database.db,
-        row.id,
-        Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
+        owned.id,
+        {
+          ...Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
+          ...(Option.isSome(target) && { target: target.value }),
+        },
         and(
-          MachineRows.isOf("hand", row),
+          MachineRows.isOf("hand", owned),
           only && and(eq(table.phase, only.phase), eq(table.generation, only.generation)),
         ),
-      ).pipe(Effect.orDie, Effect.asVoid)
+      ).pipe(Effect.orDie)
+      if (isWritten && Option.isSome(target)) yield* moveChats(owned.id, target.value)
+    })
 
     const providerOf = (row: Row) => registry.get(row.provider ?? "").pipe(Effect.orDie)
 
@@ -534,25 +569,23 @@ export const layer = Layer.effect(
       generation: row.generation,
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A hand's machine runs the template version it was made for, also after a failure, and keeps to its template's live host list.
     const desiredSetupOf = Effect.fnUntraced(function* (row: Row) {
-      const target = row.target
       const template = (yield* database.db
-        .select({ networking: templates.networking })
+        .select()
         .from(templates)
-        .where(eq(templates.id, target.machineTemplateId))
+        .where(eq(templates.id, row.template_id))
         .pipe(Effect.orDie)).at(0)
+      if (!template) return yield* Effect.die(new Error(`Hand ${row.id} has no template`))
+      const provider = yield* providerOf(row)
+      const config = template.image_config ?? template.config
+      const isUnbuilt = !template.image && Boolean(provider.images)
+      const system = template.image ? template.image_system : (provider.systemImage ?? null)
       return {
-        config: target.config,
-        image: Option.map(Option.fromNullishOr(target.image), (name) => ({
-          name,
-          template: {
-            machineTemplateId: target.machineTemplateId,
-            config: target.config,
-            system: target.system,
-          },
-        })),
-        hosts: template ? yield* network.hostsOf(workloadOf(row), template.networking) : Option.none(),
+        config,
+        image: isUnbuilt
+          ? Option.none()
+          : Option.some({ name: template.image, template: { machineTemplateId: template.id, config, system } }),
+        hosts: yield* network.hostsOf(workloadOf(row), template.networking),
       } satisfies MachineLifecycle.DesiredSetup
     })
 
@@ -600,7 +633,7 @@ export const layer = Layer.effect(
         return yield* new MachineProvider.Failed({
           message: "The executor answered for a different machine or release",
         })
-      return hello.version
+      return hello
     })
 
     const verifyExecutor = Effect.fn("Hands.verifyExecutor")(function* (
@@ -608,8 +641,11 @@ export const layer = Layer.effect(
       within: Duration.Duration,
       parts: Bundle.Versions | null,
     ) {
-      if (!parts) return yield* MachineProvider.waitForExecutor(http, new URL(target.url), within)
-      const version = yield* helloOf(target, within)
+      if (!parts)
+        return yield* MachineProvider.waitForExecutor(http, new URL(target.url), within).pipe(
+          Effect.mapError((error) => new MachineLifecycle.Unreachable({ message: error.message })),
+        )
+      const version = (yield* helloOf(target, within)).version
       if (!parts.starter && version === "0.0.0") return
       if (version !== Bundle.executorVersion(`${parts.executor}-${parts.dependencies}`, parts.starter ?? ""))
         return yield* new MachineProvider.Failed({
@@ -617,8 +653,36 @@ export const layer = Layer.effect(
         })
     })
 
+    const answers = (target: Target) =>
+      MachineProvider.executorAnswers(http, new URL(target.url)).pipe(
+        Effect.timeoutOption(MachineLifecycle.timing.probeTimeout),
+        Effect.option,
+        Effect.map((answered) => Option.isSome(answered) && Option.isSome(answered.value)),
+      )
+
+    const targetOf = (row: Row): Option.Option<Target> =>
+      Option.map(Option.fromNullishOr(row.url), (url) => ({
+        machineId: row.id,
+        hasOldId: Boolean(row.old_id),
+        url,
+        generation: row.generation,
+        egress: row.egress,
+      }))
+
+    const updateToken = (target: Target) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        signer.sign(
+          "hand",
+          HandToken.updatePayload({
+            machine: target.machineId,
+            generation: target.generation,
+            exp: Math.floor(now / 1000) + HandToken.lifetimeSeconds.update,
+          }),
+        ),
+      ).pipe(Effect.orDie)
+
     // oxlint-disable-next-line ren/no-comments -- A remote hand's machine: the state machine of a brain's, with the executor's answer as its ready check.
-    const hands = MachineLifecycle.make<Machine.ID, Row, Target, never>({
+    const hands = MachineLifecycle.make<Machine.ID, Row, Target, MachineProvider.Failed>({
       kind: "hand",
       egress: machineEgress,
       workload: workloadOf,
@@ -638,10 +702,22 @@ export const layer = Layer.effect(
             if (!found) return Option.none()
             const row = yield* rowOf(found)
             const change = yield* decide(row)
+            const target = yield* targetFor(row, change.values)
             if (Object.keys(change.values).length > 0)
-              yield* MachineRows.update(transaction, owned.id, Struct.omit(change.values, ["id"]))
-            return Option.some(row)
+              yield* MachineRows.update(transaction, owned.id, {
+                ...Struct.omit(change.values, ["id"]),
+                ...(Option.isSome(target) && { target: target.value }),
+              })
+            return Option.some({ row, target })
           }),
+        ).pipe(
+          Effect.tap((changed) =>
+            Option.match(
+              Option.flatMap(changed, (found) => found.target),
+              { onNone: () => Effect.void, onSome: (target) => moveChats(owned.id, target) },
+            ),
+          ),
+          Effect.map(Option.map((changed) => changed.row)),
         ),
       isNeeded: () => Effect.succeed(false),
       start: (row) =>
@@ -654,7 +730,7 @@ export const layer = Layer.effect(
         ),
       startup: Effect.fnUntraced(function* (row, format) {
         const keys = yield* signingKeys
-        const bundles = yield* currentBundles(format)
+        const bundles = yield* bundlesOf(row, format)
         const variables = {
           ...ExecutorVariables.make(row.id, keys.publicKeys, { generation: row.generation }),
           ...machineVariables({ "ren.organization.id": row.organization_id, "ren.space.id": row.space_id }),
@@ -671,23 +747,15 @@ export const layer = Layer.effect(
         }
       }),
       desiredSetup: (row) => desiredSetupOf(row),
-      // oxlint-disable-next-line ren/no-comments -- A hand's machine always belongs to one template version, so its live host list is that template's.
       appliedHosts: (row) => Effect.map(desiredSetupOf(row), (desired) => desired.hosts),
-      target: (row) =>
-        Option.map(Option.fromNullishOr(row.url), (url) => ({
-          machineId: row.id,
-          hasOldId: Boolean(row.old_id),
-          url,
-          generation: row.generation,
-          egress: row.egress,
-        })),
+      target: targetOf,
       boot: (target, within, row) =>
         verifyExecutor(target, within, row.bundles).pipe(
           Effect.as(Option.none<string>()),
           Effect.catch((error) => Effect.succeedSome(error.message)),
         ),
       running: Effect.fnUntraced(function* (target) {
-        const version = yield* helloOf(target, MachineLifecycle.timing.wake)
+        const version = (yield* helloOf(target, MachineLifecycle.timing.wake)).version
         const reported = Bundles.reported("executor", version)
         if (reported) return Struct.pick(reported, ["executor", "dependencies", "starter"])
         if (version === "0.0.0") {
@@ -702,36 +770,83 @@ export const layer = Layer.effect(
         read(target.machineId).pipe(
           Effect.flatMap((row) => verifyExecutor(target, within, row.bundles)),
           Effect.as(true),
-          Effect.orElseSucceed(() => false),
+          Effect.catchTag("MachineLifecycle.Unreachable", () => Effect.succeed(false)),
         ),
-      answers: (target) =>
-        MachineProvider.executorAnswers(http, new URL(target.url)).pipe(
-          Effect.timeoutOption(MachineLifecycle.timing.probeTimeout),
-          Effect.option,
-          Effect.map((answered) => Option.isSome(answered) && Option.isSome(answered.value)),
-        ),
-      changeAtWake: Effect.fnUntraced(function* (row, format) {
-        const bundles = yield* currentBundles(format)
-        if (Option.isNone(bundles)) return "current" as const
-        const versions = versionsOf(bundles.value)
-        if (Bundles.matches("hand", row.bundles, versions)) return "current" as const
+      answers,
+      changeAtWake: Effect.fnUntraced(function* (row, format, options) {
+        const bundles = yield* bundlesOf(row, format)
+        const versions = Option.map(bundles, versionsOf)
+        const isCurrent = Option.isNone(versions) || Bundles.matches("hand", row.bundles, versions.value)
+        if (isCurrent && !options.hasSteps) return "current" as const
+        const target = targetOf(row)
+        const canUpdate =
+          Option.isSome(target) &&
+          (yield* helloOf(target.value, MachineLifecycle.timing.wake).pipe(
+            Effect.map((hello) => (hello.abilities ?? []).includes(Machine.Ability.update)),
+            Effect.catchTag("MachineLifecycle.Unreachable", (error) =>
+              Effect.flatMap(answers(target.value), (isThere) =>
+                isThere ? Effect.succeed(false) : Effect.fail(error),
+              ),
+            ),
+          ))
+        if (canUpdate) return "update" as const
+        const canBootstrap = Boolean((yield* providerOf(row)).bootstrapHand)
+        if (!canBootstrap) return "replace" as const
+        if (isCurrent) return "keep" as const
         if (
           row.bundles &&
           format === "current" &&
-          (versions.starter || row.bundles.starter) &&
-          (yield* providerOf(row)).bootstrapHand
+          (Option.exists(versions, (wanted) => Boolean(wanted.starter)) || row.bundles.starter)
         )
           return "bootstrap" as const
         return "replace" as const
       }),
+      updateInPlace: Effect.fnUntraced(function* (row, target, steps, format) {
+        const bundles = Option.getOrElse(yield* bundlesOf(row, format), () => [])
+        const versions = versionsOf(bundles)
+        const isLong = steps.length > 0 || row.bundles?.dependencies !== versions.dependencies
+        const updated = yield* Effect.gen(function* () {
+          const client = yield* HandClient.make({ url: new URL(target.url), token: updateToken(target) }).pipe(
+            Effect.provideService(HttpClient.HttpClient, http),
+          )
+          yield* client["executor.update"]({
+            parts: yield* code.downloads(bundles),
+            steps,
+            ...(row.image && { image: row.image }),
+          }).pipe(
+            Effect.retry({
+              while: HandClient.isNoAnswer,
+              schedule: Schedule.spaced(MachineLifecycle.timing.poll).pipe(
+                Schedule.upTo({ duration: MachineLifecycle.timing.boot }),
+              ),
+            }),
+          )
+          if (!bundles.length) return
+          yield* verifyExecutor(target, MachineLifecycle.timing.boot, versions).pipe(
+            Effect.retry({ schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
+            Effect.timeoutOrElse({
+              duration: MachineLifecycle.timing.boot,
+              orElse: () => Effect.fail(new MachineProvider.Failed({ message: "The new executor did not start" })),
+            }),
+          )
+          yield* update(row, { bundles: versions }, { phase: "updating", generation: row.generation })
+        }).pipe(
+          Effect.scoped,
+          Effect.timeoutOrElse({
+            duration: isLong ? MachineLifecycle.timing.download : MachineLifecycle.timing.boot,
+            orElse: () => Effect.fail(new MachineProvider.Failed({ message: "The update did not end in time" })),
+          }),
+          Effect.result,
+        )
+        return Result.isFailure(updated) ? Option.some(updated.failure.message) : Option.none()
+      }),
     })
 
-    yield* DurableRunner.register(HandRun, (payload) =>
-      DurableRunner.supervise(
-        `hand:${payload.environmentId}`,
-        hands.run(Machine.ofHand(payload.environmentId), payload.epoch),
-      ),
-    )
+    yield* DurableRunner.register(HandRun, (payload) => {
+      const machineId = Machine.ofHand(payload.environmentId)
+      const run = Effect.andThen(hands.run(machineId, payload.epoch), hands.refreshNetwork(machineId))
+      return DurableRunner.supervise(`hand:${payload.environmentId}`, run)
+    })
 
     yield* Effect.gen(function* () {
       const at = new Date(yield* Clock.currentTimeMillis)
@@ -1100,7 +1215,10 @@ export const layer = Layer.effect(
         yield* transaction
           .delete(sessions)
           .where(and(applied, notInArray(sessions.template_id, [target.machineTemplateId])))
-        yield* transaction.update(sessions).set({ target }).where(applied)
+        yield* transaction
+          .update(sessions)
+          .set({ target })
+          .where(and(applied, isNull(sessions.machine_id)))
         yield* transaction
           .insert(sessions)
           .values(

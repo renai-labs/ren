@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { Processes } from "@ren/executor/testing"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { Bundle } from "@ren/schema/bundle"
-import { Schema, Struct } from "effect"
+import { Effect, Schema, Struct } from "effect"
 import { createHash } from "node:crypto"
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { MachineStart } from "../machine/start.js"
@@ -137,6 +138,17 @@ const prepare = (home: string, bundles: ReadonlyArray<Bundle.Download>) =>
     () => true,
     () => false,
   )
+
+const waits = async (stderr: ReadableStream<Uint8Array>) => {
+  const reader = stderr.getReader()
+  const decoder = new TextDecoder()
+  const read = async (text: string): Promise<void> => {
+    if (text.includes("waits")) return
+    const chunk = await reader.read()
+    if (!chunk.done) return read(text + decoder.decode(chunk.value))
+  }
+  await read("")
+}
 
 const versionIn = (home: string, kind: string) => readFile(join(home, ".ren", `${kind}.version`), "utf8")
 
@@ -319,15 +331,7 @@ describe("start.js prepare", () => {
       stdout: "ignore",
       stderr: "pipe",
     })
-    const reader = second.stderr.getReader()
-    const decoder = new TextDecoder()
-    // oxlint-disable-next-line ren/no-comments -- Ends when the second prepare says that it waits, or when it ends.
-    const waits = async (text: string): Promise<void> => {
-      if (text.includes("waits")) return
-      const chunk = await reader.read()
-      if (!chunk.done) return waits(text + decoder.decode(chunk.value))
-    }
-    await Promise.race([waits(""), arrived[1].promise])
+    await Promise.race([waits(second.stderr), arrived[1].promise])
     released.resolve()
     expect(await first).toBe(true)
     expect(await second.exited).toBe(0)
@@ -466,14 +470,19 @@ const starter = async (name: string) => {
 const reporting = (name: string, variable: string) =>
   `await fetch(process.env.REPORTS + "/${name}", { method: "POST", body: process.pid + " " + process.env.${variable} }); setInterval(() => {}, 1000)`
 
-const booted = async (home: string, bundles: ReadonlyArray<Bundle.Download>, role: "brain" | "hand" = "brain") => {
+const booted = async (
+  home: string,
+  bundles: ReadonlyArray<Bundle.Download>,
+  role: "brain" | "hand" = "brain",
+  env: Readonly<Record<string, string>> = {},
+) => {
   const quoted = `'${encoded(bundles)}'`
   await Bun.write(
     join(home, ".ren/brain.env"),
     `REN_BUNDLES=${quoted}\nREPORTS=${server.url.origin}/reports/${basename(home)}\n${role === "hand" ? "REN_HAND=1\n" : ""}`,
   )
   const machine = Bun.spawn(["perl", "-e", "setpgrp; exec @ARGV", "sh", join(import.meta.dir, "../machine/start.sh")], {
-    env: { HOME: home, PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
+    env: { HOME: home, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, ...env },
     stdout: "ignore",
     stderr: "pipe",
   })
@@ -486,6 +495,212 @@ const startsOf = async (home: string, name: string, times: number) =>
     pid: Number(line.split(" ")[0]),
     value: line.split(" ")[1] ?? "",
   }))
+
+const holding = (name: string) => {
+  const path = `/held/${name}`
+  const released = Promise.withResolvers<void>()
+  const arrived = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const
+  archives.set(path, new Uint8Array())
+  held.set(path, { arrived, released: released.promise })
+  return { command: `curl -fsS ${server.url.origin}${path}`, arrived, release: () => released.resolve() }
+}
+
+const updating = (
+  home: string,
+  input: { readonly parts?: ReadonlyArray<Bundle.Download>; readonly steps?: ReadonlyArray<string> },
+  env: Readonly<Record<string, string>> = {},
+) =>
+  Bun.spawn(
+    [
+      process.execPath,
+      start,
+      "update",
+      Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
+        image: "image-1",
+        parts: input.parts ?? [],
+        steps: (input.steps ?? []).map((command) => ({ command, user: "user" })),
+      }),
+    ],
+    { cwd: home, env: { HOME: home, PATH: process.env.PATH, REN_HAND: "1", ...env }, stderr: "pipe" },
+  )
+
+const isInstalled = (home: string, part: Bundle.Download) =>
+  Bun.file(join(home, ".ren/code", part.kind, part.tree, ".ready")).exists()
+
+describe("start.js update", () => {
+  test("the fallback of a hand is the last release that proved itself, until a newer one does, and never the release that it runs", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const release = (name: string) => bundle("executor", name, { "packages/executor/src/main.ts": "export {}" })
+    const first = await release("1a")
+    const second = await release("1b")
+    const third = await release("1c")
+    const install = async (part: Bundle.Download) => {
+      expect(await updating(home, { parts: [dependencies, part] }).exited).toBe(0)
+      return (await Bun.file(join(home, ".ren/current/previous")).json()).executor
+    }
+    await install(first)
+    expect(await install(second)).toBe(first.tree)
+    expect(await install(third)).toBe(first.tree)
+    expect(await isInstalled(home, first)).toBe(true)
+    await Bun.write(join(home, ".ren/current/proven"), "")
+    expect(await install(second)).toBe(third.tree)
+    expect(await isInstalled(home, first)).toBe(false)
+    expect(await install(third)).toBeUndefined()
+    expect(await versionIn(home, "executor")).toBe(third.tree)
+  })
+
+  test("an update that ends after a newer one changes nothing, and Ren can still go back to its release", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const older = await bundle("executor", "2a", { "packages/executor/src/main.ts": "export {}" })
+    const newer = await bundle("executor", "2b", { "packages/executor/src/main.ts": "export {}" })
+    await prepare(home, [dependencies, executor])
+    const gate = holding("late")
+    const late = updating(home, { parts: [dependencies, older], steps: [gate.command] })
+    await gate.arrived[0].promise
+    expect(await updating(home, { parts: [dependencies, newer] }).exited).toBe(0)
+    gate.release()
+    expect(await late.exited).toBe(1)
+    expect(await versionIn(home, "executor")).toBe(newer.tree)
+    expect(await updating(home, { parts: [dependencies, older] }).exited).toBe(0)
+    expect(await versionIn(home, "executor")).toBe(older.tree)
+  })
+
+  test("a retry waits for the step that the update before it still runs, and does not run it again", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const gate = holding("running")
+    const steps = [`echo start >>ran; ${gate.command}; echo end >>ran`]
+    const first = updating(home, { steps })
+    await gate.arrived[0].promise
+    const retry = updating(home, { steps })
+    await Promise.race([waits(retry.stderr), gate.arrived[1].promise])
+    gate.release()
+    await first.exited
+    expect(await retry.exited).toBe(0)
+    expect(await Bun.file(join(home, "ran")).text()).toBe("start\nend\n")
+  })
+
+  describe.skipIf(process.platform !== "linux")("a step on Linux", () => {
+    test("a step that a killed update left running ends before a retry starts it again", async () => {
+      const home = await mkdtemp(join(work, "home-"))
+      const gate = holding("orphan")
+      const steps = [`echo start >>ran; ${gate.command}; echo end >>ran`]
+      const first = updating(home, { steps })
+      await gate.arrived[0].promise
+      first.kill("SIGKILL")
+      await first.exited
+      const retry = updating(home, { steps })
+      const queued = async (): Promise<void> => {
+        const waiting = Processes.matching(`^flock -o ${join(home, ".ren/steps.lock")}`).length
+        // ast-grep-ignore: no-test-sleep -- the process list has no event
+        if (waiting < 2 && retry.exitCode === null) return Bun.sleep(20).then(queued)
+      }
+      await Promise.race([queued(), gate.arrived[1].promise])
+      gate.release()
+      expect(await retry.exited).toBe(0)
+      expect(await Bun.file(join(home, "ran")).text()).toBe("start\nend\nstart\nend\n")
+    })
+
+    test("a step that does not end is stopped with all that it started and named, and the next update runs", async () => {
+      const home = await mkdtemp(join(work, "home-"))
+      const step = "trap '' TERM; sleep 300 & echo $! >pid; wait"
+      const stuck = updating(home, { steps: [step] }, { EXECUTOR_UPDATE_MS: "2000" })
+      expect(await stuck.exited).toBe(1)
+      expect(await new Response(stuck.stderr).text()).toContain(`The step ${step} did not end in time`)
+      expect(await Effect.runPromise(Processes.exits(Number(await Bun.file(join(home, "pid")).text())))).toBe(true)
+      expect(await updating(home, { steps: ["echo fixed >ran"] }).exited).toBe(0)
+      expect(await Bun.file(join(home, "ran")).text()).toBe("fixed\n")
+    }, 15_000)
+  })
+
+  test("runs each step one time, before the new parts, and never shows it the variables that Ren hides", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    await prepare(home, [dependencies, executor])
+    const next = await bundle("executor", "e7", { "packages/executor/src/main.ts": "export {}" })
+    const update = async (commands: ReadonlyArray<string>, image = "image-1") => {
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          start,
+          "update",
+          Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
+            parts: [dependencies, next],
+            steps: commands.map((command) => ({ command, user: "user" })),
+            image,
+          }),
+        ],
+        {
+          cwd: home,
+          env: { HOME: home, PATH: process.env.PATH, REN_HAND: "1", SECRET: "x", EXECUTOR_HIDDEN_VARIABLES: "SECRET" },
+          stderr: "pipe",
+        },
+      )
+      return { code: await child.exited, error: await new Response(child.stderr).text() }
+    }
+    const first = 'echo "first $(cat .ren/executor.version) ${SECRET:-hidden}" >>ran'
+    expect(await update([first, "echo no space >&2; exit 3"])).toEqual({
+      code: 1,
+      error: "Error: The step echo no space >&2; exit 3 failed: no space\n\n",
+    })
+    expect(await versionIn(home, "executor")).toBe(executor.tree)
+    expect((await update([first, "echo second >>ran"])).code).toBe(0)
+    expect(await Bun.file(join(home, "ran")).text()).toBe(`first ${executor.tree} hidden\nsecond\n`)
+    expect(await versionIn(home, "executor")).toBe(next.tree)
+    expect((await update(["echo again >>ran"], "image-2")).code).toBe(0)
+    expect((await update(["echo again >>ran"], "image-2")).code).toBe(0)
+    expect((await update(["echo again >>ran", "echo third >>ran"], "image-3")).code).toBe(0)
+    expect((await update(["echo again >>ran", "echo fourth >>ran", "echo again >>ran"], "image-4")).code).toBe(0)
+    expect((await Bun.file(join(home, "ran")).text()).split("\n").slice(2, -1)).toEqual([
+      "again",
+      "again",
+      "third",
+      "again",
+      "fourth",
+      "again",
+    ])
+  })
+
+  test("refuses for ten minutes the release that did not start here, so that a retry finds the old executor", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    await prepare(home, [dependencies, executor])
+    const next = await bundle("executor", "e9", { "packages/executor/src/main.ts": "export {}" })
+    const marker = join(home, ".ren/executor.failed")
+    const update = async () => {
+      const input = Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
+        parts: [dependencies, next],
+        steps: [],
+      })
+      const child = Bun.spawn([process.execPath, start, "update", input], {
+        env: { HOME: home, PATH: process.env.PATH, REN_HAND: "1" },
+        stderr: "ignore",
+      })
+      return { code: await child.exited, version: await versionIn(home, "executor") }
+    }
+    await Bun.write(marker, next.tree)
+    expect(await update()).toEqual({ code: 1, version: executor.tree })
+    const past = new Date(Date.now() - 11 * 60_000)
+    await utimes(marker, past, past)
+    expect(await update()).toEqual({ code: 0, version: next.tree })
+  })
+
+  test("leaves the executor that asked for the update running, so that it can answer", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    await prepare(home, [dependencies, executor])
+    const asking = Bun.spawn(["sleep", "30"])
+    try {
+      await Bun.write(join(home, ".ren/executor.pid"), String(asking.pid))
+      await Bun.write(
+        join(home, ".ren/executor.running"),
+        JSON.stringify({ pid: asking.pid, tree: executor.tree, starter: "" }),
+      )
+      const next = await bundle("executor", "e8", { "packages/executor/src/main.ts": "export {}" })
+      await MachineStart.prepare(home, [dependencies, next], { keepsExecutor: true })
+      expect(await versionIn(home, "executor")).toBe(next.tree)
+      expect(Processes.running(asking.pid)).toBe(true)
+    } finally {
+      asking.kill()
+    }
+  })
+})
 
 describe("start.sh", () => {
   test("a hand whose new starter crashes goes back to the parts from before it, one time, with its files", async () => {
@@ -536,6 +751,80 @@ describe("start.sh", () => {
     expect(await reported(home, "starter", 4)).toEqual(["e0", "f5", "e0", "fa"])
   }, 20_000)
 
+  test("a hand whose new executor runs but never answers goes back too", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const main = "packages/executor/src/main.ts"
+    const report = `await fetch(process.env.REPORTS + "/executor", { method: "POST", body: process.pid + " " + process.env.REN_EXECUTOR_VERSION })`
+    const old = await bundle("executor", "e2", {
+      [main]: `Bun.serve({ port: Number(process.env.PORT), fetch: () => new Response("", { status: 401 }) }); ${report}`,
+    })
+    const silent = await bundle("executor", "e3", { [main]: `${report}; setInterval(() => {}, 1000)` })
+    const only = await starter("e4")
+    const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
+    const port = probe.port
+    await probe.stop(true)
+    await booted(home, [only, dependencies, old], "hand", { EXECUTOR_PORT: String(port), EXECUTOR_READY_MS: "1000" })
+    await startsOf(home, "executor", 1)
+    await MachineStart.prepare(home, [only, dependencies, silent])
+    const versions = (await startsOf(home, "executor", 5)).map((each) => each.value.split("-")[0])
+    expect(versions).toEqual(["e2", "e3", "e3", "e3", "e2"].map(versionOf))
+  }, 30_000)
+
+  test("a hand that two updates reached before its restart goes back to the executor that ran, also when the newest one ran well before it crashed", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const answering = {
+      "packages/executor/src/main.ts": `Bun.serve({ port: Number(process.env.PORT), fetch: () => new Response("", { status: 401 }) }); ${reporting("executor", "REN_EXECUTOR_VERSION")}`,
+    }
+    const old = await bundle("executor", "3a", answering)
+    const skipped = await bundle("executor", "3b", answering)
+    const newest = await bundle("executor", "3c", answering)
+    const only = await starter("3d")
+    const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
+    const port = probe.port
+    await probe.stop(true)
+    await booted(home, [only, dependencies, old], "hand", { EXECUTOR_PORT: String(port), EXECUTOR_PROVEN_MS: "500" })
+    await startsOf(home, "executor", 1)
+    for (const part of [skipped, newest])
+      // oxlint-disable-next-line no-await-in-loop -- one update after the other
+      expect(await updating(home, { parts: [only, dependencies, part] }).exited).toBe(0)
+    const end = async (run: number) => process.kill((await startsOf(home, "executor", run)).at(-1)?.pid ?? 0, "SIGKILL")
+    await end(1)
+    await startsOf(home, "executor", 2)
+    const proven = async (): Promise<void> => {
+      // ast-grep-ignore: no-test-sleep -- start.js writes the file in another process
+      if (!(await Bun.file(join(home, ".ren/current/proven")).exists())) return Bun.sleep(50).then(proven)
+    }
+    await proven()
+    for (const run of [2, 3, 4, 5])
+      // oxlint-disable-next-line no-await-in-loop -- one run after the other
+      await end(run)
+    const versions = (await startsOf(home, "executor", 6)).map((each) => each.value.split("-")[0])
+    expect(versions).toEqual(["3a", "3c", "3c", "3c", "3c", "3a"].map(versionOf))
+  }, 30_000)
+
+  test("a hand whose new executor does not start goes back to its old executor and starter, and takes the next update", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const main = "packages/executor/src/main.ts"
+    const report = reporting("executor", "REN_EXECUTOR_VERSION")
+    const old = await bundle("executor", "5a", { [main]: report })
+    const broken = await bundle("executor", "5b", { [main]: `${report}\nprocess.exit(1)` })
+    const fixed = await bundle("executor", "5c", { [main]: report })
+    const first = await starter("5d")
+    const second = await starter("5e")
+    await booted(home, [first, dependencies, old], "hand")
+    await startsOf(home, "executor", 1)
+    await Bun.write(join(home, "workspace/unsaved"), "work")
+    await MachineStart.prepare(home, [second, dependencies, broken])
+    const versions = (await startsOf(home, "executor", 5)).map((each) => each.value)
+    const running = `${old.tree}-${first.version}`
+    const failing = `${broken.tree}-${second.version}`
+    expect(versions).toEqual([running, failing, failing, failing, running])
+    expect(await reported(home, "starter", 3)).toEqual(["5d", "5e", "5d"])
+    await MachineStart.prepare(home, [second, dependencies, fixed])
+    expect((await startsOf(home, "executor", 6)).at(5)?.value).toBe(`${fixed.tree}-${second.version}`)
+    expect(await Bun.file(join(home, "workspace/unsaved")).text()).toBe("work")
+  }, 20_000)
+
   test("a hand returns to the verified image starter and forwarder after two releases", async () => {
     const home = await mkdtemp(join(work, "home-"))
     const seed = await starter("c8")
@@ -567,6 +856,41 @@ describe("start.sh", () => {
     expect(await Bun.file(join(folder, "iron-proxy")).text()).toContain("c8")
     expect(await Bun.file(join(home, "workspace/unsaved")).text()).toBe("work")
   }, 10000)
+
+  test("a hand that Ren rolled back with a call stays there, whatever its start file asked for", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const image = await starter("b8")
+    const folder = join(home, ".ren/code/starter", image.version)
+    await mkdir(folder, { recursive: true })
+    await Bun.$`tar -xzf ${join(work, "starter-b8.tar.gz")} -C ${folder}`.quiet()
+    await Bun.write(join(folder, ".ready"), "")
+    const files = { "packages/executor/src/main.ts": reporting("executor", "REN_EXECUTOR_VERSION") }
+    const frozen = await bundle("executor", "b9", files)
+    const newer = await bundle("executor", "ba", files)
+    const separate = await starter("bb")
+    await booted(home, [separate, dependencies, newer], "hand")
+    const first = (await startsOf(home, "executor", 1)).at(0)
+    const script = join(home, ".ren/code/starter", separate.version, "start.js")
+    const input = Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
+      parts: [dependencies, frozen],
+      steps: [],
+    })
+    const update = Bun.spawn([process.execPath, script, "update", input], {
+      env: { HOME: home, PATH: process.env.PATH, REN_HAND: "1" },
+    })
+    expect(await update.exited).toBe(0)
+    process.kill(first?.pid ?? 0, "SIGTERM")
+    const second = (await startsOf(home, "executor", 2)).at(1)
+    process.kill(second?.pid ?? 0, "SIGTERM")
+    expect((await startsOf(home, "executor", 3)).map((each) => each.value)).toEqual([
+      `${newer.tree}-${separate.version}`,
+      frozen.tree,
+      frozen.tree,
+    ])
+    expect(await reported(home, "starter", 2)).toEqual(["bb", "b8"])
+    expect(await Bun.file(join(home, ".ren/brain.env")).text()).toContain("REN_BUNDLES='[]'\nREPORTS=")
+  }, 20_000)
+
   test("a corrupt fallback forwarder cannot be activated at rollback", async () => {
     const home = await mkdtemp(join(work, "home-"))
     const seed = await starter("ff")

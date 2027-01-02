@@ -533,7 +533,7 @@ const build = async (owned: AsyncDisposableStack, options: Options) => {
     renLink,
     sql: direct,
     session,
-    issued: () => renProxy.count(/^POST \/host\/sessions\/[^/]+\/environment\/access$/),
+    issued: () => renProxy.count(/^POST \/host\/sessions\/[^/]+\/hand\/access$/),
     serverLog: () => server.log,
     restartServer: async () => {
       await stopServer()

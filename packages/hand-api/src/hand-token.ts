@@ -79,5 +79,9 @@ export const verify = <E = never>(
   options: { readonly onExpired?: (claims: Accepted, now: DateTime.Utc) => E | undefined } = {},
 ) => Signature.verify(keys, Accepted, token, options)
 
-export const verifyRefuse = (keys: ReadonlyArray<Signature.PublicKey>, token: string) =>
-  Signature.verify(keys, RefuseClaims, token)
+export const updatePayload = (claims: Omit<UpdateClaims, "typ" | "kid">) => ({ ...claims, typ: "executor-update" })
+
+const RenClaims = Schema.Union([RefuseClaims, UpdateClaims])
+
+export const verifyRen = (keys: ReadonlyArray<Signature.PublicKey>, token: string) =>
+  Signature.verify(keys, RenClaims, token)

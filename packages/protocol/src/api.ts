@@ -18,7 +18,7 @@ import { OAuthSessionGroup } from "./groups/oauth-session.js"
 import { DriveGroup } from "./groups/drive.js"
 import { FeedbackGroup } from "./groups/feedback.js"
 import { FilesGroup } from "./groups/files.js"
-import { MachineTemplateGroup } from "./groups/machine-template.js"
+import { MachineTemplateGroup, MachineTemplatePreviewGroup } from "./groups/machine-template.js"
 import { MachineProviderGroup } from "./groups/machine-provider.js"
 import { McpInspectGroup } from "./groups/mcp-inspect.js"
 import { HealthGroup } from "./groups/health.js"
@@ -62,6 +62,7 @@ export const Api = HttpApi.make("server")
   .add(OrganizationInviteLinkGroup)
   .add(OrganizationJoinLinkGroup)
   .add(MachineTemplateGroup)
+  .add(MachineTemplatePreviewGroup)
   .add(MachineProviderGroup)
   .add(SpaceSettingsGroup)
   .add(OrganizationSettingsGroup)

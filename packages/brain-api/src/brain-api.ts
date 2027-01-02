@@ -56,6 +56,10 @@ export const UpdateBody = Schema.Struct({
         "Commands that bring the machine to its template’s new config in place, in order: package installs and build commands. They run before the bundles unpack.",
     }),
   ),
+  image: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "The image that the machine counts as before these steps. A step that ran for it does not run again, unless the machine could not note that it ended, such as after a crash. For another image, all steps run.",
+  }),
 }).annotate({ identifier: "Brain.UpdateBody" })
 
 export const Synced = Schema.Struct({ drained: Schema.Boolean }).annotate({ identifier: "Brain.Synced" })

@@ -10,6 +10,7 @@ import { Primitive } from "@ren/schema/primitive"
 import { Brain } from "@ren/schema/brain"
 import { Context, Duration, Effect, ErrorReporter, Schema } from "effect"
 import { Rpc, type RpcClientError, RpcGroup, RpcMiddleware } from "effect/rpc"
+import { MachineUpdate } from "./machine-update.js"
 import { Signal } from "./signal.js"
 
 export const protocol = 2
@@ -55,6 +56,7 @@ export const Hello = Schema.Struct({
   mount: Schema.optionalKey(
     Schema.Boolean.annotate({ description: "Whether this machine has rclone and a usable /dev/fuse." }),
   ),
+  abilities: Schema.optionalKey(Machine.Abilities),
 }).annotate({ identifier: "Executor.Hello" })
 
 export interface SpawnInput extends Schema.Schema.Type<typeof SpawnInput> {}
@@ -316,6 +318,10 @@ export const RefuseInput = Schema.Struct({
   }),
 }).annotate({ identifier: "Executor.RefuseInput" })
 
+export class UpdateFailedError extends Schema.TaggedError<UpdateFailedError>()("UpdateFailedError", {
+  message: Schema.String,
+}) {}
+
 const Path = Schema.Struct({ path: Schema.String })
 
 const ProcessRef = { id: ProcessID }
@@ -395,7 +401,8 @@ export const Rpcs = RpcGroup.make(
 )
   .middleware(Authentication)
   .merge(
-    RpcGroup.make(Rpc.make("executor.refuseBrain", { payload: RefuseInput, error: FileSystemError })).middleware(
-      RenAuthentication,
-    ),
+    RpcGroup.make(
+      Rpc.make("executor.refuseBrain", { payload: RefuseInput, error: FileSystemError }),
+      Rpc.make("executor.update", { payload: MachineUpdate.Input, error: UpdateFailedError }),
+    ).middleware(RenAuthentication),
   )

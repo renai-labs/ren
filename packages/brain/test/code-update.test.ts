@@ -12,8 +12,7 @@ const updater = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const home = yield* fs.makeTempDirectoryScoped()
-  const script = path.join(home, "start.ts")
-  yield* fs.writeFileString(script, "process.exit(0)\n")
+  const script = path.join(import.meta.dir, "../machine/start.ts")
   yield* fs.makeDirectory(path.join(home, ".ren"))
   yield* fs.writeFileString(path.join(home, ".ren", "brain.version"), "current\n")
   return yield* Layer.build(
@@ -36,7 +35,7 @@ it.live("a failed update drains large stderr and reports only its final diagnost
       )
       .pipe(Effect.flip)
     expect(failure).toBeInstanceOf(BrainRejectedError)
-    expect(failure.message).toEndWith("last diagnostic")
+    expect(failure.message.trimEnd()).toEndWith("last diagnostic")
     expect(failure.message.length).toBeLessThan(800)
   }),
 )
@@ -168,5 +167,46 @@ it.live("a brain started without a separate starter restarts when one first arri
       [],
     )
     expect(yield* Ref.get(restarts)).toBe(1)
+  }),
+)
+
+it.live("an image's starter that only knows `prepare` installs the release, and the new starter runs the steps", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = yield* fs.makeTempDirectoryScoped()
+    const script = path.join(home, "start.ts")
+    const version = "1".repeat(16)
+    const next = path.join(home, ".ren/code/starter", version)
+    const calls = path.join(home, "calls")
+    const writes = (name: string) =>
+      `require("node:fs").appendFileSync(${JSON.stringify(calls)}, "${name} " + process.argv[2] + "\\n")\n`
+    yield* fs.makeDirectory(next, { recursive: true })
+    yield* fs.writeFileString(script, `if (process.argv[2] !== "prepare") process.exit(1)\n${writes("old")}`)
+    yield* fs.writeFileString(path.join(next, "start.js"), writes("new"))
+    yield* fs.writeFileString(path.join(home, ".ren", "brain.version"), "tree")
+    const restarts = yield* Ref.make(0)
+    const code = Context.get(
+      yield* Layer.build(
+        CodeUpdate.layerProcess({
+          home,
+          script,
+          parts: { brain: "tree" },
+          restart: Ref.update(restarts, (count) => count + 1),
+        }),
+      ),
+      CodeUpdate.Service,
+    )
+    const starter = {
+      kind: "starter",
+      version,
+      sha256: "a".repeat(64),
+      tree: version,
+      url: "https://example.test/starter",
+    } as const
+    yield* code.update([starter], [])
+    yield* code.update([starter], [{ user: "user", command: "true" }])
+    expect((yield* fs.readFileString(calls)).trim().split("\n")).toEqual(["old prepare", "old prepare", "new update"])
+    expect(yield* Ref.get(restarts)).toBe(2)
   }),
 )

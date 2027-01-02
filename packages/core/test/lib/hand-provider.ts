@@ -28,8 +28,32 @@ const handOf = (options: { readonly root?: string; readonly machineHosts?: Reado
   hosts: options.machineHosts ?? [],
 })
 
+interface ImageOptions {
+  readonly stepsBetween?: (
+    from: typeof Config.Type,
+    to: typeof Config.Type,
+  ) => Option.Option<ReadonlyArray<MachineProvider.Step>>
+  readonly images?: {
+    readonly start: (config: typeof Config.Type) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
+    readonly status: (id: string) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
+  }
+}
+
+const imagesOf = (options: ImageOptions) => {
+  if (!options.images && !options.stepsBetween) return {}
+  const ready = () => Effect.succeed({ _tag: "Ready" as const, image: "built" })
+  const images = options.images ?? { start: ready, status: ready }
+  return {
+    images: {
+      start: (input: { readonly config: typeof Config.Type }) => images.start(input.config),
+      status: images.status,
+      stepsBetween: options.stepsBetween ?? (() => Option.none()),
+    },
+  }
+}
+
 export const make = (
-  options: {
+  options: ImageOptions & {
     readonly id?: string
     readonly egress?: boolean
     readonly canMount?: boolean
@@ -38,11 +62,8 @@ export const make = (
     readonly machineHosts?: ReadonlyArray<string>
     readonly root?: string
     readonly systemImage?: string
+    readonly hasOwnCode?: boolean
     readonly canBootstrap?: boolean
-    readonly images?: {
-      readonly start: (config: typeof Config.Type) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
-      readonly status: (id: string) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
-    }
     readonly endpoint?: (machineId: Machine.ID) => Effect.Effect<{ readonly url: string }, MachineProvider.Gone>
     // oxlint-disable-next-line ren/no-comments -- Where a create puts the machine; the endpoint then reaches it there. The endpoint by default.
     readonly place?: (
@@ -52,6 +73,7 @@ export const make = (
     ) => Effect.Effect<{ readonly url: string }>
     readonly creating?: Effect.Effect<void, MachineProvider.Capacity>
     readonly destroying?: (machineId: Machine.ID) => Effect.Effect<void>
+    readonly status?: Effect.Effect<MachineProvider.Status, MachineProvider.Failed>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -80,7 +102,6 @@ export const make = (
               Effect.catchTag("MachineProvider.Gone", () => Effect.succeed(true)),
             ),
       )
-    const built = options.images
     const place = options.place
     const provider = MachineProvider.make({
       id: MachineProvider.ID.make(options.id ?? "test"),
@@ -97,6 +118,7 @@ export const make = (
       hand: handOf(options),
       ...(options.canLimitHosts && { updateNetwork: () => Effect.void }),
       ...(options.systemImage && { systemImage: options.systemImage }),
+      ...(options.hasOwnCode && { hasOwnCode: true }),
       config: Config,
       binding: Schema.Struct({ machineId: Machine.ID }),
       ...(place &&
@@ -148,7 +170,9 @@ export const make = (
           return (yield* Ref.get(made)).filter((each) => !ended.includes(each.binding.machineId))
         }),
         status: (binding) =>
-          Effect.map(isGone(binding.machineId), (isEnded) => (isEnded ? ("gone" as const) : ("running" as const))),
+          Effect.flatMap(isGone(binding.machineId), (isEnded) =>
+            isEnded ? Effect.succeed("gone" as const) : (options.status ?? Effect.succeed("running" as const)),
+          ),
       },
       keepAlive: (binding) =>
         Effect.flatMap(isGone(binding.machineId), (isEnded) =>
@@ -156,13 +180,7 @@ export const make = (
             ? Effect.fail(new MachineProvider.Gone({ message: `environment ${binding.machineId} is gone` }))
             : Ref.update(keptAlive, (all) => [...all, binding.machineId]),
         ),
-      ...(built && {
-        images: {
-          start: (input: { readonly config: typeof Config.Type }) => built.start(input.config),
-          status: built.status,
-          stepsBetween: () => Option.none(),
-        },
-      }),
+      ...imagesOf(options),
     })
     // oxlint-disable-next-line ren/no-comments -- The executor of each machine it made: it answers as Ren's does, 401 to an unsigned call, until the machine is gone.
     const executor = HttpClient.make((request) =>

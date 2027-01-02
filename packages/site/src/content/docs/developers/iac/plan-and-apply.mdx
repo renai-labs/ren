@@ -75,11 +75,12 @@ In a terminal, `ren infra apply` plans again, lists the changes and asks you to 
 
 Apply makes the changes one at a time. If one fails, the error names that change's path. The changes before it stay in place and `ren.lock` isn't updated, so fix the cause, then plan and apply again.
 
-| Option            | What it does                                                          |
-| ----------------- | --------------------------------------------------------------------- |
-| `--plan <digest>` | Applies only if the plan still has this digest. Required in a script. |
-| `--allow-archive` | Lets apply archive resources when it runs in a script                 |
-| `--force`         | Applies the spec over each conflict                                   |
+| Option              | What it does                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `--plan <digest>`   | Applies only if the plan still has this digest. Required in a script.                                 |
+| `--allow-archive`   | Lets apply archive resources when it runs in a script                                                 |
+| `--allow-file-loss` | Lets apply replace machines when it runs in a script. Files on them that aren't on GitHub are deleted |
+| `--force`           | Applies the spec over each conflict                                                                   |
 
 ## Pull and resolve conflicts
 
@@ -138,7 +139,7 @@ To remove a resource, delete it from the spec, and apply archives it in Ren. App
 
 ## In scripts and CI
 
-In a terminal, apply asks you to type the organization's slug. A script or a coding agent can't do that, so it passes the digest of the plan you reviewed with `--plan`. If anything changed since that plan, in the spec or in Ren, apply stops with `The plan has changed`, and you plan again. If the plan archives anything, also pass `--allow-archive`.
+In a terminal, apply asks you to type the organization's slug. A script or a coding agent can't do that, so it passes the digest of the plan you reviewed with `--plan`. If anything changed since that plan, in the spec or in Ren, apply stops with `The plan has changed`, and you plan again. If the plan archives anything, also pass `--allow-archive`. If it replaces machines, their files that aren't on GitHub are deleted, so apply also needs `--allow-file-loss`.
 
 When you pipe or redirect it, `ren infra plan` prints the plan as JSON, so a script can read the digest:
 

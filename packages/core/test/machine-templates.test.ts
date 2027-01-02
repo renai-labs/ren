@@ -11,7 +11,7 @@ import type { Auth } from "@ren/schema/auth"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Brain } from "@ren/schema/brain"
 import type { Actor } from "../src/actor.js"
-import { ConfigProvider, Deferred, Effect, Fiber, Layer, Queue, Ref, Schedule, Schema } from "effect"
+import { ConfigProvider, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { Access } from "../src/access.js"
 import { EgressControl } from "../src/egress-control.js"
@@ -56,6 +56,10 @@ const built = await Effect.runPromise(
     id: "built",
     canLimitHosts: true,
     systemImage: "ren-brain:sys2",
+    stepsBetween: (from, to) =>
+      to.label.startsWith(from.label)
+        ? Option.some([{ command: `add ${to.label}`, user: "root" as const }])
+        : Option.none(),
     images: {
       start: (config) =>
         Queue.offer(started, config.label).pipe(
@@ -683,6 +687,60 @@ describe("MachineTemplates", () => {
       })
       expect(yield* settled(id, setup.admin)).toMatchObject({ buildStatus: "ready", image: `image-${label}` })
       expect(yield* Queue.take(started)).toBe(label)
+    }),
+  )
+
+  it.live("a preview counts the running copies that a change updates and replaces, and only an admin sees it", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const templates = yield* MachineTemplates.Service
+      const setup = yield* team()
+      const label = crypto.randomUUID()
+      yield* Deferred.succeed(gate(label), undefined)
+      const template = yield* templates.create(setup.admin, {
+        name: "Preview",
+        provider: MachineProvider.ID.make("built"),
+        config: { label },
+        sessionsPerEnvironment: 8,
+        networking: { type: "unrestricted" },
+      })
+      const runs = Effect.fnUntraced(function* (machine: { readonly system: string; readonly binding: boolean }) {
+        const spaceId = yield* Seed.space(setup.organizationId)
+        const id = yield* Seed.hand(spaceId, template.id, machine.binding ? { binding: {} } : {})
+        yield* database.db
+          .update(Database.Schema.machine)
+          .set({ image_template: { machineTemplateId: template.id, config: { label }, system: machine.system } })
+          .where(eq(Database.Schema.machine.id, id))
+      })
+      yield* runs({ system: "ren-brain:sys2", binding: true })
+      yield* runs({ system: "ren-brain:sys2", binding: true })
+      yield* runs({ system: "ren-brain:sys1", binding: true })
+      yield* runs({ system: "ren-brain:sys2", binding: false })
+      const old = yield* Seed.hand(yield* Seed.space(setup.organizationId), template.id, { binding: {} })
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({
+          image_template: null,
+          target: { machineTemplateId: template.id, image: null, config: { label }, system: null },
+        })
+        .where(eq(Database.Schema.machine.id, old))
+      const preview = (input: MachineTemplate.UpdateInput) => templates.previewUpdate(setup.admin, template.id, input)
+      expect(yield* preview({ name: "Other", config: { label } })).toEqual({
+        updated: 0,
+        replaced: 0,
+        files: "deleted",
+      })
+      expect(yield* preview({ config: { label: `${label}-more` } })).toEqual({
+        updated: 2,
+        replaced: 2,
+        files: "deleted",
+      })
+      expect(yield* preview({ config: { label: "less" } })).toEqual({ updated: 0, replaced: 4, files: "deleted" })
+      expect((yield* templates.get(setup.admin, template.id)).config).toEqual({ label })
+      const member = yield* user(setup.organizationId)
+      expect((yield* templates.previewUpdate(member, template.id, {}).pipe(Effect.flip))._tag).toBe(
+        "Primitive.Forbidden",
+      )
     }),
   )
 

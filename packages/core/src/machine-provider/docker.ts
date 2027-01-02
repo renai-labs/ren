@@ -208,6 +208,7 @@ export const provider = Effect.gen(function* () {
     egress: [],
     canMount: false,
     hand: { root: config.root, hosts: [] },
+    hasOwnCode: true,
     config: Machine,
     binding: Binding,
     ended: (binding, since) => ended(runDocker, binding.containerId, since),
