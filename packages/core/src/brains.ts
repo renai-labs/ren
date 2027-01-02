@@ -86,9 +86,12 @@ export interface Placement {
   readonly brainId: Brain.ID
 }
 
+type StartListener = (sessionId: Session.ID) => Effect.Effect<void>
+
 export interface Interface {
   readonly start: (input: Session.StartInput, placement: Placement) => Effect.Effect<void, BrainRejectedError>
-  readonly onStartRejected: (listener: (sessionId: Session.ID) => Effect.Effect<void>) => Effect.Effect<void>
+  readonly onStartRejected: (listener: StartListener) => Effect.Effect<void>
+  readonly onStartWaits: (listener: StartListener) => Effect.Effect<void>
   readonly onInterrupted: BrainHost.Interface["onInterrupted"]
   readonly send: (
     input: Session.SendInput,
@@ -233,7 +236,8 @@ export const layer = Layer.effect(
     const brainHost = yield* BrainHost.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const prepared = new Map<Brain.ID, number>()
-    const rejectedListeners = yield* Ref.make<ReadonlyArray<(sessionId: Session.ID) => Effect.Effect<void>>>([])
+    const rejectedListeners = yield* Ref.make<ReadonlyArray<StartListener>>([])
+    const waitsListeners = yield* Ref.make<ReadonlyArray<StartListener>>([])
 
     const brainRow = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = Option.getOrUndefined(yield* MachineRows.ofBrain(database.db, brainId).pipe(Effect.orDie))
@@ -508,6 +512,36 @@ export const layer = Layer.effect(
 
     const startAttemptCount = sql<number>`coalesce((${Database.Schema.agent_session.start_input} #>> '{startAttempt,count}')::int, 0)`
 
+    const tell = (found: Ref.Ref<ReadonlyArray<StartListener>>, sessionId: Session.ID) =>
+      Effect.flatMap(Ref.get(found), (listeners) =>
+        Effect.forEach(
+          listeners,
+          (listener) =>
+            listener(sessionId).pipe(
+              Effect.catchCause((cause) => Effect.logError("The state of a start could not be reported", cause)),
+            ),
+          { discard: true },
+        ),
+      )
+
+    const startWaits = Effect.fnUntraced(function* (sessionId: Session.ID) {
+      if ((yield* Ref.get(waitsListeners)).length === 0) return
+      const startInput = Database.Schema.agent_session.start_input
+      const marked = yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({ start_input: sql`${startInput} || '{"isWaitTold": true}'::jsonb` })
+        .where(
+          and(
+            eq(Database.Schema.agent_session.id, sessionId),
+            isNull(Database.Schema.agent_session.started_at),
+            isNotNull(startInput),
+            isNull(sql`${startInput} ->> 'isWaitTold'`),
+          ),
+        )
+        .returning({ id: Database.Schema.agent_session.id })
+      if (marked.length > 0) yield* tell(waitsListeners, sessionId)
+    })
+
     const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
       database.db
         .update(Database.Schema.agent_session)
@@ -525,17 +559,7 @@ export const layer = Layer.effect(
         )
         .returning({ id: Database.Schema.agent_session.id })
         .pipe(
-          Effect.flatMap((refused) => (refused.length > 0 ? Ref.get(rejectedListeners) : Effect.succeed([]))),
-          Effect.flatMap((listeners) =>
-            Effect.forEach(
-              listeners,
-              (listener) =>
-                listener(sessionId).pipe(
-                  Effect.catchCause((cause) => Effect.logError("A start rejection could not be reported", cause)),
-                ),
-              { discard: true },
-            ),
-          ),
+          Effect.flatMap((refused) => (refused.length > 0 ? tell(rejectedListeners, sessionId) : Effect.void)),
           (run) => DurableRunner.supervise(`refuse:${sessionId}`, run),
         )
 
@@ -590,19 +614,16 @@ export const layer = Layer.effect(
         startNow(payload.input, payload.placement).pipe(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
           Effect.catchTag("BrainFailed", (error) =>
-            Effect.flatMap(brainRow(payload.placement.brainId), (machine) => {
+            Effect.gen(function* () {
+              const machine = yield* brainRow(payload.placement.brainId)
               if (machine.phase === "stopped")
-                return Effect.fail(
-                  new BrainRejectedError({ message: "The space was shut down before the chat started" }),
-                )
-              const isFinal =
-                machine.phase === "failed" &&
-                (!machine.retryAt || machine.retries > MachineState.limitsMs.retries.length)
-              return Effect.fail(
-                isFinal
-                  ? new BrainRejectedError({ message: error.reason })
-                  : new BrainHost.BrainUnavailable({ cause: error }),
-              )
+                return yield* new BrainRejectedError({ message: "The space was shut down before the chat started" })
+              if (machine.phase === "failed") {
+                if (!machine.retryAt || machine.retries > MachineState.limitsMs.retries.length)
+                  return yield* new BrainRejectedError({ message: error.reason })
+                yield* startWaits(payload.input.sessionId)
+              }
+              return yield* new BrainHost.BrainUnavailable({ cause: error })
             }),
           ),
           Effect.catchTag("BrainRejectedError", (error) =>
@@ -638,11 +659,8 @@ export const layer = Layer.effect(
         yield* ensureStart(input, placement, yield* nextAttempt(input, placement))
       }),
       onInterrupted: brainHost.onInterrupted,
-      onStartRejected: Effect.fn("Brains.onStartRejected")(function* (
-        listener: (sessionId: Session.ID) => Effect.Effect<void>,
-      ) {
-        yield* Ref.update(rejectedListeners, (listeners) => [...listeners, listener])
-      }),
+      onStartRejected: (listener) => Ref.update(rejectedListeners, (listeners) => [...listeners, listener]),
+      onStartWaits: (listener) => Ref.update(waitsListeners, (listeners) => [...listeners, listener]),
       send,
       access: Effect.fn("Brains.access")(function* (
         sessionId: Session.ID,

@@ -6,8 +6,9 @@ import { Brain } from "@ren/schema/brain"
 import { Schedule } from "@ren/schema/schedule"
 import { Session } from "@ren/schema/session"
 import { eq } from "drizzle-orm"
-import { Effect, Layer, Schema } from "effect"
+import { Deferred, Effect, Layer, Logger, Schema } from "effect"
 import { BrainRegistry } from "../src/brain-registry.js"
+import { Brains } from "../src/brains.js"
 import { ChannelTurns } from "../src/channel-turns.js"
 import { ScheduleTrigger } from "../src/schedule-trigger.js"
 import { Schedules } from "../src/schedules.js"
@@ -22,14 +23,17 @@ import { Seed } from "./lib/seed.js"
 
 setDefaultTimeout(60_000)
 
-const it = testEffect(
-  Layer.mergeAll(
-    ChannelTurns.layer.pipe(
-      Layer.provide(TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } })),
-    ),
-    Schedules.layer.pipe(Layer.provide(ScheduleTrigger.layerPostgres)),
-  ).pipe(Layer.provideMerge(ChannelFixture.sandboxLayer)),
+const turns = ChannelTurns.layer.pipe(
+  Layer.provide(TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } })),
 )
+
+const it = testEffect(
+  Layer.mergeAll(turns, Schedules.layer.pipe(Layer.provide(ScheduleTrigger.layerPostgres))).pipe(
+    Layer.provideMerge(ChannelFixture.sandboxLayer),
+  ),
+)
+
+const stored = testEffect(Testing.layer)
 
 const synced = testEffect(
   SessionRunner.layer.pipe(
@@ -55,6 +59,7 @@ const onFailedMachine = Effect.fnUntraced(function* (machine: Parameters<typeof 
   yield* Seed.brain({ ...owner, brainId, scope: "space" }, { ...failed, ...machine })
   return {
     owner,
+    brainId,
     install: subject.install,
     actor: { userId: owner.createdBy, organizationId: owner.organizationId, roles: ["owner" as const] },
   }
@@ -94,6 +99,53 @@ synced.live(
       yield* Effect.promise(() => script.called()).pipe(Effect.timeout("80 seconds"))
     }),
   90_000,
+)
+
+stored.live("a channel hears one time that its first message waits for the machine, also after Ren starts again", () =>
+  Effect.gen(function* () {
+    const ren = turns.pipe(Layer.provideMerge(ChannelFixture.sandboxRen))
+    const subject = yield* onFailedMachine({ retries: 1, retry_at: after(3_600_000) })
+    const found = ChannelFixture.event(subject.install)
+    const sessions = Database.Schema.agent_session
+    const database = yield* Database.Service
+    const chat = database.db
+      .select({ id: sessions.id, input: sessions.start_input })
+      .from(sessions)
+      .where(eq(sessions.brain_id, subject.brainId))
+      .pipe(Effect.flatMap((rows) => Effect.fromNullishOr(rows.at(0))))
+    yield* Effect.gen(function* () {
+      const outbox = yield* ChannelFixture.Outbox
+      yield* ChannelFixture.receive(ChannelFixture.delivery(found))
+      yield* ChannelFixture.settled(found)
+      yield* reaches(
+        Effect.sync(() => outbox.sent.length),
+        (sent) => sent > 0,
+      )
+      expect(outbox.progress.map((event) => event.status)).toEqual(["received"])
+      expect(outbox.sent.map((sent) => sent.text)).toEqual([
+        `I’m having trouble starting. I’m still trying, and I’ll answer here when it works. [Open in Ren](${ChannelFixture.app}/sessions/${(yield* chat).id})`,
+      ])
+    }).pipe(Effect.provide(ren))
+    const waits = yield* Deferred.make<void>()
+    const logger = Logger.make((entry) => {
+      if (String(entry.message).includes("the start retries")) Effect.runSync(Deferred.succeed(waits, undefined))
+    })
+    yield* Effect.gen(function* () {
+      const outbox = yield* ChannelFixture.Outbox
+      const brains = yield* Brains.Service
+      const input = yield* Schema.decodeUnknownEffect(Session.StartInput)((yield* chat).input)
+      yield* brains.start(input, { ...subject.owner, brainId: subject.brainId })
+      yield* Deferred.await(waits).pipe(Effect.timeout("20 seconds"))
+      expect(outbox.sent).toEqual([])
+      yield* Seed.updateMachine(subject.brainId, { retries: 4 })
+      yield* reaches(
+        Effect.sync(() => outbox.sent.length),
+        (sent) => sent > 0,
+      )
+      expect(outbox.progress.map((event) => event.status)).toEqual(["failed"])
+      expect(outbox.sent).toMatchObject([{ text: expect.stringContaining("I couldn’t start working on your message") }])
+    }).pipe(Effect.provide(ren), Effect.provide(Logger.layer([logger])))
+  }),
 )
 
 it.live("a channel hears that its first message cannot start, after the last wait of the machine", () =>

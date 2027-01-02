@@ -138,18 +138,19 @@ export const layer = Layer.effectDiscard(
         })
     })
 
-    yield* brains.onStartRejected((sessionId) =>
-      Effect.gen(function* () {
-        const current = yield* ChannelThreads.latest(database, sessionId)
-        const provider = Option.flatMap(current, (found) => registry.get(found.origin))
-        if (Option.isNone(current) || Option.isNone(provider)) return
-        const target = ChannelThreads.targetOf(current.value)
+    const tellStart = Effect.fnUntraced(function* (sessionId: Session.ID, reason: "brain_waits" | "brain_failed") {
+      const current = yield* ChannelThreads.latest(database, sessionId)
+      const provider = Option.flatMap(current, (found) => registry.get(found.origin))
+      if (Option.isNone(current) || Option.isNone(provider)) return
+      const target = ChannelThreads.targetOf(current.value)
+      if (reason === "brain_failed")
         yield* provider.value
           .progress(target, "failed")
           .pipe(Effect.catchCause((cause) => Effect.logWarning("A channel progress could not be sent", cause)))
-        yield* notices.notice({ provider: provider.value.id, target, reason: "brain_failed", sessionId })
-      }),
-    )
+      yield* notices.notice({ provider: provider.value.id, target, reason, sessionId })
+    })
+    yield* brains.onStartWaits((sessionId) => tellStart(sessionId, "brain_waits"))
+    yield* brains.onStartRejected((sessionId) => tellStart(sessionId, "brain_failed"))
 
     yield* DurableRunner.register(TurnEnd.ChannelRun, (payload) =>
       DurableRunner.supervise(`channel-turn:${payload.sessionId}:${payload.idle}`, run(payload)),
