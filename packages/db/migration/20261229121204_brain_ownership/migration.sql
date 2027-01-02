@@ -1,2 +1,0 @@
-CREATE UNIQUE INDEX "brain_id_organization_id_space_id_uidx" ON "brain" ("id","organization_id","space_id");--> statement-breakpoint
-ALTER TABLE "agent_session" ADD CONSTRAINT "agent_session_brain_owner_fkey" FOREIGN KEY ("brain_id","organization_id","space_id") REFERENCES "brain"("id","organization_id","space_id") ON DELETE CASCADE;

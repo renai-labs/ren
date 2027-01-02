@@ -4,8 +4,6 @@ import { SqlClient } from "effect/sql"
 import { MachineCopy } from "./lib/machine-copy.js"
 import { Migration } from "./lib/migration.js"
 
-const expand = ["machine", "brain_ownership"] as const
-
 const phases = [
   "creating",
   "booting",
@@ -174,7 +172,7 @@ test("every state of a brain, a hand and a chat's hand has the same row in the n
 })
 
 test("a chat and its brain must agree on both owners, including writes by the previous server", async () => {
-  await Migration.before(expand, (run) =>
+  await Migration.before("machine", (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)
@@ -210,7 +208,7 @@ test("a chat and its brain must agree on both owners, including writes by the pr
 }, 20_000)
 
 test("inconsistent chat ownership stops the migration before the copy and can be corrected and retried", async () => {
-  await Migration.before(expand, (run) =>
+  await Migration.before("machine", (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)
@@ -229,7 +227,7 @@ const preflight = (await Bun.file(new URL("../script/check-machine-owners.sql", 
   .find((statement) => statement.includes("SELECT"))
 
 test("an assignment older than its chat stops the copy for investigation without deleting either row", async () => {
-  await Migration.before(expand, (run) =>
+  await Migration.before("machine", (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)
@@ -259,7 +257,7 @@ test("an assignment older than its chat stops the copy for investigation without
 }, 20_000)
 
 test("the copy refuses a hand assigned to another space but skips an assignment without a chat", async () => {
-  await Migration.before(expand, (run) =>
+  await Migration.before("machine", (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)
@@ -293,7 +291,7 @@ test("the copy refuses a hand assigned to another space but skips an assignment 
 }, 20_000)
 
 test("a chat created after retention cannot inherit the previous chat's hand", async () => {
-  await Migration.before(expand, (run) =>
+  await Migration.before("machine", (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)
@@ -579,7 +577,7 @@ test("a request finishes while the migration waits for a row that another reques
 }, 20_000)
 
 test("the migration runs while servers write, and no request fails or is lost", async () => {
-  await Migration.before(expand, (run) =>
+  await Migration.before("machine", (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)

@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "283b3ce6-0541-43f5-be59-a26ad08c97df",
+  "id": "32bcd26b-5fbf-4990-a3fa-fbc22f228d60",
   "prevIds": [
     "939246b3-4a4a-45ae-b76b-670bc93a1563"
   ],
@@ -11820,6 +11820,41 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "space_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "brain_id_organization_id_space_id_uidx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "brain"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "space_id",
           "isExpression": false,
           "asc": true,
@@ -15795,6 +15830,27 @@
       "table": "agent_session"
     },
     {
+      "nameExplicit": true,
+      "columns": [
+        "brain_id",
+        "organization_id",
+        "space_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "brain",
+      "columnsTo": [
+        "id",
+        "organization_id",
+        "space_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "agent_session_brain_owner_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "agent_session"
+    },
+    {
       "nameExplicit": false,
       "columns": [
         "session_id"
@@ -17833,12 +17889,5 @@
       "table": "webhook_request"
     }
   ],
-  "renames": [
-    "public.environment_template->public.machine_template",
-    "public.machine_template.sessions_per_environment->public.machine_template.sessions_per_machine",
-    "public.machine_template.environment_template_name_length_check->public.machine_template.machine_template_name_length_check",
-    "public.machine_template.environment_template_build_status_check->public.machine_template.machine_template_build_status_check",
-    "public.machine_template.environment_template_sessions_per_environment_check->public.machine_template.machine_template_sessions_per_machine_check",
-    "public.machine_template.environment_template_organization_id_created_at_id_idx->public.machine_template.machine_template_organization_id_created_at_id_idx"
-  ]
+  "renames": []
 }

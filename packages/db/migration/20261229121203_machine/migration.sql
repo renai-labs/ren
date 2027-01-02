@@ -360,3 +360,6 @@ END $$;
 --> statement-breakpoint
 CREATE TRIGGER ren_space_hand_template BEFORE INSERT OR UPDATE ON space
   FOR EACH ROW EXECUTE FUNCTION ren_space_hand_template();
+--> statement-breakpoint
+CREATE UNIQUE INDEX "brain_id_organization_id_space_id_uidx" ON "brain" ("id","organization_id","space_id");--> statement-breakpoint
+ALTER TABLE "agent_session" ADD CONSTRAINT "agent_session_brain_owner_fkey" FOREIGN KEY ("brain_id","organization_id","space_id") REFERENCES "brain"("id","organization_id","space_id") ON DELETE CASCADE;
