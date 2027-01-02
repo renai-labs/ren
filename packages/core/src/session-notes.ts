@@ -7,9 +7,9 @@ import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionNote } from "@ren/schema/session-note"
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
-import { Effect, Option, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { MachineRows } from "./machine-rows.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 
@@ -22,6 +22,14 @@ const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID
   client.select({ id: chats.id }).from(chats).where(eq(chats.brain_id, brainId))
 
 const losesFiles = sql<boolean>`coalesce(${brains.hand} ->> 'placement', 'colocated') = 'colocated'`
+
+const messages = Database.Schema.opencode_message
+
+const turn = sql<SessionMessage.ID | null>`(select ${messages.id} from ${messages}
+  where ${messages.session_id} = ${chats.id} and ${messages.type} = 'user' and ${messages.removed_at} is null
+  order by ${messages.seq} desc, ${messages.id} desc limit 1)`
+
+const encode = Schema.encodeSync(SessionNote.Info)
 
 interface Written {
   readonly sessionId: Session.ID
@@ -40,7 +48,7 @@ const write = Effect.fnUntraced(function* (transaction: Database.Transaction, wr
         id: each.id ?? SessionMessage.ID.create(),
         session_id: each.sessionId,
         sender_id: each.senderId,
-        note: each.note,
+        note: encode(each.note),
         continues: each.continues,
       })),
     )
@@ -56,6 +64,7 @@ const busyOf = (transaction: Database.Transaction, brainId: Brain.ID) =>
       createdBy: chats.created_by,
       title: OpenCodeStore.state.title,
       losesFiles,
+      turn,
     })
     .from(chats)
     .innerJoin(OpenCodeStore.chat, OpenCodeStore.join)
@@ -83,12 +92,41 @@ export const noteBusyChats = Effect.fn("SessionNotes.noteBusyChats")(function* (
                   each.rootId === chat.id && !each.isRoot ? [each.title ?? "Untitled"] : [],
                 ),
                 isFilesLost: chat.losesFiles,
+                ...(chat.turn && { turn: chat.turn }),
               },
             },
           ]
         : [],
     ),
   )
+})
+
+export const noteLostMessages = Effect.fn("SessionNotes.noteLostMessages")(function* (
+  transaction: Database.Transaction,
+  brainId: Brain.ID,
+) {
+  const ofThis = and(eq(chats.brain_id, brainId), isNotNull(chats.held_seq))
+  const lost = yield* transaction
+    .select({ id: chats.id, createdBy: chats.created_by, savedAt: chats.saved_at })
+    .from(chats)
+    .where(and(ofThis, isNull(chats.parent_id), gt(chats.held_seq, chats.sync_seq)))
+    .orderBy(asc(chats.id))
+  yield* write(
+    transaction,
+    lost.flatMap((chat) =>
+      chat.savedAt
+        ? [
+            {
+              sessionId: chat.id,
+              senderId: chat.createdBy,
+              continues: false,
+              note: { type: "messagesLost", after: DateTime.fromDateUnsafe(chat.savedAt) },
+            },
+          ]
+        : [],
+    ),
+  )
+  yield* transaction.update(chats).set({ held_seq: null }).where(ofThis)
 })
 
 export const dropContinuing = (transaction: Database.Transaction, brainId: Brain.ID) =>
@@ -169,7 +207,7 @@ export const pullNote = (note: Effect.Success<ReturnType<typeof waiting>>[number
   id: note.id,
   text: note.text,
   description: note.description,
-  note: note.note,
+  note: encode(note.note),
   continues: note.continues,
 })
 
@@ -177,7 +215,6 @@ export const remove = (db: Pick<Database.Interface["db"], "delete">, ids: Readon
   db.delete(notes).where(inArray(notes.id, [...ids]))
 
 export const acknowledge = (transaction: Database.Transaction, sessionId: Session.ID) => {
-  const messages = Database.Schema.opencode_message
   const inbox = Database.Schema.opencode_inbox
   return transaction
     .delete(notes)

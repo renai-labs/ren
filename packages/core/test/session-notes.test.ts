@@ -4,16 +4,19 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
-import type { SessionNote } from "@ren/schema/session-note"
+import { SessionNote } from "@ren/schema/session-note"
 import { asc, eq } from "drizzle-orm"
-import { Effect, Layer, Struct } from "effect"
+import { Effect, Layer, Schema, Struct } from "effect"
 import { SessionNotes } from "../src/session-notes.js"
+import { DurableRunner } from "../src/durable-runner.js"
 import { SessionSync } from "../src/session-sync.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
 import { SyncFixture } from "./lib/sync-fixture.js"
 
-const it = testEffect(SessionSync.layer.pipe(Layer.provideMerge(Testing.layer)))
+const it = testEffect(
+  SessionSync.layer.pipe(Layer.provideMerge(DurableRunner.layerMemory), Layer.provideMerge(Testing.layer)),
+)
 
 const at = new Date(SyncFixture.now)
 
@@ -33,9 +36,12 @@ const add = Effect.fnUntraced(function* (
 ) {
   const database = yield* Database.Service
   const id = SessionMessage.ID.create()
-  yield* database.db
-    .insert(Database.Schema.session_note)
-    .values({ id, session_id: sessionId, note, continues: options.continues })
+  yield* database.db.insert(Database.Schema.session_note).values({
+    id,
+    session_id: sessionId,
+    note: Schema.encodeSync(SessionNote.Info)(note),
+    continues: options.continues,
+  })
   return id
 })
 
@@ -101,6 +107,78 @@ describe("SessionNotes", () => {
         },
       ])
       expect(yield* notesOf(idleId)).toEqual([])
+    }),
+  )
+
+  it.live("a note that continues names the last message of a person, so a newer message ends it", () =>
+    Effect.gen(function* () {
+      const { rootId, caller } = yield* tree()
+      const asked = [SessionMessage.ID.create(), SessionMessage.ID.create()] as const
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId, { time_suspended: SyncFixture.now }), 3, [
+        SyncFixture.message(rootId, asked[0], 1),
+        SyncFixture.message(rootId, asked[1], 2),
+        SyncFixture.message(rootId, SessionMessage.ID.create(), 3, { type: "assistant" }),
+      ])
+      yield* interrupt(caller, "interrupted")
+      expect((yield* notesOf(rootId)).map((row) => row.note)).toEqual([{ ...replaced, turn: asked[1] }])
+    }),
+  )
+
+  it.live("a lost brain that held more than Ren saved leaves one note with the time of the last save", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const sync = yield* SessionSync.Service
+      const { owner, rootId, caller } = yield* tree()
+      const even = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      const never = yield* Seed.session({ ...owner, brainId: caller.brainId })
+      yield* saved(caller, rootId, { isBusy: false })
+      yield* saved(caller, even, { isBusy: false })
+      const hold = (seq: number) =>
+        SessionSync.recordHeld(
+          database,
+          caller,
+          [
+            [rootId, seq],
+            [even, 1],
+            [never, 5],
+          ].map(([id, held]) => ({ id: Session.ID.make(String(id)), seq: Number(held) })),
+        )
+      yield* hold(9)
+      yield* hold(3)
+      const lose = database.transaction((transaction) => SessionNotes.noteLostMessages(transaction, caller.brainId))
+      yield* lose
+      yield* lose
+      const [chat] = yield* database.db
+        .select({ savedAt: Database.Schema.agent_session.saved_at })
+        .from(Database.Schema.agent_session)
+        .where(eq(Database.Schema.agent_session.id, rootId))
+      expect((yield* notesOf(rootId)).map((row) => Struct.pick(row, ["note", "continues"]))).toEqual([
+        { note: { type: "messagesLost", after: chat?.savedAt?.toISOString() ?? "never" }, continues: false },
+      ])
+      expect([yield* notesOf(even), yield* notesOf(never)]).toEqual([[], []])
+      expect(yield* SessionNotes.waiting(database.db, caller)).toMatchObject([
+        { sessionId: rootId, description: expect.stringMatching(/^Messages after .+ UTC were lost\.$/) },
+      ])
+      yield* hold(9)
+      yield* sync.restore(caller, rootId)
+      yield* lose
+      yield* hold(4)
+      yield* lose
+      expect(yield* notesOf(rootId)).toHaveLength(1)
+    }),
+  )
+
+  it.live("what a retired machine still reports is refused and gives no note", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const { rootId, caller } = yield* tree()
+      yield* saved(caller, rootId, { isBusy: false })
+      const late = SessionSync.recordHeld(database, { ...caller, generation: caller.generation + 1 }, [
+        { id: rootId, seq: 9 },
+      ])
+      expect(yield* Effect.flip(late)).toMatchObject({ _tag: "ForbiddenError" })
+      yield* database.transaction((transaction) => SessionNotes.noteLostMessages(transaction, caller.brainId))
+      expect(yield* notesOf(rootId)).toEqual([])
     }),
   )
 

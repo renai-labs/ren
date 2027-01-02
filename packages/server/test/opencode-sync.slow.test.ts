@@ -84,6 +84,7 @@ describe("OpenCodeSync", () => {
           (match, index) =>
             Effect.gen(function* () {
               yield* host.driver.rename(host.root, `Case ${index}`)
+              host.db.run("update session_message set time_updated = time_updated + 1")
               host.proxy.once({ match, fault: "fail" })
               expect(yield* sync.step()).toEqual({ drained: false, failed: true })
               expect(yield* sync.step()).toEqual({ drained: true })
@@ -91,6 +92,43 @@ describe("OpenCodeSync", () => {
             }),
           { discard: true },
         )
+      }),
+    60_000,
+  )
+
+  it.live(
+    "after the first save of a chat of 2,000 messages, an edit of one message sends that message; the sizes are reported",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* OpenCodeSyncTest.setup()
+        const sync = yield* host.sync()
+        yield* host.turn(host.root, OpenCodeSyncTest.stub.script({ reply: "a".repeat(2000) }))
+        const rows = host.db.query<{ id: string; type: string }, []>("select id, type from session_message").all()
+        const answer = rows.find((row) => row.type === "assistant")
+        if (!answer) return yield* Effect.die(new Error("The turn has no answer"))
+        const copies = Array.from({ length: 2000 - rows.length }, (_, index) => `msg_copy_${index}`)
+        OpenCodeSyncTest.copyMessage(host.db, answer.id, copies)
+        const sent = () => ({
+          requests: host.proxy.requests.length,
+          messages: OpenCodeSyncTest.uploadedIds(host.proxy.requests, host.root).length,
+          bytes: host.proxy.requests.reduce((sum, request) => sum + request.body.byteLength, 0),
+        })
+        expect(yield* sync.step()).toEqual({ drained: true })
+        expect(yield* host.expectEqual).toMatchObject({ messages: { length: 2000 } })
+        const whole = sent()
+        host.db.run("update session_part set data = json_set(data, '$.text', 'edited') where message_id = ?", [
+          "msg_copy_500",
+        ])
+        host.proxy.clear()
+        expect(yield* sync.step()).toEqual({ drained: true })
+        yield* host.expectEqual
+        const edit = sent()
+        yield* Effect.logInfo(
+          `a save of 2,000 messages: ${JSON.stringify(whole)}; of one edit: ${JSON.stringify(edit)}`,
+        )
+        expect(whole.messages).toBe(2000)
+        expect(edit.messages).toBe(1)
+        expect(edit.bytes * 20).toBeLessThan(whole.bytes)
       }),
     60_000,
   )

@@ -15,13 +15,12 @@ class Unavailable extends Schema.TaggedError<Unavailable>()("Restore.Unavailable
 export interface Interface {
   readonly ensure: (
     chat: Session.ID,
-    options?: { readonly isStarting?: boolean; readonly isStopping?: boolean },
+    options?: { readonly isStarting?: boolean; readonly stopping?: Session.ID; readonly isReading?: boolean },
   ) => Effect.Effect<void, Unavailable | BrainRejectedError>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/Restore") {}
 
-// oxlint-disable-next-line ren/no-comments -- A chat comes back from Ren on its first request, with its whole group, parents first. Ren unreachable: Unavailable, and the restore flag stays for the next request. A chat that brain.start is starting is left to that start, which has the whole start input from Ren. A root with no saved settings waits for a pull first, so it never runs without its agent, instructions and permission rules.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -34,17 +33,12 @@ export const layer = Layer.effect(
     })
     const activity = yield* Brain.Activity
     const fence = yield* Fence.Service
-    const addNotes = Effect.fnUntraced(function* (
-      harness: Harness.Instance,
-      chat: Session.ID,
-      options: { readonly isStopping: boolean },
-    ) {
+    const addNotes = Effect.fnUntraced(function* (harness: Harness.Instance, chat: Session.ID) {
       const found = (yield* Ref.get(activity.notes)).filter((note) => note.sessionId === chat)
       if (found.length === 0 || Option.isSome(yield* fence.closed) || !(yield* harness.transcript.has(chat))) return
+      if (!(yield* sync.check)) return
       yield* settled(chat)
-      yield* Effect.forEach(found, (note) => harness.transcript.addNote(note, { keepQueued: options.isStopping }), {
-        discard: true,
-      })
+      yield* Effect.forEach(found, harness.transcript.addNote, { discard: true })
       const added = new Set(found.map((note) => note.id))
       yield* Ref.update(activity.notes, (notes) => notes.filter((note) => !added.has(note.id)))
     })
@@ -54,24 +48,24 @@ export const layer = Layer.effect(
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,
-        options: { readonly isStarting?: boolean; readonly isStopping?: boolean } = {},
+        options: { readonly isStarting?: boolean; readonly stopping?: Session.ID; readonly isReading?: boolean } = {},
       ) {
         yield* Effect.scoped(
           Effect.gen(function* () {
             yield* Brain.holdInFlight(chat)
-            const harness = options.isStopping ? yield* Brain.acquireForStop : yield* Brain.acquire
-            const isStopping = options.isStopping ?? false
-            if (isStopping && (yield* harness.transcript.has(chat)))
-              return yield* addNotes(harness, chat, { isStopping })
+            const harness = options.stopping ? yield* Brain.acquireForStop : yield* Brain.acquire
+            if (options.stopping && (yield* harness.transcript.has(chat))) return
+            if (options.stopping === chat) yield* harness.transcript.stopping(chat)
             const isLoaded = yield* Ref.make(false)
             yield* sync.restore({
               sessionId: chat,
+              isReading: options.isReading ?? false,
               exists: harness.transcript.has,
               start: (input) =>
                 options.isStarting && input.sessionId === chat
                   ? Effect.void
                   : settled(input.sessionId).pipe(
-                      Effect.andThen(harness.transcript.start(input, options)),
+                      Effect.andThen(harness.transcript.start(input)),
                       Effect.andThen(Ref.set(isLoaded, true)),
                     ),
               import: (data) =>
@@ -80,8 +74,9 @@ export const layer = Layer.effect(
                   Effect.andThen(Ref.set(isLoaded, true)),
                 ),
             })
-            if (!options.isStarting) yield* addNotes(harness, chat, { isStopping })
-            if (!isStopping && (yield* Ref.get(isLoaded))) yield* Brain.checkUpNow
+            if (options.stopping) return
+            if (!options.isStarting) yield* addNotes(harness, chat)
+            if (yield* Ref.get(isLoaded)) yield* Brain.checkUpNow
           }),
         ).pipe(
           Effect.provide(context),

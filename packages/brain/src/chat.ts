@@ -264,6 +264,29 @@ const harnessed = Effect.map(
       ),
 )
 
+const notRestored = <A, R>(restored: Effect.Effect<A, Effect.Error<ReturnType<Restore.Interface["ensure"]>>, R>) =>
+  Effect.catchTags(restored, {
+    "Restore.Unavailable": (error) =>
+      Effect.fail(
+        new UnavailableError({ message: `Ren could not restore the chat: ${error.message}`, retryAfterMs: 2000 }),
+      ),
+    BrainRejectedError: (error) =>
+      Effect.logError("A restored chat could not start again", error).pipe(
+        Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
+      ),
+  })
+
+const stopSaved = Effect.fnUntraced(function* (turn: { readonly sessionId: Session.ID; readonly isEnded: boolean }) {
+  const sync = yield* Sync.Service
+  if (turn.isEnded && (yield* sync.saveTurn(turn.sessionId))) return
+  return yield* new UnavailableError({
+    message: turn.isEnded
+      ? "The turn stopped, but Ren has not saved that yet. Ren tries again by itself."
+      : "The turn is still ending. Press Stop again in a moment.",
+    retryAfterMs: 2000,
+  })
+})
+
 // oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its reservation on its hand.
 const touching = Effect.map(
   Effect.service(Brain.Activity),
@@ -281,28 +304,20 @@ const access = Layer.effect(
       Effect.fnUntraced(function* (httpEffect, route) {
         // oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown still answers reads, and refuses each change, so no new work starts on a machine that is about to go.
         const closed = Option.isSome(fence) ? yield* fence.value.closed : Option.none<string>()
-        if (Option.isSome(closed) && (yield* HttpServerRequest.HttpServerRequest).method !== "GET")
+        const isReading = (yield* HttpServerRequest.HttpServerRequest).method === "GET"
+        if (Option.isSome(closed) && !isReading)
           return yield* new UnavailableError({ message: closed.value, retryAfterMs: 5000 })
         const scope = yield* scopeOf
         const target = (yield* HttpRouter.params).sessionID
         if (!target) return yield* httpEffect
         const isStopping = route.endpoint.identifier === "session.interrupt"
         const serve = Effect.gen(function* () {
-          yield* restore.ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target)), { isStopping }).pipe(
-            Effect.catchTags({
-              "Restore.Unavailable": (error) =>
-                Effect.fail(
-                  new UnavailableError({
-                    message: `Ren could not restore the chat: ${error.message}`,
-                    retryAfterMs: 2000,
-                  }),
-                ),
-              BrainRejectedError: (error) =>
-                Effect.logError("A restored chat could not start again", error).pipe(
-                  Effect.andThen(Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 }))),
-                ),
-            }),
-          )
+          yield* restore
+            .ensure(Session.ID.make(Option.getOrElse(scope.sid, () => target)), {
+              isReading,
+              ...(isStopping && { stopping: Session.ID.make(target) }),
+            })
+            .pipe(notRestored)
           if (Option.isNone(scope.sid)) return yield* httpEffect
           const root = scope.sid.value
           if (yield* run((harness) => isWithin(harness, root, target), { isStopping })) return yield* httpEffect
@@ -337,7 +352,15 @@ const submit = Effect.fnUntraced(function* <A, E>(
   const hotReload = yield* HotReload.Service
   yield* hotReload.pull
   const scope = yield* scopeOf
-  return yield* send(Option.getOrElse(scope.sid, () => sessionId)).pipe(
+  const sync = yield* Sync.Service
+  const activity = yield* Brain.Activity
+  const root = Option.getOrElse(scope.sid, () => sessionId)
+  if ((yield* Ref.get(activity.notes)).some((note) => note.sessionId === root)) {
+    const restore = yield* Restore.Service
+    yield* restore.ensure(Session.ID.make(root)).pipe(notRestored)
+  }
+  return yield* send(root).pipe(
+    Effect.tap(sync.saveSoon(sessionId)),
     Effect.catchIf(Schema.is(SyncUnavailableError), (error) =>
       Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 5000 })),
     ),
@@ -437,9 +460,10 @@ const handlers = Layer.mergeAll(
         .handle("session.interrupt", (request) =>
           run(
             (harness) =>
-              harness.chat
-                .interrupt(request.params.sessionID, { resume: request.query.resume === true })
-                .pipe(notFound),
+              harness.chat.interrupt(request.params.sessionID, { resume: request.query.resume === true }).pipe(
+                notFound,
+                Effect.flatMap((isEnded) => stopSaved({ sessionId: request.params.sessionID, isEnded })),
+              ),
             { isStopping: true },
           ),
         )

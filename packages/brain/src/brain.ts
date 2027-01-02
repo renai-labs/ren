@@ -48,6 +48,7 @@ export class Activity extends Context.Service<
     readonly usage: Ref.Ref<Usage>
     readonly boot: Scope.Closeable
     readonly dirty: Ref.Ref<boolean>
+    readonly saveAt: Ref.Ref<number>
     readonly interrupting: Ref.Ref<number>
     readonly configuring: Semaphore.Semaphore
     readonly pulledAt: Ref.Ref<Option.Option<DateTime.Utc>>
@@ -168,6 +169,7 @@ export const activityLayer = Layer.effect(
     usage: Ref.make<Usage>({ requests: 0, open: 0, checkUp: "none" }),
     boot: Effect.flatMap(Effect.scope, Scope.fork),
     dirty: Ref.make(false),
+    saveAt: Ref.make(0),
     interrupting: Ref.make(0),
     configuring: Semaphore.make(1),
     pulledAt: Ref.make(Option.none<DateTime.Utc>()),

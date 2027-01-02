@@ -1,12 +1,15 @@
 import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { Effect, Layer } from "effect"
+import { DurableRunner } from "../src/durable-runner.js"
 import { SessionSync } from "../src/session-sync.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
 import { SyncFixture } from "./lib/sync-fixture.js"
 
-const it = testEffect(SessionSync.layer.pipe(Layer.provideMerge(Testing.layer)))
+const it = testEffect(
+  SessionSync.layer.pipe(Layer.provideMerge(DurableRunner.layerMemory), Layer.provideMerge(Testing.layer)),
+)
 
 const tree = Effect.fnUntraced(function* () {
   const owner = yield* Seed.owner()

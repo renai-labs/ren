@@ -1,16 +1,25 @@
 export * as SessionNote from "./session-note.js"
 
-import { Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 import { SessionMessage } from "./session/message.js"
 
 export const source = "ren.note"
+
+const Turn = Schema.Struct({
+  turn: Schema.optionalKey(SessionMessage.ID).annotate({
+    description:
+      "The last message of a person that the interrupted turn had. The note continues only this turn: a newer message of a person ends it.",
+  }),
+})
 
 export const Info = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("brainReplaced"),
     stoppedSubagents: Schema.Array(Schema.String),
     isFilesLost: Schema.Boolean,
+    ...Turn.fields,
   }),
+  Schema.Struct({ type: Schema.Literal("messagesLost"), after: Schema.DateTimeUtcFromString }),
   Schema.Struct({
     type: Schema.Literal("turnStopped"),
     reason: Schema.Literals(["machineLostTwice", "tooManyTries"]),
@@ -20,6 +29,11 @@ export const Info = Schema.Union([
   description: "The agent reads a text made from it. The app shows it as a marker.",
 })
 export type Info = typeof Info.Type
+
+const decodeTurn = Schema.decodeUnknownOption(Turn)
+
+export const turnOf = (note: Schema.Json) =>
+  Option.flatMap(decodeTurn(note), (found) => Option.fromUndefinedOr(found.turn))
 
 const cutOff = "The command that was running may not have finished, and its output is lost."
 
@@ -46,6 +60,13 @@ export const describe = (note: Info): { readonly text: string; readonly descript
       text: replacedText(note),
       description: note.isFilesLost ? "Ren replaced the device" : "Ren restarted this chat",
     }
+  if (note.type === "messagesLost") {
+    const after = `${DateTime.formatUtc(note.after, { locale: "en-GB", dateStyle: "medium", timeStyle: "short" })} UTC`
+    return {
+      text: `Your device was lost before Ren saved your last messages. Messages after ${after} were lost. ${checkFirst}`,
+      description: `Messages after ${after} were lost.`,
+    }
+  }
   if (note.reason === "tooManyTries")
     return {
       text: "Your turn was interrupted too many times, so Ren stopped it. Commands may have run. Check what is there before you continue.",

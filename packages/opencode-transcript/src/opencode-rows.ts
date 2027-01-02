@@ -66,6 +66,36 @@ export const message = (row: typeof Sync.OpenCodeMessageRow.Type) =>
     onSuccess: (data) => Schema.decodeUnknownExit(SessionMessage.Info)(input(row, data)),
   })
 
+const interrupted = { type: "aborted", message: "Interrupted when the chat’s machine was updated or replaced." }
+
+export const interruptUnfinished = (message: SessionMessage.Info): SessionMessage.Info => {
+  if (message.type === "shell" && message.status === "running")
+    return Struct.assign(message, {
+      status: "killed" as const,
+      time: { ...message.time, completed: message.time.created },
+    })
+  if (message.type === "compaction" && message.status === "running")
+    return { ...Struct.omit(message, ["summary"]), status: "failed", error: interrupted }
+  if (message.type !== "assistant" || message.time.completed) return message
+  const completed = message.time.streamed ?? message.time.firstToken ?? message.time.created
+  return Struct.assign(message, {
+    error: interrupted,
+    time: { ...message.time, completed },
+    content: message.content.map((part) =>
+      part.type !== "tool" || part.state.status === "completed" || part.state.status === "error"
+        ? part
+        : Struct.assign(part, {
+            state: {
+              status: "error" as const,
+              input: part.state.status === "running" ? part.state.input : {},
+              error: interrupted,
+            },
+            time: { ...part.time, completed },
+          }),
+    ),
+  })
+}
+
 const StoredData = Schema.fromJsonString(
   Schema.StructWithRest(Schema.Struct({ content: Schema.optional(Schema.Array(Schema.Json)) }), [
     Schema.Record(Schema.String, Schema.Json),

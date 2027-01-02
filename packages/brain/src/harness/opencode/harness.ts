@@ -41,6 +41,7 @@ import { MemoryStore } from "../../memory-store.js"
 import { Brain } from "../../brain.js"
 import { Fence } from "../../fence.js"
 import { ChatSettings } from "../../chat-settings.js"
+import { Sync } from "../../sync.js"
 import { GitSources } from "../../git-sources.js"
 import { HarnessStorage } from "../../harness-storage.js"
 import { CurrentToken } from "../../current-token.js"
@@ -174,35 +175,6 @@ const restoredDirectory = (
 ) => {
   if (!server.hasHandConnections) return
   return data.chat.directory ?? (data.session.workspace_id ? saved : undefined)
-}
-
-const interrupted = { type: "aborted", message: "Interrupted when the chat’s machine was updated or replaced." }
-
-// oxlint-disable-next-line ren/no-comments -- OpenCode's import drops a turn or shell that still runs, so it comes back ended.
-const interruptUnfinished = (message: SessionMessage.Info): SessionMessage.Info => {
-  if (message.type === "shell" && message.status === "running")
-    return Struct.assign(message, {
-      status: "killed" as const,
-      time: { ...message.time, completed: message.time.created },
-    })
-  if (message.type !== "assistant" || message.time.completed) return message
-  const completed = message.time.streamed ?? message.time.firstToken ?? message.time.created
-  return Struct.assign(message, {
-    error: interrupted,
-    time: { ...message.time, completed },
-    content: message.content.map((part) =>
-      part.type !== "tool" || part.state.status === "completed" || part.state.status === "error"
-        ? part
-        : Struct.assign(part, {
-            state: {
-              status: "error" as const,
-              input: part.state.status === "running" ? part.state.input : {},
-              error: interrupted,
-            },
-            time: { ...part.time, completed },
-          }),
-    ),
-  })
 }
 
 const rejectUnknownModel = Effect.fn("OpenCodeHarness.rejectUnknownModel")(function* (
@@ -522,6 +494,7 @@ type Opener = (
     readonly egress: boolean
     readonly isRemoteHand: boolean
     readonly sources: GitSources.Interface
+    readonly beforeResume: Effect.Effect<void>
     readonly turns: CutOffTurns.Options
   },
 ) => Effect.Effect<OpenCodeServer.Instance, Error, Scope.Scope>
@@ -549,6 +522,7 @@ export const layerWith = (opener: Opener) =>
           ? Option.some({ address: address.value.current, token: brainToken.value.current })
           : Option.none()
       const storage = yield* BrainStorage.Service
+      const sync = yield* Effect.serviceOption(Sync.Service)
       const turns: CutOffTurns.Options = {
         storage,
         archived: Option.match(settings, {
@@ -556,7 +530,10 @@ export const layerWith = (opener: Opener) =>
           onSome: (each) => Effect.map(each.chats, ChatSettings.archived),
         }),
       }
-      const prepare = HarnessStorage.prepare(version).pipe(
+      const prepare = HarnessStorage.prepare(
+        version,
+        Option.match(sync, { onNone: () => Effect.void, onSome: (found) => found.beforeMigration }),
+      ).pipe(
         Effect.provideService(BrainStorage.Service, storage),
         Effect.provideService(HarnessStorage.Service, yield* HarnessStorage.Service),
       )
@@ -583,6 +560,10 @@ export const layerWith = (opener: Opener) =>
                   egress: brain.vars.REN_EGRESS === "1",
                   isRemoteHand: brain.vars.REN_HAND_PLACEMENT === "remote",
                   sources,
+                  beforeResume: Option.match(sync, {
+                    onNone: () => Effect.void,
+                    onSome: (found) => found.afterMigration,
+                  }),
                   turns,
                 },
               )
@@ -616,6 +597,7 @@ export const layerProcess = (database: string, confinement: RenPlugin.Confinemen
       ren,
       egress: options.egress,
       sources: options.sources,
+      beforeResume: options.beforeResume,
       directoryOf: (sessionId) => `${confinement.workspace}/${sessionId}`,
       isRemoteHand: options.isRemoteHand,
       turns: options.turns,
@@ -709,7 +691,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         const session = openCodeChats.get(Session.ID.make(chat.id))
         if (!session) return false
         if (chat.archived) {
-          yield* server.interrupt({ sessionID: session.id }).pipe(Effect.orDie)
+          yield* server.end(session.id).pipe(Effect.orDie)
           return false
         }
         const saved = Option.getOrUndefined(SessionSettings.savedOf(session))
@@ -819,7 +801,8 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         ),
       ),
     transcript: {
-      addNote: (note, options) =>
+      stopping: (chat) => server.stoppingAbsent(chat),
+      addNote: (note) =>
         mutations.withPermit(
           Effect.gen(function* () {
             const sessionID = Session.ID.make(note.sessionId)
@@ -828,18 +811,20 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             yield* admit(
               note.sessionId,
               (mode) =>
-                client.session
-                  .synthetic({
-                    sessionID,
-                    id,
-                    text: note.text,
-                    description: note.description,
-                    metadata: { source: SessionNote.source, note: note.note },
-                    delivery: "steer",
-                    resume: note.continues && mode.resume,
-                  })
-                  .pipe(Effect.orDie),
-              { restoring: false, parksArchived: true, keepQueued: options.keepQueued },
+                server.continuing(sessionID, SessionNote.turnOf(note.note), (mayStart) =>
+                  client.session
+                    .synthetic({
+                      sessionID,
+                      id,
+                      text: note.text,
+                      description: note.description,
+                      metadata: { source: SessionNote.source, note: note.note },
+                      delivery: "steer",
+                      resume: note.continues && mode.resume && mayStart,
+                    })
+                    .pipe(Effect.orDie),
+                ),
+              { restoring: false, parksArchived: true },
             )
           }),
         ),
@@ -856,39 +841,46 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           ? Effect.promise(() => rm(server.directoryOf(chat), { recursive: true, force: true }))
           : Effect.void,
       has: (chat) => findSession(client, Session.ID.make(chat)).pipe(Effect.map(Option.isSome)),
-      start: (input, options) =>
+      start: (input) =>
         mutations.withPermit(
           Effect.gen(function* () {
             const sessionID = Session.ID.make(input.sessionId)
-            if (Option.isSome(yield* findSession(client, sessionID))) {
-              if (!input.initialMessage) return
-              if (yield* hasInput(server, sessionID, SessionMessage.ID.make(input.initialMessage.messageId))) return
-              lastApplied.chats.delete(input.sessionId)
-              yield* configure({})
-              return yield* sendInitial(server, { ...input.initialMessage, sessionId: input.sessionId }, admit, {
-                restoring: true,
-                keepQueued: true,
-              })
-            }
-            yield* start(
-              client,
-              server,
-              settings,
-              {
-                ...Struct.omit(input, ["directory"]),
-                ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
-              },
-              admit,
-              { restoring: true, keepQueued: options?.isStopping ?? false },
+            const isHere = Option.isSome(yield* findSession(client, sessionID))
+            const initial = input.initialMessage
+            yield* server.restoring(sessionID, { isHere }, (mayStart) =>
+              Effect.gen(function* () {
+                if (!isHere) {
+                  yield* start(
+                    client,
+                    server,
+                    settings,
+                    {
+                      ...Struct.omit(input, ["directory"]),
+                      ...(input.directory && { directory: Hand.Directory.make(input.directory) }),
+                    },
+                    admit,
+                    { restoring: true, keepQueued: !mayStart },
+                  )
+                  return
+                }
+                if (!initial || (yield* hasInput(server, sessionID, SessionMessage.ID.make(initial.messageId)))) return
+                lastApplied.chats.delete(input.sessionId)
+                yield* configure({})
+                yield* sendInitial(server, { ...initial, sessionId: input.sessionId }, admit, {
+                  restoring: true,
+                  keepQueued: !mayStart,
+                })
+              }),
             )
           }),
         ),
-      // oxlint-disable-next-line ren/no-comments -- The in-process import keeps the chat's workspace link, so its tools stay on its hand; OpenCode's import route drops it.
       restore: (data) =>
         mutations.withPermit(
           Effect.gen(function* () {
             const info = OpenCodeRows.session(data.session)
-            const messages = (yield* Effect.forEach(data.messages, OpenCodeRows.message)).map(interruptUnfinished)
+            const messages = (yield* Effect.forEach(data.messages, OpenCodeRows.message)).map(
+              OpenCodeRows.interruptUnfinished,
+            )
             const inbox = yield* Effect.forEach(data.chat.inbox, (row) =>
               Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(row.payload).pipe(
                 Effect.flatMap((payload) =>
@@ -909,71 +901,50 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                 ),
               ))
             if (isLost) yield* server.makeDirectory(directory)
-            const workspaceID = directory
-              ? yield* server.workspaces.create({
-                  id: RenWorkspaceDriver.workspaceId(data.chat.id),
-                  provider: RenWorkspaceDriver.provider,
-                })
-              : undefined
-            yield* server.transfer.import({
-              data: { info, messages },
-              location: Location.Ref.make({
-                directory: directory ? AbsolutePath.make(directory) : info.location.directory,
-                workspaceID,
-              }),
-            })
+            const isImported = Option.isSome(yield* findSession(client, info.id))
+            if (!isImported) {
+              const location = data.chat.parentId
+                ? (yield* server.sessions.get(Session.ID.make(data.chat.parentId))).location
+                : Location.Ref.make({
+                    directory: directory ? AbsolutePath.make(directory) : info.location.directory,
+                    ...(directory && {
+                      workspaceID: yield* server.workspaces.create({
+                        id: RenWorkspaceDriver.workspaceId(data.chat.id),
+                        provider: RenWorkspaceDriver.provider,
+                      }),
+                    }),
+                  })
+              yield* server.transfer.import({ data: { info, messages }, location })
+            }
             if (data.messages.some((row) => row.type === "system" && row.data.includes(handInstructionKey)))
               restate.add(data.chat.id)
             // oxlint-disable-next-line ren/no-comments -- An opening resolves only the chats OpenCode holds; a chat imported later gets its agent, model and rules here, before any of its turns.
             lastApplied.chats.delete(data.chat.id)
             yield* configure({})
-            // oxlint-disable-next-line ren/no-comments -- Queued messages go back in the chat's inbox with their ids and order, and start no turn.
             yield* Effect.forEach(
               inbox,
-              Effect.fnUntraced(function* (queued) {
-                const item = queued.item
-                if (item.type === "synthetic") {
-                  yield* server.sessions.synthetic({
-                    sessionID: info.id,
-                    id: queued.id,
-                    text: item.payload.text,
-                    ...(typeof item.payload.description === "string" && { description: item.payload.description }),
-                    ...(item.payload.metadata && { metadata: item.payload.metadata }),
-                    delivery: item.delivery,
-                    resume: false,
-                  })
-                }
-                if (item.type === "user") {
-                  yield* client.session.prompt({
-                    sessionID: info.id,
-                    id: queued.id,
-                    text: item.payload.text,
-                    ...(item.payload.metadata && { metadata: item.payload.metadata }),
-                    ...(item.payload.agents && { agents: item.payload.agents }),
-                    ...(item.payload.skills && { skills: item.payload.skills }),
-                    delivery: item.delivery,
-                    resume: false,
-                  })
-                }
-              }),
+              (queued) => server.inbox.admit({ sessionID: info.id, id: queued.id, item: queued.item, wake: false }),
               { discard: true },
             )
             const now = yield* Clock.currentTimeMillis
+            const told = isImported
+              ? (yield* server.sessions.messages({ sessionID: info.id, order: "asc" })).filter(
+                  (message) => message.type === "synthetic",
+                )
+              : []
+            const here = (yield* server.sessions.get(info.id)).location.directory
             yield* Effect.forEach(
-              LostJob.unreported(
-                messages,
-                inbox.map((queued) => queued.item),
-              ),
+              LostJob.unreported([...messages, ...told], yield* client.session.inbox.list({ sessionID: info.id })),
               (job) => {
                 const tell = server.sessions.synthetic({ sessionID: info.id, ...LostJob.notice(job), resume: false })
                 const kept = VideoJobs.keptOf(job.metadata).pipe(Option.filter((video) => VideoJobs.isOpen(video, now)))
                 if (Option.isNone(kept)) return tell
-                const isMoved = Boolean(directory) && kept.value.path.startsWith(`${info.location.directory}/`)
-                const path = isMoved
-                  ? `${directory}${kept.value.path.slice(info.location.directory.length)}`
+                const old = info.location.directory
+                const path = kept.value.path.startsWith(`${old}/`)
+                  ? `${here}${kept.value.path.slice(old.length)}`
                   : kept.value.path
                 return server
-                  .resumeVideo(data.chat.id, { ...kept.value, path })
+                  .resumeVideo(data.chat.id, { ...kept.value, path }, { isRestoredAgain: isImported })
                   .pipe(
                     Effect.catchCause((cause) =>
                       Effect.logWarning("Waiting for a restored chat's video failed", cause).pipe(Effect.andThen(tell)),
@@ -996,7 +967,13 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                 sessionID: info.id,
                 messageID: SessionMessage.ID.make(data.chat.revertMessageId),
               })
-          }).pipe(Effect.orDie),
+          }).pipe(
+            (restored) =>
+              Effect.flatMap(findSession(client, Session.ID.make(data.chat.id)), (found) =>
+                server.restoring(data.chat.id, { isHere: Option.isSome(found) }, () => restored),
+              ),
+            Effect.orDie,
+          ),
         ),
     },
     setModel: (sessionId: string, model: Option.Option<Model>) =>
@@ -1056,6 +1033,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         }),
       )
       const unfinished = yield* server.unfinished
+      const lastEvents = yield* server.lastEvents
       const active = Object.keys(yield* client.session.active().pipe(Effect.orDie)).map((id) => Session.ID.make(id))
       const forms = yield* Effect.forEach(active, (sessionID) =>
         client.session.form.list({ sessionID }).pipe(Effect.orDie),
@@ -1078,6 +1056,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           active: active.includes(session.id),
           progress: session.progress,
           background: session.background,
+          seq: lastEvents.get(session.id) ?? 0,
           unfinished: unfinished.has(session.id),
           questionAgeMs: questionAgesMs.reduce<number | undefined>(
             (oldest, ms) => Math.max(oldest ?? ms, ms),
@@ -1091,7 +1070,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               .prompt({ sessionID: item.sessionID, id: item.id, delivery: item.delivery, text: item.payload.text })
               .pipe(Effect.orDie)
           }),
-          interrupt: server.interrupt({ sessionID: session.id }).pipe(Effect.orDie, Effect.asVoid),
+          interrupt: server.end(session.id).pipe(Effect.orDie, Effect.asVoid),
         }
       })
     }),

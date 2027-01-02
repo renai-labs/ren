@@ -1,6 +1,6 @@
 export * as Sync from "./sync.js"
 
-import { Schema } from "effect"
+import { Predicate, Schema } from "effect"
 import { Session } from "./session.js"
 
 const Json = Schema.String.annotate({ description: "The exact JSON text of the OpenCode column." })
@@ -81,6 +81,9 @@ export const RestoredChat = Schema.Struct({
     description: "Present when the chat has no transcript: the start input, with the first message.",
   }),
   inbox: Schema.Array(OpenCodeInboxRow).annotate({ description: "The chat’s queued messages, in order." }),
+  savedUpload: Schema.optionalKey(Schema.NullOr(Schema.Int)).annotate({
+    description: "The upload that this copy is from. Null before the first commit. An older Ren leaves it out.",
+  }),
   directory: Schema.optionalKey(Schema.String).annotate({
     description:
       "The top chat’s folder on the hand its brain applied. With `start`, as a start from Ren would give it; with `session`, the workspace the chat gets back, also when it had none before.",
@@ -121,4 +124,24 @@ export const Checkpoint = Schema.Struct({
     description: "The OpenCode checkpoint of the last committed pass. Null forces the next pass.",
   }),
   timeSuspended: Schema.NullOr(EpochMillis).annotate({ description: "The `time_suspended` of the Ren copy." }),
+  savedUpload: Schema.optionalKey(Schema.NullOr(Schema.Int)).annotate({
+    description:
+      "The upload of the last commit. Null before the first one, and after a commit of an older brain, which does not write the number down. An older Ren leaves it out.",
+  }),
 }).annotate({ identifier: "Sync.Checkpoint" })
+
+export interface Base extends Schema.Schema.Type<typeof Base> {}
+export const Base = Schema.Struct({
+  upload: Schema.NullOr(Schema.Int).annotate({
+    description:
+      "The highest upload that the disk of the brain wrote down for this chat, 0 when it never saved it, or null when the disk cannot know.",
+  }),
+  seq: Schema.Int.annotate({ description: "The OpenCode checkpoint of the chat on that disk." }),
+}).annotate({
+  identifier: "Sync.Base",
+  description: "The saved copy that a save starts from.",
+})
+
+export const isBehind = (base: Base, saved: Pick<Checkpoint, "syncSeq" | "savedUpload">) =>
+  base.seq < (saved.syncSeq ?? 0) ||
+  (Predicate.isNumber(base.upload) && Predicate.isNumber(saved.savedUpload) && base.upload < saved.savedUpload)

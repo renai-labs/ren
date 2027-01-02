@@ -274,6 +274,7 @@ export const make = Effect.fnUntraced(function* (
       if ((yield* opened.state).isOpen)
         yield* Effect.scoped(Effect.flatMap(opened.get, (instance) => instance.configure({ models: access.endpoints })))
     })
+  const transcript: Harness.Instance["transcript"] = harness.transcript
   return {
     id,
     directory,
@@ -320,7 +321,9 @@ export const make = Effect.fnUntraced(function* (
     store: Context.get(services, ModelStore.Service),
     opencode,
     driver: OpenCodeDriver.make(opencode, directory),
-    transcript: harness.transcript,
+    transcript,
+    continuing: host.continuing,
+    sync: Context.get(brain, Sync.Service),
     harness: host.fetch,
     chat,
     chatAs,

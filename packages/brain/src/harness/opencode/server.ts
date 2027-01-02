@@ -9,6 +9,7 @@ import { FileSystem } from "@opencode/core/filesystem"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 // ast-grep-ignore: no-import-alias -- this module declares the brain's own Instance, and OpenCode's is a value
 import { Instance as OpenCodeInstance } from "@opencode/core/instance/service"
+import { Job } from "@opencode/core/job"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Plugin } from "@opencode/core/plugin"
@@ -17,6 +18,7 @@ import { Session } from "@opencode/core/session"
 import { Shell } from "@opencode/core/shell"
 import { SessionEvent } from "@opencode/core/session/event"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
+import { SessionInbox } from "@opencode/core/session/inbox"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { Environment } from "@opencode/core/environment/index"
 import { Skill } from "@opencode/core/skill"
@@ -73,6 +75,7 @@ export interface Options {
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
   readonly isRemoteHand?: boolean
+  readonly beforeResume?: Effect.Effect<void>
   readonly turns?: CutOffTurns.Options
 }
 
@@ -141,6 +144,8 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     (opened) => opened.disposeEffect,
   )
   const services = yield* runtime.contextEffect
+  if (options.beforeResume) yield* options.beforeResume
+  const inbox = yield* SessionInbox.make().pipe(Effect.provide(services))
   const plugins = Context.get(services, SdkPlugins.Service)
   const videos = yield* VideoJobs.make(services)
   const chats = Option.isSome(options.saved)
@@ -273,7 +278,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   yield* synced
   const bus = Context.get(services, Bus.Service)
   const sql = Context.get(services, Database.Service).db.$client
-  const turns = CutOffTurns.make({ sql, bus, sessions }, options.turns)
+  const turns = yield* CutOffTurns.make({ sql, bus, sessions, jobs: Context.get(services, Job.Service) }, options.turns)
   const pending = yield* sql`
     select 1 where exists (select 1 from session_v2 where time_suspended is not null or doorbell = 1)
        or exists (select 1 from job) or exists (select 1 from session_inbox where wake_on_restart = 1)
@@ -281,13 +286,26 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   return {
     fetch,
     client: api,
-    interrupt: (input) => Effect.andThen(turns.stopping(input.sessionID), api.session.interrupt(input)),
+    interrupt: (input) =>
+      turns.stopping(input.sessionID, { keepsSteers: input.resume === true }, (options) =>
+        api.session.interrupt({ sessionID: input.sessionID, ...(options.resume && { resume: true }) }),
+      ),
+    end: (sessionID) => Effect.andThen(turns.ending(sessionID), api.session.interrupt({ sessionID })),
+    stoppingAbsent: turns.stoppingAbsent,
+    continuing: turns.continuing,
+    restoring: turns.restoring,
     unfinished: sql<{ readonly id: string; readonly claimed: number }>`
       select id, time_suspended is not null as claimed from session_v2
       where time_suspended is not null or (doorbell = 1 and revert is null)
     `.pipe(
       Effect.orDie,
       Effect.map((rows) => new Map(rows.map((row) => [row.id, row.claimed ? "cutOff" : "queued"] as const))),
+    ),
+    lastEvents: sql<{ readonly id: string; readonly seq: number }>`
+      select aggregate_id as id, seq from event_sequence
+    `.pipe(
+      Effect.orDie,
+      Effect.map((rows) => new Map(rows.map((row) => [row.id, row.seq]))),
     ),
     changes: bus
       .subscribe()
@@ -346,9 +364,10 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       ),
     credentials,
     sessions,
+    inbox,
     transfer: Context.get(services, SessionTransfer.Service),
     workspaces: Context.get(services, Workspace.Service),
-    resumeVideo: (sessionId, job) =>
+    resumeVideo: (sessionId, job, options) =>
       located(sessionId, Effect.all({ location: Location.Service, environment: Environment.Service })).pipe(
         Effect.flatMap((found) =>
           videos.resume(
@@ -359,6 +378,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
             },
             found.environment.files,
             job,
+            options,
           ),
         ),
       ),
@@ -390,6 +410,8 @@ export const client = (fetch: (request: Request) => Promise<Response>): Effect.E
     Effect.provideService(FetchHttpClient.Fetch, (input, init) => fetch(new Request(input, init))),
   )
 
+type Turns = Effect.Success<ReturnType<typeof CutOffTurns.make>>
+
 interface Hand {
   readonly files: FileSystem.Interface
   readonly vcs: Vcs.Interface
@@ -399,8 +421,15 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
-  readonly interrupt: OpenCodeClient["session"]["interrupt"]
+  readonly interrupt: (
+    input: Parameters<OpenCodeClient["session"]["interrupt"]>[0],
+  ) => Effect.Effect<boolean, Effect.Error<ReturnType<OpenCodeClient["session"]["interrupt"]>>>
+  readonly end: (sessionID: SessionID) => ReturnType<OpenCodeClient["session"]["interrupt"]>
+  readonly stoppingAbsent: Turns["stoppingAbsent"]
+  readonly continuing: Turns["continuing"]
+  readonly restoring: Turns["restoring"]
   readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
+  readonly lastEvents: Effect.Effect<ReadonlyMap<string, number>>
   readonly changes: Stream.Stream<unknown>
   readonly needsRecovery: boolean
   readonly continueTurns: Effect.Effect<void>
@@ -430,9 +459,14 @@ export interface Instance {
   ) => Effect.Effect<ReadonlyArray<FileSystem.Entry>, Harness.NotFound>
   readonly credentials: Credential.Interface
   readonly sessions: Session.Interface
+  readonly inbox: SessionInbox.Interface
   readonly transfer: SessionTransfer.Interface
   readonly workspaces: Workspace.Interface
-  readonly resumeVideo: (sessionId: string, job: VideoJobs.Kept) => Effect.Effect<void, Harness.NotFound>
+  readonly resumeVideo: (
+    sessionId: string,
+    job: VideoJobs.Kept,
+    options: { readonly isRestoredAgain: boolean },
+  ) => Effect.Effect<void, Harness.NotFound>
   readonly hasHandConnections: boolean
   readonly isRemoteHand: boolean
   readonly directoryOf: (sessionId: string) => string

@@ -39,8 +39,12 @@ const base = (storage: DurableObjectStorage, name: string | undefined, env: unkn
   const sync = Layer.unwrap(
     Effect.map(Brain.Info, (brain) =>
       Sync.layer(
-        Effect.succeed({ read: (read) => read((query, ...bindings) => storage.sql.exec(query, ...bindings)) }),
-        brain.vars.REN_URL,
+        Effect.succeed({
+          read: (read) => read((query, ...bindings) => storage.sql.exec(query, ...bindings)),
+          write: (write) =>
+            storage.transactionSync(() => write((query, ...bindings) => storage.sql.exec(query, ...bindings))),
+        }),
+        { url: brain.vars.REN_URL, generation: brain.generation, hasOneDisk: true },
       ),
     ),
   )

@@ -31,8 +31,22 @@ import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
-import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema, Struct } from "effect"
+import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm"
+import {
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+  Struct,
+} from "effect"
 import { HttpClientError } from "effect/http"
 import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
@@ -50,6 +64,7 @@ import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
 import { SessionNotes } from "./session-notes.js"
+import { SessionSync } from "./session-sync.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
 import { SpaceCompute } from "./space-compute.js"
@@ -473,6 +488,16 @@ export const layer = Layer.effect(
       )
     })
 
+    const startPayload = (input: Session.StartInput, placement: Placement, attempt: number) =>
+      Effect.map(brainRow(placement.brainId), (row) => ({
+        input,
+        placement,
+        epoch: row.runEpoch,
+        ...(attempt > 0 && { attempt }),
+      }))
+
+    const startAttemptCount = sql<number>`coalesce((${Database.Schema.agent_session.start_input} #>> '{startAttempt,count}')::int, 0)`
+
     const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
       database.db
         .update(Database.Schema.agent_session)
@@ -481,21 +506,35 @@ export const layer = Layer.effect(
             startAttempt: { count: attempt, refused },
           } satisfies typeof StartAttempt.Type)}::jsonb`,
         })
-        .where(and(eq(Database.Schema.agent_session.id, sessionId), isNull(Database.Schema.agent_session.started_at)))
-        .pipe(Effect.orDie)
+        .where(
+          and(
+            eq(Database.Schema.agent_session.id, sessionId),
+            isNull(Database.Schema.agent_session.started_at),
+            lte(startAttemptCount, attempt),
+          ),
+        )
+        .pipe((write) => DurableRunner.supervise(`refuse:${sessionId}`, Effect.asVoid(write)))
 
-    const nextAttempt = Effect.fnUntraced(function* (sessionId: Session.ID) {
+    const nextAttempt = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement) {
+      const sessionId = input.sessionId
       const startInput = Database.Schema.agent_session.start_input
+      const attempt = attemptOf((yield* brainOf(sessionId)).startInput).count
+      const run = yield* StartRun.poll(
+        yield* StartRun.executionId(yield* startPayload(input, placement, attempt)),
+      ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine))
       yield* database.db
         .update(Database.Schema.agent_session)
         .set({
           start_input: sql`${startInput} || jsonb_build_object('startAttempt', jsonb_build_object(
-            'count', (${startInput} #>> '{startAttempt,count}')::int + 1, 'refused', null))`,
+            'count', ${startAttemptCount} + 1, 'refused', null))`,
         })
         .where(
           and(
             eq(Database.Schema.agent_session.id, sessionId),
-            isNotNull(sql`${startInput} #>> '{startAttempt,refused}'`),
+            isNull(Database.Schema.agent_session.started_at),
+            Option.exists(run, (result) => result._tag === "Complete")
+              ? eq(startAttemptCount, attempt)
+              : isNotNull(sql`${startInput} #>> '{startAttempt,refused}'`),
           ),
         )
         .pipe(Effect.orDie)
@@ -503,13 +542,9 @@ export const layer = Layer.effect(
     })
 
     const ensureStart = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement, attempt: number) {
-      const row = yield* brainRow(placement.brainId)
-      yield* DurableRunner.ensure(StartRun, {
-        input,
-        placement,
-        epoch: row.runEpoch,
-        ...(attempt > 0 && { attempt }),
-      }).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine))
+      yield* DurableRunner.ensure(StartRun, yield* startPayload(input, placement, attempt)).pipe(
+        Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+      )
     })
 
     const startingChat = Effect.fnUntraced(function* (session: Effect.Success<ReturnType<typeof brainOf>>) {
@@ -557,6 +592,12 @@ export const layer = Layer.effect(
               Effect.andThen(Effect.fail(error)),
             ),
           ),
+          Effect.sandbox,
+          Effect.retry({
+            schedule: DurableRunner.retry.pipe(Schedule.upTo({ duration: "2 minutes" })),
+            while: (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
+          }),
+          Effect.catch((cause) => Effect.failCause(cause)),
           Effect.tapDefect(() =>
             refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
           ),
@@ -575,7 +616,7 @@ export const layer = Layer.effect(
       start: Effect.fn("Brains.start")(function* (input: Session.StartInput, placement: Placement) {
         if (input.initialMessage) yield* validatePrompt(input.initialMessage.prompt)
         yield* admit(placement.brainId)
-        yield* ensureStart(input, placement, yield* nextAttempt(input.sessionId))
+        yield* ensureStart(input, placement, yield* nextAttempt(input, placement))
       }),
       onInterrupted: brainHost.onInterrupted,
       onStartRejected: Effect.fn("Brains.onStartRejected")(function* (
@@ -699,6 +740,13 @@ export const layer = Layer.effect(
           .where(eq(Database.Schema.brain.id, caller.brainId))
           .pipe(Effect.orDie)
         yield* brainHost.observe(caller.brainId, request.sessions)
+        yield* SessionSync.recordHeld(
+          database,
+          caller,
+          request.sessions.flatMap((session) =>
+            Predicate.isNumber(session.seq) ? [{ id: session.id, seq: session.seq }] : [],
+          ),
+        ).pipe(Effect.catchTag("ForbiddenError", () => Effect.void))
         // oxlint-disable-next-line ren/no-comments -- A chat in a turn, or whose files or diff a person asked for, keeps its reservation on its hand. A pull alone does not.
         yield* hands.renew(request.sessions.flatMap((session) => (session.busy || session.touched ? [session.id] : [])))
         const roots = request.roots ?? []

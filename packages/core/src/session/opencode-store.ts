@@ -97,6 +97,23 @@ export const keepMessages = Effect.fnUntraced(function* (
     )
 })
 
+export const removeMessages = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  sessionId: Session.ID,
+  ids: ReadonlyArray<string>,
+) {
+  yield* transaction
+    .update(Database.Schema.opencode_message)
+    .set({ removed_at: sql`now()` })
+    .where(
+      and(
+        eq(Database.Schema.opencode_message.session_id, sessionId),
+        isNull(Database.Schema.opencode_message.removed_at),
+        sql`${Database.Schema.opencode_message.id} = any(${sql.param(ids)}::text[])`,
+      ),
+    )
+})
+
 export const keepInbox = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   sessionId: Session.ID,

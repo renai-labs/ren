@@ -1,6 +1,6 @@
 export * as Jobs from "./jobs.js"
 
-import { Deferred, Duration, Effect, Option, Ref, Stream } from "effect"
+import { Clock, Deferred, Duration, Effect, Option, Ref, Stream } from "effect"
 import { Brain } from "./brain.js"
 import { Fence } from "./fence.js"
 import { CurrentToken } from "./current-token.js"
@@ -77,7 +77,10 @@ export const start = Effect.gen(function* () {
     Effect.gen(function* () {
       if (yield* fence.isRetired) return Scheduler.whenTriggered
       yield* Ref.set(activity.dirty, false)
-      return Option.getOrElse(yield* sync.step, () => Scheduler.whenTriggered)
+      const next = yield* sync.step
+      const wait = Option.match(next, { onNone: () => 0, onSome: Duration.toMillis })
+      yield* Ref.set(activity.saveAt, (yield* Clock.currentTimeMillis) + wait)
+      return Option.getOrElse(next, () => Scheduler.whenTriggered)
     }),
   )
   yield* scheduler.job("reconcile", reconcile.checkUp)

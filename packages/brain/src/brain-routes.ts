@@ -82,7 +82,12 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
                 ),
               )
             const harness = yield* Brain.acquire
-            return yield* harness.start(request.payload)
+            const started = yield* harness.start(request.payload)
+            if (request.payload.initialMessage) {
+              const sync = yield* Sync.Service
+              yield* sync.saveSoon(request.payload.sessionId)
+            }
+            return started
           }),
         ),
       )
@@ -105,7 +110,10 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
                 ),
               )
             const harness = yield* Brain.acquire
-            return yield* harness.send({ ...request.payload, sessionId: request.params.id })
+            const accepted = yield* harness.send({ ...request.payload, sessionId: request.params.id })
+            const sync = yield* Sync.Service
+            yield* sync.saveSoon(request.params.id)
+            return accepted
           }),
         ),
       )

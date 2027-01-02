@@ -70,6 +70,10 @@ export const PullSession = Schema.Struct({
     description:
       "A process that the chat started still runs, such as a background shell. Ren keeps the machine awake for it. An older brain leaves it out.",
   }),
+  seq: Schema.optionalKey(Schema.Int).annotate({
+    description:
+      "The number of the last event that the brain holds, saved or not. Ren compares it with the last save when the machine is lost. An older brain leaves it out.",
+  }),
   touched: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       "A person asked for the chat’s files or diff since the last pull. Ren keeps the chat’s reservation on its hand, as for a turn. An older brain leaves it out.",

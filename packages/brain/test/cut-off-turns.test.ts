@@ -2,9 +2,9 @@ import { Database } from "bun:sqlite"
 import { expect } from "bun:test"
 import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
-import { SqliteReader } from "@ren/opencode-transcript/sqlite-reader"
+import { SqliteStore } from "@ren/opencode-transcript/sqlite-store"
 import { Session } from "@ren/schema/session"
-import { Deferred, Effect, Fiber, Layer, Schedule, Stream } from "effect"
+import { Deferred, type Duration, Effect, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -40,6 +40,17 @@ const crashing = Effect.gen(function* () {
     brain,
     folder,
     sessionID,
+    stopBeforeWaiting: () => {
+      const database = new Database(copy)
+      const stop = database
+        .query(
+          `select time_suspended as claimed, min(enqueued_seq) - 1 as seq from session_v2 s
+          join session_inbox i on i.session_id = s.id`,
+        )
+        .get()
+      database.close()
+      stored.set(`ren:stop:${id}`, JSON.stringify({ ...Object(stop), keepsSteers: true }))
+    },
     crash: (change = "") =>
       Effect.sync(() => {
         const source = new Database(first)
@@ -129,73 +140,84 @@ it.effect(
   limit,
 )
 
-it.effect(
-  "a stop interrupted between creation and enqueue restores the original input once after restart",
-  () =>
-    Effect.gen(function* () {
-      const folder = yield* Effect.acquireRelease(
-        Effect.promise(() => mkdtemp(join(tmpdir(), "ren-initial-"))),
-        (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-      )
-      const database = join(folder, "opencode.db")
-      const stored = new Map<string, string>()
-      const id = Session.ID.create()
-      const sessionID = SessionID.make(id)
-      const messageId = Session.MessageID.create()
-      const script = Shared.stub().script()
-      const start = {
-        sessionId: id,
-        harness: "opencode" as const,
-        interactive: true,
-        title: "Original",
-        initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
-      }
-      const ren = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          Bun.serve({
-            hostname: "127.0.0.1",
-            port: 0,
-            fetch: (request) => {
-              const path = new URL(request.url).pathname
-              if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
-              if (path !== "/host/sync/restore") return new Response(null, { status: 404 })
-              return Response.json({
-                chats: [
-                  {
-                    id,
-                    harness: "opencode",
-                    harnessVersion: null,
-                    parentId: null,
-                    revertMessageId: null,
-                    session: null,
-                    start,
-                    inbox: [],
-                  },
-                ],
-              })
-            },
-          }),
-        ),
-        (server) => Effect.promise(() => server.stop(true)),
-      )
-      const open = BrainTest.make({
-        database,
-        directory: folder,
-        id,
-        stored,
-        sync: Sync.layer(SqliteReader.make(database), ren.url.origin).pipe(
-          Layer.provide(RenAddress.layerFixed(ren.url.origin)),
-        ),
-      })
-      const copies = Effect.fnUntraced(function* (brain: BrainTest.Service["Service"]) {
-        const inbox = yield* brain.opencode.session.inbox.list({ sessionID })
-        const history = (yield* brain.opencode.message.list({ sessionID })).data
-        return {
-          inbox: inbox.map((message) => String(message.id)).filter((each) => each === messageId),
-          history: history.map((message) => String(message.id)).filter((each) => each === messageId),
-        }
-      })
-      yield* Effect.scoped(
+const unsaved = Effect.gen(function* () {
+  const folder = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp(join(tmpdir(), "ren-initial-"))),
+    (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+  )
+  const database = join(folder, "opencode.db")
+  const stored = new Map<string, string>()
+  const id = Session.ID.create()
+  const sessionID = SessionID.make(id)
+  const messageId = Session.MessageID.create()
+  const script = Shared.stub().script()
+  const start = {
+    sessionId: id,
+    harness: "opencode" as const,
+    interactive: true,
+    title: "Original",
+    initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
+  }
+  const ren = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (request) => {
+          const path = new URL(request.url).pathname
+          if (path === `/host/sync/sessions/${id}/messages`) return Response.json({ messages: [], next: null })
+          if (path === "/host/sync/checkpoints")
+            return Response.json({ sessions: [{ id, syncSeq: null, timeSuspended: null, savedUpload: null }] })
+          if (path !== "/host/sync/restore") return new Response(null, { status: 404 })
+          return Response.json({
+            chats: [
+              {
+                id,
+                harness: "opencode",
+                harnessVersion: null,
+                parentId: null,
+                revertMessageId: null,
+                session: null,
+                start,
+                inbox: [],
+              },
+            ],
+          })
+        },
+      }),
+    ),
+    (server) => Effect.promise(() => server.stop(true)),
+  )
+  const open = BrainTest.make({
+    database,
+    directory: folder,
+    id,
+    stored,
+    sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
+      Layer.provide(RenAddress.layerFixed(ren.url.origin)),
+    ),
+  })
+  const copies = Effect.fnUntraced(function* (brain: BrainTest.Service["Service"]) {
+    const inbox = yield* brain.opencode.session.inbox.list({ sessionID })
+    const history = (yield* brain.opencode.message.list({ sessionID })).data
+    return {
+      inbox: inbox.map((message) => String(message.id)).filter((each) => each === messageId),
+      history: history.map((message) => String(message.id)).filter((each) => each === messageId),
+    }
+  })
+  return {
+    id,
+    sessionID,
+    messageId,
+    script,
+    start,
+    open,
+    copies,
+    cutOff: (
+      request: (brain: BrainTest.Service["Service"]) => Effect.Effect<unknown, unknown>,
+      limit: Duration.Input,
+    ) =>
+      Effect.scoped(
         Effect.gen(function* () {
           const first = yield* open
           const connected = yield* Deferred.make<void>()
@@ -210,35 +232,66 @@ it.effect(
           yield* Deferred.await(connected)
           yield* first.fence.dispatch(
             Effect.gen(function* () {
-              const stop = yield* Effect.forkChild(
-                first.chat.session["session.interrupt"]({ params: { sessionID: id }, query: {} }).pipe(Effect.result),
-              )
+              const asked = yield* Effect.forkChild(request(first).pipe(Effect.result))
               yield* Fiber.join(created)
-              expect(yield* copies(first)).toEqual({ inbox: [], history: [] })
-              yield* TestClock.adjust("30 seconds")
-              expect(yield* Fiber.join(stop)).toMatchObject({ _tag: "Failure", failure: { _tag: "UnavailableError" } })
+              yield* TestClock.adjust(limit)
+              expect(yield* Fiber.join(asked)).toMatchObject({
+                _tag: "Failure",
+                failure: { _tag: "UnavailableError" },
+              })
             }),
           )
           expect(yield* copies(first)).toEqual({ inbox: [], history: [] })
           expect(stored.get("ren:restoring")).toContain(id)
           yield* first.opencode.session.update({ sessionID, title: "Local title" })
         }),
+      ),
+  }
+})
+
+it.effect(
+  "a stop interrupted between creation and enqueue restores the original input once after restart",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* unsaved
+      yield* chat.cutOff(
+        (brain) => brain.chat.session["session.interrupt"]({ params: { sessionID: chat.id }, query: {} }),
+        "30 seconds",
       )
-      const restarted = yield* open
-      const read = restarted.chat.session["session.get"]({ params: { sessionID: id } })
+      const restarted = yield* chat.open
+      const read = restarted.chat.session["session.get"]({ params: { sessionID: chat.id } })
       yield* read
-      expect(yield* copies(restarted)).toEqual({ inbox: [messageId], history: [] })
-      expect(stored.get("ren:restoring")).not.toContain(id)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [chat.messageId], history: [] })
       expect((yield* read).title).toBe("Local title")
-      yield* restarted.transcript.start(start, {})
-      expect(yield* copies(restarted)).toEqual({ inbox: [messageId], history: [] })
-      expect(script.calls).toHaveLength(0)
+      yield* restarted.transcript.start(chat.start)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [chat.messageId], history: [] })
+      expect(chat.script.calls).toHaveLength(0)
       const next = Shared.stub().script()
-      yield* restarted.driver.prompt(id, next.marker)
-      yield* restarted.driver.wait(id)
-      yield* restarted.transcript.start(start, {})
-      expect(yield* copies(restarted)).toEqual({ inbox: [], history: [messageId] })
+      yield* restarted.driver.prompt(chat.id, next.marker)
+      yield* restarted.driver.wait(chat.id)
+      yield* restarted.transcript.start(chat.start)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [], history: [chat.messageId] })
       expect((yield* read).title).toBe("Local title")
+    }),
+  limit,
+)
+
+it.effect(
+  "a first message whose restore was cut off before the message was there runs once at the next read",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* unsaved
+      yield* chat.cutOff((brain) => brain.chat.session["session.get"]({ params: { sessionID: chat.id } }), "2 minutes")
+      const restarted = yield* chat.open
+      const read = restarted.chat.session["session.get"]({ params: { sessionID: chat.id } })
+      expect((yield* read).title).toBe("Local title")
+      yield* restarted.driver.wait(chat.id)
+      expect(yield* chat.copies(restarted)).toEqual({ inbox: [], history: [chat.messageId] })
+      expect(yield* kinds(restarted, chat.sessionID)).toEqual(["user", "assistant", "idle:succeeded"])
+      yield* read
+      yield* restarted.transcript.start(chat.start)
+      yield* restarted.driver.wait(chat.id)
+      expect(chat.script.calls).toHaveLength(1)
     }),
   limit,
 )
@@ -270,7 +323,7 @@ it.live(
       yield* Deferred.await(connected)
       const starting = yield* chat.brain.fence.dispatch(
         Effect.gen(function* () {
-          const restoring = yield* Effect.forkScoped(Effect.result(chat.brain.transcript.start(input, {})))
+          const restoring = yield* Effect.forkScoped(Effect.result(chat.brain.transcript.start(input)))
           yield* Fiber.join(created)
           yield* Effect.forkScoped(chat.brain.fence.close("shutting down"), { startImmediately: true })
           return restoring
@@ -281,7 +334,7 @@ it.live(
       const restarted = yield* chat.restart()
       const inbox = restarted.opencode.session.inbox.list({ sessionID })
       expect(yield* inbox).toMatchObject([{ id: messageId, payload: { text: script.marker } }])
-      yield* restarted.transcript.start(input, {})
+      yield* restarted.transcript.start(input)
       yield* restarted.checkUp
       expect((yield* inbox).map((entry) => String(entry.id))).toEqual([String(messageId)])
       expect(script.calls).toHaveLength(0)
@@ -314,6 +367,38 @@ it.live(
       yield* ended(restarted)
       expect(yield* kinds(restarted, chat.sessionID)).toEqual(["user", "idle:interrupted"])
       expect(script.calls).toHaveLength(1)
+    }),
+  limit,
+)
+
+it.live(
+  "a stop as the first request after a crash ends the old turn, and the message that waited to steer it runs once",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ hold: true })
+      yield* chat.brain.send(script.marker)
+      yield* Effect.promise(() => script.called())
+      const waiting = Shared.stub().script({ hold: true })
+      yield* chat.brain.send(waiting.marker, { delivery: "steer" })
+      yield* chat.crash()
+      const restarted = yield* chat.restart([], { cold: true })
+      yield* restarted.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      })
+      yield* Effect.promise(() => waiting.called())
+      waiting.release()
+      yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+      expect((yield* kinds(restarted, chat.sessionID)).filter((kind) => kind !== "system")).toEqual([
+        "user",
+        "idle:interrupted",
+        "user",
+        "assistant",
+        "idle:succeeded",
+      ])
+      expect(script.calls).toHaveLength(1)
+      expect(waiting.calls).toHaveLength(1)
     }),
   limit,
 )
@@ -372,6 +457,286 @@ it.live(
 )
 
 it.live(
+  "a stop that keeps waiting steers ends its own turn when the brain dies first, then runs the steer once",
+  () =>
+    Effect.gen(function* () {
+      for (const isSteered of [false, true]) {
+        const chat = yield* crashing
+        const script = Shared.stub().script({ hold: true })
+        yield* chat.brain.send(`go ${script.marker}`)
+        yield* Effect.promise(() => script.called())
+        const waiting = Shared.stub().script()
+        const waitingId = Session.MessageID.create()
+        yield* chat.brain.send(waiting.marker, {
+          delivery: isSteered ? "steer" : "queue",
+          messageId: waitingId,
+        })
+        yield* chat.crash()
+        yield* chat.brain.chat.session["session.interrupt"]({
+          params: { sessionID: chat.brain.id },
+          query: { resume: true },
+        })
+        yield* chat.brain.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+        const before = waiting.calls.length
+        script.set({ reply: "unexpected restart" })
+        const restarted = yield* chat.restart()
+        yield* ended(restarted)
+        yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+        expect(script.calls).toHaveLength(1)
+        expect(waiting.calls.length - before).toBe(isSteered ? 1 : 0)
+        expect((yield* kinds(restarted, chat.sessionID)).filter((kind) => kind !== "system")).toEqual(
+          isSteered
+            ? ["user", "idle:interrupted", "user", "assistant", "idle:succeeded"]
+            : ["user", "idle:interrupted"],
+        )
+        expect(
+          (yield* restarted.opencode.session.inbox.list({ sessionID: chat.sessionID })).map((item) => String(item.id)),
+        ).toEqual(isSteered ? [] : [waitingId])
+      }
+    }),
+  limit,
+)
+
+it.live(
+  "a message that a person wrote right after a stop runs when the brain dies before the turn ended",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ hold: true })
+      yield* chat.brain.send(script.marker)
+      yield* Effect.promise(() => script.called())
+      const next = Shared.stub().script({ reply: "next" })
+      yield* chat.brain.send(next.marker, { delivery: "queue" })
+      yield* chat.crash()
+      chat.stopBeforeWaiting()
+      script.set({ reply: "unexpected restart" })
+      const restarted = yield* chat.restart()
+      yield* ended(restarted)
+      yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+      expect(script.calls).toHaveLength(1)
+      expect(next.calls).toHaveLength(1)
+    }),
+  limit,
+)
+
+it.live(
+  "a stop holds for a message whose turn had not begun when the brain died",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const accepted = Shared.stub().script()
+      yield* chat.brain.opencode.session.prompt({ sessionID: chat.sessionID, text: accepted.marker, resume: false })
+      yield* chat.crash("update session_v2 set doorbell = 1")
+      yield* chat.brain.chat.session["session.interrupt"]({ params: { sessionID: chat.brain.id }, query: {} })
+      const restarted = yield* chat.restart()
+      yield* ended(restarted)
+      yield* restarted.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+      expect(accepted.calls).toHaveLength(0)
+      expect(yield* restarted.opencode.session.inbox.list({ sessionID: chat.sessionID })).toHaveLength(1)
+    }),
+  limit,
+)
+
+const savedClaim = Schema.Struct({
+  session: Schema.Struct({ time_suspended: Schema.NullOr(Schema.Number) }),
+  seq: Schema.Number,
+})
+
+const saving = Effect.gen(function* () {
+  const folder = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp(join(tmpdir(), "ren-stop-saved-"))),
+    (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+  )
+  const id = Session.ID.create()
+  const claims = new Map<string, number | null>()
+  const seqs = new Map<string, number>()
+  const held = new Map<string, PromiseWithResolvers<void>>()
+  const refused = new Set<string>()
+  const answer = async (request: Request) => {
+    const path = new URL(request.url).pathname
+    const chat = path.split("/").at(4) ?? ""
+    if (path === "/host/sync/checkpoints")
+      return Response.json({
+        sessions: [...claims].map(([sessionId, timeSuspended]) => ({
+          id: sessionId,
+          syncSeq: seqs.get(sessionId) ?? null,
+          timeSuspended,
+          savedUpload: 1,
+        })),
+      })
+    if (path === "/host/sync/restore") {
+      const asked = Schema.decodeUnknownSync(Schema.Struct({ sessionId: Schema.String }))(await request.json())
+      const chatOfRen = {
+        id: asked.sessionId,
+        harness: "opencode",
+        harnessVersion: null,
+        parentId: null,
+        revertMessageId: null,
+        session: null,
+        inbox: [],
+      }
+      return Response.json({ chats: [chatOfRen] })
+    }
+    if (path.endsWith("/uploads")) return Response.json({ upload: 1 })
+    if (request.method === "GET") return Response.json({ messages: [], next: null })
+    if (path.endsWith("/commit")) {
+      const body = Schema.decodeUnknownSync(savedClaim)(await request.json())
+      if (refused.has(chat)) return new Response(null, { status: 503 })
+      await held.get(chat)?.promise
+      claims.set(chat, body.session.time_suspended)
+      seqs.set(chat, body.seq)
+    }
+    return new Response(null, { status: 204 })
+  }
+  const ren = yield* Effect.acquireRelease(
+    Effect.sync(() => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer })),
+    (server) =>
+      Effect.promise(() => {
+        for (const each of held.values()) each.resolve()
+        return server.stop(true)
+      }),
+  )
+  const database = join(folder, "opencode.db")
+  const brain = yield* BrainTest.make({
+    database,
+    directory: folder,
+    id,
+    sync: Sync.layer(SqliteStore.make(database), { url: ren.url.origin, generation: 1 }).pipe(
+      Layer.provide(RenAddress.layerFixed(ren.url.origin)),
+    ),
+  })
+  yield* brain.start()
+  return {
+    brain,
+    id,
+    claims,
+    refused,
+    hold: (chat: string) => held.set(chat, Promise.withResolvers<void>()),
+    release: (chat: string) => {
+      held.get(chat)?.resolve()
+      held.delete(chat)
+    },
+    running: Effect.fnUntraced(function* (chat: Session.ID) {
+      const script = Shared.stub().script({ hold: true })
+      yield* brain.driver.prompt(chat, script.marker)
+      yield* Effect.promise(() => script.called())
+      yield* brain.sync.saveSoon(chat)
+      yield* Effect.sync(() => claims.get(chat)).pipe(
+        Effect.repeat({ until: (claim) => typeof claim === "number", schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("10 seconds"),
+      )
+      return script
+    }),
+  }
+})
+
+it.live(
+  "the answer to a stop comes when Ren has the end of the turn, and does not wait for another chat",
+  () =>
+    Effect.gen(function* () {
+      const ren = yield* saving
+      const other = Session.ID.create()
+      yield* ren.brain.start({ sessionId: other })
+      yield* ren.running(other)
+      yield* ren.running(ren.id)
+      ren.hold(other)
+      yield* ren.brain.driver.prompt(other, "One more thing.")
+      yield* ren.brain.chat.session["session.interrupt"]({
+        params: { sessionID: ren.id },
+        query: { resume: true },
+      }).pipe(Effect.timeout("4 seconds"))
+      expect(ren.claims.get(ren.id)).toBeNull()
+      expect(ren.claims.get(other)).toBeNumber()
+    }),
+  limit,
+)
+
+it.live(
+  "a stop that Ren does not get says so, and the next stop saves it",
+  () =>
+    Effect.gen(function* () {
+      const ren = yield* saving
+      yield* ren.running(ren.id)
+      ren.hold(ren.id)
+      const stop = ren.brain.chat.session["session.interrupt"]({
+        params: { sessionID: ren.id },
+        query: { resume: true },
+      })
+      expect(yield* stop.pipe(Effect.result)).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "UnavailableError" },
+      })
+      expect(ren.claims.get(ren.id)).toBeNumber()
+      ren.release(ren.id)
+      yield* stop
+      expect(ren.claims.get(ren.id)).toBeNull()
+    }),
+  limit,
+)
+
+it.live(
+  "a stop says so when Ren has the chat as idle, but from an earlier turn",
+  () =>
+    Effect.gen(function* () {
+      const ren = yield* saving
+      const stop = ren.brain.chat.session["session.interrupt"]({ params: { sessionID: ren.id }, query: {} })
+      yield* ren.running(ren.id)
+      yield* stop
+      expect(ren.claims.get(ren.id)).toBeNull()
+      ren.refused.add(ren.id)
+      const second = Shared.stub().script({ hold: true })
+      yield* ren.brain.driver.prompt(ren.id, second.marker)
+      yield* Effect.promise(() => second.called())
+      expect(yield* stop.pipe(Effect.result)).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "UnavailableError" },
+      })
+      ren.refused.delete(ren.id)
+      yield* stop
+    }),
+  limit,
+)
+
+it.live(
+  "a stop that waits while a note starts its turn ends this turn, also when the brain dies first",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const script = Shared.stub().script({ hold: true })
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const note = yield* chat.brain
+        .continuing(chat.brain.id, Option.none(), () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(entered, undefined)
+            yield* Deferred.await(release)
+            yield* chat.brain.driver.prompt(chat.brain.id, script.marker)
+            yield* Effect.promise(() => script.called())
+            yield* chat.crash()
+          }).pipe(Effect.orDie),
+        )
+        .pipe(Effect.forkChild)
+      yield* Deferred.await(entered)
+      const stop = yield* chat.brain.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      }).pipe(Effect.forkChild({ startImmediately: true }))
+      yield* Effect.repeat(chat.brain.chat.session["session.get"]({ params: { sessionID: chat.brain.id } }), {
+        times: 20,
+      })
+      yield* Deferred.succeed(release, undefined)
+      yield* Fiber.join(note)
+      yield* Fiber.join(stop)
+      script.set({ reply: "unexpected restart" })
+      const restarted = yield* chat.restart()
+      yield* ended(restarted)
+      expect(script.calls).toHaveLength(1)
+      expect((yield* kinds(restarted, chat.sessionID)).at(-1)).toBe("idle:interrupted")
+    }),
+  limit,
+)
+
+it.live(
   "two stops at once both survive a crash before OpenCode settles either turn",
   () =>
     Effect.gen(function* () {
@@ -398,6 +763,88 @@ it.live(
       yield* ended(restarted)
       for (const id of chats) expect((yield* kinds(restarted, SessionID.make(id))).at(-1)).toBe("idle:interrupted")
       expect(scripts.map((script) => script.calls.length)).toEqual([1, 1])
+    }),
+  limit,
+)
+
+const withSubagent = Effect.fnUntraced(function* (chat: Effect.Success<typeof crashing>) {
+  const own = Shared.stub().script({ hold: true })
+  const first = Shared.stub().script({
+    tool: { name: "subagent", input: { agent: "general", description: "Look", prompt: `${own.marker} look` } },
+  })
+  yield* chat.brain.send(first.marker)
+  yield* Effect.promise(() => own.called())
+  const child = (yield* chat.brain.opencode.session.list({ parentID: chat.sessionID })).data.at(0)
+  if (!child) return yield* Effect.die(new Error("The subagent did not start"))
+  yield* chat.brain.opencode.experimental.session.wait({ sessionID: chat.sessionID })
+  const held = Shared.stub().script({ hold: true })
+  yield* chat.brain.send(held.marker)
+  yield* Effect.promise(() => held.called())
+  return { own, held, child: child.id }
+})
+
+it.live(
+  "a stop also ends the subagents of the chat, and none starts again or wakes the chat, also when the brain dies first",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const work = yield* withSubagent(chat)
+      yield* chat.crash()
+      yield* chat.brain.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      })
+      work.own.set({ reply: "unexpected restart" })
+      work.held.set({ reply: "unexpected restart" })
+      const restarted = yield* chat.restart()
+      for (const brain of [chat.brain, restarted]) {
+        yield* ended(brain)
+        expect((yield* kinds(brain, chat.sessionID)).at(-1)).toBe("idle:interrupted")
+        expect((yield* kinds(brain, work.child)).at(-1)).toBe("idle:interrupted")
+      }
+      expect([work.own.calls.length, work.held.calls.length]).toEqual([1, 1])
+    }),
+  limit,
+)
+
+it.live(
+  "a subagent that a person wrote to after the stop goes on after a crash",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const work = yield* withSubagent(chat)
+      yield* chat.brain.chat.session["session.interrupt"]({ params: { sessionID: chat.brain.id }, query: {} })
+      const next = Shared.stub().script({ hold: true })
+      yield* chat.brain.driver.prompt(Session.ID.make(work.child), next.marker)
+      yield* Effect.promise(() => next.called())
+      yield* chat.crash()
+      next.set({ reply: "continued" })
+      work.held.set({ reply: "told" })
+      const restarted = yield* chat.restart()
+      yield* continued(next.marker)
+      yield* ended(restarted)
+      expect((yield* kinds(restarted, work.child)).at(-1)).toBe("idle:succeeded")
+    }),
+  limit,
+)
+
+it.live(
+  "a report of a subagent that waits for the running turn does not start the chat again after a stop",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* crashing
+      const work = yield* withSubagent(chat)
+      work.own.release()
+      yield* chat.brain.opencode.session.inbox
+        .list({ sessionID: chat.sessionID })
+        .pipe(Effect.repeat({ until: (waiting) => waiting.length > 0, schedule: Schedule.spaced("20 millis") }))
+      yield* chat.brain.chat.session["session.interrupt"]({
+        params: { sessionID: chat.brain.id },
+        query: { resume: true },
+      })
+      yield* ended(chat.brain)
+      expect((yield* kinds(chat.brain, chat.sessionID)).at(-1)).toBe("idle:interrupted")
+      expect(work.held.calls).toHaveLength(1)
     }),
   limit,
 )

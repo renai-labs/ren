@@ -2,17 +2,31 @@ export * as SyncTest from "./sync.js"
 
 import { test } from "bun:test"
 import { BunHttpServer } from "@effect/platform-bun"
+import { Shared } from "@ren/brain/testing"
+import { ModelsStub } from "@ren/core/testing"
 import type { Sync } from "@ren/schema/sync"
 import { BrainRegistry } from "@ren/core/brain-registry"
+import { Models } from "@ren/core/models"
 import { Session } from "@ren/core/session"
 import { SessionRunner } from "@ren/core/session/runner"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, asc, eq, isNull } from "drizzle-orm"
 import { Effect, Layer, type Scope, Struct } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { Routes } from "../../src/routes.js"
-import { environment, services } from "./app.js"
+import { environment, services, servicesWith } from "./app.js"
+
+const models = Layer.sync(Models.Service, () => {
+  const access = Shared.access()
+  return ModelsStub.of({
+    catalog: () => Effect.succeed(Models.catalog(access)),
+    providers: () => Effect.succeed(Models.registrations(Models.catalog(access))),
+    closed: () => Effect.succeed({}),
+    baseUrls: Effect.succeed(access.endpoints.map((endpoint) => endpoint.baseUrl)),
+    brainAccess: () => Effect.succeed(access),
+  })
+})
 
 const make = (brainUrl?: string) =>
   Layer.mergeAll(
@@ -25,7 +39,7 @@ const make = (brainUrl?: string) =>
     ),
     SessionRunner.layer.pipe(Layer.provide(BrainRegistry.layer)),
   ).pipe(
-    Layer.provideMerge(services),
+    Layer.provideMerge(brainUrl ? servicesWith(models) : services),
     Layer.provide(FetchHttpClient.layer),
     Layer.provideMerge(Testing.layer),
     Layer.provide(environment(undefined, brainUrl ? { CELL_URL: brainUrl } : undefined)),
@@ -96,6 +110,15 @@ export const remote = Effect.fnUntraced(function* (root: Session.ID) {
     ),
     messages: sortRows(messages, messageKey),
   }
+})
+
+export const inbox = Effect.fnUntraced(function* (id: Session.ID) {
+  const database = yield* Database.Service
+  return yield* database.db
+    .select()
+    .from(Database.Schema.opencode_inbox)
+    .where(eq(Database.Schema.opencode_inbox.session_id, id))
+    .orderBy(asc(Database.Schema.opencode_inbox.enqueued_seq))
 })
 
 export const harnessVersion = Effect.fnUntraced(function* (id: Session.ID) {

@@ -28,6 +28,7 @@ interface SessionState extends Reconcile.Snapshot {
   readonly root: boolean
   readonly progress: string
   readonly background: boolean
+  readonly seq: number
   readonly resend: (id: string) => Effect.Effect<void>
   readonly interrupt: Effect.Effect<void>
 }
@@ -108,7 +109,7 @@ export interface Chat {
     sessionId: Session.ID,
     id: SessionMessage.ID,
   ) => Effect.Effect<SessionInbox.Compaction, NotFound | Conflict>
-  readonly interrupt: (sessionId: Session.ID, options: { readonly resume: boolean }) => Effect.Effect<void, NotFound>
+  readonly interrupt: (sessionId: Session.ID, options: { readonly resume: boolean }) => Effect.Effect<boolean, NotFound>
   readonly background: (sessionId: Session.ID) => Effect.Effect<void, NotFound>
   readonly rename: (sessionId: Session.ID, title: string) => Effect.Effect<void, NotFound>
   readonly revert: {
@@ -178,17 +179,14 @@ interface Transcript {
   readonly has: (chat: Session.ID) => Effect.Effect<boolean>
   readonly start: (
     input: Omit<Session.StartInput, "hand"> & { readonly directory?: string },
-    options?: { readonly isStopping?: boolean },
   ) => Effect.Effect<void, BrainRejectedError | SyncUnavailableError>
   readonly restore: (data: {
     readonly chat: Sync.RestoredChat
     readonly session: Sync.OpenCodeSessionRow
     readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
   }) => Effect.Effect<void>
-  readonly addNote: (
-    note: PullNote,
-    options: { readonly keepQueued: boolean },
-  ) => Effect.Effect<void, SyncUnavailableError>
+  readonly addNote: (note: PullNote) => Effect.Effect<void, SyncUnavailableError>
+  readonly stopping: (chat: Session.ID) => Effect.Effect<void>
   readonly drop: (chat: Session.ID) => Effect.Effect<void>
   readonly removeFolder: (chat: Session.ID) => Effect.Effect<void>
 }

@@ -5,11 +5,13 @@ import type { CallingBrain } from "@ren/brain-api/ren-api"
 import { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
-import { and, asc, eq, ne, sql } from "drizzle-orm"
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm"
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { WorkflowEngine } from "effect/workflow"
 import { MachineRows } from "./machine-rows.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionNotes } from "./session-notes.js"
+import { TurnEnd } from "./turn-end.js"
 
 export { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
 
@@ -17,24 +19,24 @@ export type Caller = CallingBrain["Service"]
 
 export type Cursor = OpenCodeStore.Cursor
 
-export interface Checkpoint {
-  readonly id: Session.ID
-  readonly syncSeq: number | null
-  readonly timeSuspended: number | null
-}
-
 export interface Page {
   readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
   readonly next: Cursor | null
 }
 
+export interface StartUpload {
+  readonly harness: Session.Harness
+  readonly parentId: Session.ID | null
+  readonly base?: Sync.Base
+}
+
 export interface Interface {
-  readonly checkpoints: (caller: Caller) => Effect.Effect<ReadonlyArray<Checkpoint>>
+  readonly checkpoints: (caller: Caller) => Effect.Effect<ReadonlyArray<Sync.Checkpoint>>
   readonly startUpload: (
     caller: Caller,
     sessionId: Session.ID,
-    input: { readonly harness: Session.Harness; readonly parentId: Session.ID | null },
-  ) => Effect.Effect<number, ForbiddenError>
+    input: StartUpload,
+  ) => Effect.Effect<number, ForbiddenError | StaleUploadError>
   readonly uploadMessages: (
     caller: Caller,
     sessionId: Session.ID,
@@ -48,9 +50,11 @@ export interface Interface {
     input: {
       readonly session: Sync.OpenCodeSessionRow
       readonly seq: number
-      readonly ids: ReadonlyArray<string>
+      readonly ids?: ReadonlyArray<string>
+      readonly deletedIds?: ReadonlyArray<string>
       readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
       readonly revertMessageId?: string | null
+      readonly isAnnounced?: boolean
     },
   ) => Effect.Effect<void, ForbiddenError | StaleUploadError>
   readonly restore: <E = never>(
@@ -97,6 +101,42 @@ const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transa
   if (current.length === 0) return yield* forbidden
 })
 
+export const recordHeld = Effect.fn("SessionSync.recordHeld")(function* (
+  database: Database.Interface,
+  caller: Caller,
+  sessions: ReadonlyArray<{ readonly id: Session.ID; readonly seq: number }>,
+) {
+  if (sessions.length === 0) return
+  const chats = Database.Schema.agent_session
+  const ids = sessions.map((session) => session.id)
+  const known = yield* database.db
+    .select({ id: chats.id, held: sql<number>`coalesce(${chats.held_seq}, -1)`.mapWith(Number) })
+    .from(chats)
+    .where(and(inScope(caller), inArray(chats.id, ids)))
+    .pipe(Effect.orDie)
+  const held = new Map(known.map((chat) => [chat.id, chat.held]))
+  yield* Effect.forEach(
+    sessions.filter((session) => session.seq > (held.get(session.id) ?? Number.POSITIVE_INFINITY)),
+    (session) =>
+      database.transaction((transaction) =>
+        Effect.gen(function* () {
+          yield* lockGeneration(transaction, caller)
+          yield* transaction
+            .update(chats)
+            .set({ held_seq: session.seq })
+            .where(
+              and(
+                eq(chats.id, session.id),
+                inScope(caller),
+                or(isNull(chats.held_seq), lt(chats.held_seq, session.seq)),
+              ),
+            )
+        }),
+      ),
+    { discard: true },
+  )
+})
+
 const lock = Effect.fnUntraced(function* (transaction: Database.Transaction, caller: Caller, sessionId: Session.ID) {
   yield* lockGeneration(transaction, caller)
   const row = (yield* transaction
@@ -116,12 +156,14 @@ const open = Effect.fnUntraced(function* (
 ) {
   const row = yield* lock(transaction, caller, sessionId)
   if (row.sync_upload !== upload || !row.sync_upload_open) return yield* stale
+  return row
 })
 
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
+    const engine = yield* WorkflowEngine.WorkflowEngine
 
     return Service.of({
       checkpoints: Effect.fn("SessionSync.checkpoints")(function* (caller: Caller) {
@@ -131,6 +173,7 @@ export const layer = Layer.effect(
               id: Database.Schema.agent_session.id,
               syncSeq: Database.Schema.agent_session.sync_seq,
               timeSuspended: OpenCodeStore.state.timeSuspended,
+              savedUpload: Database.Schema.agent_session.saved_upload,
             })
             .from(Database.Schema.agent_session)
             .leftJoin(OpenCodeStore.chat, OpenCodeStore.join)
@@ -141,7 +184,7 @@ export const layer = Layer.effect(
       startUpload: Effect.fn("SessionSync.startUpload")(function* (
         caller: Caller,
         sessionId: Session.ID,
-        input: { readonly harness: Session.Harness; readonly parentId: Session.ID | null },
+        input: StartUpload,
       ) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
@@ -177,8 +220,13 @@ export const layer = Layer.effect(
               .update(Database.Schema.agent_session)
               .set({ sync_upload: sql`${Database.Schema.agent_session.sync_upload} + 1`, sync_upload_open: true })
               .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(caller)))
-              .returning({ upload: Database.Schema.agent_session.sync_upload })).at(0)
+              .returning({
+                upload: Database.Schema.agent_session.sync_upload,
+                syncSeq: Database.Schema.agent_session.sync_seq,
+                savedUpload: Database.Schema.agent_session.saved_upload,
+              })).at(0)
             if (!opened) return yield* forbidden
+            if (input.base && Sync.isBehind(input.base, opened)) return yield* stale
             return opened.upload
           }),
         )
@@ -204,18 +252,25 @@ export const layer = Layer.effect(
         input: {
           readonly session: Sync.OpenCodeSessionRow
           readonly seq: number
-          readonly ids: ReadonlyArray<string>
+          readonly ids?: ReadonlyArray<string>
+          readonly deletedIds?: ReadonlyArray<string>
           readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
           readonly revertMessageId?: string | null
           readonly harnessVersion?: string
+          readonly isAnnounced?: boolean
         },
       ) {
-        yield* database.transaction((transaction) =>
+        const owed = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            yield* open(transaction, caller, sessionId, upload)
+            const row = yield* open(transaction, caller, sessionId, upload)
             if (input.session.id !== sessionId) return yield* forbidden
+            if (input.seq < (row.sync_seq ?? 0)) return yield* stale
+            const owed = yield* TurnEnd.record(transaction, row, input.session).pipe(
+              Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+            )
             yield* OpenCodeStore.writeSession(transaction, input.session)
-            yield* OpenCodeStore.keepMessages(transaction, sessionId, input.ids)
+            if (input.deletedIds) yield* OpenCodeStore.removeMessages(transaction, sessionId, input.deletedIds)
+            else if (input.ids) yield* OpenCodeStore.keepMessages(transaction, sessionId, input.ids)
             if (input.inbox) {
               if (input.inbox.some((row) => row.session_id !== sessionId)) return yield* forbidden
               yield* OpenCodeStore.keepInbox(transaction, sessionId, input.inbox)
@@ -225,13 +280,22 @@ export const layer = Layer.effect(
               .update(Database.Schema.agent_session)
               .set({
                 sync_seq: input.seq,
+                saved_upload: input.isAnnounced ? upload : null,
+                saved_at: new Date(yield* Clock.currentTimeMillis),
                 sync_upload_open: false,
                 ...(input.harnessVersion && { harness_version: input.harnessVersion }),
                 // ast-grep-ignore: no-nullish-comparison, -- null clears the revert; undefined is a brain that does not send it
                 ...(input.revertMessageId !== undefined && { revert_message_id: input.revertMessageId }),
               })
               .where(eq(Database.Schema.agent_session.id, sessionId))
+            return owed
           }),
+        )
+        yield* Effect.all(owed, { discard: true }).pipe(
+          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("The end of a turn waits for the next look at the runs", cause),
+          ),
         )
       }),
       restore: Effect.fn("SessionSync.restore")(function* <E>(
@@ -244,7 +308,7 @@ export const layer = Layer.effect(
             const chat = yield* lock(transaction, caller, sessionId)
             const tree = yield* transaction
               .update(Database.Schema.agent_session)
-              .set({ sync_seq: null, sync_upload_open: false })
+              .set({ sync_seq: null, sync_upload_open: false, held_seq: null })
               .where(and(eq(Database.Schema.agent_session.root_id, chat.root_id), inScope(caller)))
               .returning({
                 id: Database.Schema.agent_session.id,
@@ -252,6 +316,7 @@ export const layer = Layer.effect(
                 harness: Database.Schema.agent_session.harness,
                 harnessVersion: Database.Schema.agent_session.harness_version,
                 revertMessageId: Database.Schema.agent_session.revert_message_id,
+                savedUpload: Database.Schema.agent_session.saved_upload,
                 startInput: Database.Schema.agent_session.start_input,
                 createdAt: Database.Schema.agent_session.created_at,
               })
@@ -283,6 +348,7 @@ export const layer = Layer.effect(
                     harnessVersion: chat.harnessVersion,
                     parentId: chat.parentId,
                     revertMessageId: chat.revertMessageId,
+                    savedUpload: chat.savedUpload,
                     session,
                     inbox: queued.filter((row) => row.session_id === chat.id),
                   }

@@ -15,13 +15,13 @@ type Brain = Effect.Success<ReturnType<typeof BrainTest.make>>
 const noteFor = (
   chat: { readonly id: Session.ID },
   text: string,
-  options: { readonly continues: boolean },
+  options: { readonly continues: boolean; readonly turn?: SessionMessage.ID },
 ): PullNote => ({
   sessionId: chat.id,
   id: SessionMessage.ID.create(),
   text,
   description: "Ren replaced the device",
-  note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true },
+  note: { type: "brainReplaced", stoppedSubagents: [], isFilesLost: true, ...(options.turn && { turn: options.turn }) },
   continues: options.continues,
 })
 
@@ -39,6 +39,20 @@ const places = Effect.fnUntraced(function* (brain: Brain, note: PullNote) {
       .length,
     history: history.filter((message) => String(message.id) === note.id).length,
   }
+})
+
+const subagentOf = Effect.fnUntraced(function* (brain: Brain) {
+  const root = Shared.stub().script({
+    tool: {
+      name: "subagent",
+      input: { agent: "general", description: "Look", prompt: Shared.stub().script().marker },
+    },
+  })
+  yield* brain.driver.prompt(brain.id, root.marker)
+  yield* brain.driver.wait(brain.id)
+  const child = (yield* brain.opencode.session.list({ parentID: SessionID.make(brain.id) })).data.at(0)
+  if (!child) return yield* Effect.die(new Error("The subagent did not start"))
+  return Session.ID.make(child.id)
 })
 
 it.live("a note that continues starts one turn, and a brain that gets it again at each pull adds it once", () =>
@@ -96,19 +110,93 @@ it.live("an archived chat takes its note without a turn", () =>
   }),
 )
 
-it.live("a person who stops the chat before its note arrives stops the turn that the note would start", () =>
+it.live("a stop holds against a note that arrives after it, and the next message of the person runs", () =>
   Effect.gen(function* () {
     const brain = yield* BrainTest.make()
     yield* brain.start()
+    const first = Shared.stub().script()
+    yield* brain.driver.prompt(brain.id, first.marker)
+    yield* brain.driver.wait(brain.id)
     const script = Shared.stub().script()
     const note = noteFor(brain, script.marker, { continues: true })
-    yield* brain.keepNotes([note])
-    yield* brain.chat.session["session.interrupt"]({ params: { sessionID: brain.id }, query: {} })
+    yield* brain.chat.session["session.interrupt"]({ params: { sessionID: brain.id }, query: { resume: true } })
     yield* brain.offer([note])
     yield* added(brain)
     yield* brain.driver.wait(brain.id)
     expect(script.calls).toHaveLength(0)
     expect(yield* places(brain, note)).toEqual({ inbox: 1, history: 0 })
+    const next = Shared.stub().script()
+    yield* brain.driver.prompt(brain.id, next.marker)
+    yield* brain.driver.wait(brain.id)
+    expect(JSON.stringify(next.calls.at(0)?.body.messages)).toContain(script.marker)
+    const later = Shared.stub().script()
+    yield* brain.offer([noteFor(brain, later.marker, { continues: true })])
+    yield* Effect.promise(() => later.called())
+    yield* brain.driver.wait(brain.id)
+  }),
+)
+
+it.live("a stop of a subagent, and one that the token does not allow, leave the note of the chat to continue it", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const child = yield* subagentOf(brain)
+    const client = yield* brain.chatAs({ sid: brain.id, sub: "user_1" })
+    for (const target of [child, Session.ID.create()]) {
+      const script = Shared.stub().script()
+      const note = noteFor(brain, script.marker, { continues: true })
+      yield* brain.keepNotes([note])
+      const stopped = yield* client.session["session.interrupt"]({ params: { sessionID: target }, query: {} }).pipe(
+        Effect.result,
+      )
+      expect(stopped).toMatchObject(
+        target === child ? { _tag: "Success" } : { _tag: "Failure", failure: { _tag: "ForbiddenError" } },
+      )
+      yield* brain.offer([note])
+      yield* Effect.promise(() => script.called())
+      yield* brain.driver.wait(brain.id)
+    }
+  }),
+)
+
+it.live("a note does not continue a turn after which the person sent a new message", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const turn = SessionMessage.ID.create()
+    yield* brain.chat.session["session.prompt"]({
+      params: { sessionID: brain.id },
+      payload: { id: turn, text: Shared.stub().script().marker, delivery: "steer" },
+    })
+    yield* brain.driver.wait(brain.id)
+    const newer = Shared.stub().script()
+    yield* brain.driver.prompt(brain.id, newer.marker)
+    yield* brain.driver.wait(brain.id)
+    const script = Shared.stub().script()
+    const note = noteFor(brain, script.marker, { continues: true, turn })
+    yield* brain.offer([note])
+    yield* added(brain)
+    yield* brain.driver.wait(brain.id)
+    expect(script.calls).toHaveLength(0)
+    expect(yield* places(brain, note)).toEqual({ inbox: 1, history: 0 })
+  }),
+)
+
+it.live("the agent reads a note that the pull of a message brings before that message", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.make()
+    yield* brain.start()
+    const script = Shared.stub().script()
+    const note = noteFor(brain, "The device was lost twice.", { continues: false })
+    yield* brain.onPull(brain.keepNotes([note]))
+    yield* brain.chat.session["session.prompt"]({
+      params: { sessionID: brain.id },
+      payload: { id: SessionMessage.ID.create(), text: script.marker, delivery: "steer" },
+    })
+    yield* brain.driver.wait(brain.id)
+    const asked = JSON.stringify(script.calls.at(0)?.body.messages)
+    expect(asked.indexOf("The device was lost twice.")).toBeGreaterThan(-1)
+    expect(asked.indexOf("The device was lost twice.")).toBeLessThan(asked.indexOf(script.marker))
   }),
 )
 

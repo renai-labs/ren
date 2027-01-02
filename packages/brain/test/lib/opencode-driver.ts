@@ -7,7 +7,7 @@ import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import { Session } from "@ren/schema/session"
 import { Sync } from "@ren/schema/sync"
 import { Effect, Schema } from "effect"
-import { FetchHttpClient } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 
 export interface Rule {
   readonly action: string
@@ -31,8 +31,11 @@ export const make = (client: OpenCodeClient, directory: string) => {
           Effect.orDie,
           Effect.map((session) => Session.ID.make(session.id)),
         ),
-    prompt: (id: Session.ID, text: string) =>
-      client.session.prompt({ sessionID: SessionID.make(id), text }).pipe(Effect.orDie, Effect.asVoid),
+    prompt: (
+      id: Session.ID,
+      text: string,
+      options: { readonly delivery?: "steer" | "queue"; readonly resume?: boolean } = {},
+    ) => client.session.prompt({ sessionID: SessionID.make(id), text, ...options }).pipe(Effect.orDie, Effect.asVoid),
     wait,
     shell: (id: Session.ID, command: string) =>
       client.session.shell({ sessionID: SessionID.make(id), command }).pipe(Effect.orDie),
@@ -68,17 +71,15 @@ export const make = (client: OpenCodeClient, directory: string) => {
 export type Driver = ReturnType<typeof make>
 
 export const remote = (url: string, headers: Readonly<Record<string, string>>, directory: string) =>
-  OpenCode.make({ baseUrl: url }).pipe(
-    Effect.provide(FetchHttpClient.layer),
-    Effect.provideService(
-      FetchHttpClient.Fetch,
-      Object.assign(
-        (input: string | URL | Request, init?: RequestInit) => {
-          const request = new Request(input instanceof Request ? input.url : String(input), init)
-          return fetch(new Request(request, { headers: { ...Object.fromEntries(request.headers), ...headers } }))
-        },
-        { preconnect: fetch.preconnect },
+  HttpClient.HttpClient.pipe(
+    Effect.flatMap((http) =>
+      OpenCode.make({ baseUrl: url }).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.mapRequest(http, HttpClientRequest.setHeaders(headers)),
+        ),
       ),
     ),
+    Effect.provide(FetchHttpClient.layer),
     Effect.map((client) => make(client, directory)),
   )

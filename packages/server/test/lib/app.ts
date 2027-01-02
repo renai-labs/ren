@@ -123,69 +123,74 @@ export const environment = (baseURL = config.BETTER_AUTH_URL, overrides?: Readon
     { asPrimary: true },
   )
 
-export const services = Layer.mergeAll(
-  DurableRunner.layerMemory,
-  Layer.merge(Brains.layer, SpaceShutdown.layer).pipe(
-    Layer.provideMerge(BrainHost.layerCloudflare),
-    Layer.provideMerge(
-      ClusterWorkflowEngine.layer.pipe(
-        Layer.provideMerge(
-          SingleRunner.layer({ shardingConfig: { shardsPerGroup: 1, entityTerminationTimeout: "100 millis" } }),
+export const servicesWith = (models: Layer.Layer<Models.Service>) =>
+  Layer.mergeAll(
+    DurableRunner.layerMemory,
+    Layer.merge(Brains.layer, SpaceShutdown.layer).pipe(
+      Layer.provideMerge(BrainHost.layerCloudflare),
+      Layer.provideMerge(
+        ClusterWorkflowEngine.layer.pipe(
+          Layer.provideMerge(
+            SingleRunner.layer({ shardingConfig: { shardsPerGroup: 1, entityTerminationTimeout: "100 millis" } }),
+          ),
+          Layer.provide(Digest.layerWebCrypto),
         ),
-        Layer.provide(Digest.layerWebCrypto),
       ),
+      Layer.provide(CredentialEnv.layerNone),
     ),
-    Layer.provide(CredentialEnv.layerNone),
-  ),
-  ChannelRoute.layer.pipe(
-    Layer.provide(ChannelIdentity.layer),
-    Layer.provideMerge(ChannelProvider.layer(Effect.succeed([]))),
-  ),
-  Intake.receivers(Effect.succeed([])),
-  Intake.workers(Effect.succeed([])),
-  PersistedQueue.layer.pipe(Layer.provide(PersistedQueue.layerStoreSql())),
-  ChannelNotice.layerLog,
-  TaskCard.layerNone,
-  TaskFiles.layerNone,
-  SlackTaskCard.layerNone,
-  AccountDeletion.layer.pipe(Layer.provideMerge(Mailer.layer)),
-  SignupGuard.layer,
-  SignupNotice.layer,
-  TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } }),
-  OAuth.layer,
-  RenInferenceRemoval.layer.pipe(Layer.provide(DurableRunner.layerMemory)),
-  BillingEnrollment.layer.pipe(Layer.provide(DurableRunner.layerMemory), Layer.provideMerge(Billing.layerNone)),
-).pipe(
-  Layer.provideMerge(ProviderConnect.layer),
-  Layer.provideMerge(Onboarding.layer),
-  Layer.provideMerge(Billing.layerNone),
-  Layer.provideMerge(AppProfiles.layer),
-  Layer.provideMerge([BrainClient.layer, Settings.layer]),
-  Layer.provideMerge([
-    Models.layerNone,
-    ProviderSettings.layer.pipe(
-      Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
-      Layer.provideMerge(InferenceBackend.layer([])),
-      Layer.provide(Access.layer),
+    ChannelRoute.layer.pipe(
+      Layer.provide(ChannelIdentity.layer),
+      Layer.provideMerge(ChannelProvider.layer(Effect.succeed([]))),
     ),
-    Hands.layer.pipe(
-      Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
+    Intake.receivers(Effect.succeed([])),
+    Intake.workers(Effect.succeed([])),
+    PersistedQueue.layer.pipe(Layer.provide(PersistedQueue.layerStoreSql())),
+    ChannelNotice.layerLog,
+    TaskCard.layerNone,
+    TaskFiles.layerNone,
+    SlackTaskCard.layerNone,
+    AccountDeletion.layer.pipe(Layer.provideMerge(Mailer.layer)),
+    SignupGuard.layer,
+    SignupNotice.layer,
+    TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } }),
+    OAuth.layer,
+    RenInferenceRemoval.layer.pipe(Layer.provide(DurableRunner.layerMemory)),
+    BillingEnrollment.layer.pipe(Layer.provide(DurableRunner.layerMemory), Layer.provideMerge(Billing.layerNone)),
+  ).pipe(
+    Layer.provideMerge(ProviderConnect.layer),
+    Layer.provideMerge(Onboarding.layer),
+    Layer.provideMerge(Billing.layerNone),
+    Layer.provideMerge(AppProfiles.layer),
+    Layer.provideMerge([BrainClient.layer, Settings.layer]),
+    Layer.provideMerge([
+      models,
+      ProviderSettings.layer.pipe(
+        Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
+        Layer.provideMerge(InferenceBackend.layer([])),
+        Layer.provide(Access.layer),
+      ),
+      Hands.layer.pipe(
+        Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
+      ),
+      BrainProvider.layer([]),
+    ]),
+    Layer.provideMerge(RenInference.layerConfig),
+    Layer.provideMerge(SlackApp.layer),
+    Layer.provideMerge(GitHubLinks.layer),
+    Layer.provideMerge(GitHubAccounts.layer),
+    Layer.provideMerge(
+      Layer.mergeAll(Credentials.layer, PersonCredentials.layer, ChannelSecrets.layer, GitHubApp.layer),
     ),
-    BrainProvider.layer([]),
-  ]),
-  Layer.provideMerge(RenInference.layerConfig),
-  Layer.provideMerge(SlackApp.layer),
-  Layer.provideMerge(GitHubLinks.layer),
-  Layer.provideMerge(GitHubAccounts.layer),
-  Layer.provideMerge(Layer.mergeAll(Credentials.layer, PersonCredentials.layer, ChannelSecrets.layer, GitHubApp.layer)),
-  Layer.provideMerge(Drives.layer),
-  Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerUnchecked)),
-  Layer.provideMerge(EgressControl.layerNone),
-  Layer.provideMerge(HandProvider.layer([Docker.provider])),
-  Layer.provideMerge(Signer.layerLocal),
-  Layer.provideMerge(ArtifactWorkerd.layer.pipe(Layer.provide(FetchHttpClient.layer))),
-  Layer.provide(BunServices.layer),
-)
+    Layer.provideMerge(Drives.layer),
+    Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerUnchecked)),
+    Layer.provideMerge(EgressControl.layerNone),
+    Layer.provideMerge(HandProvider.layer([Docker.provider])),
+    Layer.provideMerge(Signer.layerLocal),
+    Layer.provideMerge(ArtifactWorkerd.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    Layer.provide(BunServices.layer),
+  )
+
+export const services = servicesWith(Models.layerNone)
 
 export const makeApp = (
   routes: Layer.Layer<

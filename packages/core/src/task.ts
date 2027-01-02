@@ -20,6 +20,7 @@ import { AgentQueries } from "./agent/queries.js"
 import { ChannelNotice } from "./channel-notice.js"
 import { Primitive } from "./primitive.js"
 import { PullRequest } from "./pull-request.js"
+import type { BrainHost } from "./brain-host.js"
 import { SessionRunner } from "./session/runner.js"
 import { TaskCard } from "./task-card.js"
 import { TaskFiles } from "./task/files.js"
@@ -28,6 +29,7 @@ import { TaskFactory } from "./task/factory.js"
 import { TaskQueries } from "./task/queries.js"
 import { TaskStart } from "./task/start.js"
 import { TaskTrail } from "./task/trail.js"
+import { TurnEnd } from "./turn-end.js"
 
 export interface HandOff {
   readonly task: Task.Info
@@ -51,7 +53,7 @@ export type Interface = Omit<Primitive.Interface<typeof Task.definition>, "assig
     url: string,
     text: string,
   ) => Effect.Effect<ReadonlyArray<Task.ID>>
-  readonly runEnded: (sessionId: Session.ID) => Effect.Effect<void>
+  readonly runEnded: (sessionId: Session.ID) => Effect.Effect<void, BrainHost.BrainUnavailable>
   readonly startOnce: (
     actor: Actor.Info,
     id: Task.ID,
@@ -252,7 +254,7 @@ export const layer = Layer.effect(
     const cards = yield* TaskCard.Service
     const files = yield* TaskFiles.Service
     const pulls = yield* PullRequest.Service
-    const reminded = new Map<Session.ID, TaskEvent.ID>()
+    const reminded = new Map<Session.ID, { readonly run: TaskEvent.ID; readonly idle: number | null }>()
 
     const reread = Effect.fnUntraced(function* (transaction: Database.Transaction, actor: Actor.Info, id: Task.ID) {
       const rows = yield* TaskQueries.select(transaction, actor).where(eq(Database.Schema.task.id, id))
@@ -796,9 +798,12 @@ export const layer = Layer.effect(
                   idle: OpenCodeStore.state.timeIdle,
                   agent: Database.Schema.agent.name,
                   createdBy: Database.Schema.agent_session.created_by,
+                  phase: Database.Schema.machine.phase,
                 })
                 .from(Database.Schema.agent_session)
                 .innerJoin(OpenCodeStore.chat, OpenCodeStore.join)
+                .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, Database.Schema.agent_session.brain_id))
+                .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
                 .innerJoin(
                   Database.Schema.task_session,
                   eq(Database.Schema.task_session.session_id, Database.Schema.agent_session.id),
@@ -848,9 +853,11 @@ export const layer = Layer.effect(
                     .limit(1)
                   const run = quiet.at(0)
                   if (!run) return []
-                  if (row.outcome === "succeeded" && reminded.get(sessionId) !== run.id) {
-                    reminded.set(sessionId, run.id)
-                    return [{ _tag: "remind" as const, sessionId, createdBy: row.createdBy }]
+                  const last = reminded.get(sessionId)
+                  if (row.outcome === "succeeded" && (last?.run !== run.id || last.idle === row.idle)) {
+                    if (row.phase === "stopped") return []
+                    reminded.set(sessionId, { run: run.id, idle: row.idle })
+                    return [{ _tag: "remind" as const, sessionId, createdBy: row.createdBy, idle: row.idle ?? 0 }]
                   }
                   const reason =
                     row.outcome === "failed"
@@ -880,22 +887,21 @@ export const layer = Layer.effect(
                     ? runner
                         .send({
                           sessionId: outcome.sessionId,
-                          messageId: Session.MessageID.create(),
+                          messageId: TurnEnd.reminderId("task", outcome),
                           prompt: { text: reminder.text },
                           delivery: "queue",
                           sender: { userId: outcome.createdBy },
                           synthetic: { description: reminder.description, source: reminder.source },
                         })
                         .pipe(
-                          Effect.catchCause((cause) =>
-                            Effect.logWarning(`The handoff reminder of ${sessionId} was not sent`, cause),
+                          Effect.catchTag(["SessionRunner.NotFound", "BrainRejectedError"], (error) =>
+                            Effect.logWarning(`The handoff reminder of ${sessionId} was not sent`, error),
                           ),
                         )
                     : Effect.andThen(notices.review(outcome), cards.refresh(outcome.taskId)),
                 { discard: true },
               ),
             ),
-            Effect.catchCause((cause) => Effect.logError(`The task run of ${sessionId} could not be checked`, cause)),
           )
       }),
       get: Effect.fn("Task.get")(function* (actor: Actor.Info, idOrSlug: string) {
@@ -1224,7 +1230,20 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- A brain that lost its machine twice within half an hour fails its busy chats; for a task run that ends the run, so a person is asked as after an error.
     yield* runner.onInterrupted((interrupted) =>
-      interrupted.repeated ? Effect.forEach(interrupted.sessionIds, service.runEnded, { discard: true }) : Effect.void,
+      interrupted.repeated
+        ? Effect.forEach(
+            interrupted.sessionIds,
+            (sessionId) =>
+              service
+                .runEnded(sessionId)
+                .pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logError(`The task run of ${sessionId} could not be checked`, cause),
+                  ),
+                ),
+            { discard: true },
+          )
+        : Effect.void,
     )
     return service
   }),

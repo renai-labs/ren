@@ -1132,6 +1132,66 @@ describe("BrainHost hands", () => {
     }),
   )
 
+  it.live(
+    "a start that breaks while the database fails goes on by itself, and a refusal that was not stored is stored later",
+    () =>
+      Effect.gen(function* () {
+        const recording = yield* recordingBrain(422)
+        const context = yield* hostWith(recording.url)
+        const subject = yield* seeded
+        const brain = Context.get(context, Brains.Service)
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`create sequence failed_writes`
+        yield* sql`create function fail_writes() returns trigger language plpgsql as $$
+          begin
+            if nextval('failed_writes') <= 2 then raise exception 'the database is not ready'; end if;
+            return new;
+          end $$`
+        yield* sql`create trigger fail_refusal before update of start_input on agent_session for each row
+          when (new.start_input #>> '{startAttempt,refused}' is not null) execute function fail_writes()`
+        const { input, placement } = yield* startOn(context, subject, { placement: "none" })
+        const access = brain.access(subject.sessionId, {
+          userId: subject.owner.createdBy,
+          memberId: Auth.MemberID.create(),
+        })
+        expect(yield* access).toEqual({ status: "failed", reason: "the brain refused", retryAt: null })
+        yield* sql`alter sequence failed_writes restart`
+        yield* sql`create trigger fail_started before update of started_at on agent_session for each row
+          execute function fail_writes()`
+        recording.answer.status = 200
+        yield* brain.start(input, placement)
+        yield* access.pipe(
+          Effect.repeat({ until: (answer) => answer.status === "ready", schedule: Schedule.spaced("50 millis") }),
+          Effect.timeout("10 seconds"),
+        )
+        expect(new Set(recording.starts.map((start) => start.initialMessage?.messageId))).toEqual(
+          new Set([input.initialMessage.messageId]),
+        )
+      }),
+    20_000,
+  )
+
+  it.live("a Retry starts a chat whose earlier start ended and stored no reason", () =>
+    Effect.gen(function* () {
+      const recording = yield* recordingBrain(422)
+      const context = yield* hostWith(recording.url)
+      const subject = yield* seeded
+      const brain = Context.get(context, Brains.Service)
+      const sql = yield* SqlClient.SqlClient
+      const { input, placement } = yield* startOn(context, subject, { placement: "none" })
+      yield* sql`update agent_session set start_input = start_input - 'startAttempt' where id = ${subject.sessionId}`
+      recording.answer.status = 200
+      yield* brain.start(input, placement)
+      yield* brain
+        .access(subject.sessionId, { userId: subject.owner.createdBy, memberId: Auth.MemberID.create() })
+        .pipe(
+          Effect.repeat({ until: (answer) => answer.status === "ready", schedule: Schedule.spaced("50 millis") }),
+          Effect.timeout("3 seconds"),
+        )
+      expect(recording.starts).toHaveLength(2)
+    }),
+  )
+
   it.live("a remote hand gives the brain the chat's folder on it at every start; no hand gives none", () =>
     Effect.gen(function* () {
       const recording = yield* recordingBrain()

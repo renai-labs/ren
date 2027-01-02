@@ -1,12 +1,13 @@
 export * as Reconcile from "./reconcile.js"
 
-import { Duration, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
+import { Clock, Duration, Effect, Exit, Layer, Option, Ref, Scope } from "effect"
 import { Brain } from "./brain.js"
 import { ChatSettings } from "./chat-settings.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
 import { Scheduler } from "./scheduler.js"
+import { Sync } from "./sync.js"
 
 export interface Item {
   readonly id: string
@@ -45,6 +46,7 @@ export const layer = Layer.effect(
     const fence = yield* Fence.Service
     const reload = yield* HotReload.Service
     const scheduler = yield* Scheduler.Service
+    const sync = yield* Sync.Service
     const interval = Duration.millis(info.vars.ALARM_INTERVAL_MS)
 
     const recovered = new WeakSet<Harness.Instance>()
@@ -52,7 +54,7 @@ export const layer = Layer.effect(
       return Option.isNone(yield* fence.closed) && (yield* Ref.get(activity.interrupting)) === 0
     })
     const recover = Effect.fn("Reconcile.recover")(function* (opened: Harness.Instance) {
-      if (!(yield* mayRecover) || !(yield* reload.pull)) return
+      if (!(yield* mayRecover) || !(yield* reload.pull) || !(yield* sync.check)) return
       yield* fence.dispatch(
         Effect.gen(function* () {
           if (!(yield* mayRecover)) return
@@ -103,9 +105,13 @@ export const layer = Layer.effect(
         )
         const retired = yield* fence.isRetired
         if (retired) yield* Scope.close(activity.boot, Exit.void)
-        else if (yield* Ref.get(activity.dirty)) yield* scheduler.trigger("save")
+        else if (
+          (yield* Ref.get(activity.dirty)) &&
+          (yield* Clock.currentTimeMillis) >= (yield* Ref.get(activity.saveAt))
+        )
+          yield* scheduler.trigger("save")
         const isDone = yield* Ref.modify(activity.usage, (usage) =>
-          isIdle && usage.open === 0 && usage.requests === before.requests
+          isIdle && before.open === 0 && usage.open === 0 && usage.requests === before.requests
             ? [true, { ...usage, checkUp: "none" as const }]
             : [false, usage],
         )

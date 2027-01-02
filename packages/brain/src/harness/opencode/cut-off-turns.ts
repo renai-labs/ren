@@ -2,6 +2,8 @@ export * as CutOffTurns from "./cut-off-turns.js"
 
 import { ToolCallPart } from "@opencode/ai/effect"
 import type { Bus } from "@opencode/core/bus"
+import { CodeModeAgents } from "@opencode/core/codemode/agents"
+import type { Job } from "@opencode/core/job"
 import type { Session } from "@opencode/core/session"
 import type { SessionContext } from "@opencode/core/session/context"
 import { SessionEvent } from "@opencode/core/session/event"
@@ -11,13 +13,28 @@ import { Money } from "@opencode/schema/money"
 import type { SessionMessage } from "@opencode/schema/session-message"
 import { SessionID } from "@opencode/schema/session-id"
 import { SessionNote } from "@ren/schema/session-note"
-import { Effect, Predicate } from "effect"
+import { Clock, Effect, Fiber, Option, Predicate, RcMap, Schedule, Schema, Semaphore } from "effect"
 import type { SqlClient } from "effect/sql"
 import type { BrainStorage } from "../../brain-storage.js"
 
 const maxTries = 10
 
-const stopKey = (id: string) => `ren:stopped-turn:${id}`
+const endKey = (id: string) => `ren:stopped-turn:${id}`
+
+const stopKey = (id: string) => `ren:stop:${id}`
+
+const Stop = Schema.fromJsonString(
+  Schema.Struct({
+    claimed: Schema.NullOr(Schema.Number),
+    seq: Schema.NullOr(Schema.Number),
+    keepsSteers: Schema.Boolean,
+    at: Schema.optionalKey(Schema.Number),
+  }),
+)
+
+const decodeStop = Schema.decodeUnknownOption(Stop)
+
+const encodeStop = Schema.encodeSync(Stop)
 
 const stepInterrupted = { type: "aborted", message: "Step interrupted" }
 
@@ -76,28 +93,135 @@ export interface Options {
   readonly archived: Effect.Effect<ReadonlySet<string>>
 }
 
-export const make = (
+export const make = Effect.fnUntraced(function* (
   services: {
     readonly sql: SqlClient.SqlClient
     readonly bus: Bus.Interface
     readonly sessions: Session.Interface
+    readonly jobs: Job.Interface
   },
   options?: Options,
-) => {
+) {
+  const scope = yield* Effect.scope
+  const locks = yield* RcMap.make({ lookup: (_id: string) => Semaphore.make(1) })
+  const alone = <A, E>(id: string, work: Effect.Effect<A, E>) =>
+    Effect.scoped(Effect.flatMap(RcMap.get(locks, id), (lock) => lock.withPermit(work)))
+
+  const stopOf = (id: string) =>
+    options
+      ? Effect.map(
+          Effect.promise(() => options.storage.get(stopKey(id))),
+          decodeStop,
+        )
+      : Effect.succeed(Option.none<typeof Stop.Type>())
+
+  const keepStop = Effect.fnUntraced(function* (id: string, stop: Omit<typeof Stop.Type, "at">) {
+    const at = yield* Clock.currentTimeMillis
+    if (options) yield* Effect.promise(() => options.storage.put(stopKey(id), encodeStop({ ...stop, at })))
+  })
+
+  const positionOf = Effect.fnUntraced(function* (id: string) {
+    const row = (yield* services.sql<{ readonly claimed: number | null; readonly seq: number | null }>`
+      select s.time_suspended as claimed, e.seq from session_v2 s
+      left join event_sequence e on e.aggregate_id = s.id where s.id = ${id}
+    `.pipe(Effect.orDie)).at(0)
+    return { claimed: row?.claimed ?? null, seq: row?.seq ?? null }
+  })
+
+  const isStopped = Effect.fnUntraced(function* (id: string) {
+    const stop = yield* stopOf(id)
+    if (Option.isNone(stop)) return false
+    const seq = stop.value.seq
+    if (Predicate.isNull(seq)) return true
+    const newer = yield* services.sql`
+      select 1 from session_message where session_id = ${id} and type = 'user' and seq > ${seq}
+      union all select 1 from session_inbox where session_id = ${id} and type = 'user' and enqueued_seq > ${seq}
+      limit 1
+    `.pipe(Effect.orDie)
+    return newer.length === 0
+  })
+
+  const isAnswered = (id: string, turn: string) =>
+    services.sql`
+      select 1 from session_message newer
+      join session_message asked on asked.session_id = newer.session_id and asked.id = ${turn}
+      where newer.session_id = ${id} and newer.type = 'user' and newer.seq > asked.seq limit 1
+    `.pipe(
+      Effect.orDie,
+      Effect.map((rows) => rows.length > 0),
+    )
+
   const claims = services.sql<{ readonly id: string; readonly claimed: number; readonly tries: number }>`
     select id, time_suspended as claimed, resume_attempts as tries from session_v2
     where time_suspended is not null
   `.pipe(Effect.orDie)
 
-  const release = (sessionID: SessionID) =>
+  const release = (sessionID: SessionID, options?: { readonly keepsSteers: boolean; readonly seq?: number | null }) =>
     services.sql`
-      update session_v2 set time_suspended = null, resume_attempts = 0, doorbell = 0 where id = ${sessionID}
+      update session_v2 set time_suspended = null, resume_attempts = 0,
+        doorbell = exists (
+          select 1 from session_inbox where session_id = ${sessionID} and (
+            (${options?.keepsSteers ? 1 : 0} and delivery = 'steer')
+            or (type = 'user' and enqueued_seq > ${options?.seq ?? Number.MAX_SAFE_INTEGER})
+          )
+        )
+      where id = ${sessionID}
     `.pipe(Effect.orDie, Effect.asVoid)
 
   const rootOf = (sessionID: SessionID): Effect.Effect<SessionID> =>
     services.sessions.get(sessionID).pipe(
       Effect.flatMap((session) => (session.parentID ? rootOf(session.parentID) : Effect.succeed(sessionID))),
       Effect.orElseSucceed(() => sessionID),
+    )
+
+  const stoppedAbove = (sessionID: SessionID): Effect.Effect<number> =>
+    services.sessions.get(sessionID).pipe(
+      Effect.flatMap((session) => {
+        const parentID = session.parentID
+        if (!parentID) return Effect.succeed(0)
+        return Effect.zipWith(stopOf(parentID), stoppedAbove(parentID), (stop, above) =>
+          Math.max(above, Option.getOrUndefined(stop)?.at ?? 0),
+        )
+      }),
+      Effect.orElseSucceed(() => 0),
+    )
+
+  const endOf = Effect.fnUntraced(function* (claim: { readonly id: string; readonly claimed: number }) {
+    if (!options) return Option.none<{ readonly keepsSteers: boolean; readonly seq?: number | null }>()
+    const stop = yield* stopOf(claim.id)
+    if (Option.isSome(stop) && stop.value.claimed === claim.claimed) return stop
+    const ending = yield* Effect.promise(() => options.storage.get(endKey(claim.id)))
+    if (ending === String(claim.claimed)) return Option.some({ keepsSteers: false })
+    const stoppedAt = yield* stoppedAbove(SessionID.make(claim.id))
+    if (claim.claimed > stoppedAt) return Option.none()
+    const waited = yield* services.sql<{ readonly seq: number }>`
+      select enqueued_seq as seq from session_inbox where session_id = ${claim.id} and time_created <= ${stoppedAt}
+    `.pipe(Effect.orDie)
+    return Option.some({ keepsSteers: false, seq: Math.max(0, ...waited.map((row) => row.seq)) })
+  })
+
+  const stopSubagents = (parentID: SessionID): Effect.Effect<void> =>
+    services.sessions.list({ parentID, limit: 1000 }).pipe(
+      Effect.orDie,
+      Effect.flatMap((children) =>
+        Effect.forEach(
+          children.data,
+          (child) =>
+            Effect.acquireUseRelease(
+              Effect.sync(() => CodeModeAgents.markStopping(child.id)),
+              () =>
+                services.jobs
+                  .cancelSession(child.id, { quiet: true })
+                  .pipe(
+                    Effect.andThen(services.sessions.interrupt(child.id)),
+                    Effect.andThen(stopSubagents(child.id)),
+                    Effect.andThen(services.sessions.wait(child.id).pipe(Effect.ignore)),
+                  ),
+              () => Effect.sync(() => CodeModeAgents.unmarkStopping(child.id)),
+            ),
+          { concurrency: "unbounded", discard: true },
+        ),
+      ),
     )
 
   const incomplete = (sessionID: SessionID) =>
@@ -114,13 +238,20 @@ export const make = (
     })
   })
 
-  const stop = Effect.fnUntraced(function* (sessionID: SessionID) {
+  const stop = Effect.fnUntraced(function* (sessionID: SessionID, options?: Parameters<typeof release>[1]) {
     yield* settle(sessionID)
     yield* services.bus.publish(
       SessionEvent.Execution.Interrupted,
       { sessionID, reason: "user" },
-      { commit: () => release(sessionID) },
+      { commit: () => release(sessionID, options) },
     )
+  })
+
+  const stopClaim = Effect.fnUntraced(function* (
+    claim: { readonly id: string; readonly claimed: number },
+    options: Parameters<typeof release>[1],
+  ) {
+    if ((yield* positionOf(claim.id)).claimed === claim.claimed) yield* stop(SessionID.make(claim.id), options)
   })
 
   const giveUp = Effect.fnUntraced(function* (sessionID: SessionID) {
@@ -157,13 +288,71 @@ export const make = (
   })
 
   return {
-    stopping: Effect.fn("CutOffTurns.stopping")(function* (id: string) {
-      if (!options) return
-      const claimed = (yield* services.sql<{
-        readonly time_suspended: number | null
-      }>`select time_suspended from session_v2 where id = ${id}`.pipe(Effect.orDie)).at(0)?.time_suspended
-      if (claimed) yield* Effect.promise(() => options.storage.put(stopKey(id), String(claimed)))
+    ending: Effect.fn("CutOffTurns.ending")(function* (id: string) {
+      const claimed = (yield* positionOf(id)).claimed
+      if (options && claimed) yield* Effect.promise(() => options.storage.put(endKey(id), String(claimed)))
     }),
+    stopping: <A, E>(
+      id: string,
+      input: { readonly keepsSteers: boolean },
+      interrupt: (options: { readonly resume: boolean }) => Effect.Effect<A, E>,
+    ) =>
+      Effect.gen(function* () {
+        const turn = yield* alone(
+          id,
+          Effect.gen(function* () {
+            const position = yield* positionOf(id)
+            const steers = yield* services.sql`
+              select 1 from session_inbox where session_id = ${id} and delivery = 'steer' and type <> 'synthetic' limit 1
+            `.pipe(Effect.orDie)
+            const stopOptions = { keepsSteers: input.keepsSteers && steers.length > 0 }
+            yield* keepStop(id, { ...position, ...stopOptions })
+            if (position.claimed && !(yield* services.sessions.active).has(SessionID.make(id)))
+              yield* stopClaim({ id, claimed: position.claimed }, { ...position, ...stopOptions })
+            yield* interrupt({ resume: stopOptions.keepsSteers })
+            const subagents = yield* stopSubagents(SessionID.make(id)).pipe(
+              Effect.withErrorReporting,
+              Effect.forkIn(scope, { startImmediately: true }),
+            )
+            return { claimed: position.claimed, subagents }
+          }),
+        )
+        return Option.isSome(
+          yield* positionOf(id).pipe(
+            Effect.repeat({
+              while: (now) => Predicate.isNotNull(now.claimed) && now.claimed === turn.claimed,
+              schedule: Schedule.spaced("50 millis"),
+            }),
+            Effect.andThen(Fiber.join(turn.subagents)),
+            Effect.timeoutOption("5 seconds"),
+          ),
+        )
+      }).pipe(Effect.withSpan("CutOffTurns.stopping")),
+    stoppingAbsent: (id: string) => alone(id, keepStop(id, { claimed: null, seq: null, keepsSteers: false })),
+    continuing: <A, E>(id: string, turn: Option.Option<string>, work: (mayStart: boolean) => Effect.Effect<A, E>) =>
+      alone(
+        id,
+        Effect.gen(function* () {
+          if (yield* isStopped(id)) return yield* work(false)
+          return yield* work(Option.isNone(turn) || !(yield* isAnswered(id, turn.value)))
+        }),
+      ),
+    restoring: <A, E>(
+      id: string,
+      { isHere }: { readonly isHere: boolean },
+      work: (mayStart: boolean) => Effect.Effect<A, E>,
+    ) =>
+      alone(
+        id,
+        Effect.gen(function* () {
+          const isOfEarlierCopy = !isHere && Option.exists(yield* stopOf(id), (stop) => Predicate.isNotNull(stop.seq))
+          if (options && isOfEarlierCopy) yield* Effect.promise(() => options.storage.delete(stopKey(id)))
+          const wasStopped = yield* isStopped(id)
+          const done = yield* work(!wasStopped)
+          if (wasStopped) yield* keepStop(id, { claimed: null, seq: (yield* positionOf(id)).seq, keepsSteers: false })
+          return done
+        }),
+      ),
     prepare: Effect.gen(function* () {
       const archived = options ? yield* options.archived : new Set<string>()
       const running = yield* services.sessions.active
@@ -181,6 +370,25 @@ export const make = (
           yield* services.sessions.interrupt(id)
         }
       }
+      const ringing = yield* services.sql<{ readonly id: string; readonly latest: number }>`
+        select id, coalesce((select max(time_created) from session_inbox where session_id = session_v2.id), 0) as latest
+        from session_v2 where doorbell = 1 and time_suspended is null
+      `.pipe(Effect.orDie)
+      for (const row of ringing) {
+        if (row.latest < (yield* stoppedAbove(SessionID.make(row.id)))) {
+          yield* services.sessions.interrupt(SessionID.make(row.id))
+          continue
+        }
+        const stop = yield* stopOf(row.id)
+        if (Option.isNone(stop) || stop.value.claimed || stop.value.seq !== (yield* positionOf(row.id)).seq) continue
+        yield* services.sessions.interrupt(SessionID.make(row.id), { resume: stop.value.keepsSteers })
+      }
+      const jobs = yield* services.sql<{ readonly id: string; readonly owner: string; readonly started: number }>`
+        select notification_id as id, coalesce(child_session_id, session_id) as owner, time_created as started from job
+      `.pipe(Effect.orDie)
+      for (const job of jobs)
+        if (job.started <= (yield* stoppedAbove(SessionID.make(job.owner))))
+          yield* services.sql`delete from job where notification_id = ${job.id}`.pipe(Effect.orDie)
       yield* Effect.forEach(
         yield* claims,
         Effect.fnUntraced(function* (claim) {
@@ -193,11 +401,8 @@ export const make = (
             `.pipe(Effect.orDie)
             return yield* stop(sessionID)
           }
-          if (
-            options &&
-            (yield* Effect.promise(() => options.storage.get(stopKey(claim.id)))) === String(claim.claimed)
-          )
-            return yield* stop(sessionID)
+          const end = yield* endOf(claim)
+          if (Option.isSome(end)) return yield* alone(claim.id, stopClaim(claim, end.value))
           if (claim.tries >= maxTries && root === sessionID) return yield* giveUp(sessionID)
           yield* tellCalls(sessionID)
         }),
@@ -205,7 +410,7 @@ export const make = (
       )
     }).pipe(Effect.withSpan("CutOffTurns.prepare")),
   }
-}
+})
 
 export const askAgain =
   (services: {

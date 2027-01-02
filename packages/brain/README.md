@@ -27,7 +27,7 @@ Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and i
 - `current-token.ts`: `CurrentToken`, the brain token that the brain shows to Ren. It is renewed in its last hour.
 - `ren-client.ts`: `RenClient`, how a brain asks Ren for a session's hand. An older Ren answers the hand routes with a 404 that has no tagged error; only then does it use the old environment routes.
 - `hot-reload.ts`: gets settings, models, apps, memory and keys from Ren with a pull.
-- `sync.ts`, `restore.ts`: save chats to Ren and bring them back.
+- `sync.ts`, `restore.ts`: save chats to Ren and bring them back. A save sends the messages that changed (`@ren/opencode-transcript`), waits at most 30 seconds for each answer, and holds up neither the load of a chat nor a new message. During a turn, a chat is saved at most every five minutes, but a message of a person at once. Two sets of chats are on the brain's disk: `ren:restoring`, whose load has not ended, and `ren:not-whole`, of which this brain does not hold every message.
 - `code-update.ts`: installs newer bundles and restarts. A Durable Object cannot, so Cloudflare gives it new code.
 
 ## Hands
@@ -60,13 +60,27 @@ Ren writes a note for each chat that a lost machine cut off, and each pull carri
 
 When the brain opens a harness with unfinished work, it first pulls settings from Ren. That confirms the generation and lets the brain drop deleted chats. If the pull fails, automatic recovery waits for another check-up. Before OpenCode resumes a turn, `harness/opencode/cut-off-turns.ts` checks it:
 
-| The turn                                                                | What happens                                                                                   |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| was stopped by a person, also when the brain died before the stop ended | it ends. The brain stores the claim time in `ren:stopped-turn:<chat>` before stopping the turn |
-| is of an archived chat, or of a subagent of one                         | it ends                                                                                        |
-| was continued 10 times already                                          | it ends with an error and a note, `SessionNote`                                                |
-| waited for an answer                                                    | the question is asked again, and its answer continues the turn                                 |
-| ran a command or another call                                           | the call fails with the text that it may have run, and the turn continues                      |
+| The turn                                                                | What happens                                                                                  |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| was stopped by a person, also when the brain died before the stop ended | it ends. With the composer's Stop, the messages that waited to steer it then run              |
+| was ended by Ren, such as at a shutdown                                 | it ends. The brain stores the claim time in `ren:stopped-turn:<chat>` before it ends the turn |
+| is of an archived chat, or of a subagent of one                         | it ends                                                                                       |
+| was continued 10 times already                                          | it ends with an error and a note, `SessionNote`                                               |
+| waited for an answer                                                    | the question is asked again, and its answer continues the turn                                |
+| ran a command or another call                                           | the call fails with the text that it may have run, and the turn continues                     |
+
+### A person's Stop
+
+A Stop wins over everything that wants to continue the chat after it: a note of Ren, a retry, a restore and the repair after a crash. `CutOffTurns` holds the rule for all of them.
+
+- `stopping` stores the Stop in `ren:stop:<chat>` before OpenCode ends the turn: the claim of the turn, the last event of the chat, and whether the messages that waited to steer the turn run after it. Only the chat that the person stopped gets it, never its root.
+- `continuing` wraps work that continues a turn. It starts none when the last event of the Stop is newer than every message of a person, or when a person wrote after the message that the turn answered. A note stays in the inbox then, and the agent reads it before the next message.
+- `restoring` wraps a restore. A Stop that came before it, or while it ran, covers what the restore brings. Without a Stop, a first message that a cut-off restore left out runs once.
+- `ending` is for Ren itself. It ends only the turn that runs, so a note can still continue the chat.
+
+The next message of a person ends the Stop.
+
+A Stop succeeds only when Ren has the end of the turn, so a new machine does not continue it when this one is lost right after. When the turn does not end, or Ren does not get its end, the Stop fails after a few seconds and says which. The Stop itself holds, and the brain keeps trying to save it.
 
 ## Machines
 
