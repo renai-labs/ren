@@ -261,10 +261,10 @@ export const layer = Layer.effect(
       return Option.map(changed, (found) => found.row)
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A new brain gets its space's brain provider, else the deployment's first; an existing one keeps its own. Ren does not start when a brain runs on one it does not register.
     const providerOf = Effect.fnUntraced(function* (row: Row): Effect.fn.Return<MachineProvider.Provider> {
+      const isKept = row.binding || registry.providers.some((provider) => provider.id === row.provider)
       const chosen =
-        row.provider ??
+        (isKept ? row.provider : null) ??
         (yield* database.db
           .select({ provider: Database.Schema.space.brain_provider })
           .from(Database.Schema.space)
@@ -774,7 +774,7 @@ export const layer = Layer.effect(
       )
       yield* MachineProvider.destroyStray(registry.providers, "brain", (ids) =>
         database.db
-          .select({ id: brains.id, generation: table.generation })
+          .select({ id: brains.id, generation: table.generation, provider: table.provider })
           .from(brains)
           .innerJoin(table, MachineRows.ownedByBrain)
           .where(
@@ -785,7 +785,7 @@ export const layer = Layer.effect(
           )
           .pipe(
             Effect.orDie,
-            Effect.map((rows) => new Map(rows.map((row) => [row.id, row.generation]))),
+            Effect.map((rows) => new Map(rows.map((row) => [row.id, row]))),
           ),
       )
       const busy = yield* database.db

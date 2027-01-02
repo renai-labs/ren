@@ -81,6 +81,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { EgressRoutes } from "./egress.js"
 import { IntakeOrigins } from "./intake-origins.js"
+import { MachineProviders } from "./machine-providers.js"
 import { Routes } from "./routes.js"
 import { Signer } from "@ren/core/signer"
 import { SlackApp } from "@ren/core/slack-app"
@@ -91,17 +92,14 @@ import { EgressControl } from "@ren/core/egress-control"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { AppResolve } from "@ren/core/app/resolve"
 
-// oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, self-hosted Docker containers, or Cloudflare. One setting picks the brain host, the machine providers and the egress.
-const machineProvider = Config.Literals(["local", "e2b", "self-host", "cell"], "SANDBOX_PROVIDER").pipe(
-  Config.withDefault("local"),
-)
-
 // oxlint-disable-next-line ren/no-comments -- Every stored credential is sealed with ENVELOPE_KEYS; without a key the server would start and then refuse each credential save, so it does not start.
 const envelope = Layer.unwrap(Effect.as(Config.Redacted("ENVELOPE_KEYS"), Envelope.layerLocal))
 
 // oxlint-disable-next-line ren/no-comments -- One proxy login per machine for brains and remote hands. An E2B brain without the egress would fetch the real model key, and in e2b-space the agent's code runs in the same sandbox, so the server does not start without EGRESS_PROXY_ADDRESS.
 const machineEgress = Layer.unwrap(
-  Effect.map(machineProvider, (provider) => (provider === "e2b" ? MachineEgress.layer : MachineEgress.layerConfig)),
+  Effect.map(MachineProviders.selected, (providers) =>
+    providers.includes("e2b") ? MachineEgress.layer : MachineEgress.layerConfig,
+  ),
 ).pipe(Layer.provide(CredentialCallers.layer), Layer.provide(envelope))
 
 const machineNetwork = MachineNetwork.layer.pipe(Layer.provide([AppResolve.layer, Bundles.layer]))
@@ -117,10 +115,7 @@ const machineProviders = Layer.unwrap<
   never
 >(
   Effect.gen(function* () {
-    const provider = yield* machineProvider
-    if (provider === "cell") return Machines.layer([Docker.provider])
-    if (provider === "e2b") return Machines.layer([E2BSandbox.provider])
-    if (provider === "self-host") return Machines.layer([SelfHostDocker.provider, Docker.provider])
+    yield* MachineProviders.warnOfOld
     const root = yield* Config.String("LOCAL_BRAIN_ROOT").pipe(Config.withDefault(join(tmpdir(), "ren-brains")))
     const entry = yield* Config.String("LOCAL_BRAIN_ENTRY").pipe(
       Config.withDefault(join(import.meta.dir, "../../brain/src/process/main.ts")),
@@ -128,22 +123,29 @@ const machineProviders = Layer.unwrap<
     const executor = yield* Config.String("LOCAL_EXECUTOR_ENTRY").pipe(
       Config.withDefault(join(import.meta.dir, "../../executor/src/main.ts")),
     )
-    const owner = yield* Config.option(Config.Int("LOCAL_BRAIN_OWNER"))
-    return Machines.layer<Config.ConfigError, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>([
-      Local.provider({
-        entry,
-        executor,
-        root,
-        ...Option.match(owner, { onNone: () => ({}), onSome: (pid) => ({ owner: pid }) }),
-      }),
-      Docker.provider,
-    ])
+    const known = {
+      local: Effect.flatMap(Config.option(Config.Int("LOCAL_BRAIN_OWNER")), (owner) =>
+        Local.provider({
+          entry,
+          executor,
+          root,
+          ...Option.match(owner, { onNone: () => ({}), onSome: (pid) => ({ owner: pid }) }),
+        }),
+      ),
+      docker: Docker.provider,
+      e2b: E2BSandbox.provider,
+      "self-host-docker": SelfHostDocker.provider,
+    }
+    return Machines.layer<
+      Config.ConfigError,
+      HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+    >((yield* MachineProviders.selected).flatMap((id) => (id === "cloudflare" ? [] : [known[id]])))
   }),
 )
 
 const host = Layer.unwrap(
-  Effect.map(machineProvider, (provider) =>
-    provider === "cell"
+  Effect.map(MachineProviders.selected, (providers) =>
+    providers.includes("cloudflare")
       ? BrainHost.layerCloudflare
       : BrainHost.layerManaged.pipe(
           Layer.provide(
@@ -154,10 +156,9 @@ const host = Layer.unwrap(
             ),
           ),
           Layer.merge(MachineUsage.layer.pipe(Layer.provide(Usage.layer))),
-          Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))),
         ),
   ),
-)
+).pipe(Layer.merge(Layer.effectDiscard(ProviderCheck.run.pipe(Effect.orDie))))
 
 const artifactProvider = Layer.unwrap(
   Effect.map(

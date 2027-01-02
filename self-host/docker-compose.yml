@@ -132,13 +132,15 @@ services:
       SIGNUP_MX_CHECK: ${SIGNUP_MX_CHECK:-true}
       ENVELOPE_KEYS: ${ENVELOPE_KEYS:?run install.sh}
       BRAIN_KEYS: ${BRAIN_KEYS:?run install.sh}
-      ENVIRONMENT_KEYS: ${ENVIRONMENT_KEYS:?run install.sh}
+      HAND_KEYS: ${HAND_KEYS:-${ENVIRONMENT_KEYS:?run install.sh}}
+      ENVIRONMENT_KEYS: ${HAND_KEYS:-${ENVIRONMENT_KEYS:-}}
+      SANDBOX_PROVIDER: self-host
       DRIVE_BUCKET: ren-drives
       DRIVE_ENDPOINT: http://rustfs:9000
       DRIVE_ACCESS_KEY_ID: ${DRIVE_ACCESS_KEY_ID}
       DRIVE_SECRET_ACCESS_KEY: ${DRIVE_SECRET_ACCESS_KEY}
       DRIVE_ROLE_ARN: arn:aws:iam::000000000000:role/drive
-      SANDBOX_PROVIDER: self-host
+      MACHINE_PROVIDERS: self-host-docker,docker
       SELF_HOST_MACHINE_IMAGE: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-machine:${REN_VERSION:-latest}
       SELF_HOST_DOCKER_NETWORK: ren-sandbox
       SELF_HOST_DOCKER_OWNER: ren-self-host

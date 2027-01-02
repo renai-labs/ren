@@ -23,7 +23,7 @@ const secrets = async () => {
       `BETTER_AUTH_SECRET=${random(32)}`,
       `ENVELOPE_KEYS='${JSON.stringify([{ id: "local:self-host-1", key: random(32) }])}'`,
       `BRAIN_KEYS='${keys.brain}'`,
-      `ENVIRONMENT_KEYS='${keys.environment}'`,
+      `HAND_KEYS='${keys.environment}'`,
       `POSTGRES_PASSWORD=${random(24)}`,
       `DRIVE_ACCESS_KEY_ID=ren${random(9)}`,
       `DRIVE_SECRET_ACCESS_KEY=${random(32)}`,

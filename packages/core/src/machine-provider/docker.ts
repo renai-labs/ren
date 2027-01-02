@@ -5,6 +5,7 @@ import { Workload } from "@ren/schema/workload"
 import { Config, Duration, Effect, Option, Schedule, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { MachineProvider } from "../machine-provider.js"
+import { Setting } from "../setting.js"
 
 export const Machine = Schema.Struct({
   image: Schema.NonEmptyString.annotate({
@@ -182,7 +183,9 @@ export const provider = Effect.gen(function* () {
   const runDocker = yield* cli
   const config = yield* Config.all({
     owner: Config.option(Config.String("DOCKER_OWNER")),
-    root: Config.String("ENVIRONMENT_DIRECTORY").pipe(Config.withDefault("/workspace")),
+    root: Setting.renamed({ name: "HAND_DIRECTORY", old: "ENVIRONMENT_DIRECTORY" }, Config.String).pipe(
+      Config.withDefault("/workspace"),
+    ),
   })
 
   const resume = Effect.fn("Docker.resume")(function* (binding: typeof Binding.Type) {

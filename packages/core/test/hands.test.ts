@@ -219,6 +219,20 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("a shutdown keeps and reports a hand whose provider this Ren does not register", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const owner = yield* Seed.owner()
+      const template = yield* Seed.machineTemplate(owner.organizationId, { provider: "gone" })
+      const machine = { phase: "ready", binding: { machineId: "one" } } as const
+      const id = yield* Seed.hand(owner.spaceId, template, machine)
+      expect(yield* subject.hands.shutdown(owner.spaceId)).toEqual([
+        `Hand machine ${id} was kept, because this Ren does not register its provider gone`,
+      ])
+      expect((yield* handsOf(template)).map((hand) => hand.machineId)).toEqual([id])
+    }),
+  )
+
   it.live("a hand refuses the retired brain before another chat can use it", () =>
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient
