@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { Bundles } from "../src/bundles.js"
 import { describe, expect } from "bun:test"
 import { HandApi } from "@ren/hand-api/hand-api"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { Signature } from "@ren/schema/signature"
 import { Database } from "@ren/db/database"
@@ -75,7 +76,7 @@ const handsWith = Effect.fnUntraced(function* (
     readonly runningVersion?: string
     readonly onInstall?: (machineId: Machine.ID, version: string) => Effect.Effect<void>
     readonly onUpdate?: (
-      input: HandApi.UpdateInput,
+      input: MachineUpdate.Input,
       running: string,
     ) => Effect.Effect<string, HandApi.UpdateFailedError>
     readonly network?: Layer.Layer<MachineNetwork.Service>
@@ -103,7 +104,7 @@ const handsWith = Effect.fnUntraced(function* (
             Executor.Service,
             Effect.gen(function* () {
               const service = yield* Executor.Service
-              const update = (input: HandApi.UpdateInput) =>
+              const update = (input: MachineUpdate.Input) =>
                 onUpdate
                   ? Effect.map(onUpdate(input, running.version), (updated) => {
                       running.version = updated
@@ -1513,7 +1514,7 @@ describe("Hands", () => {
   describe("an update in place", () => {
     const parts = (version: string) =>
       Bundle.kinds.map((kind) => ({ kind, version: version.repeat(16), sha256: "a".repeat(64) }))
-    const versionOf = (input: HandApi.UpdateInput) =>
+    const versionOf = (input: MachineUpdate.Input) =>
       Bundle.executorVersion(Bundle.treeOf(input.parts, "executor"), Bundle.versionsOf(input.parts).starter)
     const added = [{ command: "apt-get install -y ffmpeg", user: "root" as const }]
 

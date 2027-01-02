@@ -1,5 +1,5 @@
 import { BunServices } from "@effect/platform-bun"
-import { HandApi } from "@ren/hand-api/hand-api"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { Bundle } from "@ren/schema/bundle"
 import { expect } from "bun:test"
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schema } from "effect"
@@ -48,7 +48,7 @@ it.live("an update hands the parts and steps to start.js, and restarts the execu
     const received = yield* found.received
     expect(received).toStartWith("update ")
     expect(
-      Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(received.slice("update ".length)),
+      Schema.decodeUnknownSync(Schema.fromJsonString(MachineUpdate.Input))(received.slice("update ".length)),
     ).toEqual({ parts: partsOf("2"), steps })
   }),
 )

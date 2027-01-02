@@ -2,7 +2,7 @@ export * as MachineStart from "./start.js"
 
 import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Forwarder } from "@ren/hand-api/forwarder"
-import { HandApi } from "@ren/hand-api/hand-api"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { Bundle } from "@ren/schema/bundle"
 import { Option, Schema } from "effect"
 import { Database, SQLiteError } from "bun:sqlite"
@@ -272,7 +272,7 @@ const stopGroup = async (pid: number) => {
   while (Bun.spawnSync(["kill", "-KILL", "--", `-${pid}`]).exitCode === 0) await Bun.sleep(10)
 }
 
-const runStep = async (home: string, step: HandApi.UpdateInput["steps"][number], options: StepOptions) => {
+const runStep = async (home: string, step: MachineUpdate.Input["steps"][number], options: StepOptions) => {
   const left = options.endsAt - Date.now()
   if (left < options.within / 2) throw new Error(`There was no time left for the step ${step.command}`)
   const seconds = String(Math.ceil(left / 1000))
@@ -303,7 +303,7 @@ const runStep = async (home: string, step: HandApi.UpdateInput["steps"][number],
 
 const runSteps = async (
   home: string,
-  update: HandApi.UpdateInput,
+  update: MachineUpdate.Input,
   options: StepOptions & { readonly checkNewest: () => Promise<void> },
 ) => {
   const record = join(home, ".ren", "steps.json")
@@ -315,7 +315,7 @@ const runSteps = async (
     recorded.image === update.image &&
     recorded.ran.every((hash, index) => index >= hashes.length || hashes[index] === hash)
   const ran = isSame ? Math.min(recorded.ran.length, hashes.length) : 0
-  const hidden = new Set([ExecutorVariables.hidden, ...ExecutorVariables.hiddenIn(options.env)])
+  const hidden = new Set([HiddenVariables.key, ...HiddenVariables.namesIn(options.env)])
   const visible = Object.fromEntries(Object.entries(options.env).filter((entry) => !hidden.has(entry[0])))
   for (const [index, step] of update.steps.entries()) {
     if (index < ran) continue
@@ -381,7 +381,7 @@ const checkDownloads = (bundles: ReadonlyArray<Bundle.Download>) => {
   }
 }
 
-const accept = async (home: string, update: HandApi.UpdateInput) => {
+const accept = async (home: string, update: MachineUpdate.Input) => {
   const path = join(home, ".ren", "update.newest")
   const wanted = new Bun.CryptoHasher("sha256")
     .update(JSON.stringify([update.image, update.steps, Bundle.versionsOf(update.parts)]))
@@ -893,7 +893,7 @@ if (import.meta.main) {
     const isHand = modeOf(process.env) === "hand"
     const run = async () => {
       if (command === "prepare") return prepare(home, decodeDownloads(process.argv[3]), { isHand })
-      const update = Schema.decodeUnknownSync(Schema.fromJsonString(HandApi.UpdateInput))(process.argv[3])
+      const update = Schema.decodeUnknownSync(Schema.fromJsonString(MachineUpdate.Input))(process.argv[3])
       const checkNewest = await accept(home, update)
       const within = Number(process.env.EXECUTOR_UPDATE_MS ?? updateWithin)
       const endsAt = Number(process.argv[4] ?? Date.now()) + within

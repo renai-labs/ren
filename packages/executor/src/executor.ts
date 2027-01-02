@@ -4,6 +4,7 @@ import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Forwarder } from "@ren/hand-api/forwarder"
 import { HandApi } from "@ren/hand-api/hand-api"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { HandToken } from "@ren/hand-api/hand-token"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Brain } from "@ren/schema/brain"
@@ -87,7 +88,7 @@ export interface Interface {
   readonly refresh: (input: HandApi.RefreshInput) => Effect.Effect<void, HandApi.MountError>
   readonly uploaded: (input: HandApi.UploadedInput) => Effect.Effect<void, HandApi.MountError>
   readonly setup: (entries: ReadonlyArray<HandApi.SetupEntry>) => Effect.Effect<void, HandApi.SetupFailedError>
-  readonly update: (input: HandApi.UpdateInput) => Effect.Effect<void, HandApi.UpdateFailedError>
+  readonly update: (input: MachineUpdate.Input) => Effect.Effect<void, HandApi.UpdateFailedError>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/executor/Executor") {}

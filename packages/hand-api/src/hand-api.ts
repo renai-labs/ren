@@ -1,6 +1,5 @@
 export * as HandApi from "./hand-api.js"
 
-import { Bundle } from "@ren/schema/bundle"
 import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
 import { Hand } from "@ren/schema/hand"
@@ -11,6 +10,7 @@ import { Primitive } from "@ren/schema/primitive"
 import { Brain } from "@ren/schema/brain"
 import { Context, Duration, Effect, ErrorReporter, Schema } from "effect"
 import { Rpc, type RpcClientError, RpcGroup, RpcMiddleware } from "effect/rpc"
+import { MachineUpdate } from "./machine-update.js"
 import { Signal } from "./signal.js"
 
 export const protocol = 2
@@ -322,16 +322,6 @@ export class UpdateFailedError extends Schema.TaggedError<UpdateFailedError>()("
   message: Schema.String,
 }) {}
 
-export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
-export const UpdateInput = Schema.Struct({
-  parts: Schema.Array(Bundle.Download),
-  steps: Schema.Array(Packages.Step),
-  image: Schema.optionalKey(Schema.String).annotate({
-    description:
-      "The image that the machine counts as before these steps. A step that ran for it does not run again, unless the machine could not note that it ended, such as after a crash. For another image, all steps run.",
-  }),
-}).annotate({ identifier: "Executor.UpdateInput" })
-
 const Path = Schema.Struct({ path: Schema.String })
 
 const ProcessRef = { id: ProcessID }
@@ -413,6 +403,6 @@ export const Rpcs = RpcGroup.make(
   .merge(
     RpcGroup.make(
       Rpc.make("executor.refuseBrain", { payload: RefuseInput, error: FileSystemError }),
-      Rpc.make("executor.update", { payload: UpdateInput, error: UpdateFailedError }),
+      Rpc.make("executor.update", { payload: MachineUpdate.Input, error: UpdateFailedError }),
     ).middleware(RenAuthentication),
   )

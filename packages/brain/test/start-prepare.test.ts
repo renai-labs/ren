@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { Processes } from "@ren/executor/testing"
-import { HandApi } from "@ren/hand-api/hand-api"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { Bundle } from "@ren/schema/bundle"
 import { Effect, Schema, Struct } from "effect"
 import { createHash } from "node:crypto"
@@ -515,7 +515,7 @@ const updating = (
       process.execPath,
       start,
       "update",
-      Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+      Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
         image: "image-1",
         parts: input.parts ?? [],
         steps: (input.steps ?? []).map((command) => ({ command, user: "user" })),
@@ -622,7 +622,7 @@ describe("start.js update", () => {
           process.execPath,
           start,
           "update",
-          Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+          Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
             parts: [dependencies, next],
             steps: commands.map((command) => ({ command, user: "user" })),
             image,
@@ -665,7 +665,7 @@ describe("start.js update", () => {
     const next = await bundle("executor", "e9", { "packages/executor/src/main.ts": "export {}" })
     const marker = join(home, ".ren/executor.failed")
     const update = async () => {
-      const input = Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+      const input = Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
         parts: [dependencies, next],
         steps: [],
       })
@@ -871,7 +871,7 @@ describe("start.sh", () => {
     await booted(home, [separate, dependencies, newer], "hand")
     const first = (await startsOf(home, "executor", 1)).at(0)
     const script = join(home, ".ren/code/starter", separate.version, "start.js")
-    const input = Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+    const input = Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
       parts: [dependencies, frozen],
       steps: [],
     })

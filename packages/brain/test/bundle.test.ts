@@ -11,9 +11,12 @@ test("the staged sources are the workspace files the brain and its hand import, 
   ]).toEqual([true, true, false, true])
 })
 
-test("the starter has only the schema of the bundles, so a new model or a change of the API does not build the image again", async () => {
+test("the starter has only the schemas of the bundles and of the template steps, so a new model or a change of the API does not build the image again", async () => {
   const sources = await BundleBuild.sources(BundleBuild.root, ["packages/brain/machine/start.ts"])
-  expect(sources.filter((path) => path.startsWith("packages/schema/"))).toEqual(["packages/schema/src/bundle.ts"])
+  expect(sources.filter((path) => path.startsWith("packages/schema/"))).toEqual([
+    "packages/schema/src/bundle.ts",
+    "packages/schema/src/packages.ts",
+  ])
 })
 
 test("a changed staged file changes the hash, and the same files give the same hash", () => {

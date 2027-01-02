@@ -2,7 +2,7 @@ export * as CodeUpdate from "./code-update.js"
 
 import type { Packages } from "@ren/schema/packages"
 import { BrainRejectedError } from "@ren/brain-api/errors"
-import { HandApi } from "@ren/hand-api/hand-api"
+import { MachineUpdate } from "@ren/hand-api/machine-update"
 import { Bundle } from "@ren/schema/bundle"
 import { Context, Effect, FileSystem, Layer, Path, Schema, Semaphore, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -73,7 +73,7 @@ export const layerProcess = (options: {
             yield* start(
               isImage ? path.join(options.home, ".ren", "code", "starter", starter.tree, "start.js") : options.script,
               "update",
-              Schema.encodeSync(Schema.fromJsonString(HandApi.UpdateInput))({
+              Schema.encodeSync(Schema.fromJsonString(MachineUpdate.Input))({
                 parts: bundles,
                 steps,
                 ...(image && { image }),
