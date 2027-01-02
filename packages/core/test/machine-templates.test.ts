@@ -1,4 +1,3 @@
-import { HandProvider } from "../src/hand-provider.js"
 import { HttpClient } from "effect/http"
 import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
@@ -21,9 +20,10 @@ import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { MachineRows } from "../src/machine-rows.js"
+import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Space } from "../src/space.js"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { SpaceProvisioning } from "../src/space/provisioning.js"
 import { testEffect } from "./lib/effect.js"
 import { TestProvider } from "./lib/hand-provider.js"
@@ -31,7 +31,15 @@ import { Seed } from "./lib/seed.js"
 import { Signer } from "../src/signer.js"
 import { Onboarding } from "../src/onboarding.js"
 
-const probe = await Effect.runPromise(TestProvider.make())
+const whileDestroying = await Effect.runPromise(
+  Ref.make<(machineId: Machine.ID) => Effect.Effect<void>>(() => Effect.void),
+)
+const probe = await Effect.runPromise(
+  TestProvider.make({
+    canColocate: true,
+    destroying: (machineId) => Effect.flatMap(Ref.get(whileDestroying), (work) => work(machineId)),
+  }),
+)
 
 // oxlint-disable-next-line ren/no-comments -- A build of the "built" provider runs until the test opens the gate of its label; a label that starts with "broken" fails.
 const started = await Effect.runPromise(Queue.unbounded<string>())
@@ -72,8 +80,6 @@ const built = await Effect.runPromise(
   }),
 )
 
-const brains = [Effect.map(TestProvider.make({ canColocate: true }), (each) => each.provider)] as const
-
 const key = await Effect.runPromise(Signature.generate("environments"))
 
 const builds = MachineTemplates.layer.pipe(
@@ -94,8 +100,7 @@ const it = testEffect(
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        HandProvider.layer([Effect.succeed(probe.provider), Effect.succeed(built.provider)]),
-        BrainProvider.layer(brains),
+        Machines.layer([Effect.succeed(probe.provider), Effect.succeed(built.provider)]),
         DurableRunner.layerMemory,
       ),
     ),
@@ -359,16 +364,49 @@ describe("MachineTemplates", () => {
       const setup = yield* team()
       const made = yield* templates.create(setup.admin, input)
       const session = yield* Seed.subject(setup.organizationId, setup.space.id)
-      yield* hands.bind(session, Seed.version(made.id))
+      const bound = yield* hands.bind(session, Seed.version(made.id))
       yield* hands.access(session, { _tag: "Remote" })
       const machineId = (yield* Ref.get(probe.provisions)).at(-1)
-      yield* hands.unbind(session)
+      yield* hands.unbind(session, bound.handId)
       const archived = yield* templates.archive(setup.admin, made.id)
       expect(archived.archivedAt).not.toBeNull()
       expect(yield* templates.archive(setup.admin, made.id)).toEqual(archived)
       expect((yield* templates.get(setup.admin, made.id).pipe(Effect.flip))._tag).toBe("Primitive.NotFound")
       expect((yield* hands.access(session, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
       expect((yield* Ref.get(probe.destroyed)).at(-1)).toBe(machineId)
+    }),
+  )
+
+  it.live("archiving keeps a brain's machine of another space that got the ID of a machine it destroys", () =>
+    Effect.gen(function* () {
+      const templates = yield* MachineTemplates.Service
+      const hands = yield* Hands.Service
+      const database = yield* Database.Service
+      const machine = Database.Schema.machine
+      const setup = yield* team()
+      const other = yield* Seed.owner()
+      const made = yield* templates.create(setup.admin, input)
+      const session = yield* Seed.subject(setup.organizationId, setup.space.id)
+      const bound = yield* hands.bind(session, Seed.version(made.id))
+      yield* hands.access(session, { _tag: "Remote" })
+      yield* hands.unbind(session, bound.handId)
+      yield* Effect.addFinalizer(() => Ref.set(whileDestroying, () => Effect.void))
+      yield* Ref.set(whileDestroying, (machineId) =>
+        database.db
+          .delete(machine)
+          .where(eq(machine.id, machineId))
+          .pipe(
+            Effect.andThen(Seed.brain({ ...other, brainId: Hand.brainOf(machineId), scope: "session" })),
+            Effect.provideService(Database.Service, database),
+            Effect.orDie,
+          ),
+      )
+      yield* templates.archive(setup.admin, made.id)
+      const machineId = (yield* Ref.get(probe.destroyed)).at(-1)
+      if (!machineId) return yield* Effect.die(new Error("No machine was destroyed"))
+      expect(yield* database.db.select().from(machine).where(eq(machine.id, machineId))).toMatchObject([
+        { kind: "brain", space_id: other.spaceId },
+      ])
     }),
   )
 
@@ -418,14 +456,17 @@ describe("MachineTemplates", () => {
 
   it.live("lists each provider with a JSON Schema of its config, for the form", () =>
     Effect.gen(function* () {
-      const registry = yield* HandProvider.Registry
+      const registry = yield* Machines.Registry
       expect(registry.providers.map((provider) => provider.info).slice(0, 1)).toEqual([
         {
           id: MachineProvider.ID.make("test"),
           title: "Test",
           description: "Environments that live in the test’s memory.",
           canLimitHosts: false,
-          canColocate: false,
+          canColocate: true,
+          life: "Managed",
+          brain: "HasOwnHand",
+          isHand: true,
           configSchema: {
             dialect: "draft-2020-12",
             schema: {

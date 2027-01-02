@@ -1,13 +1,12 @@
 export * as MachineUsage from "./machine-usage.js"
 
-import { HandProvider } from "./hand-provider.js"
 import { Database } from "@ren/db/database"
 import { Workload } from "@ren/schema/workload"
 import { desc, eq } from "drizzle-orm"
 import { Array, Clock, Context, DateTime, Duration, Effect, Layer, Option, Schema, Semaphore } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { DurableRunner } from "./durable-runner.js"
-import { BrainProvider } from "./brain-provider.js"
+import { Machines } from "./machines.js"
 import type { MachineProvider } from "./machine-provider.js"
 import { Usage } from "./usage.js"
 
@@ -33,17 +32,13 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
-    const brains = yield* BrainProvider.Registry
-    const hands = yield* HandProvider.Registry
-    const providers = [
-      ...brains.providers,
-      ...hands.providers.filter((provider) => Option.isNone(brains.get(provider.info.id))),
-    ]
+    const registry = yield* Machines.Registry
     const usage = yield* Usage.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const sweeping = yield* Semaphore.make(1)
 
     const sweepOf = Effect.fnUntraced(function* (provider: MachineProvider.Provider) {
+      if (!provider.usage) return
       const newest = yield* database.db
         .select({ time: events.time })
         .from(events)
@@ -64,28 +59,23 @@ export const layer = Layer.effect(
             batch.map((span) => ({
               source: provider.info.id,
               id: span.id,
-              type: "sandbox.compute",
+              type: "machine.compute",
               time: span.endedAt,
               workload: Workload.key(span.workload),
               organization: span.organizationId,
               ...(span.workload.kind === "brain" ? { brain: span.workload.id } : {}),
-              space: span.spaceId,
+              ...(span.spaceId && { space: span.spaceId }),
               payer: "ren",
               provider: provider.info.id,
               cost_micro_usd: span.costMicroUsd,
-              data: {
-                sandbox_id: span.sandboxId,
-                duration_ms: span.durationMs,
-                vcpu_ms: span.vcpuMs,
-                memory_mib_ms: span.memoryMibMs,
-              },
+              data: span.compute,
             })),
           ),
         { discard: true },
       )
     })
 
-    const sweep = Effect.forEach(providers, sweepOf, { discard: true }).pipe(
+    const sweep = Effect.forEach(registry.providers, sweepOf, { discard: true }).pipe(
       sweeping.withPermitsIfAvailable(1),
       Effect.asVoid,
       Effect.withSpan("MachineUsage.sweep"),

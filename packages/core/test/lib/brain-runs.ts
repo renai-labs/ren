@@ -1,6 +1,6 @@
 export * as BrainRuns from "./brain-runs.js"
 
-import { BrainProvider } from "../../src/brain-provider.js"
+import { Machines } from "../../src/machines.js"
 import { Shared } from "@ren/brain/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
@@ -59,6 +59,8 @@ export const make = async () => {
   const port = await Effect.runPromise(Host.freePort)
   const root = await mkdtemp(join(tmpdir(), "ren-core-brains-"))
 
+  const started = new Set<{ readonly dispose: () => Promise<void> }>()
+
   const ren = async (
     options: {
       readonly lostEvery?: Duration.Input
@@ -68,12 +70,12 @@ export const make = async () => {
       readonly port?: number
       readonly around?: Parameters<typeof Host.serve>[1]
       readonly config?: Record<string, string>
-      readonly sandbox?: Layer.Layer<BrainProvider.Registry, unknown, HttpClient.HttpClient>
+      readonly sandbox?: Layer.Layer<Machines.Registry, unknown, HttpClient.HttpClient>
       readonly keepBrains?: boolean
       readonly tracer?: Tracer.Tracer
     } = {},
-  ) =>
-    ManagedRuntime.make(
+  ) => {
+    const runtime = ManagedRuntime.make(
       Host.serve(options.port ?? port, options.around).pipe(
         Layer.provideMerge(
           Host.stack({
@@ -91,6 +93,14 @@ export const make = async () => {
         Layer.provide(options.tracer ? Layer.succeed(Tracer.Tracer, options.tracer) : Layer.empty),
       ),
     )
+    started.add(runtime)
+    return runtime
+  }
+
+  const stopAll = async () => {
+    await Promise.all([...started].map((runtime) => runtime.dispose()))
+    started.clear()
+  }
 
   const row = (brainId: Brain.ID) =>
     database.runPromise(
@@ -123,6 +133,7 @@ export const make = async () => {
     database,
     root,
     ren,
+    stopAll,
     row,
     seeded,
     newBrain: () => seeded().then((found) => found.brainId),

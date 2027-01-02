@@ -80,7 +80,7 @@ isolated.effect("a stop has one deadline even while another request is opening t
     })
     const request = yield* Effect.forkChild(Effect.scoped(brain.opened.get))
     yield* Deferred.await(opening)
-    const stop = yield* Effect.forkChild(brain.client.brain["brain.stop"]())
+    const stop = yield* Effect.forkChild(brain.client.brain["brain.stop"]({ query: {} }))
     yield* TestClock.adjust("55 seconds")
     const retired = yield* brain.fence.isRetired
     yield* Deferred.succeed(release, undefined)
@@ -367,7 +367,7 @@ it.live("a stop during a turn refuses every later send", () =>
     const held = Shared.stub().script({ hold: true })
     yield* brain.send(`long ${held.marker}`)
     yield* Effect.promise(() => held.called())
-    yield* brain.client.brain["brain.stop"]()
+    yield* brain.client.brain["brain.stop"]({ query: {} })
     held.release()
     expect((yield* brain.send("after").pipe(Effect.flip))._tag).toBe("BrainRejectedError")
   }),
@@ -382,7 +382,7 @@ it.live("a prompt that the Chat API accepted just before a stop stays in the cha
       params: { sessionID: brain.id },
       payload: { id, text: `just before the stop ${Shared.stub().script({ hold: true }).marker}`, delivery: "steer" },
     })
-    yield* brain.client.brain["brain.stop"]()
+    yield* brain.client.brain["brain.stop"]({ query: {} })
     const kept = [
       ...(yield* brain.opencode.message.list({ sessionID: SessionID.make(brain.id) })).data.map(
         (message) => message.id,

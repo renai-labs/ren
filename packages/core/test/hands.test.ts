@@ -1,6 +1,7 @@
-import { HandProvider } from "../src/hand-provider.js"
-import { FetchHttpClient, HttpClient, HttpServer } from "effect/http"
+import { Machines } from "../src/machines.js"
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse, HttpServer } from "effect/http"
 import { TestHand } from "@ren/executor/testing"
+import { HandClient } from "@ren/hand-api/hand-client"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -72,6 +73,7 @@ const handsWith = Effect.fnUntraced(function* (
     readonly runningVersion?: string
     readonly onInstall?: (machineId: Machine.ID, version: string) => Effect.Effect<void>
     readonly network?: Layer.Layer<MachineNetwork.Service>
+    readonly http?: typeof FetchHttpClient.layer
   } = {},
 ) {
   const scope = yield* Effect.scope
@@ -111,14 +113,14 @@ const handsWith = Effect.fnUntraced(function* (
     Layer.fresh(
       Hands.layer.pipe(
         Layer.provide(DurableRunner.layerMemory),
-        Layer.provide([transport, ren.network ?? MachineNetwork.layerNone]),
+        Layer.provide([ren.http ?? transport, ren.network ?? MachineNetwork.layerNone]),
         Layer.provide(Bundles.layer),
         Layer.provide(Signer.layerLocal),
         Layer.provide(ren.hasEgress ? Layer.empty : MachineEgress.layerNone),
         Layer.provideMerge(TestMachineEgress.layer),
       ),
     ).pipe(
-      Layer.provide(HandProvider.layer([Effect.succeed(probe.provider)])),
+      Layer.provide(Machines.layer([Effect.succeed(probe.provider)])),
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ENVIRONMENT_KEYS: signingKeys, ...config }))),
     ),
   )
@@ -174,6 +176,177 @@ const handIds = Effect.gen(function* () {
 })
 
 describe("Hands", () => {
+  it.live("a frozen hand that must refuse a retired brain gives an answer in time, and its silence counts", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient
+      const asked: Array<string> = []
+      const frozen = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          asked.push(request.url)
+          return asked.length === 1
+            ? Effect.never
+            : Effect.fail(
+                new HttpClientError.HttpClientError({
+                  reason: new HttpClientError.TransportError({ request, description: "the machine is frozen" }),
+                }),
+              )
+        }),
+      )
+      const subject = yield* handsWith({}, {}, { http: frozen })
+      const owner = yield* Seed.owner()
+      const chat = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      const id = yield* Seed.hand(owner.spaceId, template, {
+        phase: "ready",
+        url: "http://frozen.test",
+        keep_alive_until: new Date(Date.now() + 60_000),
+      })
+      yield* subject.hands.bind(chat, Seed.version(template))
+      const refusals = [{ brain: Brain.ID.create(), before: 1 }]
+      yield* client`update machine set refusals = ${JSON.stringify(refusals)}::jsonb,
+        binding = ${JSON.stringify({ machineId: id })}::jsonb where id = ${id}`
+      const answered = yield* subject.hands
+        .access(chat, { _tag: "Remote" })
+        .pipe(Effect.flip, Effect.timeout("4 seconds"))
+      expect(answered._tag).toBe("Hands.Starting")
+      const silent = yield* client<{ readonly silent: boolean }>`
+        select unanswered_since is not null as silent from machine where id = ${id}`.pipe(
+        Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.silent), schedule: Schedule.spaced("20 millis") }),
+        Effect.timeout("4 seconds"),
+      )
+      expect(silent).toEqual([{ silent: true }])
+    }),
+  )
+
+  it.live("a hand refuses the retired brain before another chat can use it", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient
+      const subject = yield* handsWith({}, {}, { http: FetchHttpClient.layer })
+      const owner = yield* Seed.owner()
+      const first = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const second = yield* Seed.subject(owner.organizationId, owner.spaceId)
+      const template = yield* Seed.machineTemplate(owner.organizationId)
+      const id = yield* Seed.hand(owner.spaceId, template, {
+        phase: "ready",
+        keep_alive_until: new Date(Date.now() + 60_000),
+      })
+      const root = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "hand-"))),
+        (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+      )
+      const server = yield* Layer.build(
+        TestHand.layer({ machineId: id, generation: 1, workspace: root, publicKeys: [keys[0].publicKey] }),
+      )
+      const url = yield* TestHand.url.pipe(Effect.provide(server))
+      yield* client`update machine set url = ${url} where id = ${id}`
+      yield* subject.hands.bind(first, Seed.version(template))
+      yield* subject.hands.bind(second, Seed.version(template))
+      const old = yield* subject.hands.access(first, { _tag: "Remote" })
+      const hello = (token: Redacted.Redacted) =>
+        HandClient.make({ url: old.url, token: Effect.succeed(Redacted.value(token)) }).pipe(
+          Effect.flatMap((api) => api["executor.hello"]()),
+          Effect.provide(FetchHttpClient.layer),
+        )
+      expect((yield* hello(old.token)).machineId).toBe(id)
+      yield* Seed.updateMachine(first.brainId, { generation: 2 })
+      yield* client`update machine set url = 'http://127.0.0.1:1' where id = ${id}`
+      expect((yield* subject.hands.access(second, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.Starting")
+      yield* client`update machine set url = ${url} where id = ${id}`
+      const next = yield* subject.hands.access(second, { _tag: "Remote" })
+      expect((yield* hello(next.token)).machineId).toBe(id)
+      expect((yield* hello(old.token).pipe(Effect.flip))._tag).toBe("UnauthorizedError")
+      const again = yield* subject.hands.access({ ...first, generation: 2 }, { _tag: "Remote" })
+      expect((yield* hello(again.token)).machineId).toBe(id)
+      expect(yield* client`select refusals from machine where id = ${id}`).toEqual([{ refusals: [] }])
+    }),
+  )
+
+  it.live("a hand refuses each token of a brain generation that retires in the second after it began", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const accessAt = (generation: number) =>
+        subject.hands.access({ ...session, generation }, { _tag: "Remote" }).pipe(
+          Effect.flatMap((access) => HandToken.verify([keys[0].publicKey], Redacted.value(access.token))),
+          Effect.map((claims) => Option.getOrThrow(claims).iat ?? 0),
+        )
+      yield* accessAt(1)
+      const retire = client`update machine set generation = generation + 1 where id = ${Machine.ofBrain(session.brainId)}`
+      const id = (yield* bindingOf(session)).machineId
+      const refused = client<{ readonly before: number }>`
+        select (refusals -> 0 ->> 'before')::int as before from machine where id = ${id}`.pipe(
+        Effect.map((rows) => rows.at(0)?.before ?? 0),
+      )
+      yield* retire
+      const first = yield* refused
+      yield* client`update machine set refusals = '[]' where id = ${id}`
+      const issued = yield* accessAt(2)
+      expect(issued).toBeGreaterThan(first)
+      yield* retire
+      expect(yield* refused).toBeGreaterThanOrEqual(issued)
+      yield* client`update machine set refusals = '[]' where id = ${id}`
+      const last = yield* accessAt(3)
+      yield* client`update brain set machine_id = null where id = ${session.brainId}`
+      yield* client`delete from machine where id = ${Machine.ofBrain(session.brainId)}`
+      expect(yield* refused).toBeGreaterThanOrEqual(last)
+    }),
+  )
+
+  for (const hand of [
+    { name: "from before the refusals", key: keys[0], answered: "Success", left: 0 },
+    { name: "without the key of Ren's tokens", key: keys[1], answered: "Failure", left: 1 },
+  ] as const)
+    it.live(`a refusal that a hand ${hand.name} answers with 401 leaves ${hand.left} open`, () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient
+        const http = Layer.effect(
+          HttpClient.HttpClient,
+          Effect.map(
+            HttpClient.HttpClient,
+            HttpClient.transform((answer, request) =>
+              request.body._tag === "Uint8Array" &&
+              new TextDecoder().decode(request.body.body).includes("executor.refuseBrain")
+                ? Effect.succeed(
+                    HttpClientResponse.fromWeb(
+                      request,
+                      Response.json({ _tag: "UnauthorizedError", message: "Authentication required" }, { status: 401 }),
+                    ),
+                  )
+                : answer,
+            ),
+          ),
+        ).pipe(Layer.provide(FetchHttpClient.layer))
+        const subject = yield* handsWith({}, {}, { http })
+        const owner = yield* Seed.owner()
+        const chat = yield* Seed.subject(owner.organizationId, owner.spaceId)
+        const template = yield* Seed.machineTemplate(owner.organizationId)
+        const id = yield* Seed.hand(owner.spaceId, template, {
+          phase: "ready",
+          keep_alive_until: new Date(Date.now() + 60_000),
+        })
+        const workspace = yield* Effect.acquireRelease(
+          Effect.promise(() => mkdtemp(join(tmpdir(), "hand-"))),
+          (dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
+        )
+        const server = yield* Layer.build(
+          TestHand.layer({ machineId: id, generation: 1, workspace, publicKeys: [hand.key.publicKey] }),
+        )
+        const refusals = JSON.stringify([{ brain: Brain.ID.create(), before: 1 }])
+        yield* client`update machine set url = ${yield* TestHand.url.pipe(Effect.provide(server))},
+          refusals = ${refusals}::jsonb where id = ${id}`
+        yield* subject.hands.bind(chat, Seed.version(template))
+        const access = yield* subject.hands.access(chat, { _tag: "Remote" }).pipe(Effect.result)
+        expect(access._tag).toBe(hand.answered)
+        expect(yield* client`select jsonb_array_length(refusals) as left from machine where id = ${id}`).toEqual([
+          { left: hand.left },
+        ])
+      }),
+    )
+
   it.live("a colocated hand holds the authenticated generation through signing and rejects a retired caller", () =>
     Effect.gen(function* () {
       const subject = yield* handsWith()
@@ -218,6 +391,74 @@ describe("Hands", () => {
           .pipe(Effect.flip))._tag,
       ).toBe("GenerationRetiredError")
     }),
+  )
+
+  for (const change of ["the chat gets another hand", "a new machine replaces the hand"] as const)
+    it.live(`an access that waited while ${change} gives no token of the former one`, () =>
+      Effect.gen(function* () {
+        const client = yield* SqlClient.SqlClient
+        const database = yield* Database.Service
+        const subject = yield* handsWith()
+        const organizationId = yield* Seed.organization()
+        const session = yield* subjectIn(organizationId)
+        const next = yield* Seed.machineTemplate(organizationId)
+        yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+        const access = subject.hands.access(session, { _tag: "Remote" })
+        yield* access
+        const former = (yield* bindingOf(session)).machineId
+        const waits = yield* Deferred.make<void>()
+        const resume = yield* Deferred.make<void>()
+        const late = yield* access.pipe(
+          Effect.provideService(Statement.CurrentTransformer, (statement) =>
+            statement.compile()[0].startsWith('select "refusals"')
+              ? Deferred.succeed(waits, undefined).pipe(Effect.andThen(Deferred.await(resume)), Effect.as(statement))
+              : Effect.succeed(statement),
+          ),
+          Effect.flip,
+          Effect.forkChild,
+        )
+        yield* Deferred.await(waits)
+        yield* change === "the chat gets another hand"
+          ? database.transaction((transaction) =>
+              subject.hands.apply(transaction, session.brainId, { placement: "remote", version: Seed.version(next) }),
+            )
+          : client`update machine set generation = generation + 1 where id = ${former}`
+        yield* Deferred.succeed(resume, undefined)
+        expect((yield* Fiber.join(late))._tag).toBe("Hands.Starting")
+      }).pipe(Effect.timeout("4 seconds")),
+    )
+
+  it.live("a chat gets its hand again when the cleanup deletes its expired one at the same moment", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId)
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(template))
+      const access = subject.hands.access(session, { _tag: "Remote" })
+      yield* access
+      yield* sql`update session_hand set reserved_until = now() - interval '1 day'`
+      yield* sql`update machine set keep_alive_until = null`
+      const waits = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      const cleaning = yield* subject.hands.cleanup.pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          statement.compile()[0].startsWith('delete from "machine"')
+            ? Deferred.succeed(waits, undefined).pipe(Effect.andThen(Deferred.await(resume)), Effect.as(statement))
+            : Effect.succeed(statement),
+        ),
+        Effect.forkChild,
+      )
+      yield* Deferred.await(waits)
+      const taking = yield* access.pipe(Effect.forkChild)
+      yield* contended
+      yield* Deferred.succeed(resume, undefined)
+      yield* Fiber.join(cleaning)
+      yield* Fiber.join(taking)
+      expect((yield* bindingOf(session)).machineId).not.toBeNull()
+      expect((yield* handsOf(template)).map((hand) => hand.sessions)).toEqual([1])
+    }).pipe(Effect.timeout("4.5 seconds")),
   )
 
   it.live("a late request to bind a chat in its former space cannot change the new chat", () =>
@@ -391,6 +632,22 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("a late undo of a bind keeps the hand that the chat got since then", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      const next = yield* Seed.machineTemplate(organizationId)
+      const bound = yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      yield* database.transaction((transaction) =>
+        subject.hands.apply(transaction, session.brainId, { placement: "remote", version: Seed.version(next) }),
+      )
+      yield* subject.hands.unbind(session, bound.handId)
+      expect((yield* subject.hands.bind(session, Seed.version(next))).isNew).toBe(false)
+    }),
+  )
+
   it.live("a bind waiting for an unbind gives the chat its hand again", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -398,7 +655,7 @@ describe("Hands", () => {
       const organizationId = yield* Seed.organization()
       const session = yield* subjectIn(organizationId)
       const version = Seed.version(yield* Seed.machineTemplate(organizationId))
-      yield* subject.hands.bind(session, version)
+      const bound = yield* subject.hands.bind(session, version)
       yield* sql`create function pause_unbind() returns trigger language plpgsql as $$
         begin perform pg_advisory_xact_lock(12); return null; end $$`
       yield* sql`create trigger pause_unbind after delete on session_hand for each row execute function pause_unbind()`
@@ -418,7 +675,7 @@ describe("Hands", () => {
       yield* Effect.all(
         [
           hold,
-          Deferred.await(locked).pipe(Effect.andThen(subject.hands.unbind(session))),
+          Deferred.await(locked).pipe(Effect.andThen(subject.hands.unbind(session, bound.handId))),
           waiting(1).pipe(Effect.andThen(subject.hands.bind(session, version))),
           waiting(2).pipe(Effect.andThen(Deferred.succeed(release, undefined))),
         ],
@@ -437,7 +694,7 @@ describe("Hands", () => {
       const environmentTemplateId = yield* Seed.machineTemplate(organizationId)
       const session = yield* subjectIn(organizationId)
       const binding = yield* subject.hands.bind(session, Seed.version(environmentTemplateId))
-      expect(binding).toEqual({ directory: `/workspace/${session.sessionId}`, isNew: true })
+      expect(binding).toMatchObject({ directory: `/workspace/${session.sessionId}`, isNew: true })
       expect(yield* subject.hands.findDirectory(session, { _tag: "Remote" })).toEqual(Option.some(binding.directory))
       expect(
         yield* subject.hands.findDirectory(
@@ -1085,6 +1342,32 @@ describe("Hands", () => {
       }),
   )
 
+  it.live("a shutdown destroys a machine that is being made, and the access that waits for it says so", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const subject = yield* handsWith(
+        {},
+        {
+          place: (id) =>
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(release)),
+              Effect.as({ url: `http://${id.toLowerCase()}.test/` }),
+            ),
+        },
+      )
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
+      const access = yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip, Effect.forkChild)
+      yield* Deferred.await(entered)
+      yield* subject.hands.shutdown(session.spaceId)
+      yield* Deferred.succeed(release, undefined)
+      expect(yield* Fiber.join(access)).toMatchObject({ _tag: "Hands.Unavailable", reason: "failed" })
+      expect(yield* Ref.get(subject.probe.destroyed)).toEqual(yield* Ref.get(subject.probe.provisions))
+    }),
+  )
+
   it.live("a chat that takes a place on a machine while the cleanup waits for its template keeps the machine", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
@@ -1181,7 +1464,7 @@ describe("Hands", () => {
         const first = yield* Seed.owner()
         const sessionId = yield* Seed.session(first)
         const chat = { ...first, sessionId, brainId: Brain.ofSession(sessionId), generation: 1 }
-        yield* subject.hands.bind(chat, Seed.version(yield* Seed.machineTemplate(first.organizationId)))
+        const bound = yield* subject.hands.bind(chat, Seed.version(yield* Seed.machineTemplate(first.organizationId)))
         const starting = yield* subject.hands
           .access(chat, { _tag: "Remote" })
           .pipe(Effect.exit, Effect.forkChild({ startImmediately: true }))
@@ -1189,7 +1472,7 @@ describe("Hands", () => {
         const machine = Database.Schema.machine
         const machineId = (yield* handIds).at(0)
         if (!machineId) return yield* Effect.die(new Error("No machine was asked for"))
-        yield* subject.hands.unbind(chat)
+        yield* subject.hands.unbind(chat, bound.handId)
         yield* subject.hands.cleanup
         const second = yield* Seed.owner()
         yield* database.db
@@ -1294,7 +1577,7 @@ describe("Hands", () => {
       expect(yield* Fiber.join(pending)).toMatchObject({
         _tag: "Hands.Unavailable",
         reason: "capacity",
-        retryAt: DateTime.makeUnsafe(30_000),
+        retryAt: DateTime.makeUnsafe(30_001),
       })
       yield* TestClock.adjust(Duration.seconds(30))
       expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
@@ -1329,7 +1612,7 @@ describe("Hands", () => {
           .update(Database.Schema.machine)
           .set({ retry_at: new Date(Date.now() - 1000) })
           .where(eq(Database.Schema.machine.phase, "failed"))
-        expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
+        expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(4)
       }),
   )
 

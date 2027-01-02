@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { eq, inArray } from "drizzle-orm"
 import { SqlClient } from "effect/sql"
@@ -29,23 +29,23 @@ setDefaultTimeout(120_000)
 const runs = await BrainRuns.make()
 
 const pause = (binding: Schema.Json) =>
-  Effect.flatMap(BrainProvider.first, (provider) =>
-    provider
-      .keepAlive(binding, Duration.millis(1))
-      .pipe(
-        Effect.orDie,
-        Effect.andThen(
-          provider
-            .status(binding)
-            .pipe(
-              Effect.orDie,
-              Effect.repeat({ until: (status) => status === "paused", schedule: Schedule.spaced("20 millis") }),
-            ),
-        ),
+  Effect.flatMap(Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed)), (provider) =>
+    (provider.keepAlive?.(binding, Duration.millis(1)) ?? Effect.void).pipe(
+      Effect.orDie,
+      Effect.andThen(
+        provider.life
+          .status(binding)
+          .pipe(
+            Effect.orDie,
+            Effect.repeat({ until: (status) => status === "paused", schedule: Schedule.spaced("20 millis") }),
+          ),
       ),
+    ),
   )
 
 beforeAll(() => runs.setup())
+
+afterEach(() => runs.stopAll())
 
 afterAll(() => runs.dispose())
 
@@ -54,7 +54,7 @@ describe("brain runs", () => {
     const found = await runs.seeded()
     const current = await runs.ren()
     const observe = BrainLifecycle.Service.use((lifecycle) =>
-      lifecycle.observe(found.brainId, [{ id: found.sessionId, busy: true, progress: "one" }]),
+      lifecycle.observe({ ...found, generation: 1 }, [{ id: found.sessionId, busy: true, progress: "one" }]),
     )
     await runs.database.runPromise(
       SqlClient.SqlClient.use(
@@ -77,9 +77,10 @@ describe("brain runs", () => {
   test("cleanup destroys a provider sandbox whose brain row does not exist", async () => {
     const current = await runs.ren()
     const created = await current.runPromise(
-      BrainProvider.first.pipe(
+      Machines.defaultBrain.pipe(
+        Effect.flatMap(MachineProvider.managed),
         Effect.flatMap((provider) =>
-          provider.create({
+          provider.life.create({
             labels: {
               kind: "brain",
               id: Brain.ID.create(),
@@ -99,6 +100,54 @@ describe("brain runs", () => {
     expect(BrainRuns.isAlive(pid)).toBe(true)
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.cleanup))
     expect(BrainRuns.isAlive(pid)).toBe(false)
+    await current.dispose()
+  })
+
+  test("a machine made for a deleted brain is destroyed, and the brain of another space with its ID gets its own", async () => {
+    const entered = Promise.withResolvers<void>()
+    const made = Promise.withResolvers<void>()
+    const bindings: Array<{ readonly spaceId: Space.ID; readonly binding: Schema.Json }> = []
+    const sandbox = Machines.layer([
+      Effect.gen(function* () {
+        const provider = yield* Host.local({ root: runs.root }).pipe(Effect.flatMap(MachineProvider.managed))
+        const life = provider.life
+        return {
+          ...provider,
+          life: {
+            ...life,
+            create: (input) =>
+              Effect.gen(function* () {
+                const created = yield* life.create(input)
+                bindings.push({ spaceId: input.labels.spaceId, binding: created.binding })
+                if (bindings.length > 1) return created
+                entered.resolve()
+                yield* Effect.promise(() => made.promise)
+                return created
+              }),
+          },
+        } satisfies MachineProvider.Provider
+      }),
+    ])
+    const first = await runs.seeded()
+    const current = await runs.ren({ sandbox })
+    await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(first.brainId)))
+    await entered.promise
+    const second = await runs.database.runPromise(
+      Effect.gen(function* () {
+        const db = yield* Database.Service
+        yield* db.db
+          .delete(Database.Schema.organization)
+          .where(eq(Database.Schema.organization.id, first.organizationId))
+        const owner = yield* Seed.owner()
+        yield* Seed.brain({ ...owner, brainId: first.brainId, scope: "session" })
+        return owner
+      }),
+    )
+    made.resolve()
+    const row = await runs.reaches(first.brainId, "ready")
+    expect(bindings.map((each) => each.spaceId)).toEqual([first.spaceId, second.spaceId])
+    expect(bindings.at(1)).toEqual({ spaceId: second.spaceId, binding: row.binding })
+    expect(BrainRuns.isAlive(BrainRuns.pidOf(bindings[0]?.binding))).toBe(false)
     await current.dispose()
   })
 
@@ -144,7 +193,12 @@ describe("brain runs", () => {
     await second.runPromise(Effect.void)
     const ready = await runs.reaches(brainId, "ready")
     expect(ready.binding).toEqual(booting.binding)
-    const sandboxes = await second.runPromise(BrainProvider.first.pipe(Effect.flatMap((provider) => provider.list)))
+    const sandboxes = await second.runPromise(
+      Machines.defaultBrain.pipe(
+        Effect.flatMap(MachineProvider.managed),
+        Effect.flatMap((provider) => provider.life.list),
+      ),
+    )
     expect(sandboxes.filter((each) => each.id === brainId)).toHaveLength(1)
     await second.dispose()
   })
@@ -193,12 +247,12 @@ describe("brain runs", () => {
     await runs.busy(found.sessionId)
     await runs.update(found.brainId, { lost_at: new Date(Date.now() - 60_000) })
     process.kill(-BrainRuns.pidOf(ready.binding), "SIGSTOP")
-    await runs.reaches(found.brainId, "replacing")
+    await runs.reaches(found.brainId, "creating", { generation: 2 })
     expect(await runs.outcome(found.sessionId)).toBe("failed")
     await current.dispose()
   })
 
-  test("a call that finds its brain's sandbox gone marks the brain replacing, for providers without lost events", async () => {
+  test("a call that finds its brain's sandbox gone ends its generation, for providers without lost events", async () => {
     const found = await runs.seeded()
     const current = await runs.ren({ lostEvery: "1 hour" })
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
@@ -216,7 +270,7 @@ describe("brain runs", () => {
       ).pipe(Effect.flip, ChannelFixture.quickly),
     )
     expect(failed._tag).toBe("BrainUnavailable")
-    expect((await runs.row(found.brainId)).phase).toBe("replacing")
+    expect((await runs.row(found.brainId)).generation).toBe(2)
     await current.dispose()
   })
 
@@ -233,11 +287,13 @@ describe("brain runs", () => {
     )
     const archivedChats = brains[0]
     const archivedSpace = brains[1]
+    await runs.busy(archivedChats.sessionId)
     await runs.archive("session", archivedChats)
     await runs.archive("space", archivedSpace)
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.cleanup))
     expect(pids.map(BrainRuns.isAlive)).toEqual([false, false, true])
     expect((await runs.row(archivedChats.brainId)).binding).toBeNull()
+    expect(await runs.continuing(archivedChats.sessionId)).toEqual([])
     expect((await runs.row(archivedSpace.brainId)).binding).toBeNull()
     await current.dispose()
   })
@@ -315,12 +371,6 @@ describe("brain runs", () => {
       host.access(found.sessionId, { userId: found.creatorId, memberId: Auth.MemberID.create() }),
     )
     await current.runPromise(Brains.Service.use((host) => host.start(input, placement)))
-    await current.runPromise(
-      Brains.StartRun.poll(await Effect.runPromise(Brains.StartRun.executionId({ input, placement, epoch: 1 }))).pipe(
-        Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("100 millis") }),
-        Effect.timeout("20 seconds"),
-      ),
-    )
     expect(await current.runPromise(access)).toMatchObject({ status: "failed" })
     await runs.update(found.brainId, { retry_at: new Date(Date.now() - 1000) })
     await current.runPromise(
@@ -347,13 +397,13 @@ describe("brain runs", () => {
     const waiting = await lifecycle((each) =>
       each.access(second.brainId).pipe(
         Effect.repeat({
-          until: (access) => access._tag === "Starting" && access.phase === "waiting for capacity",
+          until: (access) => access._tag === "Capacity",
           schedule: Schedule.spaced("50 millis"),
         }),
         Effect.timeout("20 seconds"),
       ),
     )
-    expect(waiting).toMatchObject({ _tag: "Starting", phase: "waiting for capacity" })
+    expect(waiting).toMatchObject({ _tag: "Capacity" })
     expect((await runs.row(second.brainId)).failures).toBe(0)
     process.kill(-BrainRuns.pidOf(running.binding), "SIGKILL")
     await runs.reaches(second.brainId, "ready")
@@ -477,7 +527,7 @@ describe("brain runs", () => {
       ),
     )
     expect(answers.map((answer) => (answer.status === "starting" ? answer.phase : answer.status))).toEqual([
-      "replacing",
+      "creating",
       "resuming",
       "ready",
     ])
@@ -530,7 +580,7 @@ describe("brain runs", () => {
       ),
     )
     expect(answers.map((answer) => (answer.status === "starting" ? answer.phase : answer.status))).toEqual([
-      "replacing",
+      "creating",
       "ready",
     ])
     const replaced = await Effect.runPromise(
@@ -597,7 +647,10 @@ describe("brain runs", () => {
     expect((await runs.row(awake.brainId)).keep_alive_until).toEqual(before.keep_alive_until)
     expect(
       await runtime.runPromise(
-        BrainProvider.first.pipe(Effect.flatMap((provider) => Effect.orDie(provider.status(pausedBinding)))),
+        Machines.defaultBrain.pipe(
+          Effect.flatMap(MachineProvider.managed),
+          Effect.flatMap((provider) => Effect.orDie(provider.life.status(pausedBinding))),
+        ),
       ),
     ).toBe("paused")
     await runtime.dispose()
@@ -679,9 +732,14 @@ describe("brain runs", () => {
     const current = await runs.ren()
     await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.ensure(found.brainId)))
     await runs.reaches(found.brainId, "ready")
-    const problems = await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.stop(found.brainId)))
+    const problems = await current.runPromise(
+      BrainLifecycle.Service.use((lifecycle) => lifecycle.stop(found.brainId, "shutdown")),
+    )
     const listed = await current.runPromise(
-      BrainProvider.first.pipe(Effect.flatMap((provider) => provider.list.pipe(Effect.orDie))),
+      Machines.defaultBrain.pipe(
+        Effect.flatMap(MachineProvider.managed),
+        Effect.flatMap((provider) => provider.life.list.pipe(Effect.orDie)),
+      ),
     )
     const access = await current.runPromise(BrainLifecycle.Service.use((lifecycle) => lifecycle.access(found.brainId)))
     expect({
@@ -1078,6 +1136,64 @@ describe("brain runs", () => {
     }
   })
 
+  test("a brain that refuses a download with a wrong checksum keeps its machine and goes on with its old code", async () => {
+    const scope = await Effect.runPromise(Scope.make())
+    const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
+    const parts = Bundle.kinds.map((kind) => ({ kind, version: "1".repeat(16), sha256: "a".repeat(64) }))
+    await Effect.runPromise(bucket.publish(parts))
+    const current = await runs.ren({ config: bucket.config })
+    const brainId = await runs.newBrain()
+    const old = { ...Bundle.versionsOf(parts), brain: "0".repeat(16) }
+    let updates = 0
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => {
+        const path = new URL(request.url).pathname
+        if (path === "/ren/update") {
+          updates++
+          return Response.json(
+            { _tag: "BrainRejectedError", message: "The bundle brain does not match its sha256" },
+            { status: 422 },
+          )
+        }
+        if (path !== "/ren/state") return new Response(null, { status: 204 })
+        return Response.json({
+          brain: brainId,
+          generation: 1,
+          version: `${old.brain}-${old.dependencies}-${old.starter}-${old.claude}-${Bundle.treeOf(parts, "executor")}-${old.starter}`,
+          isOpen: true,
+          holders: 0,
+          waitingSince: null,
+          nextReconcileAt: null,
+          pulledAt: null,
+        })
+      },
+    })
+    try {
+      await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+      const made = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+        (await runs.reaches(brainId, "ready")).binding,
+      )
+      const binding = { ...made, port: Number(server.url.port) }
+      const wake = async () => {
+        await runs.update(brainId, { phase: "resuming", url: server.url.origin })
+        await current.runPromise(BrainLifecycle.Service.use((service) => service.ensure(brainId)))
+        return runs.reaches(brainId, "ready")
+      }
+      await runs.update(brainId, { binding, bundles: old })
+      expect(await wake()).toMatchObject({ generation: 1, binding, bundles: old })
+      expect(updates).toBe(3)
+      expect(await wake()).toMatchObject({ generation: 1, binding, bundles: old })
+      expect(updates).toBe(3)
+      expect(BrainRuns.isAlive(BrainRuns.pidOf(binding))).toBe(true)
+    } finally {
+      await current.dispose()
+      await server.stop(true)
+      await Effect.runPromise(Scope.close(scope, Exit.void))
+    }
+  })
+
   test.each([false, true])("a new image upgrades its legacy brain in place, already upgraded: %s", async (upgraded) => {
     const scope = await Effect.runPromise(Scope.make())
     const bucket = await Effect.runPromise(TestBundles.bucket.pipe(Scope.provide(scope)))
@@ -1151,7 +1267,7 @@ describe.skipIf(!process.env.E2B_API_KEY)("an E2B brain", () => {
   test("E2B: a template tag that E2B does not have fails with the tag in the reason, and the third failure gives failed (G4, E81)", async () => {
     const found = await runs.seeded()
     const current = await runs.ren({
-      sandbox: BrainProvider.layer([E2BSandbox.provider]),
+      sandbox: Machines.layer([E2BSandbox.provider]),
       config: {
         E2B_API_KEY: process.env.E2B_API_KEY ?? "",
         E2B_TEMPLATE: "ren-brain-dev:0000000000000000",

@@ -1,5 +1,5 @@
 import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun"
-import { BrainProvider } from "@ren/core/brain-provider"
+import { Machines } from "@ren/core/machines"
 import { Access } from "@ren/core/access"
 import { ArtifactWorkerd } from "@ren/core/artifact-provider/workerd"
 import { ArtifactCloudflare } from "@ren/core/artifact-provider/cloudflare"
@@ -42,7 +42,6 @@ import { AccountDeletion } from "@ren/core/account-deletion"
 import { Billing } from "@ren/core/billing"
 import { BillingEnrollment } from "@ren/core/billing-enrollment"
 import { DurableRunner } from "@ren/core/durable-runner"
-import { HandProvider } from "@ren/core/hand-provider"
 import { Docker } from "@ren/core/machine-provider/docker"
 import { SelfHostDocker } from "@ren/core/machine-provider/self-host-docker"
 import { Hands } from "@ren/core/hands"
@@ -74,7 +73,7 @@ import { OpenCodeTranscript } from "@ren/opencode-transcript/transcript"
 import { Observability } from "@ren/schema/observability"
 import { PostHog } from "@ren/telemetry/posthog"
 import { Telemetry } from "@ren/telemetry/telemetry"
-import { Config, Effect, Layer, Option, References } from "effect"
+import { Config, Effect, Layer, Option, References, type Scope } from "effect"
 import { FetchHttpClient, type HttpClient, HttpRouter } from "effect/http"
 import type { ChildProcessSpawner } from "effect/process"
 import { PersistedQueue } from "effect/persistence"
@@ -110,9 +109,8 @@ const machineNetwork = MachineNetwork.layer.pipe(Layer.provide([AppResolve.layer
 // oxlint-disable-next-line ren/no-comments -- Remote hands need what brains need: the egress, Ren's code and the host list of their template.
 const hands = Hands.layer.pipe(Layer.provide([machineEgress, Bundles.layer, machineNetwork]))
 
-// oxlint-disable-next-line ren/no-comments -- The deployment's brain providers. A Ren whose brains run on Cloudflare registers none, so a space's provider checks pass.
-const brainProviders = Layer.unwrap<
-  BrainProvider.Registry,
+const machineProviders = Layer.unwrap<
+  Machines.Registry,
   Config.ConfigError,
   HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner,
   Config.ConfigError,
@@ -120,9 +118,9 @@ const brainProviders = Layer.unwrap<
 >(
   Effect.gen(function* () {
     const provider = yield* machineProvider
-    if (provider === "cell") return BrainProvider.layer([])
-    if (provider === "e2b") return BrainProvider.layer([E2BSandbox.provider])
-    if (provider === "self-host") return BrainProvider.layer([SelfHostDocker.provider])
+    if (provider === "cell") return Machines.layer([Docker.provider])
+    if (provider === "e2b") return Machines.layer([E2BSandbox.provider])
+    if (provider === "self-host") return Machines.layer([SelfHostDocker.provider, Docker.provider])
     const root = yield* Config.String("LOCAL_BRAIN_ROOT").pipe(Config.withDefault(join(tmpdir(), "ren-brains")))
     const entry = yield* Config.String("LOCAL_BRAIN_ENTRY").pipe(
       Config.withDefault(join(import.meta.dir, "../../brain/src/process/main.ts")),
@@ -131,29 +129,15 @@ const brainProviders = Layer.unwrap<
       Config.withDefault(join(import.meta.dir, "../../executor/src/main.ts")),
     )
     const owner = yield* Config.option(Config.Int("LOCAL_BRAIN_OWNER"))
-    return BrainProvider.layer([
+    return Machines.layer<Config.ConfigError, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>([
       Local.provider({
         entry,
         executor,
         root,
         ...Option.match(owner, { onNone: () => ({}), onSome: (pid) => ({ owner: pid }) }),
       }),
+      Docker.provider,
     ])
-  }),
-)
-
-// oxlint-disable-next-line ren/no-comments -- E2B makes hands as well as brains: its templates are co-located hands today.
-const handProviders = Layer.unwrap<
-  HandProvider.Registry,
-  Config.ConfigError,
-  HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner,
-  Config.ConfigError,
-  never
->(
-  Effect.gen(function* () {
-    const provider = yield* machineProvider
-    if (provider === "e2b") return HandProvider.layer([E2BSandbox.provider])
-    return HandProvider.layer([Docker.provider])
   }),
 )
 
@@ -270,8 +254,7 @@ Layer.mergeAll(HttpRouter.serve(Routes.layer), EgressRoutes.serve).pipe(
   Layer.provide([BrainClient.layer, Settings.layer]),
   Layer.provide([models, GitHubApp.layer, Integrations.layer]),
   Layer.provide(Layer.mergeAll(EgressControl.layerConfig, Signer.layerLocal)),
-  Layer.provideMerge(brainProviders),
-  Layer.provide(handProviders),
+  Layer.provideMerge(machineProviders),
   Layer.provide(artifactProvider),
   Layer.provide([AuthDatabase.layer, Database.layer]),
   Layer.provide(PostHog.layer),

@@ -7,7 +7,7 @@ import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
 import { Context, Effect, Layer, Option } from "effect"
-import { BrainProvider } from "./brain-provider.js"
+import { Machines } from "./machines.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
 
@@ -85,10 +85,8 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const database = yield* Database.Service
     const hands = yield* Hands.Service
-    const brainProviders = yield* BrainProvider.Registry
-    const deploymentProvider = Option.getOrNull(
-      Option.map(BrainProvider.defaultOf(brainProviders), (provider) => provider.info.id),
-    )
+    const registry = yield* Machines.Registry
+    const deploymentProvider = Option.getOrNull(Option.map(registry.defaultBrain, (provider) => provider.id))
 
     const versionOf = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
@@ -135,7 +133,7 @@ export const layer = Layer.effect(
         return {
           provider,
           hand: { placement: "remote", version: found.version },
-          workspace: Option.some(found.workspace),
+          workspace: found.workspace,
           revision: space.revision,
         } satisfies Desired
       }
@@ -152,7 +150,7 @@ export const layer = Layer.effect(
       hand: Space.AppliedHand | null,
     ) {
       if (hand?.placement !== "remote") return Option.none<string>()
-      return Option.some((yield* versionOf(transaction, hand.version.environmentTemplateId)).workspace)
+      return (yield* versionOf(transaction, hand.version.environmentTemplateId)).workspace
     })
 
     const decide = Effect.fnUntraced(function* (

@@ -275,6 +275,7 @@ export const FailureReason = Schema.Literals([
   "not_member",
   "fallback_gone",
   "no_private_space",
+  "brain_waits",
   "brain_failed",
   "model_busy",
   "context_too_long",

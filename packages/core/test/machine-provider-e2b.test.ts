@@ -1,5 +1,5 @@
 import { afterAll, describe, expect } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { MachineTemplate } from "@ren/schema/machine-template"
@@ -58,9 +58,10 @@ const runs = Array.from({ length: 250 }, (_, index) => ({
 // oxlint-disable-next-line ren/no-comments -- Fixed answers by path: a resume, a network update, and the template build API (tags, a build request, its steps and its status).
 const answers: Readonly<Record<string, () => Response>> = {
   "/sandboxes/sbx_asleep": () => Response.json({ sandboxID: "sbx_asleep", state: "paused" }),
-  "/sandboxes/sbx_running": () => Response.json({ sandboxID: "sbx_running", state: "running" }),
   "/sandboxes/sbx_odd": () => Response.json({ sandboxID: "sbx_odd", state: "snapshotting" }),
   "/sandboxes/sbx_plain": () => Response.json({ sandboxID: "sbx_plain" }),
+  "/sandboxes/sbx_asleep/metrics": () => new Response("not running", { status: 400 }),
+  "/sandboxes/sbx_1/metrics": () => Response.json([]),
   "/sandboxes/sbx_1": () => Response.json({ sandboxID: "sbx_1", envdAccessToken: "envd", state: "running" }),
   "/sandboxes/sbx_1/connect": () => Response.json({ sandboxID: "sbx_1" }),
   "/sandboxes/sbx_1/network": () => new Response(null, { status: 204 }),
@@ -91,6 +92,15 @@ const tagsOf = (name: string) => () =>
   built.has(name)
     ? Response.json((built.get(name) ?? []).map((tag) => ({ tag })))
     : new Response("not found", { status: 404 })
+
+const upload = { fails: false, isLost: false }
+
+const envFile = (method: string, url: URL) => {
+  if (method === "GET") return new Response(null, { status: upload.isLost ? 404 : 200 })
+  return upload.fails
+    ? new Response("upload interrupted", { status: 503 })
+    : Response.json([{ path: url.searchParams.get("path") }])
+}
 
 const created = () => {
   if (!full.next) return Response.json({ sandboxID: "sbx_1", domain: "e2b.test", envdAccessToken: "envd" })
@@ -125,6 +135,11 @@ const listed = (metadata: string) => {
   ]
 }
 
+const search = (metadata: string) =>
+  metadata.includes("brain=brn_limited")
+    ? new Response("rate limited", { status: 429, headers: { "retry-after": "3600" } })
+    : Response.json(listed(metadata))
+
 // oxlint-disable-next-line ren/no-comments -- A local server answers as the E2B API and as envd. The client below sends every request here and keeps the host it meant in x-target-host.
 const e2b = Bun.serve({
   hostname: "127.0.0.1",
@@ -138,14 +153,14 @@ const e2b = Bun.serve({
       query: url.searchParams,
       body: await request.text(),
     })
-    if (url.pathname === "/v2/sandboxes") return Response.json(listed(url.searchParams.get("metadata") ?? ""))
+    if (url.pathname === "/v2/sandboxes") return search(url.searchParams.get("metadata") ?? "")
     if (url.pathname === "/sandboxes" && request.method === "POST") return created()
     if (url.searchParams.get("path") === "/home/user/.ren/boot.error") {
       expect(request.method).toBe("GET")
       expect(request.headers.get("x-access-token")).toBe("envd")
       return new Response(bootError.text, { status: bootError.text ? 200 : 404 })
     }
-    if (url.pathname === "/files") return Response.json([{ path: url.searchParams.get("path") }])
+    if (url.pathname === "/files") return envFile(request.method, url)
     const answer = answerOf(url)
     if (answer) return answer()
     if (url.pathname === "/events/sandboxes") {
@@ -173,7 +188,7 @@ const local = Layer.effect(
 ).pipe(Layer.provide(FetchHttpClient.layer))
 
 const it = testEffect(
-  BrainProvider.layer([E2BSandbox.provider]).pipe(
+  Machines.layer([E2BSandbox.provider]).pipe(
     Layer.provide(local),
     Layer.provide(
       ConfigProvider.layer(
@@ -205,62 +220,10 @@ const network = {
   egressProxy: { address: "egress.ren.dev:1080", username: "ren-login", password: "secret" },
 }
 
-describe("E2BSandbox that does not run", () => {
-  it.live("a paused sandbox is not gone, although E2B answers 404 to its timeout and to its network", () =>
-    Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
-      const updateNetwork = yield* Effect.fromOption(provider.updateNetwork)
-      const failures = (sandboxId: string) => {
-        const binding = { sandboxId, domain: "e2b.test", port: 4800 }
-        const hosts = Option.some(["example.com"])
-        return Effect.forEach(
-          [
-            provider.keepAlive(binding, Duration.minutes(5)),
-            updateNetwork(binding, { egressTraffic: MachineProvider.noEgressTraffic, hosts }),
-          ],
-          (call) => Effect.map(Effect.flip(call), (error) => error._tag),
-        )
-      }
-      expect(yield* failures("sbx_asleep")).toEqual(["MachineProvider.Failed", "MachineProvider.Failed"])
-      expect(yield* failures("sbx_killed")).toEqual(["MachineProvider.Gone", "MachineProvider.Gone"])
-    }),
-  )
-
-  it.live("a resume that E2B answers 404 loses the sandbox only when E2B does not know it", () =>
-    Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
-      const resume = (sandboxId: string) =>
-        provider
-          .resume(
-            { sandboxId, domain: "e2b.test", port: 4800 },
-            { egressTraffic: MachineProvider.noEgressTraffic, hosts: Option.none() },
-          )
-          .pipe(
-            Effect.flip,
-            Effect.map((error) => error._tag),
-          )
-      expect(yield* resume("sbx_asleep")).toBe("MachineProvider.Failed")
-      expect(yield* resume("sbx_killed")).toBe("MachineProvider.Gone")
-    }),
-  )
-
-  it.live("a state that Ren does not know is no answer, never a machine that runs", () =>
-    Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
-      const status = (sandboxId: string) => provider.status({ sandboxId, domain: "e2b.test", port: 4800 })
-      expect(yield* status("sbx_running")).toBe("running")
-      expect(yield* status("sbx_asleep")).toBe("paused")
-      expect(yield* status("sbx_killed")).toBe("gone")
-      for (const unknown of ["sbx_odd", "sbx_plain"])
-        expect((yield* status(unknown).pipe(Effect.flip))._tag).toBe("MachineProvider.Failed")
-    }),
-  )
-})
-
 describe("E2BSandbox with an egress", () => {
   it.live("a hand's first update uses the original configuration path with the sandbox's current access token", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       if (!provider.bootstrapHand) return yield* Effect.die(new Error("No first update"))
       seen.length = 0
       yield* provider.bootstrapHand(
@@ -274,14 +237,19 @@ describe("E2BSandbox with an egress", () => {
   )
   it.live("a fatal startup report gives Ren a safe reason, never arbitrary text from the machine", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const binding = { sandboxId: "sbx_1", domain: "e2b.test", port: 4800 }
       if (!provider.bootError) return yield* Effect.die(new Error("No boot error reader"))
       expect(yield* provider.bootError(binding)).toEqual(Option.none())
       bootError.text = "starter\n"
-      expect(Option.getOrThrow(yield* provider.bootError(binding))).toContain("starter")
+      expect(Option.getOrThrow(yield* provider.bootError(binding))).toEqual({
+        reason: expect.stringContaining("starter"),
+        isRelease: true,
+      })
+      bootError.text = "variables\n"
+      expect(Option.getOrThrow(yield* provider.bootError(binding))).toMatchObject({ isRelease: false })
       bootError.text = "https://store.test/archive?signature=private"
-      expect(Option.getOrThrow(yield* provider.bootError(binding))).not.toContain("private")
+      expect(Option.getOrThrow(yield* provider.bootError(binding)).reason).not.toContain("private")
       bootError.text = ""
     }),
   )
@@ -289,10 +257,10 @@ describe("E2BSandbox with an egress", () => {
     "replaying a create after publication recovers the original image and versions without putting links in metadata",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         seen.length = 0
         const create = (image: string, version: string) =>
-          provider.create({
+          provider.life.create({
             labels: { kind: "brain", id: Brain.ID.make("brn_replay"), generation: 1, ...owner },
             config: {},
             image: Option.some(image),
@@ -318,11 +286,35 @@ describe("E2BSandbox with an egress", () => {
         expect(posts.at(0)?.body).not.toContain("signature")
       }),
   )
+
+  it.live("a create that finds its sandbox without the start variables makes another in its place", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      seen.length = 0
+      const create = provider.life.create({
+        labels: { kind: "brain", id: Brain.ID.make("brn_replay"), generation: 1, ...owner },
+        config: {},
+        image: Option.none(),
+        network: MachineProvider.unrestricted,
+        variables: { REN_URL: "http://ren.test" },
+      })
+      Object.assign(upload, { fails: true, isLost: true })
+      yield* create.pipe(Effect.flip)
+      upload.fails = false
+      yield* create.pipe(Effect.ensuring(Effect.sync(() => (upload.isLost = false))))
+      expect(
+        seen.flatMap((request) =>
+          request.method === "DELETE" || request.method === "POST" ? [`${request.method} ${request.path}`] : [],
+        ),
+      ).toEqual(["POST /sandboxes", "POST /files", "DELETE /sandboxes/sbx_1", "POST /sandboxes", "POST /files"])
+    }),
+  )
+
   it.live("create, resume and every network update carry the proxy login (C38), and the CA reaches the sandbox", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       seen.length = 0
-      const created = yield* provider.create({
+      const created = yield* provider.life.create({
         labels: { kind: "brain", id: Brain.ID.make("brn_01"), generation: 1, ...owner },
         config: {},
         variables: { REN_BRAIN_ID: "brn_01" },
@@ -336,7 +328,7 @@ describe("E2BSandbox with an egress", () => {
       expect(seen.some((request) => request.body.includes("BEGIN CERTIFICATE"))).toBe(true)
 
       seen.length = 0
-      yield* provider.resume(created.binding, {
+      yield* provider.life.resume(created.binding, {
         egressTraffic: { _tag: "All", proxy },
         hosts: Option.none(),
       })
@@ -350,12 +342,12 @@ describe("E2BSandbox with an egress", () => {
     "this Ren sees only the sandboxes of its E2B_OWNER, so its cleanup never destroys another Ren's, and without an egress a create sends no network config",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         seen.length = 0
-        expect((yield* provider.list).map((each) => each.binding)).toEqual([
+        expect((yield* provider.life.list).map((each) => each.binding)).toEqual([
           { sandboxId: "sbx_mine", domain: "e2b.test", port: 4800 },
         ])
-        yield* provider.create({
+        yield* provider.life.create({
           labels: { kind: "brain", id: Brain.ID.make("brn_03"), generation: 1, ...owner },
           config: {},
           variables: {},
@@ -377,9 +369,9 @@ describe("E2BSandbox with an egress", () => {
 
   it.live("a create that finds its sandbox paused resumes it before the network update, and makes no other", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       seen.length = 0
-      const recovered = yield* provider.create({
+      const recovered = yield* provider.life.create({
         labels: { kind: "brain", id: Brain.ID.make("brn_paused"), generation: 1, ...owner },
         config: {},
         variables: { REN_BUNDLES: "[]" },
@@ -395,19 +387,35 @@ describe("E2BSandbox with an egress", () => {
         seen
           .filter((request) => request.path.startsWith("/sandboxes"))
           .map((request) => `${request.method} ${request.path}`),
-      ).toEqual(["POST /sandboxes/sbx_1/connect", "PUT /sandboxes/sbx_1/network"])
+      ).toEqual(["POST /sandboxes/sbx_1/connect", "GET /sandboxes/sbx_1", "PUT /sandboxes/sbx_1/network"])
     }),
   )
 })
 
 describe("E2BSandbox capacity", () => {
+  it.live("a create whose search for an earlier sandbox E2B answers 429 is Capacity with its Retry-After too", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const failure = yield* provider.life
+        .create({
+          labels: { kind: "brain", id: Brain.ID.make("brn_limited"), generation: 1, ...owner },
+          config: {},
+          variables: {},
+          image: Option.none(),
+          network: MachineProvider.unrestricted,
+        })
+        .pipe(Effect.flip)
+      expect(failure).toMatchObject({ _tag: "MachineProvider.Capacity", retryAfter: Duration.hours(1) })
+    }),
+  )
+
   it.live(
     "a create that E2B answers 429 is Capacity with E2B's Retry-After, so the machine waits instead of failing",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         full.next = true
-        const error = yield* provider
+        const error = yield* provider.life
           .create({
             labels: { kind: "brain", id: Brain.ID.make("brn_03"), generation: 1, ...owner },
             config: {},
@@ -423,14 +431,16 @@ describe("E2BSandbox capacity", () => {
 })
 
 describe("E2BSandbox template builds", () => {
-  const buildOf = Effect.map(BrainProvider.first, (provider) => Option.getOrThrow(provider.images))
+  const buildOf = Effect.map(Machines.defaultBrain, (provider) =>
+    Option.getOrThrow(Option.fromUndefinedOr(provider.images)),
+  )
 
   it.live(
     "a build starts from the system image with one RUN per package manager and per build command and returns at once; its status gives the image; the same config again is ready at once",
     () =>
       Effect.gen(function* () {
         const build = yield* buildOf
-        const environmentTemplateId = MachineTemplate.ID.make("tpl_01ABCDEFGHJKMNPQRSTVWXYZ00")
+        const machineTemplateId = MachineTemplate.ID.make("tpl_01ABCDEFGHJKMNPQRSTVWXYZ00")
         const config = {
           cpuCount: 4,
           memoryMiB: 4096,
@@ -439,7 +449,7 @@ describe("E2BSandbox template builds", () => {
         }
         seen.length = 0
         builds.status = "ready"
-        const started = yield* build.start({ environmentTemplateId, config })
+        const started = yield* build.start({ machineTemplateId, config })
         if (started._tag !== "Building") return yield* Effect.die(new Error(`started as ${started._tag}`))
         expect(seen.some((request) => request.path.endsWith("/status"))).toBe(false)
         const requested = seen.find((request) => request.path === "/v3/templates")
@@ -466,7 +476,7 @@ describe("E2BSandbox template builds", () => {
           yield* build.status(JSON.stringify({ templateID: "e2b_tpl", buildID: "bld_1", image: "old" })),
         ).toMatchObject({ system: null })
         seen.length = 0
-        expect(yield* build.start({ environmentTemplateId, config })).toEqual(ready)
+        expect(yield* build.start({ machineTemplateId, config })).toEqual(ready)
         expect(seen.some((request) => request.path === "/v3/templates")).toBe(false)
       }),
   )
@@ -476,7 +486,7 @@ describe("E2BSandbox template builds", () => {
       const build = yield* buildOf
       builds.status = "error"
       const started = yield* build.start({
-        environmentTemplateId: MachineTemplate.ID.make("tpl_01ABCDEFGHJKMNPQRSTVWXYZ01"),
+        machineTemplateId: MachineTemplate.ID.make("tpl_01ABCDEFGHJKMNPQRSTVWXYZ01"),
         config: { packages: { apt: ["nope"] } },
       })
       const failed = started._tag === "Building" ? yield* build.status(started.id) : started
@@ -496,10 +506,10 @@ describe("E2BSandbox with the forward entry", () => {
     "create and each network update add the sandbox's login to requests to the egress host; without a host list the sandbox reaches any host directly",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         seen.length = 0
         const forward = { url: "https://egress.ren.dev", username: "ren-login", password: Redacted.make("secret") }
-        const created = yield* provider.create({
+        const created = yield* provider.life.create({
           labels: { kind: "brain", id: Brain.ID.make("brn_split"), generation: 1, ...owner },
           config: {},
           variables: { REN_BRAIN_ID: "brn_split" },
@@ -514,7 +524,7 @@ describe("E2BSandbox with the forward entry", () => {
         expect(seen.some((request) => request.body.includes("BEGIN CERTIFICATE"))).toBe(false)
 
         seen.length = 0
-        yield* provider.resume(created.binding, {
+        yield* provider.life.resume(created.binding, {
           egressTraffic: { _tag: "CredentialRequests", entry: forward },
           hosts: Option.some(["api.example.com"]),
         })
@@ -531,9 +541,9 @@ describe("E2BSandbox with the forward entry", () => {
 describe("E2BSandbox templates on a machine", () => {
   it.live("a machine of a template starts from its image and gets its host list, with the apex of each wildcard", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       seen.length = 0
-      const created = yield* provider.create({
+      const created = yield* provider.life.create({
         labels: { kind: "brain", id: Brain.ID.make("brn_04"), generation: 1, ...owner },
         config: {},
         image: Option.some("ren-template-x:abc"),
@@ -549,7 +559,7 @@ describe("E2BSandbox templates on a machine", () => {
       const limited = { ...network, allowOut: ["api.example.com", "*.example.org", "example.org"] }
       expect(create).toMatchObject({ templateID: "ren-template-x:abc", network: limited })
       seen.length = 0
-      yield* provider.resume(created.binding, {
+      yield* provider.life.resume(created.binding, {
         egressTraffic: { _tag: "All", proxy },
         hosts: Option.some(["api.example.com"]),
       })
@@ -562,10 +572,10 @@ describe("E2BSandbox templates on a machine", () => {
     "a config that only adds packages or build commands gives their steps; a removed package, a changed command or a new size gives none",
     () =>
       Effect.gen(function* () {
-        const provider = yield* BrainProvider.first
+        const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
         const from = { packages: { apt: ["ffmpeg"] }, buildCommands: ["make"] }
         expect(
-          provider.stepsBetween(from, {
+          provider.images?.stepsBetween(from, {
             packages: { apt: ["ffmpeg"], pip: ["requests"] },
             buildCommands: ["make", "make test"],
           }),
@@ -579,25 +589,78 @@ describe("E2BSandbox templates on a machine", () => {
             { command: "make test", user: "user" },
           ]),
         )
-        expect(provider.stepsBetween(from, { packages: {}, buildCommands: ["make"] })).toEqual(Option.none())
-        expect(provider.stepsBetween(from, { ...from, buildCommands: ["make all"] })).toEqual(Option.none())
-        expect(provider.stepsBetween(from, { ...from, cpuCount: 4, memoryMiB: 4096 })).toEqual(Option.none())
+        expect(provider.images?.stepsBetween(from, { packages: {}, buildCommands: ["make"] })).toEqual(Option.none())
+        expect(provider.images?.stepsBetween(from, { ...from, buildCommands: ["make all"] })).toEqual(Option.none())
+        expect(provider.images?.stepsBetween(from, { ...from, cpuCount: 4, memoryMiB: 4096 })).toEqual(Option.none())
       }),
+  )
+})
+
+describe("E2BSandbox that does not run", () => {
+  it.live("a paused sandbox is not gone, although E2B answers 404 to its timeout and to its network", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const bindingOf = (sandboxId: string) => ({ sandboxId, domain: "e2b.test", port: 4800 })
+      const network = {
+        egressTraffic: MachineProvider.noEgressTraffic,
+        hosts: Option.some(["example.com"]),
+      }
+      const failures = (sandboxId: string) =>
+        Effect.all([
+          Effect.fromNullishOr(provider.keepAlive?.(bindingOf(sandboxId), Duration.minutes(5))),
+          Effect.fromNullishOr(provider.updateNetwork?.(bindingOf(sandboxId), network)),
+        ]).pipe(
+          Effect.flatMap((calls) =>
+            Effect.forEach(calls, (call) => Effect.map(Effect.flip(call), (error) => error._tag)),
+          ),
+        )
+      expect(yield* failures("sbx_asleep")).toEqual(["MachineProvider.Paused", "MachineProvider.Paused"])
+      expect(yield* failures("sbx_killed")).toEqual(["MachineProvider.Gone", "MachineProvider.Gone"])
+    }),
+  )
+
+  it.live("a connect that E2B answers 404 loses the sandbox only when E2B does not know it", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const resume = (sandboxId: string) =>
+        provider.life
+          .resume({ sandboxId, domain: "e2b.test", port: 4800 }, MachineProvider.unrestricted)
+          .pipe(Effect.flip)
+      expect((yield* resume("sbx_asleep"))._tag).toBe("MachineProvider.Paused")
+      expect((yield* resume("sbx_odd"))._tag).toBe("MachineProvider.Failed")
+      expect((yield* resume("sbx_killed"))._tag).toBe("MachineProvider.Gone")
+    }),
+  )
+
+  it.live("a status that Ren does not know is no answer, and neither are missing metrics", () =>
+    Effect.gen(function* () {
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
+      const bindingOf = (sandboxId: string) => ({ sandboxId, domain: "e2b.test", port: 4800 })
+      expect(yield* provider.life.status(bindingOf("sbx_1"))).toBe("running")
+      expect(yield* provider.life.status(bindingOf("sbx_asleep"))).toBe("paused")
+      expect(yield* provider.life.status(bindingOf("sbx_killed"))).toBe("gone")
+      for (const unknown of ["sbx_odd", "sbx_plain"])
+        expect((yield* provider.life.status(bindingOf(unknown)).pipe(Effect.flip))._tag).toBe("MachineProvider.Failed")
+      const samples = yield* Effect.fromNullishOr(provider.samples)
+      for (const silent of ["sbx_1", "sbx_asleep", "sbx_killed"])
+        expect((yield* samples(bindingOf(silent)).pipe(Effect.flip))._tag).toBe("MachineProvider.Failed")
+    }),
   )
 })
 
 describe("E2BSandbox metering", () => {
   it.live("reads E2B's run events page by page, newest first, and stops at the page that reaches since", () =>
     Effect.gen(function* () {
-      const provider = yield* BrainProvider.first
+      const provider = yield* Machines.defaultBrain.pipe(Effect.flatMap(MachineProvider.managed))
       const reads = () => seen.filter((request) => request.path === "/events/sandboxes").map((request) => request.query)
       seen.length = 0
-      expect(yield* provider.usage(Option.none())).toHaveLength(250)
+      const usage = Option.getOrThrow(Option.fromUndefinedOr(provider.usage))
+      expect(yield* usage(Option.none())).toHaveLength(250)
       expect(reads().map((query) => query.get("offset"))).toEqual(["0", "100", "200"])
       expect(reads()[0]?.getAll("types")).toEqual(["sandbox.lifecycle.paused", "sandbox.lifecycle.killed"])
 
       seen.length = 0
-      const metered = yield* provider.usage(Option.some(DateTime.makeUnsafe(newest - 150 * 60_000)))
+      const metered = yield* usage(Option.some(DateTime.makeUnsafe(newest - 150 * 60_000)))
       expect(metered.map((span) => span.id)).toEqual(runs.slice(0, 151).map((run) => run.id))
       expect(reads().map((query) => query.get("offset"))).toEqual(["0", "100"])
     }),

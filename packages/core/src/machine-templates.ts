@@ -1,6 +1,6 @@
 export * as MachineTemplates from "./machine-templates.js"
 
-import { HandProvider } from "./hand-provider.js"
+import { Machines } from "./machines.js"
 import { Database } from "@ren/db/database"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
@@ -93,7 +93,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const database = yield* Database.Service
     const access = yield* Access.Service
-    const registry = yield* HandProvider.Registry
+    const registry = yield* Machines.Registry
     const engine = yield* WorkflowEngine.WorkflowEngine
 
     const isAllowed = (actor: Actor.Info, action: string) =>
@@ -103,7 +103,7 @@ export const layer = Layer.effect(
       and(eq(table.organization_id, actor.organizationId), isNull(table.archived_at))
 
     const checkConfig = Effect.fnUntraced(function* (provider: MachineProvider.ID, config: unknown) {
-      const found = registry.get(provider)
+      const found = Machines.hand(registry, provider)
       if (Option.isNone(found))
         return yield* new Primitive.Invalid({
           message: `Ren has no environment provider ${provider}.`,
@@ -118,7 +118,10 @@ export const layer = Layer.effect(
       provider: MachineProvider.ID,
       networking: MachineTemplate.Networking | undefined,
     ) {
-      if (networking?.type !== "limited" || Option.exists(registry.get(provider), (found) => found.info.canLimitHosts))
+      if (
+        networking?.type !== "limited" ||
+        Option.exists(Machines.hand(registry, provider), (found) => found.info.canLimitHosts)
+      )
         return
       return yield* new Primitive.Invalid({
         message: `${provider} machines cannot keep to a list of hosts; use unrestricted networking.`,
@@ -126,7 +129,8 @@ export const layer = Layer.effect(
       })
     })
 
-    const buildOf = (provider: MachineProvider.ID) => Option.flatMap(registry.get(provider), (found) => found.images)
+    const buildOf = (provider: MachineProvider.ID) =>
+      Option.flatMap(Machines.hand(registry, provider), (found) => Option.fromUndefinedOr(found.images))
 
     // oxlint-disable-next-line ren/no-comments -- A build's end counts only while the template still has the config it built; otherwise Ren forgets the build, and the newest config builds next.
     const finish = Effect.fnUntraced(function* (
@@ -171,7 +175,9 @@ export const layer = Layer.effect(
         return
       }
       if (state._tag === "Ready") {
-        const system = Option.flatMap(registry.get(row.provider), (found) => Option.fromNullishOr(found.systemImage))
+        const system = Option.flatMap(Machines.hand(registry, row.provider), (found) =>
+          Option.fromUndefinedOr(found.systemImage),
+        )
         if ("system" in state && state.system !== Option.getOrNull(system))
           return yield* finish(row, version, { build_status: "queued" })
         yield* finish(row, version, {
@@ -200,17 +206,27 @@ export const layer = Layer.effect(
         return
       }
       const started = yield* builder.value
-        .start({ environmentTemplateId: row.id, config: row.config })
+        .start({ machineTemplateId: row.id, config: row.config })
         .pipe(Effect.catch((error) => Effect.succeed({ _tag: "Failed", reason: error.message } as const)))
       yield* record(row, row.config_version, started)
     })
 
+    const nextEpoch = (
+      build: { readonly id: MachineTemplate.ID; readonly epoch: number },
+      values: Partial<typeof table.$inferInsert> = {},
+    ) =>
+      database.db
+        .update(table)
+        .set({ ...values, build_epoch: build.epoch + 1 })
+        .where(and(eq(table.id, build.id), eq(table.build_epoch, build.epoch)))
+        .pipe(Effect.orDie, Effect.asVoid)
+
     // oxlint-disable-next-line ren/no-comments -- A template whose image was built on another system image than its provider's builds again, as after a save; its machines move to it by a replace at their wake. At start every such template; after that only ready ones, because in a rolling deploy the older Ren can still mark a template ready on its own system image.
     const queueStale = (options: { readonly readyOnly: boolean }) =>
       Effect.forEach(
-        registry.providers.filter((provider) => Option.isSome(provider.images)),
+        registry.providers.filter((provider) => Boolean(provider.images)),
         (provider) => {
-          const system = provider.systemImage
+          const system = provider.systemImage ?? null
           return database.db
             .update(table)
             .set({ build_status: "queued", config_version: sql`${table.config_version} + 1` })
@@ -232,7 +248,7 @@ export const layer = Layer.effect(
       Config.withDefault(Duration.seconds(10)),
     )
     yield* DurableRunner.register(BuildRun, (payload) =>
-      DurableRunner.supervise(
+      DurableRunner.finish(
         `machine-template-build:${payload.id}`,
         Effect.gen(function* () {
           const row = (yield* database.db
@@ -242,16 +258,22 @@ export const layer = Layer.effect(
             .pipe(Effect.orDie)).at(0)
           if (!row) return true
           if (row.archived_at || row.build_status === "ready" || row.build_status === "failed") {
-            yield* database.db
-              .update(table)
-              .set({ build_epoch: payload.epoch + 1 })
-              .where(and(eq(table.id, payload.id), eq(table.build_epoch, payload.epoch)))
-              .pipe(Effect.orDie)
+            yield* nextEpoch(payload)
             return true
           }
           yield* checkBuild(row)
           return false
         }).pipe(Effect.repeat({ until: (finished) => finished, schedule: Schedule.spaced(checkEvery) }), Effect.asVoid),
+        {
+          retryable: Cause.hasFails,
+          fail: () =>
+            nextEpoch(payload, {
+              build_status: "failed",
+              build_error: "Ren failed while it built this template. Save the template to build it again.",
+              build_id: null,
+              build_version: null,
+            }),
+        },
       ),
     )
     yield* queueStale({ readyOnly: true }).pipe(
@@ -262,7 +284,16 @@ export const layer = Layer.effect(
           .where(and(isNull(table.archived_at), inArray(table.build_status, ["queued", "building"]))),
       ),
       Effect.orDie,
-      Effect.flatMap((rows) => Effect.forEach(rows, (row) => DurableRunner.ensure(BuildRun, row), { discard: true })),
+      Effect.flatMap((rows) =>
+        Effect.forEach(
+          rows,
+          (row) =>
+            Effect.flatMap(DurableRunner.hasEnded(BuildRun, row), (isLost) =>
+              isLost ? nextEpoch(row) : DurableRunner.ensure(BuildRun, row),
+            ),
+          { discard: true },
+        ),
+      ),
       Effect.repeat(Schedule.spaced(checkEvery)),
       Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
       Effect.withErrorReporting,
@@ -291,15 +322,15 @@ export const layer = Layer.effect(
         .from(machines)
         .where(and(eq(machines.kind, "hand"), eq(machines.template_id, machineTemplateId), isNotNull(machines.binding)))
         .pipe(Effect.orDie)
-      yield* Option.match(registry.get(provider), {
+      yield* Option.match(Machines.hand(registry, provider), {
         onNone: () => Effect.void,
-        onSome: (found) =>
+        onSome: ({ life }) =>
           Effect.forEach(
             bound.flatMap((machine) =>
               Predicate.isNotNull(machine.binding) ? [{ id: machine.id, binding: machine.binding }] : [],
             ),
             (machine) =>
-              found.destroy(machine.binding).pipe(
+              (life._tag === "Managed" ? life.destroy(machine.binding) : Effect.void).pipe(
                 Effect.andThen(
                   database.db
                     .delete(machines)

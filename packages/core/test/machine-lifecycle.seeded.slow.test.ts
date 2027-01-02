@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Brain } from "@ren/schema/brain"
-import { Effect, Equal, Option, Random, Schema } from "effect"
+import { Effect, Equal, Random, Schema } from "effect"
 import { BrainLifecycle } from "../src/brain-lifecycle.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { BrainRuns } from "./lib/brain-runs.js"
@@ -47,38 +47,40 @@ const faulty = () => {
   const faults = { status: false, partialList: false, recording: true }
   const destroyed: Array<Destroyed> = []
   const frozen = new Set<number>()
-  const real: { list?: MachineProvider.Provider["list"] } = {}
-  const layer = BrainProvider.layer([
+  const real: { list?: MachineProvider.Managed<Schema.Json, Schema.Json>["list"] } = {}
+  const layer = Machines.layer([
     Effect.gen(function* () {
-      const provider = yield* Host.local({ root: runs.root, lostEvery: "500 millis" })
-      real.list = provider.list
+      const provider = yield* Host.local({ root: runs.root, lostEvery: "500 millis" }).pipe(
+        Effect.flatMap(MachineProvider.managed),
+      )
+      const life = provider.life
+      const samples = provider.samples
+      real.list = life.list
       const unknown = Effect.fail(new MachineProvider.Failed({ message: "the seeded fault: no answer" }))
       return {
         ...provider,
-        status: (binding) => (faults.status ? unknown : provider.status(binding)),
-        samples: Option.map(
-          provider.samples,
-          (samples) => (binding: Schema.Json) => (faults.status ? unknown : samples(binding)),
-        ),
-        list: Effect.suspend(() =>
-          faults.partialList ? Effect.map(provider.list, (all) => all.slice(1)) : provider.list,
-        ),
-        destroy: (binding) =>
-          Effect.gen(function* () {
-            const listed = (yield* provider.list.pipe(Effect.orDie)).find((each) => Equal.equals(each.binding, binding))
-            if (faults.recording && listed && Schema.is(Brain.ID)(listed.id)) {
-              const id = listed.id
-              const row = yield* Effect.promise(() => runs.row(id))
-              destroyed.push({
-                id: listed.id,
-                generation: listed.generation,
-                rowGeneration: row.generation,
-                rowPhase: row.phase,
-                wasAlive: BrainRuns.isAlive(BrainRuns.pidOf(binding)),
-              })
-            }
-            return yield* provider.destroy(binding)
-          }),
+        ...(samples && { samples: (binding: Schema.Json) => (faults.status ? unknown : samples(binding)) }),
+        life: {
+          ...life,
+          status: (binding) => (faults.status ? unknown : life.status(binding)),
+          list: Effect.suspend(() => (faults.partialList ? Effect.map(life.list, (all) => all.slice(1)) : life.list)),
+          destroy: (binding) =>
+            Effect.gen(function* () {
+              const listed = (yield* life.list.pipe(Effect.orDie)).find((each) => Equal.equals(each.binding, binding))
+              if (faults.recording && listed && Schema.is(Brain.ID)(listed.id)) {
+                const id = listed.id
+                const row = yield* Effect.promise(() => runs.row(id))
+                destroyed.push({
+                  id: listed.id,
+                  generation: listed.generation,
+                  rowGeneration: row.generation,
+                  rowPhase: row.phase,
+                  wasAlive: BrainRuns.isAlive(BrainRuns.pidOf(binding)),
+                })
+              }
+              return yield* life.destroy(binding)
+            }),
+        },
       } satisfies MachineProvider.Provider
     }),
   ])

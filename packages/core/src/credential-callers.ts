@@ -1,11 +1,12 @@
 export * as CredentialCallers from "./credential-callers.js"
 
 import { Database } from "@ren/db/database"
+import { HandToken } from "@ren/hand-api/hand-token"
 import { Auth } from "@ren/schema/auth"
 import { Workload } from "@ren/schema/workload"
 import { Machine } from "@ren/schema/machine"
 import { MachineRows } from "./machine-rows.js"
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { Random } from "@ren/util/random"
 import { Envelope } from "./envelope.js"
@@ -36,7 +37,10 @@ export type Verified =
 export class Retired extends Schema.TaggedError<Retired>()("CredentialCallers.Retired", {}) {}
 
 export interface Interface {
-  readonly issue: (caller: Caller, options: { readonly egressMode: EgressMode }) => Effect.Effect<Placement, Retired>
+  readonly issue: (
+    caller: Caller,
+    options: { readonly egressMode: EgressMode },
+  ) => Effect.Effect<Placement & { readonly replaced: ReadonlyArray<string> }, Retired>
   readonly verify: (proof: Proof) => Effect.Effect<Verified>
   readonly placement: (caller: Caller) => Effect.Effect<Option.Option<Placement>>
   readonly revoke: (workload: {
@@ -55,7 +59,17 @@ const hash = (password: string) =>
     Effect.map((digest) => Buffer.from(digest).toString("hex")),
   )
 
-// oxlint-disable-next-line ren/no-comments -- One row per workload and generation. Issuing a generation revokes the older ones of that workload, so a replaced machine's proof fails at once with generation_retired.
+const machine = Database.Schema.machine
+const machineOf = (caller: Caller) =>
+  and(
+    eq(machine.organization_id, caller.organizationId),
+    eq(machine.kind, caller.workload.kind),
+    eq(machine.generation, caller.workload.generation),
+    caller.workload.kind === "brain"
+      ? eq(machine.id, Machine.ofBrain(caller.workload.id))
+      : MachineRows.isWorkload(caller.workload.id),
+  )
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -68,18 +82,6 @@ export const layer = Layer.effect(
     })
     const decodeWorkload = Schema.decodeUnknownOption(Workload.Info)
 
-    const retired = Effect.fnUntraced(function* (workload: Workload.Info) {
-      const rows = yield* database.db
-        .select({ generation: table.generation, revokedAt: table.revoked_at })
-        .from(table)
-        .where(and(eq(table.workload_kind, workload.kind), eq(table.workload_id, workload.id)))
-        .orderBy(desc(table.generation))
-        .limit(1)
-        .pipe(Effect.orDie)
-      const newest = rows.at(0)
-      return !newest || newest.generation > workload.generation || Boolean(newest.revokedAt)
-    })
-
     return Service.of({
       issue: Effect.fn("CredentialCallers.issue")(function* (
         caller: Caller,
@@ -89,36 +91,27 @@ export const layer = Layer.effect(
         const passwordHash = yield* hash(login.password)
         // oxlint-disable-next-line ren/no-comments -- The provider needs the login again on every resume and network update; Ren keeps it sealed, and checks proofs against the hash.
         const passwordSealed = yield* envelope.seal(Redacted.make(login.password), contextOf(caller)).pipe(Effect.orDie)
-        yield* database.transaction((transaction) =>
+        const replaced = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            const machine = Database.Schema.machine
             const found = yield* transaction
               .select({ id: machine.id })
               .from(machine)
-              .where(
-                and(
-                  eq(machine.organization_id, caller.organizationId),
-                  eq(machine.kind, caller.workload.kind),
-                  eq(machine.generation, caller.workload.generation),
-                  caller.workload.kind === "brain"
-                    ? eq(machine.id, Machine.ofBrain(caller.workload.id))
-                    : MachineRows.isWorkload(caller.workload.id),
-                ),
-              )
+              .where(machineOf(caller))
               .for("share")
-            if (!found.length) return yield* new Retired()
-            yield* transaction
+            if (found.length === 0) return yield* new Retired()
+            const older = yield* transaction
               .update(table)
               .set({ revoked_at: sql`now()` })
               .where(
                 and(
                   eq(table.workload_kind, caller.workload.kind),
-                  eq(table.workload_id, caller.workload.id),
+                  inArray(table.workload_id, [caller.workload.id, ...found.map((row) => HandToken.oldId(row.id))]),
                   lt(table.generation, caller.workload.generation),
                   isNull(table.revoked_at),
                 ),
               )
-            const issued = yield* transaction
+              .returning({ username: table.username })
+            yield* transaction
               .insert(table)
               .values({
                 workload_kind: caller.workload.kind,
@@ -142,11 +135,15 @@ export const layer = Layer.effect(
                   revoked_at: null,
                 },
               })
-              .returning({ username: table.username })
-            if (!issued.length) return yield* new Retired()
+            return older.flatMap((row) => (row.username ? [row.username] : []))
           }),
         )
-        return { username: login.username, password: Redacted.make(login.password), egressMode: options.egressMode }
+        return {
+          username: login.username,
+          password: Redacted.make(login.password),
+          egressMode: options.egressMode,
+          replaced,
+        }
       }),
 
       verify: Effect.fn("CredentialCallers.verify")(function* (proof: Proof) {
@@ -162,8 +159,14 @@ export const layer = Layer.effect(
           return unknown
         const workload = decodeWorkload({ kind: row.workload_kind, id: row.workload_id, generation: row.generation })
         if (Option.isNone(workload)) return unknown
-        if (yield* retired(workload.value)) return { ok: false, reason: "generation_retired" } as const
-        return { ok: true, caller: { workload: workload.value, organizationId: row.organization_id } } as const
+        const caller = { workload: workload.value, organizationId: row.organization_id }
+        const current = yield* database.db
+          .select({ id: machine.id })
+          .from(machine)
+          .where(machineOf(caller))
+          .pipe(Effect.orDie)
+        if (row.revoked_at || current.length === 0) return { ok: false, reason: "generation_retired" } as const
+        return { ok: true, caller } as const
       }),
 
       placement: Effect.fn("CredentialCallers.placement")(function* (caller: Caller) {

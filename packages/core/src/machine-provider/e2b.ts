@@ -5,6 +5,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Packages } from "@ren/schema/packages"
 import { Auth } from "@ren/schema/auth"
 import { Identifier } from "@ren/schema/identifier"
+import { Machine } from "@ren/schema/machine"
 import { Space } from "@ren/schema/space"
 import { Workload } from "@ren/schema/workload"
 import { Config, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect"
@@ -217,7 +218,7 @@ export const provider = Effect.gen(function* () {
       ),
     ),
   )
-  const urlOf = (binding: Binding) => `https://${binding.port}-${binding.sandboxId}.${binding.domain}`
+  const urlOf = (binding: Binding, port = binding.port) => `https://${port}-${binding.sandboxId}.${binding.domain}`
   const body = Effect.fnUntraced(function* (operation: string, response: HttpClientResponse.HttpClientResponse) {
     const text = yield* response.text.pipe(Effect.mapError(failed(operation)))
     if (response.status >= 200 && response.status < 300) return text
@@ -241,8 +242,6 @@ export const provider = Effect.gen(function* () {
     )
   const send = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
     api.execute(request).pipe(Effect.timeout("60 seconds"), Effect.mapError(failed(operation)))
-  const gone = (binding: Binding) =>
-    new MachineProvider.Gone({ message: `E2B sandbox ${binding.sandboxId} does not exist` })
   const list = (metadata: Readonly<Record<string, string>>, state: string) =>
     send(
       "list",
@@ -253,7 +252,7 @@ export const provider = Effect.gen(function* () {
         }),
       ),
     ).pipe(
-      Effect.flatMap((response) => strict("list", response)),
+      Effect.flatMap((response) => body("list", response)),
       Effect.flatMap((text) =>
         Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(text).pipe(Effect.mapError(failed("list"))),
       ),
@@ -321,10 +320,11 @@ export const provider = Effect.gen(function* () {
   })
   // oxlint-disable-next-line ren/no-comments -- E2B answers 404 to a call for a paused sandbox too, which has all its files. Only its details tell the two apart.
   const missing = Effect.fnUntraced(function* (operation: string, binding: Binding) {
-    if ((yield* status(binding)) === "gone") return yield* gone(binding)
-    return yield* new MachineProvider.Failed({
-      message: `E2B ${operation}: sandbox ${binding.sandboxId} does not run now`,
-    })
+    const state = yield* status(binding)
+    if (state === "gone")
+      return yield* new MachineProvider.Gone({ message: `E2B sandbox ${binding.sandboxId} does not exist` })
+    const message = `E2B ${operation} answered 404, and sandbox ${binding.sandboxId} is ${state}`
+    return yield* state === "paused" ? new MachineProvider.Paused({ message }) : new MachineProvider.Failed({ message })
   })
   // oxlint-disable-next-line ren/no-comments -- Every connect sends the current host list. E2B refuses a network update of a paused sandbox, so it comes after connect.
   const updateNetwork = Effect.fn("E2BSandbox.updateNetwork")(function* (
@@ -355,19 +355,153 @@ export const provider = Effect.gen(function* () {
       return yield* new MachineProvider.Failed({ message: "No access to configure this sandbox" })
     return info.envdAccessToken
   })
+  const fileOf = Effect.fnUntraced(function* (binding: Binding, path: string) {
+    return yield* http.execute(
+      HttpClientRequest.get(
+        `https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?path=${encodeURIComponent(path)}&username=user`,
+      ).pipe(HttpClientRequest.setHeader("x-access-token", yield* access(binding))),
+    )
+  })
+  const connect = (binding: Binding) =>
+    send(
+      "connect",
+      HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
+        HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
+      ),
+    )
+  const destroy = Effect.fn("E2BSandbox.destroy")(function* (binding: Binding) {
+    const response = yield* send("kill", HttpClientRequest.delete(`/sandboxes/${binding.sandboxId}`))
+    if (response.status === 404) return
+    yield* strict("kill", response)
+  })
   return MachineProvider.make({
     id: MachineProvider.ID.make("e2b"),
     title: "E2B",
     description: "A sandbox at E2B.",
-    canEgress: true,
-    canForward: true,
+    egress: ["All", "CredentialRequests"],
     canMount: true,
-    machineHosts: [`*.${config.domain}`],
     systemImage: config.template,
-    workspace,
     config: TemplateConfig,
     binding: Binding,
-    stepsBetween,
+    life: {
+      _tag: "Managed",
+      create: Effect.fn("E2BSandbox.create")(function* (input) {
+        // oxlint-disable-next-line ren/no-comments -- The kind label keeps hands apart from brains; Ren reaches a brain at its port and a remote hand at its executor's.
+        const metadata = {
+          brain: input.labels.id,
+          generation: String(input.labels.generation),
+          kind: input.labels.kind,
+        }
+        const port = input.labels.kind === "hand" ? HandApi.port : config.port
+        const bindingOf = (sandboxId: string, domain: string, launch: MachineProvider.Launch | undefined) => ({
+          sandboxId,
+          domain,
+          port,
+          ...(launch && { launch }),
+        })
+        const existing = (yield* list(metadata, "running,paused")).at(0)
+        if (existing) {
+          const original = existing.metadata?.launch
+          const launch = original
+            ? yield* decode("launch", MachineProvider.Launch)(original)
+            : { image: existing.templateID ?? null, format: "legacy" as const, versions: {} }
+          const binding = bindingOf(existing.sandboxID, config.domain, launch)
+          // oxlint-disable-next-line ren/no-comments -- E2B refuses a network update of a paused sandbox, so a sandbox that paused after an earlier create resumes first.
+          if (existing.state === "paused") yield* body("connect", yield* connect(binding))
+          const isComplete = yield* fileOf(binding, envFile).pipe(
+            Effect.map((file) => file.status !== 404),
+            Effect.timeout("5 seconds"),
+            Effect.orElseSucceed(() => true),
+          )
+          if (isComplete) {
+            yield* updateNetwork(binding, input.network).pipe(
+              Effect.catchTag(["MachineProvider.Gone", "MachineProvider.Paused"], (error) =>
+                Effect.fail(failed("network")(error)),
+              ),
+            )
+            return { binding, url: urlOf(binding) }
+          }
+          yield* destroy(binding)
+        }
+        const image = Option.getOrElse(input.image, () => config.template)
+        const downloads = input.variables.REN_BUNDLES
+        const launch = downloads
+          ? {
+              image,
+              versions: Object.fromEntries(
+                Schema.decodeUnknownSync(Bundle.Downloads)(downloads).map((part) => [part.kind, part.version]),
+              ),
+              format: input.bundleFormat ?? ("current" as const),
+            }
+          : undefined
+        const response = yield* send(
+          "create",
+          HttpClientRequest.post("/sandboxes").pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              templateID: image,
+              timeout: Duration.toSeconds(createTimeout),
+              autoPause: true,
+              secure: true,
+              metadata: {
+                owner,
+                ...metadata,
+                organization: input.labels.organizationId,
+                space: input.labels.spaceId,
+                ...(launch && { launch: JSON.stringify(launch) }),
+              },
+              ...Option.match(networkOf(input.network), { onNone: () => ({}), onSome: (network) => ({ network }) }),
+            }),
+          ),
+        )
+        const created = yield* body("create", response).pipe(
+          Effect.flatMap((text) =>
+            Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(text).pipe(Effect.mapError(failed("create"))),
+          ),
+        )
+        const binding = bindingOf(created.sandboxID, created.domain ?? config.domain, launch)
+        yield* configure(
+          binding,
+          Option.fromNullishOr(created.envdAccessToken),
+          input.variables,
+          MachineProvider.proxyOf(input.network.egressTraffic),
+        )
+        return { binding, url: urlOf(binding) }
+      }),
+      resume: Effect.fn("E2BSandbox.resume")(function* (binding, network) {
+        const response = yield* connect(binding)
+        if (response.status === 404) return yield* missing("connect", binding)
+        yield* body("connect", response)
+        yield* updateNetwork(binding, network)
+        return { url: urlOf(binding) }
+      }),
+      destroy,
+      status,
+      list: list({}, "running,paused").pipe(
+        Effect.catchTag("MachineProvider.Capacity", (error) => Effect.fail(failed("list")(error))),
+        Effect.map((sandboxes) =>
+          sandboxes.flatMap((sandbox) => {
+            // oxlint-disable-next-line ren/no-comments -- As in usage: a sandbox from before `kind` is a brain's.
+            const workload = Schema.decodeUnknownOption(Workload.Info)({
+              kind: sandbox.metadata?.kind ?? "brain",
+              id: sandbox.metadata?.brain,
+              generation: Number(sandbox.metadata?.generation ?? "0"),
+            })
+            if (Option.isNone(workload)) return []
+            const port = workload.value.kind === "hand" ? HandApi.port : config.port
+            return [{ ...workload.value, binding: { sandboxId: sandbox.sandboxID, domain: config.domain, port } }]
+          }),
+        ),
+      ),
+    },
+    brain: {
+      _tag: "HasOwnHand",
+      ownHand: (binding) => ({
+        url: `http://127.0.0.1:${HandApi.port}`,
+        renUrl: urlOf(binding, HandApi.port),
+        root: workspace,
+      }),
+    },
+    hand: { root: workspace, hosts: [`*.${config.domain}`] },
     updateNetwork,
     bootstrapHand: Effect.fn("E2BSandbox.bootstrapHand")(
       function* (binding, variables) {
@@ -383,121 +517,40 @@ export const provider = Effect.gen(function* () {
     ),
     bootError: Effect.fn("E2BSandbox.bootError")(
       function* (binding) {
-        const token = yield* access(binding)
-        const file = yield* http.execute(
-          HttpClientRequest.get(
-            `https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?path=%2Fhome%2Fuser%2F.ren%2Fboot.error&username=user`,
-          ).pipe(HttpClientRequest.setHeader("x-access-token", token)),
-        )
-        if (file.status !== 200) return Option.none<string>()
+        const file = yield* fileOf(binding, "/home/user/.ren/boot.error")
+        if (file.status !== 200) return Option.none<MachineProvider.BootError>()
         const reason = (yield* file.text).trim()
         switch (reason) {
           case "starter":
-            return Option.some("The machine could not install its starter. Check storage and the archive checksum.")
+            return Option.some({
+              reason: "The machine could not install its starter. Check storage and the archive checksum.",
+              isRelease: true,
+            })
           case "downloads":
-            return Option.some("The machine refused its download list. Check the published release.")
+            return Option.some({
+              reason: "The machine refused its download list. Check the published release.",
+              isRelease: true,
+            })
           case "variables":
-            return Option.some("The machine did not receive its startup variables in time. Retry the start.")
+            return Option.some({
+              reason: "The machine did not receive its startup variables in time. Retry the start.",
+              isRelease: false,
+            })
           default:
-            return Option.some("The machine could not start. Check its downloads and startup log.")
+            return Option.some({
+              reason: "The machine could not start. Check its downloads and startup log.",
+              isRelease: true,
+            })
         }
       },
       Effect.timeout("5 seconds"),
-      Effect.orElseSucceed(() => Option.none<string>()),
+      Effect.orElseSucceed(() => Option.none<MachineProvider.BootError>()),
     ),
-    create: Effect.fn("E2BSandbox.create")(function* (input) {
-      // oxlint-disable-next-line ren/no-comments -- The kind label keeps hands apart from brains; Ren reaches a brain at its port and a remote hand at its executor's.
-      const metadata = { brain: input.labels.id, generation: String(input.labels.generation), kind: input.labels.kind }
-      const port = input.labels.kind === "hand" ? HandApi.port : config.port
-      const bindingOf = (sandboxId: string, domain: string, launch: MachineProvider.Launch | undefined) => ({
-        sandboxId,
-        domain,
-        port,
-        ...(launch && { launch }),
-      })
-      const existing = (yield* list(metadata, "running,paused")).at(0)
-      if (existing) {
-        const original = existing.metadata?.launch
-        const launch = original
-          ? yield* decode("launch", MachineProvider.Launch)(original)
-          : { image: existing.templateID ?? null, format: "legacy" as const, versions: {} }
-        const binding = bindingOf(existing.sandboxID, config.domain, launch)
-        // oxlint-disable-next-line ren/no-comments -- E2B refuses a network update of a paused sandbox, so a sandbox that paused after an earlier create resumes first.
-        if (existing.state === "paused")
-          yield* body(
-            "connect",
-            yield* send(
-              "connect",
-              HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
-                HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
-              ),
-            ),
-          )
-        yield* updateNetwork(binding, input.network).pipe(
-          Effect.catchTag("MachineProvider.Gone", (error) => Effect.fail(failed("network")(error))),
-        )
-        return { binding, url: urlOf(binding) }
-      }
-      const image = Option.getOrElse(input.image, () => config.template)
-      const downloads = input.variables.REN_BUNDLES
-      const launch = downloads
-        ? {
-            image,
-            versions: Object.fromEntries(
-              Schema.decodeUnknownSync(Bundle.Downloads)(downloads).map((part) => [part.kind, part.version]),
-            ),
-            format: input.bundleFormat ?? ("current" as const),
-          }
-        : undefined
-      const response = yield* send(
-        "create",
-        HttpClientRequest.post("/sandboxes").pipe(
-          HttpClientRequest.bodyJsonUnsafe({
-            templateID: image,
-            timeout: Duration.toSeconds(createTimeout),
-            autoPause: true,
-            secure: true,
-            metadata: {
-              owner,
-              ...metadata,
-              organization: input.labels.organizationId,
-              space: input.labels.spaceId,
-              ...(launch && { launch: JSON.stringify(launch) }),
-            },
-            ...Option.match(networkOf(input.network), { onNone: () => ({}), onSome: (network) => ({ network }) }),
-          }),
-        ),
-      )
-      const created = yield* body("create", response).pipe(
-        Effect.flatMap((text) =>
-          Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(text).pipe(Effect.mapError(failed("create"))),
-        ),
-      )
-      const binding = bindingOf(created.sandboxID, created.domain ?? config.domain, launch)
-      yield* configure(
-        binding,
-        Option.fromNullishOr(created.envdAccessToken),
-        input.variables,
-        MachineProvider.proxyOf(input.network.egressTraffic),
-      )
-      return { binding, url: urlOf(binding) }
-    }),
-    resume: Effect.fn("E2BSandbox.resume")(function* (binding, network) {
-      const response = yield* send(
-        "connect",
-        HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
-        ),
-      )
-      if (response.status === 404) return yield* missing("connect", binding)
-      yield* body("connect", response)
-      yield* updateNetwork(binding, network)
-      return { url: urlOf(binding) }
-    }),
     // oxlint-disable-next-line ren/no-comments -- The image is a tag of the template's own E2B template, named by a hash of the system image and the config, so a config built before gives its image at once.
     images: {
+      stepsBetween,
       start: Effect.fn("E2BSandbox.images.start")(function* (input) {
-        const name = `ren-template-${Identifier.suffix(input.environmentTemplateId).toLowerCase()}`
+        const name = `ren-template-${Identifier.suffix(input.machineTemplateId).toLowerCase()}`
         const tag = new Bun.CryptoHasher("sha256")
           .update(`${config.template}\0${JSON.stringify(input.config)}`)
           .digest("hex")
@@ -582,12 +635,6 @@ export const provider = Effect.gen(function* () {
       if (response.status === 404) return yield* missing("timeout", binding)
       yield* strict("timeout", response)
     }),
-    destroy: Effect.fn("E2BSandbox.destroy")(function* (binding) {
-      const response = yield* send("kill", HttpClientRequest.delete(`/sandboxes/${binding.sandboxId}`))
-      if (response.status === 404) return
-      yield* strict("kill", response)
-    }),
-    status,
     samples: Effect.fn("E2BSandbox.samples")(function* (binding) {
       const since = DateTime.subtractDuration(yield* DateTime.now, sampleWindow)
       const response = yield* send(
@@ -596,24 +643,23 @@ export const provider = Effect.gen(function* () {
           HttpClientRequest.setUrlParams({ start: String(Math.floor(DateTime.toEpochMillis(since) / 1000)) }),
         ),
       )
-      if (response.status === 400 || response.status === 404) return Option.none()
       const text = yield* strict("metrics", response)
       const samples = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Samples))(text).pipe(
         Effect.mapError(failed("metrics")),
       )
-      return Option.map(
-        Option.fromNullishOr(
-          samples.reduce<(typeof samples)[number] | undefined>(
-            (newest, each) => (newest && newest.timestampUnix >= each.timestampUnix ? newest : each),
-            undefined,
-          ),
-        ),
-        (last): MachineProvider.Sample => ({
-          at: DateTime.makeUnsafe(last.timestampUnix * 1000),
-          memory: share(last.memUsed, last.memTotal),
-          disk: share(last.diskUsed, last.diskTotal),
-        }),
+      const last = samples.reduce<(typeof samples)[number] | undefined>(
+        (newest, each) => (newest && newest.timestampUnix >= each.timestampUnix ? newest : each),
+        undefined,
       )
+      if (!last)
+        return yield* new MachineProvider.Failed({
+          message: `E2B metrics: sandbox ${binding.sandboxId} has none for ${Duration.format(sampleWindow)}`,
+        })
+      return Option.some<MachineProvider.Sample>({
+        at: DateTime.makeUnsafe(last.timestampUnix * 1000),
+        memory: share(last.memUsed, last.memTotal),
+        disk: share(last.diskUsed, last.diskTotal),
+      })
     }),
     usage: Effect.fn("E2BSandbox.usage")(function* (since) {
       const older = (run: Run) => Option.exists(since, (time) => DateTime.isLessThan(run.timestamp, time))
@@ -640,14 +686,18 @@ export const provider = Effect.gen(function* () {
         return [
           {
             id: run.id,
-            sandboxId: run.sandboxId,
             workload: workload.value,
             organizationId: tags.organization,
             spaceId: tags.space,
             endedAt: run.timestamp,
-            durationMs: execution.execution_time,
-            vcpuMs,
-            memoryMibMs,
+            compute: {
+              machine_id: Machine.ID.make(`mch_${Identifier.suffix(workload.value.id)}`),
+              instance_id: run.sandboxId,
+              part: "machine" as const,
+              duration_ms: execution.execution_time,
+              vcpu_ms: vcpuMs,
+              memory_mib_ms: memoryMibMs,
+            },
             costMicroUsd: Math.round(
               (vcpuMs / 1000) * config.vcpuSecond + (memoryMibMs / 1024 / 1000) * config.gibSecond,
             ),
@@ -655,21 +705,5 @@ export const provider = Effect.gen(function* () {
         ]
       })
     }),
-    hand: () => ({ url: `http://127.0.0.1:${HandApi.port}`, workspace }),
-    list: list({}, "running,paused").pipe(
-      Effect.map((sandboxes) =>
-        sandboxes.flatMap((sandbox) => {
-          // oxlint-disable-next-line ren/no-comments -- As in usage: a sandbox from before `kind` is a brain's.
-          const workload = Schema.decodeUnknownOption(Workload.Info)({
-            kind: sandbox.metadata?.kind ?? "brain",
-            id: sandbox.metadata?.brain,
-            generation: Number(sandbox.metadata?.generation ?? "0"),
-          })
-          if (Option.isNone(workload)) return []
-          const port = workload.value.kind === "hand" ? HandApi.port : config.port
-          return [{ ...workload.value, binding: { sandboxId: sandbox.sandboxID, domain: config.domain, port } }]
-        }),
-      ),
-    ),
   })
 })

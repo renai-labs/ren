@@ -13,6 +13,71 @@ const tables = Object.values(Database.Schema).flatMap((value) => (is(value, PgTa
 
 const seed = [ServerRequests.seed, ServerRequests.reset].flatMap((text) => text.split(";"))
 
+test("a save can finish while another writer holds up the machine migration", async () => {
+  await Migration.before(["lock_machine_lifecycle", "machine_retirement"], (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const held = yield* Latch.make()
+      const release = yield* Latch.make()
+      const writer = sql.withTransaction(
+        sql`lock table machine in row exclusive mode`.pipe(Effect.andThen(held.open), Effect.andThen(release.await)),
+      )
+      const save = held.await.pipe(
+        Effect.andThen(
+          sql<{ waiting: string }>`select wait_event as waiting from pg_stat_activity
+      where datname=current_database() and pid <> pg_backend_pid() and state='active' and (wait_event_type='Lock' or wait_event='PgSleep')`.pipe(
+            Effect.repeat({ until: (rows) => rows.length > 0 }),
+          ),
+        ),
+        Effect.tap(() =>
+          sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`lock table machine in row share mode nowait`
+              yield* sql`select b.id from brain b join machine m on m.id = b.machine_id for share`
+              yield* sql`select id from agent_session for update`
+            }),
+          ),
+        ),
+        Effect.ensuring(release.open),
+      )
+      const result = yield* Effect.all([writer, held.await.pipe(Effect.andThen(run)), save], { concurrency: 3 })
+      expect(result[2]).toEqual([{ waiting: "PgSleep" }])
+    }),
+  )
+}, 20_000)
+
+test("a space or an organization with a brain and its hands can still be deleted", async () => {
+  await Migration.before(["lock_machine_lifecycle", "machine_retirement"], (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* run
+      const rows = [
+        `insert into organization (id, name, slug, created_at) values ('org_1', 'A', 'a', now())`,
+        `insert into "user" (id, name, email, created_at, updated_at) values ('usr_1', 'Ada', 'ada@example.com', now(), now()) on conflict do nothing`,
+        `insert into machine_template (id, organization_id, name, provider, config, sessions_per_machine) values ('tpl_1', 'org_1', 'Node', 'e2b', '{}', 8)`,
+        `insert into space (id, organization_id, slug, name, hand_placement) values ('spc_1', 'org_1', 'one', 'One', 'colocated')`,
+        `insert into machine (id, kind, organization_id, space_id, template_id) values
+          ('mch_b', 'brain', 'org_1', 'spc_1', null), ('mch_h', 'hand', 'org_1', 'spc_1', 'tpl_1')`,
+        `insert into brain (id, organization_id, space_id, scope, machine_id) values ('brn_b', 'org_1', 'spc_1', 'space', 'mch_b')`,
+        `insert into agent_session (id, organization_id, space_id, created_by, root_id, brain_id, harness)
+          values ('ses_a', 'org_1', 'spc_1', 'usr_1', 'ses_a', 'brn_b', 'opencode')`,
+        `insert into session_hand (id, session_id, template_id, machine_id) values ('shd_a', 'ses_a', 'tpl_1', 'mch_h')`,
+      ]
+      for (const remove of ["delete from space", "delete from organization"]) {
+        yield* sql`delete from organization`
+        yield* Effect.forEach(rows, (row) => sql.unsafe(row), { discard: true })
+        yield* sql.unsafe(remove)
+        expect(yield* sql`select id from machine`).toEqual([])
+      }
+      yield* sql`delete from organization`
+      yield* Effect.forEach(rows, (row) => sql.unsafe(row), { discard: true })
+      yield* sql`update brain set machine_id = null`
+      yield* sql`delete from machine`
+      expect(yield* sql`select id from machine`).toEqual([])
+    }),
+  )
+}, 20_000)
+
 test("the migrated database has the tables and columns of the schema, and no others", async () => {
   const found = await Effect.flatMap(
     SqlClient.SqlClient,

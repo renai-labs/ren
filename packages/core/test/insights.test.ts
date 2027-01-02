@@ -5,6 +5,7 @@ import type { Insights as InsightsSchema } from "@ren/schema/insights"
 import { Models } from "@ren/schema/models"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import type { Usage } from "@ren/schema/usage"
+import { Machine } from "@ren/schema/machine"
 import { TaskLink } from "@ren/schema/task-link"
 import { and, eq } from "drizzle-orm"
 import { DateTime, Effect } from "effect"
@@ -128,6 +129,13 @@ describe("Insights", () => {
         data: { sandbox_id: "sbx_1", duration_ms: 1_818_000, vcpu_ms: 14_544_000, memory_mib_ms: 14_893_056_000 },
       })
       yield* spend(o.factory, from, {
+        source: "e2b",
+        type: "machine.compute",
+        provider: "e2b",
+        cost_micro_usd: 100,
+        data: { machine_id: Machine.ID.create(), instance_id: "run_2", part: "machine", duration_ms: 200 },
+      })
+      yield* spend(o.factory, from, {
         source: "ren-integrations",
         type: "api.call",
         provider: "exa",
@@ -143,14 +151,14 @@ describe("Insights", () => {
           1,
           1,
           1000,
-          275_064,
-          1_818_000,
-          { ren: 275_064, customer: 0, unpricedCalls: 0, models: 5000, compute: 269_064, tools: 1000 },
+          275_164,
+          1_818_200,
+          { ren: 275_164, customer: 0, unpricedCalls: 0, models: 5000, compute: 269_164, tools: 1000 },
         ],
       ])
       const byProvider = yield* insights.query(o.ada, query(o.factory.id, from, to, { groupBy: "provider" }))
       expect(byProvider.rows.map((row) => [row.key, row.calls, row.cost.ren])).toEqual([
-        ["e2b", 0, 269_064],
+        ["e2b", 0, 269_164],
         ["anthropic", 1, 5000],
         ["exa", 0, 1000],
       ])

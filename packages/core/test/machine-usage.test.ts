@@ -1,6 +1,5 @@
-import { HandProvider } from "../src/hand-provider.js"
 import { expect } from "bun:test"
-import { BrainProvider } from "../src/brain-provider.js"
+import { Machines } from "../src/machines.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { asc } from "drizzle-orm"
@@ -89,7 +88,7 @@ const it = testEffect(
   MachineUsage.layer.pipe(
     Layer.provideMerge(Usage.layer),
     Layer.provide(
-      Layer.merge(BrainProvider.layer([E2BSandbox.provider]), HandProvider.layer([E2BSandbox.provider])).pipe(
+      Machines.layer([E2BSandbox.provider]).pipe(
         Layer.provide(e2b),
         Layer.provide(
           ConfigProvider.layer(
@@ -123,7 +122,7 @@ it.live("records each run of this Ren's brains that E2B measured, one time, at t
     yield* usage.sweep
     const shared = {
       source: "e2b",
-      type: "sandbox.compute",
+      type: "machine.compute",
       workload: `brain:${tags.brain}:7`,
       organization: "org_01",
       brain: tags.brain,
@@ -138,7 +137,9 @@ it.live("records each run of this Ren's brains that E2B measured, one time, at t
         time: new Date(`${day}T07:03:06Z`),
         cost_micro_usd: 269_064,
         data: {
-          sandbox_id: "ica9vjpuqmbimf0pqcae4",
+          machine_id: "mch_01M5VZPQGNDCJ83K6SSKJMWH90",
+          instance_id: "ica9vjpuqmbimf0pqcae4",
+          part: "machine",
           duration_ms: 1_818_000,
           vcpu_ms: 14_544_000,
           memory_mib_ms: 14_893_056_000,
@@ -150,7 +151,9 @@ it.live("records each run of this Ren's brains that E2B measured, one time, at t
         time: new Date(`${day}T07:20:00.123Z`),
         cost_micro_usd: 49_341,
         data: {
-          sandbox_id: "ica9vjpuqmbimf0pqcae4",
+          machine_id: "mch_01M5VZPQGNDCJ83K6SSKJMWH90",
+          instance_id: "ica9vjpuqmbimf0pqcae4",
+          part: "machine",
           duration_ms: 1_333_545,
           vcpu_ms: 2_667_090,
           memory_mib_ms: 2_731_100_160,
@@ -204,7 +207,12 @@ it.live("records a remote hand's runs as the hand's workload, with no brain", ()
     )
     yield* usage.sweep
     const hand = (yield* stored).find((row) => row.id === "e-hand")
-    expect(hand).toMatchObject({ workload: "hand:env_01M5VZPQGNDCJ83K6SSKJMWH91:2", brain: null, space: "spc_01" })
+    expect(hand).toMatchObject({
+      workload: "hand:env_01M5VZPQGNDCJ83K6SSKJMWH91:2",
+      brain: null,
+      space: "spc_01",
+      data: { machine_id: "mch_01M5VZPQGNDCJ83K6SSKJMWH91" },
+    })
   }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(events.length)))),
 )
 

@@ -43,7 +43,8 @@ import { FetchHttpClient } from "effect/http"
 import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BrainProvider } from "@ren/core/brain-provider"
+import { Machines } from "@ren/core/machines"
+import { MachineProvider } from "@ren/core/machine-provider"
 import { E2BSandbox } from "@ren/core/machine-provider/e2b"
 import { Sandbox } from "e2b"
 import { EgressRoutes } from "../src/egress.js"
@@ -507,7 +508,6 @@ describe("egress (iron-proxy fork) with Ren", () => {
     () =>
       Effect.gen(function* () {
         const found = yield* setup()
-        const callers = yield* CredentialCallers.Service
         const login = `X-Ren-Login: ${found.login}:${found.password}`
         const placeholder = "Authorization: Bearer ren:STRIPE_API_KEY"
         const before = seen.length
@@ -538,13 +538,7 @@ describe("egress (iron-proxy fork) with Ren", () => {
         )
         expect(badTarget.status).toBe(400)
         const replaced = yield* setup()
-        yield* callers.issue(
-          {
-            workload: { kind: "brain", id: replaced.brainId, generation: 2 },
-            organizationId: replaced.organizationId,
-          },
-          { egressMode: "proxy" },
-        )
+        yield* Seed.updateMachine(replaced.brainId, { generation: 2 })
         expect(yield* refusedAs([`X-Ren-Login: ${replaced.login}:${replaced.password}`])).toEqual(unknown)
         expect(seen.length).toBe(before)
       }),
@@ -859,7 +853,7 @@ const quickTunnel = async (port: number) => {
   return { url: tunnel, stop: () => child.kill() }
 }
 
-const e2bProvider = BrainProvider.layer([E2BSandbox.provider]).pipe(
+const e2bProvider = Machines.layer([E2BSandbox.provider]).pipe(
   Layer.provide(FetchHttpClient.layer),
   Layer.provide(
     ConfigProvider.layer(
@@ -899,9 +893,13 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
           (started) => Effect.promise(started.stop),
         )
         const live = Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch)
-        const provider = yield* BrainProvider.first.pipe(Effect.provide(e2bProvider), live)
+        const provider = yield* Machines.defaultBrain.pipe(
+          Effect.flatMap(MachineProvider.managed),
+          Effect.provide(e2bProvider),
+          live,
+        )
         const created = yield* Effect.acquireRelease(
-          provider
+          provider.life
             .create({
               labels: { kind: "brain", id: found.brainId, generation: 1, ...found },
               config: {},
@@ -916,7 +914,7 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
               },
             })
             .pipe(live, Effect.orDie),
-          (made) => provider.destroy(made.binding).pipe(live, Effect.ignore),
+          (made) => provider.life.destroy(made.binding).pipe(live, Effect.ignore),
         )
         const sandboxId = Schema.decodeUnknownSync(Schema.Struct({ sandboxId: Schema.String }))(
           created.binding,

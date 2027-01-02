@@ -15,8 +15,7 @@ import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { Agent } from "./agent.js"
 import { AgentMembership } from "./agent/membership.js"
-import { BrainProvider } from "./brain-provider.js"
-import { HandProvider } from "./hand-provider.js"
+import { Machines } from "./machines.js"
 import { InfraApps } from "./infra-specs/apps.js"
 import { InfraChannels } from "./infra-specs/channels.js"
 import { InfraMachines } from "./infra-specs/machines.js"
@@ -212,11 +211,8 @@ export const layer = Layer.effect(
     const organizationSettings = yield* OrganizationSettings.Service
     const agents = yield* Agent.Service
     const memberships = yield* AgentMembership.Service
-    const brainProviders = yield* BrainProvider.Registry
-    const handProviders = yield* HandProvider.Registry
-    const deploymentProvider = Option.getOrNull(
-      Option.map(BrainProvider.defaultOf(brainProviders), (provider) => provider.info.id),
-    )
+    const registry = yield* Machines.Registry
+    const deploymentProvider = Option.getOrNull(Option.map(registry.defaultBrain, (provider) => provider.id))
     const kinds = {
       machines: yield* InfraMachines.make,
       apps: yield* InfraApps.make,
@@ -352,7 +348,7 @@ export const layer = Layer.effect(
             const machines = yield* InfraMachines.load(
               transaction,
               actor.organizationId,
-              handProviders,
+              registry,
               input?.spec.machines ?? {},
             )
             return {
@@ -683,7 +679,7 @@ export const layer = Layer.effect(
         .map((runtime) => ({
           path: `spaces/${runtime.match.slug}`,
           wanted: runtime.wanted,
-          brain: Option.flatMap(Option.fromNullishOr(runtime.wanted.brain.provider), brainProviders.get),
+          brain: Machines.brain(registry, runtime.wanted.brain.provider ?? null),
         }))
       problems.push(
         ...changedRuntimes.flatMap((changed) =>
@@ -711,7 +707,7 @@ export const layer = Layer.effect(
         }),
         ...changedRuntimes.flatMap((changed) =>
           changed.wanted.hand.placement === "colocated" &&
-          Option.exists(changed.brain, (found) => !found.info.canColocate)
+          Option.exists(changed.brain, (found) => found.brain._tag !== "HasOwnHand")
             ? [
                 {
                   path: `${changed.path}/hand`,

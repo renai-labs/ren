@@ -1,4 +1,5 @@
 import type { Auth } from "@ren/schema/auth"
+import type { Brain } from "@ren/schema/brain"
 import type { Bundle } from "@ren/schema/bundle"
 import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
@@ -31,6 +32,7 @@ export const machine = pgTable(
     old_id: text().$type<Hand.ID>(),
     phase: text().$type<Machine.Phase>().notNull().default("creating"),
     phase_since: timestamp().defaultNow().notNull(),
+    attempt: integer().notNull().default(0),
     generation: integer().notNull().default(1),
     run_epoch: integer().notNull().default(0),
     binding: jsonb().$type<Schema.Json>(),
@@ -41,6 +43,19 @@ export const machine = pgTable(
     bundles: jsonb().$type<Readonly<Partial<Record<Bundle.Kind, string>>>>(),
     egress: boolean().notNull().default(false),
     network_hosts: jsonb().$type<ReadonlyArray<string>>(),
+    stopping: text().$type<"shutdown" | "move" | "replace">(),
+    stopping_since: timestamp(),
+    keeps_work: boolean().notNull().default(false),
+    retired_at: timestamp(),
+    refusals: jsonb()
+      .$type<
+        ReadonlyArray<{
+          readonly brain: Brain.ID
+          readonly before: number
+        }>
+      >()
+      .notNull()
+      .default([]),
     keep_alive_until: timestamp(),
     last_active_at: timestamp(),
     last_progress_at: timestamp(),

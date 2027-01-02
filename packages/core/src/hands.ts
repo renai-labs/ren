@@ -1,6 +1,6 @@
 export * as Hands from "./hands.js"
 
-import { HandProvider } from "./hand-provider.js"
+import { Machines } from "./machines.js"
 import { Observability } from "@ren/schema/observability"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandToken } from "@ren/hand-api/hand-token"
@@ -98,6 +98,7 @@ export interface Capability {
 
 interface Bound {
   readonly directory: Hand.Directory
+  readonly handId: SessionHand.ID
   readonly isNew: boolean
 }
 
@@ -113,7 +114,7 @@ export interface Interface {
     sessionIds: ReadonlyArray<Session.ID>,
     applied: Applied,
   ) => Effect.Effect<ReadonlyMap<Session.ID, Capability>>
-  readonly unbind: (subject: Subject) => Effect.Effect<void>
+  readonly unbind: (subject: Subject, handId: SessionHand.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- In the transaction that applies a brain's hand: binds each of its top chats to the hand's template version, or unbinds them for the brain's own machine or none. A chat whose version changes gets a machine of the new version at its next access.
   readonly apply: (
     transaction: Database.Transaction,
@@ -121,7 +122,7 @@ export interface Interface {
     hand: Space.AppliedHand,
   ) => Effect.Effect<void, EffectDrizzleQueryError>
   // oxlint-disable-next-line ren/no-comments -- The folder where a remote hand of the provider keeps its chats' folders.
-  readonly workspaceOf: (provider: MachineProvider.ID) => string
+  readonly workspaceOf: (provider: MachineProvider.ID) => Option.Option<string>
   // oxlint-disable-next-line ren/no-comments -- `unreachable` when the brain could not reach the session's hand at its last URL; Ren checks that machine first.
   readonly access: (
     subject: Caller,
@@ -171,6 +172,10 @@ export class Starting extends Schema.TaggedError<Starting>()("Hands.Starting", {
 
 // oxlint-disable-next-line ren/no-comments -- An access waits this long for a hand's machine, under the 10 s for which Ren's server keeps a quiet connection (server main.ts, idleTimeout). A hand that takes longer answers Starting, and the brain asks again.
 export const startingAfter = Duration.seconds(5)
+
+const sweepEvery = Duration.seconds(30)
+
+const refusedWithin = Duration.seconds(3)
 
 // oxlint-disable-next-line ren/no-comments -- How long a chat keeps its reservation on a hand machine after its last turn or file request.
 export const reservation = Duration.days(14)
@@ -235,7 +240,6 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const config = yield* Config.all({
       lifetime: Config.Duration("ENVIRONMENT_TOKEN_LIFETIME").pipe(Config.withDefault(Duration.minutes(15))),
-      directory: Config.String("ENVIRONMENT_DIRECTORY").pipe(Config.withDefault("/workspace")),
     })
     const longest = Duration.seconds(HandToken.lifetimeSeconds.hand)
     if (Duration.isGreaterThan(config.lifetime, longest))
@@ -244,6 +248,7 @@ export const layer = Layer.effect(
       )
     const lifetime = Duration.min(config.lifetime, longest)
     const database = yield* Database.Service
+    const scope = yield* Effect.scope
     const isSessionOf = (subject: Subject) =>
       and(
         eq(sessions.session_id, subject.sessionId),
@@ -255,19 +260,13 @@ export const layer = Layer.effect(
             .where(and(eq(chats.id, sessions.session_id), eq(chats.organization_id, subject.organizationId))),
         ),
       )
-    const registry = yield* HandProvider.Registry
+    const registry = yield* Machines.Registry
     // oxlint-disable-next-line ren/no-comments -- A remote hand goes through the egress as a brain does, with its own proxy login, so its processes get placeholders that work.
     const machineEgress = yield* MachineEgress.Service
-    const isBehindEgress = (provider: MachineProvider.Provider) => machineEgress.enabled && provider.canEgress
+    const isBehindEgress = (provider: MachineProvider.Provider) => machineEgress.enabled && provider.egress.length > 0
     const machineVariables = yield* Deployment.machineVariables
-    // oxlint-disable-next-line ren/no-comments -- A chat's folder on a remote hand is fixed when the chat starts, from the provider's workspace.
-    const workspaceIn = (provider: Option.Option<MachineProvider.Provider>) =>
-      Option.getOrElse(
-        Option.flatMap(provider, (found) => found.workspace),
-        () => config.directory,
-      )
-    const directoryOf = (provider: MachineProvider.Provider, sessionId: Session.ID) =>
-      `${workspaceIn(Option.some(provider))}/${sessionId}`
+    const handOf = (provider: string | null) => Machines.hand(registry, provider)
+    const directoryOf = (provider: Machines.HandProvider, sessionId: Session.ID) => `${provider.hand.root}/${sessionId}`
     const signer = yield* Signer.Service
     const signingKeys = signer.publicKeys("hand").pipe(
       Effect.map((publicKeys) => ({ publicKeys })),
@@ -279,7 +278,9 @@ export const layer = Layer.effect(
         Effect.gen(function* () {
           const brain = Database.Schema.brain
           const currentBrain = yield* transaction
-            .select({ id: brain.id })
+            .select({
+              refusedUntil: sql<number | null>`ceil(extract(epoch from ${table.retired_at}))`.mapWith(Number),
+            })
             .from(brain)
             .innerJoin(table, MachineRows.ownedByBrain)
             .where(
@@ -291,14 +292,34 @@ export const layer = Layer.effect(
               ),
             )
             .for("share")
-          if (!currentBrain.length) return yield* retired
+          const calling = currentBrain.at(0)
+          if (!calling) return yield* retired
           const chat = (yield* transaction
             .select({ now: sql<number>`extract(epoch from clock_timestamp()) * 1000`.mapWith(Number) })
             .from(chats)
             .where(and(eq(chats.id, caller.sessionId), eq(chats.brain_id, caller.brainId)))
             .for("key share")).at(0)
           if (!chat) return yield* new NotFound({ reason: "noHand", message: "The chat is no longer on this brain." })
-          const iat = Math.floor(chat.now / 1000)
+          if (machine !== Machine.ofBrain(caller.brainId)) {
+            const isAssigned = (yield* transaction
+              .select({ id: table.id })
+              .from(sessions)
+              .innerJoin(table, eq(table.id, sessions.machine_id))
+              .where(
+                and(
+                  eq(sessions.session_id, caller.sessionId),
+                  current,
+                  eq(table.id, machine),
+                  eq(table.generation, target.generation),
+                ),
+              )).length
+            if (!isAssigned)
+              return yield* new Starting({
+                message: "The device of this chat changed.",
+                since: DateTime.makeUnsafe(chat.now),
+              })
+          }
+          const iat = Math.max(Math.floor(chat.now / 1000), (calling.refusedUntil ?? 0) + 1)
           const exp = Math.floor((chat.now + Duration.toMillis(lifetime)) / 1000)
           const claims = {
             machine,
@@ -327,7 +348,7 @@ export const layer = Layer.effect(
         .from(templates)
         .where(and(eq(templates.id, machineTemplateId), isAvailable(placement.organizationId)))
         .for("share", { noWait: true })
-      const provider = Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) => registry.get(row.provider))
+      const provider = handOf(rows.at(0)?.provider ?? null)
       if (Option.isNone(provider))
         return yield* new NotFound({
           reason: "typeRemoved",
@@ -342,7 +363,7 @@ export const layer = Layer.effect(
         "ren.organization.id": subject.organizationId,
       })
       const at = new Date(yield* Clock.currentTimeMillis)
-      return yield* database.transaction((transaction) =>
+      return yield* MachineRows.transaction(database, (transaction) =>
         Effect.gen(function* () {
           yield* MachineRows.lockHands(transaction, [subject.sessionId], { noWait: false })
           const sessionRows = yield* transaction
@@ -379,6 +400,12 @@ export const layer = Layer.effect(
             return yield* new NotFound({
               reason: "typeRemoved",
               message: `The environment template of session ${subject.sessionId} is archived`,
+            })
+          const provider = handOf(template.provider)
+          if (Option.isNone(provider))
+            return yield* new NotFound({
+              reason: "typeRemoved",
+              message: `Session ${subject.sessionId} has no environment template this Ren can run`,
             })
           // oxlint-disable-next-line ren/no-comments -- The machines of the chat's version in its space, oldest first, with the reservations that other chats hold on each now.
           const held = alias(sessions, "held")
@@ -426,7 +453,7 @@ export const layer = Layer.effect(
               reserved_until: MachineLifecycle.later(at, reservation),
             })
             .where(and(eq(sessions.session_id, subject.sessionId), current))
-          return machineId
+          return { machineId, provider: provider.value }
         }),
       )
     }, Observability.Trace.handAssign)
@@ -455,6 +482,12 @@ export const layer = Layer.effect(
       }
     }
 
+    const rowOf = Effect.fnUntraced(function* (found: typeof table.$inferSelect) {
+      if (!found.space_id) return yield* Effect.die(new Error(`Hand ${found.id} has no space`))
+      if (!found.target) return yield* Effect.die(new Error(`Hand ${found.id} has no version`))
+      return { ...found, space_id: found.space_id, target: found.target } satisfies Row
+    })
+
     const find = (machineId: Machine.ID) =>
       database.db
         .select()
@@ -464,10 +497,7 @@ export const layer = Layer.effect(
           Effect.orDie,
           Effect.flatMap((rows) => {
             const found = rows.at(0)
-            if (!found) return Effect.succeedNone
-            if (!found.space_id) return Effect.die(new Error(`Hand ${machineId} has no space`))
-            if (!found.target) return Effect.die(new Error(`Hand ${machineId} has no version`))
-            return Effect.succeedSome<Row>({ ...found, space_id: found.space_id, target: found.target })
+            return found ? Effect.asSome(rowOf(found)) : Effect.succeedNone
           }),
         )
 
@@ -488,16 +518,11 @@ export const layer = Layer.effect(
         Struct.omit(values, ["id", "organization_id", "space_id", "provider"]),
         and(
           MachineRows.isOf("hand", row),
-          only?.phase ? eq(table.phase, only.phase) : undefined,
-          only?.generation ? eq(table.generation, only.generation) : undefined,
+          only && and(eq(table.phase, only.phase), eq(table.generation, only.generation)),
         ),
-      ).pipe(Effect.orDie)
+      ).pipe(Effect.orDie, Effect.asVoid)
 
-    const providerOf = (row: Row) =>
-      Option.match(row.provider ? registry.get(row.provider) : Option.none(), {
-        onNone: () => Effect.die(new Error(`Hand ${row.id} runs on ${row.provider}, which this Ren does not register`)),
-        onSome: Effect.succeed,
-      })
+    const providerOf = (row: Row) => registry.get(row.provider ?? "").pipe(Effect.orDie)
 
     const workloadOf = (row: Row) => ({
       kind: "hand" as const,
@@ -598,25 +623,29 @@ export const layer = Layer.effect(
       wakeWithin: MachineLifecycle.timing.wake,
       find,
       update,
-      replace: (row) =>
-        update(row, {
-          generation: row.generation + 1,
-          old_id: null,
-          binding: null,
-          url: null,
-          keep_alive_until: null,
-          phase: "creating",
-        }),
-      forceReplace: (machineId, generation) =>
-        MachineRows.update(
-          database.db,
-          machineId,
-          { phase: "replacing" },
-          and(isHand, eq(table.generation, generation), notInArray(table.phase, ["creating", "replacing"])),
-        ).pipe(Effect.orDie),
+      change: (owned, decide) =>
+        MachineRows.change(database, (transaction) =>
+          Effect.gen(function* () {
+            const found = (yield* transaction
+              .select()
+              .from(table)
+              .where(and(eq(table.id, owned.id), MachineRows.isOf("hand", owned)))
+              .for("update")).at(0)
+            if (!found) return Option.none()
+            const row = yield* rowOf(found)
+            const change = yield* decide(row)
+            if (Object.keys(change.values).length > 0)
+              yield* MachineRows.update(transaction, owned.id, Struct.omit(change.values, ["id"]))
+            return Option.some(row)
+          }),
+        ),
       isNeeded: () => Effect.succeed(false),
-      ensure: (row) =>
+      start: (row) =>
         DurableRunner.ensure(HandRun, runOf(row.id, row.run_epoch)).pipe(
+          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+        ),
+      hasEnded: (row) =>
+        DurableRunner.hasEnded(HandRun, runOf(row.id, row.run_epoch)).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         ),
       startup: Effect.fnUntraced(function* (row, format) {
@@ -693,19 +722,31 @@ export const layer = Layer.effect(
       }),
     })
 
-    yield* DurableRunner.register(HandRun, (payload) => {
-      const machineId = Machine.ofHand(payload.environmentId)
-      return DurableRunner.supervise(`hand:${payload.environmentId}`, hands.run(machineId)).pipe(
-        Effect.andThen(
-          MachineRows.update(
-            database.db,
-            machineId,
-            { run_epoch: payload.epoch + 1 },
-            and(isHand, eq(table.run_epoch, payload.epoch)),
-          ).pipe(Effect.orDie, Effect.asVoid),
-        ),
-      )
-    })
+    yield* DurableRunner.register(HandRun, (payload) =>
+      DurableRunner.supervise(
+        `hand:${payload.environmentId}`,
+        hands.run(Machine.ofHand(payload.environmentId), payload.epoch),
+      ),
+    )
+
+    yield* Effect.gen(function* () {
+      const at = new Date(yield* Clock.currentTimeMillis)
+      const overdue = yield* database.db
+        .select({ id: table.id })
+        .from(table)
+        .where(and(isHand, MachineRows.isOverdue(at)))
+        .pipe(Effect.orDie)
+      yield* Effect.forEach(overdue, (row) => hands.recover(row.id), {
+        concurrency: 8,
+        discard: true,
+      })
+    }).pipe(
+      Effect.catchCause((cause) => Effect.logError("The sweep of the hands failed", cause)),
+      Effect.repeat(Schedule.spaced(sweepEvery)),
+      Effect.delay(sweepEvery),
+      Effect.withErrorReporting,
+      Effect.forkScoped,
+    )
 
     // oxlint-disable-next-line ren/no-comments -- Deletes each hand machine where `where` holds, under its template's lock as an assign takes it, so a chat that takes a reservation meanwhile keeps its machine. Then destroys it with its files. Returns what it could not destroy; the daily cleanup tries again.
     const remove = Effect.fnUntraced(function* (where: SQL | undefined) {
@@ -716,27 +757,25 @@ export const layer = Layer.effect(
         .where(and(isHand, where))
         .pipe(Effect.orDie)
       const removed = yield* Effect.forEach(found, (machine) =>
-        database
-          .transaction((transaction) =>
-            Effect.gen(function* () {
-              yield* transaction
-                .select({ id: templates.id })
-                .from(templates)
-                .where(eq(templates.id, machine.templateId))
-                .for("update")
-              return yield* transaction
-                .delete(table)
-                .where(and(eq(table.id, machine.id), isHand, where))
-                .returning({
-                  id: table.id,
-                  old_id: table.old_id,
-                  provider: table.provider,
-                  binding: table.binding,
-                  generation: table.generation,
-                })
-            }),
-          )
-          .pipe(Effect.orDie),
+        MachineRows.transaction(database, (transaction) =>
+          Effect.gen(function* () {
+            yield* transaction
+              .select({ id: templates.id })
+              .from(templates)
+              .where(eq(templates.id, machine.templateId))
+              .for("update")
+            return yield* transaction
+              .delete(table)
+              .where(and(eq(table.id, machine.id), isHand, where))
+              .returning({
+                id: table.id,
+                old_id: table.old_id,
+                provider: table.provider,
+                binding: table.binding,
+                generation: table.generation,
+              })
+          }),
+        ),
       )
       return yield* Effect.forEach(
         removed.flat(),
@@ -746,9 +785,9 @@ export const layer = Layer.effect(
             id: MachineRows.workloadId(machine),
             generation: machine.generation,
           })
-          const provider = Option.flatMap(Option.fromNullishOr(machine.provider), registry.get)
-          if (!machine.binding || Option.isNone(provider)) return []
-          return yield* provider.value.destroy(machine.binding).pipe(
+          const provider = handOf(machine.provider)
+          if (!machine.binding || Option.isNone(provider) || provider.value.life._tag !== "Managed") return []
+          return yield* provider.value.life.destroy(machine.binding).pipe(
             Effect.as([]),
             Effect.catch((error) => Effect.succeed([`Hand machine ${machine.id} was not destroyed: ${error.message}`])),
           )
@@ -759,38 +798,118 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- An access waits up to startingAfter for the machine's run that it started, then reads the machine again.
     const ready = Effect.fnUntraced(function* (machineId: Machine.ID) {
       const first = yield* hands.access(machineId)
-      if (first._tag === "Ready") return first.target
-      const row = yield* read(machineId)
-      if (first._tag === "Starting" && row.phase !== "capacity") {
+      if (first._tag === "Starting") {
+        const row = yield* read(machineId)
         yield* DurableRunner.join(HandRun, runOf(machineId, row.run_epoch)).pipe(
           Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
           Effect.timeoutOption(startingAfter),
         )
-        const next = yield* hands.access(machineId)
-        if (next._tag === "Ready") return next.target
+        yield* find(machineId).pipe(
+          Effect.flatMap(Effect.fromOption),
+          Effect.mapError(
+            () =>
+              new Unavailable({
+                reason: "failed",
+                message: "The device was removed while it started.",
+                retryAt: null,
+              }),
+          ),
+        )
       }
-      const current = first._tag === "Starting" ? yield* read(machineId) : row
-      if (current.phase === "capacity" && current.retry_at)
-        return yield* new Unavailable({
-          reason: "capacity",
-          message: "No device is available right now.",
-          retryAt: DateTime.makeUnsafe(current.retry_at),
+      const found = first._tag === "Starting" ? yield* hands.access(machineId) : first
+      switch (found._tag) {
+        case "Ready":
+          return found.target
+        case "Capacity":
+          return yield* new Unavailable({
+            reason: "capacity",
+            message: "No device is available right now.",
+            retryAt: DateTime.makeUnsafe(found.retryAt),
+          })
+        case "Stopped":
+          return yield* new Unavailable({ reason: "failed", message: "The device is stopped.", retryAt: null })
+        case "Offline":
+          return yield* new Unavailable({ reason: "failed", message: "The device is offline.", retryAt: null })
+        case "Failed": {
+          const failures = (yield* read(machineId)).failures
+          const summary =
+            failures > 1 ? `The device failed to start after ${failures} attempts.` : "The device failed to start."
+          return yield* new Unavailable({
+            reason: "failed",
+            message: found.retryAt ? summary : `${summary} ${found.reason}`,
+            retryAt: found.retryAt && DateTime.makeUnsafe(found.retryAt),
+          })
+        }
+        case "Starting":
+          return yield* new Starting({
+            message: "The device is still starting.",
+            since: DateTime.makeUnsafe(found.since),
+          })
+      }
+    })
+
+    const dropRefusal = (machineId: Machine.ID, refusal: HandApi.RefuseInput) =>
+      database.db
+        .update(table)
+        .set({
+          refusals: sql`coalesce((select jsonb_agg(entry) from jsonb_array_elements(${table.refusals}) entry
+            where entry ->> 'brain' <> ${refusal.brain} or (entry ->> 'before')::bigint > ${refusal.before}), '[]')`,
         })
-      if (current.phase === "stopped")
-        return yield* new Unavailable({ reason: "failed", message: "The device is stopped.", retryAt: null })
-      if (current.phase === "failed")
-        return yield* new Unavailable({
-          reason: "failed",
-          message:
-            current.failures > 1
-              ? `The device failed to start after ${current.failures} attempts.`
-              : "The device failed to start.",
-          retryAt: current.retry_at ? DateTime.makeUnsafe(current.retry_at) : null,
-        })
-      return yield* new Starting({
-        message: "The device is still starting.",
-        since: DateTime.makeUnsafe(current.phase_since),
-      })
+        .where(and(eq(table.id, machineId), isHand))
+        .pipe(Effect.orDie)
+
+    const refuseRetired = Effect.fnUntraced(function* (target: Target) {
+      const open =
+        (yield* database.db
+          .select({ refusals: table.refusals })
+          .from(table)
+          .where(eq(table.id, target.machineId))
+          .pipe(Effect.orDie)).at(0)?.refusals ?? []
+      if (open.length === 0) return
+      const token = Clock.currentTimeMillis.pipe(
+        Effect.flatMap((millis) =>
+          signer.sign("hand", {
+            typ: "executor-refuse",
+            machine: target.machineId,
+            generation: target.generation,
+            exp: Math.floor(millis / 1000) + HandToken.lifetimeSeconds.refuse,
+          }),
+        ),
+        Effect.orDie,
+      )
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const executor = yield* HandClient.make({ url: new URL(target.url), token })
+          yield* Effect.forEach(
+            open,
+            (refusal) =>
+              executor["executor.refuseBrain"]({ brain: refusal.brain, before: refusal.before }).pipe(
+                Effect.catchTag("UnauthorizedError", () =>
+                  helloOf(target, refusedWithin).pipe(
+                    Effect.andThen(
+                      Effect.logWarning(`Hand ${target.machineId} cannot refuse the retired brain ${refusal.brain}`),
+                    ),
+                  ),
+                ),
+                Effect.andThen(dropRefusal(target.machineId, refusal)),
+              ),
+            { discard: true },
+          )
+        }),
+      ).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.timeout(refusedWithin),
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`Hand ${target.machineId} did not confirm its refusals`, cause).pipe(
+            Effect.andThen(hands.check(target.machineId).pipe(Effect.withErrorReporting, Effect.forkIn(scope))),
+            Effect.andThen(
+              Effect.flatMap(DateTime.now, (since) =>
+                Effect.fail(new Starting({ message: "The device does not answer yet.", since })),
+              ),
+            ),
+          ),
+        ),
+      )
     })
 
     const ownAccess = Effect.fnUntraced(function* (subject: Caller, hand: Hand) {
@@ -820,30 +939,19 @@ export const layer = Layer.effect(
           })
         return yield* ownAccess(subject, applied.hand.value)
       }
-      const templateRows = yield* database.db
-        .select({ provider: templates.provider })
-        .from(sessions)
-        .innerJoin(templates, eq(templates.id, sessions.template_id))
-        .where(and(current, eq(sessions.session_id, subject.sessionId)))
-        .pipe(Effect.orDie)
-      const provider = Option.flatMap(Option.fromNullishOr(templateRows.at(0)), (row) => registry.get(row.provider))
-      if (Option.isNone(provider))
-        return yield* new NotFound({
-          reason: templateRows.length ? "typeRemoved" : "noHand",
-          message: `Session ${subject.sessionId} has no environment template this Ren can run`,
-        })
       const assigned = yield* assign(subject)
       // oxlint-disable-next-line ren/no-comments -- The brain could not reach this hand; a gone or frozen machine is replaced, a running one kept.
-      if (options.unreachable) yield* hands.check(assigned)
-      const target = yield* ready(assigned)
+      if (options.unreachable) yield* hands.check(assigned.machineId)
+      const target = yield* ready(assigned.machineId)
+      yield* refuseRetired(target)
       return {
-        directory: directoryOf(provider.value, subject.sessionId),
+        directory: directoryOf(assigned.provider, subject.sessionId),
         url: new URL(target.url),
-        ...(yield* signToken(subject, assigned, target)),
+        ...(yield* signToken(subject, assigned.machineId, target)),
         generation: target.generation,
         egress: target.egress,
         // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the machine shares.
-        sharedDirectory: `${workspaceIn(provider)}/.ren`,
+        sharedDirectory: `${assigned.provider.hand.root}/.ren`,
       } satisfies Hand.Access
     })
 
@@ -874,18 +982,20 @@ export const layer = Layer.effect(
               target,
             })
             .onConflictDoNothing(currentHand)
-            .returning({ session_id: sessions.session_id })
+            .returning({ id: sessions.id })
             .pipe(Effect.orDie)
-          if (inserted.length > 0) return { directory: directoryOf(provider, placement.sessionId), isNew: true }
+          const directory = directoryOf(provider, placement.sessionId)
+          const added = inserted.at(0)
+          if (added) return { directory, handId: added.id, isNew: true }
           const existing = yield* transaction
-            .select({ machineTemplateId: sessions.template_id, spaceId: chats.space_id })
+            .select({ id: sessions.id, machineTemplateId: sessions.template_id, spaceId: chats.space_id })
             .from(sessions)
             .innerJoin(chats, eq(chats.id, sessions.session_id))
             .where(and(eq(sessions.session_id, placement.sessionId), current))
             .pipe(Effect.orDie)
           const found = existing.at(0)
           if (found?.machineTemplateId === machineTemplateId && found.spaceId === placement.spaceId)
-            return { directory: directoryOf(provider, placement.sessionId), isNew: false }
+            return { directory, handId: found.id, isNew: false }
           return yield* new Changed({
             message: `Session ${placement.sessionId} cannot change its environment template or space: not supported yet`,
           })
@@ -905,7 +1015,7 @@ export const layer = Layer.effect(
           .where(and(current, eq(sessions.session_id, subject.sessionId), isAvailable(subject.organizationId)))
           .pipe(Effect.orDie)
         return Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) =>
-          Option.map(registry.get(row.provider), (provider) => directoryOf(provider, subject.sessionId)),
+          Option.map(handOf(row.provider), (provider) => directoryOf(provider, subject.sessionId)),
         )
       }),
       capabilities: Effect.fn("Hands.capabilities")(function* (
@@ -933,7 +1043,7 @@ export const layer = Layer.effect(
                 .pipe(Effect.orDie)
         return new Map(
           bound.flatMap((row) =>
-            Option.match(Option.flatMap(Option.fromNullishOr(row.provider), registry.get), {
+            Option.match(handOf(row.provider), {
               onNone: () => [],
               onSome: (provider) => [
                 [row.sessionId, { canMount: provider.canMount, egress: isBehindEgress(provider) }] as const,
@@ -990,7 +1100,7 @@ export const layer = Layer.effect(
           )
           .onConflictDoNothing(currentHand)
       }),
-      workspaceOf: (provider: MachineProvider.ID) => workspaceIn(registry.get(provider)),
+      workspaceOf: (provider: MachineProvider.ID) => Option.map(handOf(provider), (found) => found.hand.root),
       handHosts: Effect.fn("Hands.handHosts")(function* (machineTemplateId: MachineTemplate.ID) {
         const found = (yield* database.db
           .select({ provider: templates.provider })
@@ -998,16 +1108,16 @@ export const layer = Layer.effect(
           .where(eq(templates.id, machineTemplateId))
           .pipe(Effect.orDie)).at(0)
         if (!found) return []
-        return Option.match(registry.get(found.provider), {
+        return Option.match(handOf(found.provider), {
           onNone: () => [],
-          onSome: (provider) => provider.machineHosts,
+          onSome: (provider) => provider.hand.hosts,
         })
       }),
-      unbind: Effect.fn("Hands.unbind")(function* (subject: Subject) {
+      unbind: Effect.fn("Hands.unbind")(function* (subject: Subject, handId: SessionHand.ID) {
         yield* database
           .transaction((transaction) =>
             MachineRows.lockHands(transaction, [subject.sessionId], { noWait: false }).pipe(
-              Effect.andThen(transaction.delete(sessions).where(isSessionOf(subject))),
+              Effect.andThen(transaction.delete(sessions).where(and(eq(sessions.id, handId), isSessionOf(subject)))),
             ),
           )
           .pipe(Effect.orDie)
@@ -1021,7 +1131,7 @@ export const layer = Layer.effect(
           .where(eq(templates.id, machineTemplateId))
           .pipe(Effect.orDie)).at(0)
         const name = template?.name ?? "Device"
-        if (!template || template.archivedAt || Option.isNone(registry.get(template.provider)))
+        if (!template || template.archivedAt || Option.isNone(handOf(template.provider)))
           return { name, state: { status: "removed", reason: "type" } }
         const held = (yield* database.db
           .select({ machine: table })

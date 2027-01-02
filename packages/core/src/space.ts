@@ -15,7 +15,7 @@ import { Access } from "./access.js"
 import { CredentialOffboarding } from "./credential/offboarding.js"
 import { EgressControl } from "./egress-control.js"
 import { AppQueries } from "./app/queries.js"
-import { BrainProvider } from "./brain-provider.js"
+import { Machines } from "./machines.js"
 import { Actor } from "./actor.js"
 import { AgentQueries } from "./agent/queries.js"
 import { Onboarding } from "./onboarding.js"
@@ -131,12 +131,12 @@ const checkTemplate = Effect.fnUntraced(function* (
 
 // oxlint-disable-next-line ren/no-comments -- The brain's provider must be one this deployment registers, and its template one of that provider. Returns the provider.
 const checkBrain = Effect.fnUntraced(function* (
-  registry: BrainProvider.Registry["Service"],
+  registry: Machines.Registry["Service"],
   transaction: Database.Transaction,
   actor: Actor.Info,
   brain: Space.BrainMachine,
 ) {
-  const provider = Option.flatMap(Option.fromNullishOr(brain.provider), registry.get)
+  const provider = Machines.brain(registry, brain.provider)
   if (brain.provider && Option.isNone(provider))
     return yield* new Primitive.Invalid({
       message: `This deployment has no brain provider ${brain.provider}`,
@@ -153,7 +153,7 @@ const checkBrain = Effect.fnUntraced(function* (
 })
 
 const checkMachines = Effect.fnUntraced(function* (
-  registry: BrainProvider.Registry["Service"],
+  registry: Machines.Registry["Service"],
   transaction: Database.Transaction,
   actor: Actor.Info,
   input: Pick<Space.UpdateInput, "brain" | "hand">,
@@ -162,7 +162,10 @@ const checkMachines = Effect.fnUntraced(function* (
   if (!input.brain && !input.hand) return
   const hand = input.hand ?? current.hand
   const brainProvider = yield* checkBrain(registry, transaction, actor, input.brain ?? current.brain)
-  if (hand.placement === "colocated" && Option.exists(brainProvider, (provider) => !provider.info.canColocate))
+  if (
+    hand.placement === "colocated" &&
+    Option.exists(brainProvider, (provider) => provider.brain._tag !== "HasOwnHand")
+  )
     return yield* new Primitive.Invalid({
       message: `The brain provider ${Option.getOrThrow(brainProvider).info.id} cannot run tools on the brain’s machine; pick a remote hand or none`,
       field: "hand",
@@ -173,10 +176,8 @@ const checkMachines = Effect.fnUntraced(function* (
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const registry = yield* BrainProvider.Registry
-    const deploymentProvider = Option.getOrNull(
-      Option.map(BrainProvider.defaultOf(registry), (provider) => provider.info.id),
-    )
+    const registry = yield* Machines.Registry
+    const deploymentProvider = Option.getOrNull(Option.map(registry.defaultBrain, (provider) => provider.id))
     const database = yield* Database.Service
     const access = yield* Access.Service
     const control = yield* EgressControl.Service

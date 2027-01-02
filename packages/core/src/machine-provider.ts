@@ -5,11 +5,13 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import type { Packages } from "@ren/schema/packages"
 import type { Auth } from "@ren/schema/auth"
 import type { Hand } from "@ren/schema/hand"
+import type { Machine } from "@ren/schema/machine"
 import { ID, Info, Infos } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import type { Workload } from "@ren/schema/workload"
-import { type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream } from "effect"
+import type { Usage } from "@ren/schema/usage"
+import { type DateTime, Duration, Effect, Option, Redacted, Schedule, Schema, Stream, Struct } from "effect"
 import { type HttpClient, HttpClientRequest } from "effect/http"
 
 export { ID, Info, Infos }
@@ -19,6 +21,8 @@ export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()("MachineP
 }) {}
 
 export class Gone extends Schema.TaggedError<Gone>()("MachineProvider.Gone", { message: Schema.String }) {}
+
+export class Paused extends Schema.TaggedError<Paused>()("MachineProvider.Paused", { message: Schema.String }) {}
 
 export class Failed extends Schema.TaggedError<Failed>()("MachineProvider.Failed", { message: Schema.String }) {}
 
@@ -36,6 +40,11 @@ export interface Labels {
   readonly generation: number
   readonly organizationId: Auth.OrganizationID
   readonly spaceId: Space.ID
+}
+
+export interface BootError {
+  readonly reason: string
+  readonly isRelease: boolean
 }
 
 export type EgressTraffic =
@@ -63,7 +72,7 @@ export interface ForwardEntry {
   readonly password: Redacted.Redacted
 }
 
-interface CreateInput<Config> {
+export interface CreateInput<Config> {
   readonly labels: Labels
   readonly config: Config
   // oxlint-disable-next-line ren/no-comments -- A template's image; none for the provider's own image.
@@ -76,7 +85,7 @@ interface CreateInput<Config> {
 export type Step = Packages.Step
 
 interface BuildInput<Config> {
-  readonly environmentTemplateId: MachineTemplate.ID
+  readonly machineTemplateId: MachineTemplate.ID
   readonly config: Config
 }
 
@@ -86,15 +95,17 @@ export type BuildState =
   | { readonly _tag: "Ready"; readonly image: string; readonly system?: string | null }
   | { readonly _tag: "Failed"; readonly reason: string }
 
-interface Images<Config> {
+export interface Images<Config> {
   // oxlint-disable-next-line ren/no-comments -- Starts the image of a template's config. A config built before is Ready at once.
   readonly start: (input: BuildInput<Config>) => Effect.Effect<BuildState, Failed>
   // oxlint-disable-next-line ren/no-comments -- The state of a build that start gave. Failed, the error, means the provider did not answer; Ren asks again.
   readonly status: (id: string) => Effect.Effect<BuildState, Failed>
+  // oxlint-disable-next-line ren/no-comments -- The steps that bring a machine made from one config to another in place, or none when only a new machine can.
+  readonly stepsBetween: (from: Config, to: Config) => Option.Option<ReadonlyArray<Step>>
 }
 
-export interface Created {
-  readonly binding: Schema.Json
+export interface Instance<Binding> {
+  readonly binding: Binding
   readonly url: string
 }
 
@@ -108,9 +119,62 @@ export const Launch = Schema.Struct({
 const decodeLaunch = Schema.decodeUnknownOption(Schema.Struct({ launch: Launch }))
 export const launchOf = (binding: Schema.Json) => Option.getOrUndefined(decodeLaunch(binding))?.launch
 
-export interface Hand {
+export type Created = Instance<Schema.Json>
+
+export interface Managed<Config, Binding> {
+  readonly _tag: "Managed"
+  readonly create: (input: CreateInput<Config>) => Effect.Effect<Instance<Binding>, Failed | Capacity>
+  readonly resume: (
+    binding: Binding,
+    network: Network,
+  ) => Effect.Effect<{ readonly url: string }, Gone | Paused | Failed | Capacity>
+  readonly destroy: (binding: Binding) => Effect.Effect<void, Failed>
+  readonly status: (binding: Binding) => Effect.Effect<Status, Failed>
+  readonly list: Effect.Effect<ReadonlyArray<Workload.Info & { readonly binding: Binding }>, Failed>
+}
+
+export interface OnDemand<Binding> {
+  readonly _tag: "OnDemand"
+  readonly address: (labels: Labels) => Effect.Effect<Instance<Binding>, Failed>
+  readonly erase: (binding: Binding, retired: { readonly nextGeneration: number }) => Effect.Effect<void, Failed>
+}
+
+export interface Connected {
+  readonly _tag: "Connected"
+}
+
+export type Life<Config, Binding> = Managed<Config, Binding> | OnDemand<Binding> | Connected
+
+export const phasesOf: Readonly<Record<Life<unknown, unknown>["_tag"], ReadonlyArray<Machine.Phase>>> = {
+  Managed: [
+    "creating",
+    "booting",
+    "ready",
+    "resuming",
+    "updating",
+    "waking",
+    "replacing",
+    "failed",
+    "capacity",
+    "stopped",
+  ],
+  OnDemand: ["ready", "replacing", "failed", "stopped"],
+  Connected: ["ready", "offline"],
+}
+
+export interface OwnHand {
   readonly url: string
-  readonly workspace: Hand.Directory
+  readonly renUrl: string
+  readonly root: Hand.Directory
+}
+
+export type BrainSupport<Binding> =
+  | { readonly _tag: "HasOwnHand"; readonly ownHand: (binding: Binding) => OwnHand }
+  | { readonly _tag: "NeedsHand" }
+
+export interface HandSupport {
+  readonly root: string
+  readonly hosts: ReadonlyArray<string>
 }
 
 // oxlint-disable-next-line ren/no-comments -- A machine that a provider found gone, named by the labels it was made with.
@@ -118,16 +182,13 @@ export type Lost = Workload.Info
 
 export type Listed = Workload.Info & { readonly binding: Schema.Json }
 
-export interface Usage {
+export interface MachineUsage {
   readonly id: string
-  readonly sandboxId: string
   readonly workload: Workload.Info
   readonly organizationId: Auth.OrganizationID
-  readonly spaceId: Space.ID
+  readonly spaceId?: Space.ID
   readonly endedAt: DateTime.Utc
-  readonly durationMs: number
-  readonly vcpuMs: number
-  readonly memoryMibMs: number
+  readonly compute: Usage.MachineCompute
   readonly costMicroUsd: number
 }
 
@@ -145,80 +206,36 @@ export interface Proxy {
   readonly ca: Option.Option<string>
 }
 
-interface Definition<Config, Binding> {
+export interface Definition<Config, Binding> {
   readonly id: ID
   readonly title: string
   readonly description: string
-  // oxlint-disable-next-line ren/no-comments -- Whether this provider can send a machine's traffic through the egress with a proxy login (E2B BYOP, HTTPS_PROXY locally), which replaces ren:<LABEL> placeholders.
-  readonly canEgress: boolean
-  // oxlint-disable-next-line ren/no-comments -- Whether the provider can add a machine's login to its requests to the forward entry.
-  readonly canForward?: boolean
-  readonly canMount: boolean
-  // oxlint-disable-next-line ren/no-comments -- The hosts its machines answer on, such as `*.e2b.app`: a brain with a host list reaches its remote hands there.
-  readonly machineHosts?: ReadonlyArray<string>
-  readonly systemImage?: string
-  // oxlint-disable-next-line ren/no-comments -- The folder where a remote hand of this provider keeps one folder per chat.
-  readonly workspace?: string
   readonly config: Schema.Codec<Config, unknown>
   readonly binding: Schema.Codec<Binding, unknown>
-  readonly create: (
-    input: CreateInput<Config>,
-  ) => Effect.Effect<{ readonly binding: Binding; readonly url: string }, Failed | Capacity>
-  readonly resume: (
-    binding: Binding,
-    network: Network,
-  ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
-  readonly destroy: (binding: Binding) => Effect.Effect<void, Failed>
-  // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
-  readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Failed>
+  readonly life: Life<Config, Binding>
+  readonly brain?: BrainSupport<Binding>
+  readonly hand?: HandSupport
+  readonly egress: ReadonlyArray<"All" | "CredentialRequests">
+  readonly canMount: boolean
+  readonly systemImage?: string
   readonly images?: Images<Config>
-  // oxlint-disable-next-line ren/no-comments -- The steps that bring a machine made from one config to another in place, or none when only a new machine can.
-  readonly stepsBetween?: (from: Config, to: Config) => Option.Option<ReadonlyArray<Step>>
-  readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
-  readonly status?: (binding: Binding) => Effect.Effect<Status, Failed>
-  readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<string>>
+  readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Paused | Failed>
+  // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
+  readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Paused | Failed>
+  readonly bootError?: (binding: Binding) => Effect.Effect<Option.Option<BootError>>
+  readonly ended?: (binding: Binding, since: Date) => Effect.Effect<Option.Option<string>, Failed>
   readonly bootstrapHand?: (
     binding: Binding,
     variables: Readonly<Record<string, string>>,
   ) => Effect.Effect<{ readonly url: string }, Failed>
   readonly samples?: (binding: Binding) => Effect.Effect<Option.Option<Sample>, Failed>
-  // oxlint-disable-next-line ren/no-comments -- The brain's own machine as its tools' hand. A provider with it can run a brain and its tools on one machine.
-  readonly hand?: (binding: Binding) => Hand
-  readonly list?: Effect.Effect<ReadonlyArray<Lost & { readonly binding: Binding }>, Failed>
   readonly lost?: Stream.Stream<Lost>
-  readonly usage?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Usage>, Failed>
+  readonly usage?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<MachineUsage>, Failed>
 }
 
-export interface Provider {
+export interface Provider extends Omit<Definition<Schema.Json, Schema.Json>, "config" | "binding"> {
   readonly info: Info
-  readonly canEgress: boolean
-  readonly canForward: boolean
-  readonly canMount: boolean
-  readonly machineHosts: ReadonlyArray<string>
-  readonly systemImage: string | null
-  readonly workspace: Option.Option<string>
   readonly check: (config: unknown) => Effect.Effect<Schema.Json, InvalidConfig>
-  readonly create: (input: CreateInput<Schema.Json>) => Effect.Effect<Created, Failed | Capacity>
-  readonly resume: (
-    binding: Schema.Json,
-    network: Network,
-  ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
-  readonly destroy: (binding: Schema.Json) => Effect.Effect<void, Failed>
-  readonly updateNetwork: Option.Option<(binding: Schema.Json, network: Network) => Effect.Effect<void, Gone | Failed>>
-  readonly images: Option.Option<Images<Schema.Json>>
-  readonly stepsBetween: (from: Schema.Json, to: Schema.Json) => Option.Option<ReadonlyArray<Step>>
-  readonly keepAlive: (binding: Schema.Json, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
-  readonly status: (binding: Schema.Json) => Effect.Effect<Status, Failed>
-  readonly bootError?: (binding: Schema.Json) => Effect.Effect<Option.Option<string>>
-  readonly bootstrapHand?: (
-    binding: Schema.Json,
-    variables: Readonly<Record<string, string>>,
-  ) => Effect.Effect<{ readonly url: string }, Failed>
-  readonly samples: Option.Option<(binding: Schema.Json) => Effect.Effect<Option.Option<Sample>, Failed>>
-  readonly hand: Option.Option<(binding: Schema.Json) => Effect.Effect<Hand, Failed>>
-  readonly list: Effect.Effect<ReadonlyArray<Listed>, Failed>
-  readonly lost: Stream.Stream<Lost>
-  readonly usage: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Usage>, Failed>
 }
 
 export interface Registry {
@@ -238,6 +255,20 @@ export const registry = <E, R>(providers: ReadonlyArray<Effect.Effect<Provider, 
     } satisfies Registry
   })
 
+const infoOf = <Config, Binding>(definition: Definition<Config, Binding>): Info => ({
+  id: definition.id,
+  title: definition.title,
+  description: definition.description,
+  configSchema: Schema.decodeUnknownSync(Schema.Json)(Schema.toJsonSchemaDocument(definition.config)),
+  canLimitHosts: Boolean(definition.updateNetwork),
+  canColocate: definition.brain?._tag === "HasOwnHand",
+  life: definition.life._tag,
+  brain: definition.brain?._tag ?? null,
+  isHand: Boolean(definition.hand),
+})
+
+const answersWithin = Duration.seconds(90)
+
 export const make = <Config, Binding>(definition: Definition<Config, Binding>): Provider => {
   const config = Schema.toCodecJson(definition.config)
   const binding = Schema.toCodecJson(definition.binding)
@@ -248,100 +279,106 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
         Effect.mapError((error) => new Failed({ message: `${definition.id} ${name}: ${error.message}` })),
       )
   const storedBinding = stored(binding, "binding")
-  const bootstrapHand = definition.bootstrapHand
+  const bootError = definition.bootError
   const storedConfig = stored(config, "config")
   const encode = (value: Binding) => Schema.encodeEffect(binding)(value).pipe(Effect.orDie)
-  return {
-    info: {
-      id: definition.id,
-      title: definition.title,
-      description: definition.description,
-      configSchema: Schema.decodeUnknownSync(Schema.Json)(Schema.toJsonSchemaDocument(definition.config)),
-      canLimitHosts: Boolean(definition.updateNetwork),
-      canColocate: Boolean(definition.hand),
+  const encodeInstance = (made: Instance<Binding>) =>
+    Effect.map(encode(made.binding), (encoded) => ({ binding: encoded, url: made.url }))
+  const bound =
+    <Rest extends ReadonlyArray<unknown>, A, E>(use: (found: Binding, ...rest: Rest) => Effect.Effect<A, E>) =>
+    (value: Schema.Json, ...rest: Rest) =>
+      Effect.flatMap(storedBinding(value), (found) => use(found, ...rest))
+
+  const answered = <A, E>(call: Effect.Effect<A, E>) =>
+    call.pipe(
+      Effect.timeoutOrElse({
+        duration: answersWithin,
+        orElse: () =>
+          Effect.fail(
+            new Failed({ message: `${definition.id} gave no answer within ${Duration.format(answersWithin)}` }),
+          ),
+      }),
+    )
+
+  const lifeOf = (life: Life<Config, Binding>): Life<Schema.Json, Schema.Json> => {
+    switch (life._tag) {
+      case "Managed":
+        return {
+          _tag: "Managed",
+          create: (input) =>
+            storedConfig(input.config).pipe(
+              Effect.flatMap((decoded) => life.create({ ...input, config: decoded })),
+              Effect.flatMap(encodeInstance),
+            ),
+          resume: bound(life.resume),
+          destroy: bound((found) => answered(life.destroy(found))),
+          status: bound((found) => answered(life.status(found))),
+          list: Effect.flatMap(answered(life.list), (listed) =>
+            Effect.forEach(listed, (each) =>
+              Effect.map(encode(each.binding), (encoded) => ({ ...each, binding: encoded })),
+            ),
+          ),
+        }
+      case "OnDemand":
+        return {
+          _tag: "OnDemand",
+          address: (labels) => Effect.flatMap(life.address(labels), encodeInstance),
+          erase: bound(life.erase),
+        }
+      case "Connected":
+        return life
+    }
+  }
+
+  const brainOf = (brain: BrainSupport<Binding>): BrainSupport<Schema.Json> =>
+    brain._tag === "NeedsHand"
+      ? brain
+      : { _tag: "HasOwnHand", ownHand: (value) => brain.ownHand(Schema.decodeUnknownSync(binding)(value)) }
+
+  const imagesOf = (images: Images<Config>): Images<Schema.Json> => ({
+    start: (input) =>
+      storedConfig(input.config).pipe(Effect.flatMap((decoded) => images.start({ ...input, config: decoded }))),
+    status: images.status,
+    stepsBetween: (from, to) => {
+      const decode = Schema.decodeUnknownOption(config)
+      return Option.flatMap(Option.all({ from: decode(from), to: decode(to) }), (found) =>
+        images.stepsBetween(found.from, found.to),
+      )
     },
-    canEgress: definition.canEgress,
-    canForward: definition.canForward ?? false,
-    canMount: definition.canMount,
-    machineHosts: definition.machineHosts ?? [],
-    systemImage: definition.systemImage ?? null,
-    workspace: Option.fromUndefinedOr(definition.workspace),
+  })
+
+  return {
+    id: definition.id,
+    title: definition.title,
+    description: definition.description,
+    info: infoOf(definition),
     check: (value) =>
       Schema.decodeUnknownEffect(config)(value).pipe(
         Effect.flatMap(Schema.encodeEffect(config)),
         Effect.mapError((error) => new InvalidConfig({ message: error.message })),
       ),
-    create: (input) =>
-      storedConfig(input.config).pipe(
-        Effect.flatMap((decoded) => definition.create({ ...input, config: decoded })),
-        Effect.flatMap((created) =>
-          Effect.map(encode(created.binding), (encoded) => ({
-            binding: encoded,
-            url: created.url,
-          })),
-        ),
-      ),
-    resume: (value, network) => storedBinding(value).pipe(Effect.flatMap((found) => definition.resume(found, network))),
-    ...(bootstrapHand && {
-      bootstrapHand: (value: Schema.Json, variables: Readonly<Record<string, string>>) =>
-        storedBinding(value).pipe(Effect.flatMap((found) => bootstrapHand(found, variables))),
-    }),
-    ...(definition.bootError && {
+    life: lifeOf(definition.life),
+    egress: definition.egress,
+    canMount: definition.canMount,
+    ...(definition.brain && { brain: brainOf(definition.brain) }),
+    ...(definition.images && { images: imagesOf(definition.images) }),
+    ...(definition.keepAlive && { keepAlive: bound(definition.keepAlive) }),
+    ...(definition.updateNetwork && { updateNetwork: bound(definition.updateNetwork) }),
+    ...(definition.bootstrapHand && { bootstrapHand: bound(definition.bootstrapHand) }),
+    ...(bootError && {
       bootError: (value: Schema.Json) =>
-        storedBinding(value).pipe(
-          Effect.flatMap((binding) => definition.bootError?.(binding) ?? Effect.succeedNone),
-          Effect.orElseSucceed(() => Option.none<string>()),
-        ),
+        bound(bootError)(value).pipe(Effect.orElseSucceed(() => Option.none<BootError>())),
     }),
-    destroy: (value) => storedBinding(value).pipe(Effect.flatMap(definition.destroy)),
-    updateNetwork: Option.map(
-      Option.fromUndefinedOr(definition.updateNetwork),
-      (updateNetwork) => (value: Schema.Json, network: Network) =>
-        storedBinding(value).pipe(Effect.flatMap((found) => updateNetwork(found, network))),
-    ),
-    stepsBetween: (from, to) => {
-      const decode = Schema.decodeUnknownOption(config)
-      return Option.flatMap(
-        Option.all({ from: decode(from), to: decode(to), steps: Option.fromUndefinedOr(definition.stepsBetween) }),
-        (found) => found.steps(found.from, found.to),
-      )
-    },
-    images: Option.map(Option.fromUndefinedOr(definition.images), (images) => ({
-      start: (input: BuildInput<Schema.Json>) =>
-        storedConfig(input.config).pipe(Effect.flatMap((decoded) => images.start({ ...input, config: decoded }))),
-      status: images.status,
-    })),
-    keepAlive: (value, duration) =>
-      Option.match(Option.fromUndefinedOr(definition.keepAlive), {
-        onNone: () => Effect.void,
-        onSome: (keepAlive) => storedBinding(value).pipe(Effect.flatMap((found) => keepAlive(found, duration))),
-      }),
-    status: (value) =>
-      Option.match(Option.fromUndefinedOr(definition.status), {
-        onNone: () => Effect.fail(new Failed({ message: `${definition.id} reports no status` })),
-        onSome: (status) => storedBinding(value).pipe(Effect.flatMap(status)),
-      }),
-    samples: Option.map(
-      Option.fromUndefinedOr(definition.samples),
-      (samples) => (value: Schema.Json) => storedBinding(value).pipe(Effect.flatMap(samples)),
-    ),
-    hand: Option.map(
-      Option.fromUndefinedOr(definition.hand),
-      (hand) => (value: Schema.Json) => storedBinding(value).pipe(Effect.map(hand)),
-    ),
-    list: Option.match(Option.fromUndefinedOr(definition.list), {
-      onNone: () => Effect.succeed([]),
-      onSome: (list) =>
-        Effect.flatMap(list, (listed) =>
-          Effect.forEach(listed, (each) =>
-            Effect.map(encode(each.binding), (encoded) => ({ ...each, binding: encoded })),
-          ),
-        ),
-    }),
-    lost: definition.lost ?? Stream.empty,
-    usage: definition.usage ?? (() => Effect.succeed([])),
+    ...(definition.ended && { ended: bound(definition.ended) }),
+    ...(definition.samples && { samples: bound(definition.samples) }),
+    ...Struct.pick(definition, ["hand", "systemImage", "lost", "usage"]),
   }
 }
+
+export const managed = (provider: Provider) =>
+  provider.life._tag === "Managed"
+    ? Effect.succeed({ ...provider, life: provider.life })
+    : Effect.die(new Error(`Ren does not manage the machines of ${provider.id}`))
 
 const executorAnswersWithin = Duration.seconds(1)
 
@@ -398,19 +435,23 @@ export const destroyStray = Effect.fnUntraced(function* (
   kind: Labels["kind"],
   knownGenerations: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, number>>,
 ) {
-  const listed = (yield* Effect.forEach(providers, (provider) =>
-    provider.list.pipe(
-      Effect.map((all) => all.flatMap((each) => (each.kind === kind ? [{ ...each, provider }] : []))),
-      Effect.catch((error) =>
-        Effect.logWarning(`Cleanup could not list the machines of ${provider.info.id}`, error).pipe(Effect.as([])),
-      ),
+  const listed = (yield* Effect.forEach(
+    providers.flatMap((provider) =>
+      provider.life._tag === "Managed" ? [{ id: provider.id, life: provider.life }] : [],
     ),
+    (provider) =>
+      provider.life.list.pipe(
+        Effect.map((all) => all.flatMap((each) => (each.kind === kind ? [{ ...each, life: provider.life }] : []))),
+        Effect.catch((error) =>
+          Effect.logWarning(`Cleanup could not list the machines of ${provider.id}`, error).pipe(Effect.as([])),
+        ),
+      ),
   )).flat()
   const known = yield* knownGenerations(listed.map((each) => each.id))
   yield* Effect.forEach(
     listed.filter((each) => known.get(each.id) !== each.generation),
     (each) =>
-      each.provider
+      each.life
         .destroy(each.binding)
         .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of a machine of ${each.id} failed`, error))),
     { discard: true },

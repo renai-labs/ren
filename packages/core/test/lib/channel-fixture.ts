@@ -489,11 +489,12 @@ export const unstoredLayer = onBrain(intakeOf(channelOrigins, unstored), Durable
 export const durableLayer = (options: { readonly held: boolean }) =>
   onBrain(intakeOf(channelOrigins, PersistedQueue.layerStoreSql()), DurableRunner.layerMemory, options)
 
-export const sandboxLayer = intakeOf(channelOrigins, PersistedQueue.layerStoreSql()).pipe(
+export const sandboxRen = intakeOf(channelOrigins, PersistedQueue.layerStoreSql()).pipe(
   Layer.provideMerge(core(false)),
   Layer.provideMerge(Host.layer({}, models)),
-  Layer.provideMerge(Testing.layer),
 )
+
+export const sandboxLayer = sandboxRen.pipe(Layer.provideMerge(Testing.layer))
 
 const quick = (live: Clock.Clock): Clock.Clock => ({
   currentTimeMillisUnsafe: () => live.currentTimeMillisUnsafe(),

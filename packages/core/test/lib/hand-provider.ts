@@ -23,6 +23,11 @@ interface Probe {
   readonly executor: HttpClient.HttpClient
 }
 
+const handOf = (options: { readonly root?: string; readonly machineHosts?: ReadonlyArray<string> }) => ({
+  root: options.root ?? "/workspace",
+  hosts: options.machineHosts ?? [],
+})
+
 export const make = (
   options: {
     readonly id?: string
@@ -31,6 +36,7 @@ export const make = (
     readonly canColocate?: boolean
     readonly canLimitHosts?: boolean
     readonly machineHosts?: ReadonlyArray<string>
+    readonly root?: string
     readonly systemImage?: string
     readonly canBootstrap?: boolean
     readonly images?: {
@@ -45,6 +51,7 @@ export const make = (
       generation: number,
     ) => Effect.Effect<{ readonly url: string }>
     readonly creating?: Effect.Effect<void, MachineProvider.Capacity>
+    readonly destroying?: (machineId: Machine.ID) => Effect.Effect<void>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -79,11 +86,16 @@ export const make = (
       id: MachineProvider.ID.make(options.id ?? "test"),
       title: "Test",
       description: "Environments that live in the test’s memory.",
-      canEgress: options.egress ?? false,
+      egress: options.egress ? ["All"] : [],
       canMount: options.canMount ?? false,
-      ...(options.canColocate && { hand: () => ({ url: "http://own.test/", workspace: "/workspace" }) }),
+      ...(options.canColocate && {
+        brain: {
+          _tag: "HasOwnHand" as const,
+          ownHand: () => ({ url: "http://own.test/", renUrl: "http://own.test/", root: "/workspace" }),
+        },
+      }),
+      hand: handOf(options),
       ...(options.canLimitHosts && { updateNetwork: () => Effect.void }),
-      ...(options.machineHosts && { machineHosts: options.machineHosts }),
       ...(options.systemImage && { systemImage: options.systemImage }),
       config: Config,
       binding: Schema.Struct({ machineId: Machine.ID }),
@@ -92,55 +104,63 @@ export const make = (
           bootstrapHand: (binding: { readonly machineId: Machine.ID }, variables: Readonly<Record<string, string>>) =>
             place(binding.machineId, variables, Number(variables.EXECUTOR_ENVIRONMENT_GENERATION)),
         }),
-      create: (input) =>
-        Effect.gen(function* () {
-          if (options.creating) yield* options.creating
-          if (yield* Ref.get(failing)) return yield* new MachineProvider.Failed({ message: "the test provider fails" })
-          const machineId = Machine.ID.make(input.labels.id)
-          // oxlint-disable-next-line ren/no-comments -- A new machine for this id is not the one that was gone.
-          yield* Ref.update(gone, (all) => new Set([...all].filter((id) => id !== machineId)))
-          yield* Ref.update(provisions, (all) => [...all, machineId])
-          yield* Ref.update(downloads, (all) => [...all, input.variables.REN_BUNDLES ?? "[]"])
-          yield* Ref.update(images, (all) => [...all, Option.getOrNull(input.image)])
-          yield* Ref.update(made, (all) => [
-            ...all,
-            {
-              kind: "hand" as const,
-              id: machineId,
-              generation: input.labels.generation,
-              binding: { machineId },
-            },
-          ])
-          yield* Ref.update(networks, (all) => [...all, input.network])
-          const found = yield* (options.place ?? endpoint)(machineId, input.variables, input.labels.generation).pipe(
-            Effect.mapError((error) => new MachineProvider.Failed({ message: error.message })),
-          )
-          return { binding: { machineId }, url: found.url }
+      life: {
+        _tag: "Managed",
+        create: (input) =>
+          Effect.gen(function* () {
+            if (options.creating) yield* options.creating
+            if (yield* Ref.get(failing))
+              return yield* new MachineProvider.Failed({ message: "the test provider fails" })
+            const machineId = Machine.ID.make(input.labels.id)
+            // oxlint-disable-next-line ren/no-comments -- A new machine for this id is not the one that was gone.
+            yield* Ref.update(gone, (all) => new Set([...all].filter((id) => id !== machineId)))
+            yield* Ref.update(provisions, (all) => [...all, machineId])
+            yield* Ref.update(downloads, (all) => [...all, input.variables.REN_BUNDLES ?? "[]"])
+            yield* Ref.update(images, (all) => [...all, Option.getOrNull(input.image)])
+            yield* Ref.update(made, (all) => [
+              ...all,
+              {
+                kind: "hand" as const,
+                id: machineId,
+                generation: input.labels.generation,
+                binding: { machineId },
+              },
+            ])
+            yield* Ref.update(networks, (all) => [...all, input.network])
+            const found = yield* (options.place ?? endpoint)(machineId, input.variables, input.labels.generation).pipe(
+              Effect.mapError((error) => new MachineProvider.Failed({ message: error.message })),
+            )
+            return { binding: { machineId }, url: found.url }
+          }),
+        resume: (binding) =>
+          Effect.gen(function* () {
+            if ((yield* Ref.get(gone)).has(binding.machineId))
+              return yield* new MachineProvider.Gone({ message: `environment ${binding.machineId} is gone` })
+            return yield* endpoint(binding.machineId)
+          }),
+        destroy: (binding) =>
+          (options.destroying?.(binding.machineId) ?? Effect.void).pipe(
+            Effect.andThen(Ref.update(destroyed, (all) => [...all, binding.machineId])),
+          ),
+        // oxlint-disable-next-line ren/no-comments -- Every machine it made and has not destroyed, with its labels.
+        list: Effect.gen(function* () {
+          const ended = yield* Ref.get(destroyed)
+          return (yield* Ref.get(made)).filter((each) => !ended.includes(each.binding.machineId))
         }),
-      resume: (binding) =>
-        Effect.gen(function* () {
-          if ((yield* Ref.get(gone)).has(binding.machineId))
-            return yield* new MachineProvider.Gone({ message: `environment ${binding.machineId} is gone` })
-          return yield* endpoint(binding.machineId)
-        }),
-      destroy: (binding) => Ref.update(destroyed, (all) => [...all, binding.machineId]),
-      // oxlint-disable-next-line ren/no-comments -- Every machine it made and has not destroyed, with its labels.
-      list: Effect.gen(function* () {
-        const ended = yield* Ref.get(destroyed)
-        return (yield* Ref.get(made)).filter((each) => !ended.includes(each.binding.machineId))
-      }),
+        status: (binding) =>
+          Effect.map(isGone(binding.machineId), (isEnded) => (isEnded ? ("gone" as const) : ("running" as const))),
+      },
       keepAlive: (binding) =>
         Effect.flatMap(isGone(binding.machineId), (isEnded) =>
           isEnded
             ? Effect.fail(new MachineProvider.Gone({ message: `environment ${binding.machineId} is gone` }))
             : Ref.update(keptAlive, (all) => [...all, binding.machineId]),
         ),
-      status: (binding) =>
-        Effect.map(isGone(binding.machineId), (isEnded) => (isEnded ? ("gone" as const) : ("running" as const))),
       ...(built && {
         images: {
           start: (input: { readonly config: typeof Config.Type }) => built.start(input.config),
           status: built.status,
+          stepsBetween: () => Option.none(),
         },
       }),
     })

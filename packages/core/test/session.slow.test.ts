@@ -5,8 +5,7 @@ import { Database } from "@ren/db/database"
 import { eq } from "drizzle-orm"
 import { Brain } from "@ren/schema/brain"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Effect, Option, Schedule, Schema } from "effect"
-import { Brains } from "../src/brains.js"
+import { Effect, Option, Schedule } from "effect"
 import { Session } from "../src/session.js"
 import { Space } from "../src/space.js"
 import { Configured } from "./lib/configured.js"
@@ -156,14 +155,19 @@ describe("Session", () => {
       Effect.gen(function* () {
         const sessions = yield* Session.Service
         const spaces = yield* Space.Service
-        const database = yield* Database.Service
         const organizationId = yield* Seed.organization()
         const ada = yield* Configured.member(organizationId)
         const team = yield* spaces.create(ada, { name: "Team" })
         const brainId = Brain.ID.create()
         yield* Seed.brain(
           { organizationId, spaceId: team.id, brainId, scope: "space" },
-          { phase: "failed", failures: 3, failure: "the template is broken", run_epoch: 1 },
+          {
+            phase: "failed",
+            failures: 3,
+            failure: "the template is broken",
+            run_epoch: 1,
+            retry_at: new Date(Date.now() + 3_600_000),
+          },
         )
         const script = Configured.stub.script()
         const id = Session.ID.create()
@@ -172,21 +176,6 @@ describe("Session", () => {
           spaceId: team.id,
           message: { id: SessionMessage.ID.create(), text: `plan ${script.marker}` },
         })
-        const stored = (yield* database.db
-          .select({ start: Database.Schema.agent_session.start_input })
-          .from(Database.Schema.agent_session)
-          .where(eq(Database.Schema.agent_session.id, id))).at(0)?.start
-        const execution = yield* Brains.StartRun.executionId(
-          yield* Schema.decodeUnknownEffect(Brains.StartRun.payloadSchema)({
-            input: stored,
-            placement: { organizationId, spaceId: team.id, brainId },
-            epoch: 1,
-          }),
-        )
-        yield* Brains.StartRun.poll(execution).pipe(
-          Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("100 millis") }),
-          Effect.timeout("20 seconds"),
-        )
         yield* sessions.retry(ada, id, undefined)
         expect((yield* Effect.promise(() => script.called())).text).toContain(script.marker)
       }),

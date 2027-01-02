@@ -7,7 +7,7 @@ import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionNote } from "@ren/schema/session-note"
-import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { DateTime, Effect, Option, Schema } from "effect"
 import { MachineRows } from "./machine-rows.js"
@@ -17,6 +17,7 @@ const notes = Database.Schema.session_note
 const chats = Database.Schema.agent_session
 const brains = Database.Schema.brain
 const machines = Database.Schema.machine
+const spaces = Database.Schema.space
 
 const ofBrain = (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) =>
   client.select({ id: chats.id }).from(chats).where(eq(chats.brain_id, brainId))
@@ -135,6 +136,41 @@ export const dropContinuing = (transaction: Database.Transaction, brainId: Brain
     .where(and(notes.continues, inArray(notes.session_id, ofBrain(transaction, brainId))))
     .returning({ sessionId: notes.session_id, senderId: notes.sender_id })
 
+export const continueOnly = Effect.fn("SessionNotes.continueOnly")(function* (
+  transaction: Database.Transaction,
+  brainId: Brain.ID,
+  sessionIds: ReadonlyArray<Session.ID>,
+) {
+  yield* transaction
+    .delete(notes)
+    .where(
+      and(
+        notes.continues,
+        inArray(notes.session_id, ofBrain(transaction, brainId)),
+        notInArray(notes.session_id, [...sessionIds]),
+      ),
+    )
+  const cutOff = yield* transaction
+    .select({ id: chats.id, createdBy: chats.created_by, losesFiles, turn })
+    .from(chats)
+    .innerJoin(brains, eq(brains.id, chats.brain_id))
+    .where(and(eq(chats.brain_id, brainId), isNull(chats.parent_id), inArray(chats.id, [...sessionIds])))
+  yield* write(
+    transaction,
+    cutOff.map((chat) => ({
+      sessionId: chat.id,
+      senderId: chat.createdBy,
+      continues: true,
+      note: {
+        type: "brainReplaced",
+        stoppedSubagents: [],
+        isFilesLost: chat.losesFiles,
+        ...(chat.turn && { turn: chat.turn }),
+      },
+    })),
+  )
+})
+
 const stopTurns = Effect.fnUntraced(function* (transaction: Database.Transaction, brainId: Brain.ID) {
   const busy = yield* busyOf(transaction, brainId)
   const waiting = yield* dropContinuing(transaction, brainId)
@@ -168,12 +204,17 @@ export const interruptChats = Effect.fn("SessionNotes.interruptChats")(function*
 })
 
 export const isContinuing = (brainId: AnyPgColumn): SQL =>
-  sql`exists (select 1 from ${notes} inner join ${chats} on ${chats.id} = ${notes.session_id} where ${chats.brain_id} = ${brainId} and ${notes.continues})`
+  sql`exists (select 1 from ${notes} inner join ${chats} on ${chats.id} = ${notes.session_id} inner join ${spaces} on ${spaces.id} = ${chats.space_id} where ${chats.brain_id} = ${brainId} and ${notes.continues} and ${chats.archived_at} is null and ${spaces.archived_at} is null)`
 
 const decode = Schema.decodeUnknownOption(SessionNote.Info)
 
 const forCaller = (caller: Pick<CallingBrain["Service"], "brainId" | "generation">) =>
-  and(eq(brains.id, caller.brainId), eq(machines.generation, caller.generation), ne(machines.phase, "replacing"))
+  and(
+    eq(brains.id, caller.brainId),
+    eq(machines.generation, caller.generation),
+    ne(machines.phase, "replacing"),
+    isNull(machines.stopping),
+  )
 
 export const waiting = Effect.fn("SessionNotes.waiting")(function* (
   db: Database.Interface["db"],

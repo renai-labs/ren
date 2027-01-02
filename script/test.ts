@@ -57,6 +57,7 @@ const environment = {
   XDG_STATE_HOME: path.join(home, ".local", "state"),
   TMPDIR: temporary,
   DOCKER_CONFIG: dockerConfig,
+  GOFLAGS: `${process.env.GOFLAGS ?? ""} -modcacherw`.trim(),
   REN_TEST_HOME_ROOT: home,
 }
 

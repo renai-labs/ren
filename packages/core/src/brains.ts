@@ -60,6 +60,7 @@ import { Credentials } from "./credentials.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
 import { MachineRows } from "./machine-rows.js"
+import { MachineState } from "./machine-state.js"
 import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
@@ -85,9 +86,12 @@ export interface Placement {
   readonly brainId: Brain.ID
 }
 
+type StartListener = (sessionId: Session.ID) => Effect.Effect<void>
+
 export interface Interface {
   readonly start: (input: Session.StartInput, placement: Placement) => Effect.Effect<void, BrainRejectedError>
-  readonly onStartRejected: (listener: (sessionId: Session.ID) => Effect.Effect<void>) => Effect.Effect<void>
+  readonly onStartRejected: (listener: StartListener) => Effect.Effect<void>
+  readonly onStartWaits: (listener: StartListener) => Effect.Effect<void>
   readonly onInterrupted: BrainHost.Interface["onInterrupted"]
   readonly send: (
     input: Session.SendInput,
@@ -108,7 +112,7 @@ export interface Interface {
   readonly pull: (
     caller: CallingBrain["Service"],
     request: PullRequest,
-  ) => Effect.Effect<PullReply, ForbiddenError | MachineRows.Contended>
+  ) => Effect.Effect<PullReply, ForbiddenError | GenerationRetiredError | MachineRows.Contended>
   readonly refreshModels: (caller: CallingBrain["Service"]) => Effect.Effect<Brain.ModelGrant, ModelsUnavailableError>
   readonly refreshBrainToken: (caller: CallingBrain["Service"]) => Effect.Effect<BrainToken.Refreshed>
   readonly accessHand: (
@@ -232,12 +236,18 @@ export const layer = Layer.effect(
     const brainHost = yield* BrainHost.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const prepared = new Map<Brain.ID, number>()
-    const rejectedListeners = yield* Ref.make<ReadonlyArray<(sessionId: Session.ID) => Effect.Effect<void>>>([])
+    const rejectedListeners = yield* Ref.make<ReadonlyArray<StartListener>>([])
+    const waitsListeners = yield* Ref.make<ReadonlyArray<StartListener>>([])
 
     const brainRow = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = Option.getOrUndefined(yield* MachineRows.ofBrain(database.db, brainId).pipe(Effect.orDie))
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      return { runEpoch: row.machine.run_epoch }
+      return {
+        runEpoch: row.machine.run_epoch,
+        phase: row.machine.phase,
+        retryAt: row.machine.retry_at,
+        retries: row.machine.retries,
+      }
     })
 
     const brainOf = Effect.fnUntraced(function* (sessionId: Session.ID) {
@@ -409,10 +419,14 @@ export const layer = Layer.effect(
                   ),
                 ),
             )
-          : Option.map(colocated, (directory) => ({ directory, isNew: false }))
+          : Option.none()
+      const directory = Option.orElse(
+        Option.map(binding, (found) => found.directory),
+        () => colocated,
+      )
       const payload = {
         ...Struct.omit(input, ["hand"]),
-        ...Option.match(binding, { onNone: () => ({}), onSome: (found) => ({ directory: found.directory }) }),
+        ...Option.match(directory, { onNone: () => ({}), onSome: (found) => ({ directory: found }) }),
       } satisfies StartBody
       const api = yield* client.brain(target)
       yield* call(api.brain["brain.start"]({ payload })).pipe(
@@ -420,7 +434,7 @@ export const layer = Layer.effect(
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(placement.brainId)),
         Effect.tapErrorTag("BrainRejectedError", () =>
-          Option.exists(binding, (found) => found.isNew) ? hands.unbind(subject) : Effect.void,
+          Option.isSome(binding) && binding.value.isNew ? hands.unbind(subject, binding.value.handId) : Effect.void,
         ),
       )
     })
@@ -498,6 +512,36 @@ export const layer = Layer.effect(
 
     const startAttemptCount = sql<number>`coalesce((${Database.Schema.agent_session.start_input} #>> '{startAttempt,count}')::int, 0)`
 
+    const tell = (found: Ref.Ref<ReadonlyArray<StartListener>>, sessionId: Session.ID) =>
+      Effect.flatMap(Ref.get(found), (listeners) =>
+        Effect.forEach(
+          listeners,
+          (listener) =>
+            listener(sessionId).pipe(
+              Effect.catchCause((cause) => Effect.logError("The state of a start could not be reported", cause)),
+            ),
+          { discard: true },
+        ),
+      )
+
+    const startWaits = Effect.fnUntraced(function* (sessionId: Session.ID) {
+      if ((yield* Ref.get(waitsListeners)).length === 0) return
+      const startInput = Database.Schema.agent_session.start_input
+      const marked = yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({ start_input: sql`${startInput} || '{"isWaitTold": true}'::jsonb` })
+        .where(
+          and(
+            eq(Database.Schema.agent_session.id, sessionId),
+            isNull(Database.Schema.agent_session.started_at),
+            isNotNull(startInput),
+            isNull(sql`${startInput} ->> 'isWaitTold'`),
+          ),
+        )
+        .returning({ id: Database.Schema.agent_session.id })
+      if (marked.length > 0) yield* tell(waitsListeners, sessionId)
+    })
+
     const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
       database.db
         .update(Database.Schema.agent_session)
@@ -513,7 +557,11 @@ export const layer = Layer.effect(
             lte(startAttemptCount, attempt),
           ),
         )
-        .pipe((write) => DurableRunner.supervise(`refuse:${sessionId}`, Effect.asVoid(write)))
+        .returning({ id: Database.Schema.agent_session.id })
+        .pipe(
+          Effect.flatMap((refused) => (refused.length > 0 ? tell(rejectedListeners, sessionId) : Effect.void)),
+          (run) => DurableRunner.supervise(`refuse:${sessionId}`, run),
+        )
 
     const nextAttempt = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement) {
       const sessionId = input.sessionId
@@ -561,45 +609,33 @@ export const layer = Layer.effect(
     })
 
     yield* DurableRunner.register(StartRun, (payload) =>
-      DurableRunner.supervise(
+      DurableRunner.finish(
         `start:${payload.input.sessionId}`,
         startNow(payload.input, payload.placement).pipe(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
           Effect.catchTag("BrainFailed", (error) =>
-            Effect.logWarning(
-              `The brain of ${payload.input.sessionId} failed; the start waits until it runs again: ${error.reason}`,
-            ),
+            Effect.gen(function* () {
+              const machine = yield* brainRow(payload.placement.brainId)
+              if (machine.phase === "stopped")
+                return yield* new BrainRejectedError({ message: "The space was shut down before the chat started" })
+              if (machine.phase === "failed") {
+                if (!machine.retryAt || machine.retries > MachineState.limitsMs.retries.length)
+                  return yield* new BrainRejectedError({ message: error.reason })
+                yield* startWaits(payload.input.sessionId)
+              }
+              return yield* new BrainHost.BrainUnavailable({ cause: error })
+            }),
           ),
           Effect.catchTag("BrainRejectedError", (error) =>
             Effect.logError("The brain rejected a start").pipe(
               Effect.annotateLogs({ "ren.session.id": payload.input.sessionId, reason: error.message }),
               Effect.andThen(refuseStart(payload.input.sessionId, payload.attempt ?? 0, error.message)),
-              Effect.andThen(Ref.get(rejectedListeners)),
-              Effect.flatMap((listeners) =>
-                Effect.forEach(
-                  listeners,
-                  (listener) =>
-                    listener(payload.input.sessionId).pipe(
-                      Effect.catchCause((cause) => Effect.logError("A start rejection could not be reported", cause)),
-                    ),
-                  { discard: true },
-                ),
-              ),
             ),
           ),
           Effect.catchTag("BrainUnavailable", (error) =>
             Effect.logWarning(`The brain of ${payload.input.sessionId} is unavailable; the start retries`).pipe(
               Effect.andThen(Effect.fail(error)),
             ),
-          ),
-          Effect.sandbox,
-          Effect.retry({
-            schedule: DurableRunner.retry.pipe(Schedule.upTo({ duration: "2 minutes" })),
-            while: (cause) => Cause.hasDies(cause) && !Cause.hasInterrupts(cause),
-          }),
-          Effect.catch((cause) => Effect.failCause(cause)),
-          Effect.tapDefect(() =>
-            refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
           ),
           Observability.Trace.sessionStart,
           Effect.annotateSpans({
@@ -609,6 +645,10 @@ export const layer = Layer.effect(
             "ren.brain.id": payload.placement.brainId,
           }),
         ),
+        {
+          retryable: Cause.hasFails,
+          fail: () => refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
+        },
       ),
     )
 
@@ -619,11 +659,8 @@ export const layer = Layer.effect(
         yield* ensureStart(input, placement, yield* nextAttempt(input, placement))
       }),
       onInterrupted: brainHost.onInterrupted,
-      onStartRejected: Effect.fn("Brains.onStartRejected")(function* (
-        listener: (sessionId: Session.ID) => Effect.Effect<void>,
-      ) {
-        yield* Ref.update(rejectedListeners, (listeners) => [...listeners, listener])
-      }),
+      onStartRejected: (listener) => Ref.update(rejectedListeners, (listeners) => [...listeners, listener]),
+      onStartWaits: (listener) => Ref.update(waitsListeners, (listeners) => [...listeners, listener]),
       send,
       access: Effect.fn("Brains.access")(function* (
         sessionId: Session.ID,
@@ -648,6 +685,9 @@ export const layer = Layer.effect(
             retryAt: state.retryAt && DateTime.makeUnsafe(state.retryAt),
           } satisfies Session.ClientAccess
         if (state._tag === "Stopped") return { status: "stopped" } satisfies Session.ClientAccess
+        if (state._tag === "Capacity")
+          return { status: "starting", phase: "waiting for capacity" } satisfies Session.ClientAccess
+        if (state._tag === "Offline") return { status: "starting", phase: "offline" } satisfies Session.ClientAccess
         if (!session.startedAt) return yield* startingChat(session)
         const signed = yield* client.clientToken(state.target, {
           sid: sessionId,
@@ -734,12 +774,20 @@ export const layer = Layer.effect(
               Effect.fail(new ForbiddenError({ message: error.message })),
             ),
           )
-        yield* database.db
-          .update(Database.Schema.brain)
-          .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
-          .where(eq(Database.Schema.brain.id, caller.brainId))
-          .pipe(Effect.orDie)
-        yield* brainHost.observe(caller.brainId, request.sessions)
+        const isRecorded = yield* MachineRows.change(database, (transaction) =>
+          Effect.gen(function* () {
+            if (!(yield* MachineRows.lockBrain(transaction, caller)).length) return false
+            yield* transaction
+              .update(Database.Schema.brain)
+              .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
+              .where(eq(Database.Schema.brain.id, caller.brainId))
+            return true
+          }),
+        )
+        if (!isRecorded || !(yield* brainHost.observe(caller, request.sessions)))
+          return yield* new GenerationRetiredError({
+            message: `Generation ${caller.generation} of brain ${caller.brainId} is retired`,
+          })
         yield* SessionSync.recordHeld(
           database,
           caller,
