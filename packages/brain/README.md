@@ -60,7 +60,7 @@ The image has only Linux and tools. Everything that Ren writes, and every npm pa
 
 - `start.sh`, in the image, downloads the starter and runs its `start.js`. That downloads the other parts and runs the brain and the executor. After an update to a newer starter, `start.js` ends and `start.sh` runs the new one.
 - The versions change only when all parts are there and match their checksums, so a failed download leaves the old code running.
-- The template's tag is a hash of the Dockerfiles, `start.sh`, the version of Bun and the size. A new tag replaces every machine at its next wake, so nothing that a machine downloads belongs in it. The image also has a copy of the big parts, only to save time.
+- The template's tag is a hash of the Dockerfiles, `start.sh`, the version of Bun and the size. A new tag replaces every machine at its next wake, so nothing that a machine downloads belongs in it. The image also has a copy of the starter, `dependencies` and `claude`, so a new machine does not wait for them. When one of them changes, the deploy builds the image again under the same tag: new machines get the new copy, and running machines stay and download it.
 - `dependencies` is an install of only the packages whose code a machine runs (`machine/bundle.ts`), so a package of the apps never reaches a machine.
 - A starter can be older or newer than the bundles, so the file that starts a bundle keeps its path (`machine/entrypoints.ts`).
 - `packages/core/script/publish-bundles.ts` uploads the parts and then names them in `current.json`.

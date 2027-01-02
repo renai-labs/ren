@@ -39,7 +39,7 @@ test("cleanup after an interruption only selects old staging tags and bounds one
   expect(Stage.abandoned(tags, now)).toEqual(old.slice(0, 10).map((tag) => tag.tag))
 })
 
-test("a reused template needs a working seed, even when the starter in it is older", async () => {
+test("a template is reused only while it holds a working copy of each big part at its current version", async () => {
   const code = join(work, "code")
   const version = "a000000000000000"
   const starter = join(code, "starter", version)
@@ -48,11 +48,26 @@ test("a reused template needs a working seed, even when the starter in it is old
   await Bun.$`mkdir -p ${starter} ${claude} ${dependencies}/node_modules`.quiet()
   await Bun.$`touch ${starter}/.ready ${dependencies}/.ready ${claude}/.ready`.quiet()
   await Bun.$`cp /bin/sh ${claude}/claude`.quiet()
-  const check = () => Bun.$`sh -c ${Stage.seedChecks}`.cwd(code).quiet().nothrow()
+  const current = [
+    { kind: "starter", version },
+    { kind: "dependencies", version },
+    { kind: "claude", version },
+    { kind: "brain", version: "b000000000000000" },
+  ] as const
+  const check = (parts: Parameters<typeof Stage.seedChecks>[0] = current) =>
+    Bun.$`sh -c ${Stage.seedChecks(parts)}`.cwd(code).quiet().nothrow()
   expect((await check()).exitCode).not.toBe(0)
   await Bun.write(join(starter, "start.js"), "console.log('ready')")
   await Bun.$`cp /bin/sh ${starter}/iron-proxy`.quiet()
   expect((await check()).exitCode).toBe(0)
+  const outdated = await Promise.all(
+    (["starter", "dependencies", "claude"] as const).map(
+      async (kind) =>
+        (await check(current.map((part) => (part.kind === kind ? { kind, version: "c000000000000000" } : part))))
+          .exitCode,
+    ),
+  )
+  expect(outdated).not.toContain(0)
   await rm(join(dependencies, ".ready"))
   expect((await check()).exitCode).not.toBe(0)
 })
