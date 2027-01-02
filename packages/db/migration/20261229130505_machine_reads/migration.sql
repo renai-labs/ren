@@ -1,9 +1,3 @@
--- Written by hand, as each part below with a comment: regenerating this migration drops them, so add them again.
--- The generated migration also drops the tables environment and session_environment, the machine columns of brain and space.environment_template_id. They stay here, because a server from before this migration still uses them. A later migration drops them.
--- Takes every lock of this migration in one try of 500 ms, or gives them all back and tries again. A request of a running server looks for a deadlock only after it waited 1 s, so it never ends because of a try.
--- Postgres stops an autovacuum that holds a table only after a wait of 1 s. So each tenth time the migration first waits up to 1.5 s for one table after the other. It holds no other lock then and gives each one back at once, so no deadlock is possible.
--- The migrator puts every migration of a deploy into one transaction. This one is the first of its deploy, so it holds nothing while it waits below. In a deploy together with the migration that makes machine, the transaction has all these tables already and never waits.
--- From then on requests wait. After 10 s Postgres ends the migration, and the running servers go on. Postgres 16 has no such limit.
 DO $$
 DECLARE
   previous_timeout text := current_setting('lock_timeout');
@@ -21,7 +15,6 @@ BEGIN
       FOREACH item SLICE 1 IN ARRAY wanted LOOP
         BEGIN
           EXECUTE format('LOCK TABLE %I IN %s MODE', item[1], item[2]);
-          -- Ends the subtransaction, which gives the lock back.
           RAISE EXCEPTION USING ERRCODE = 'RN001';
         EXCEPTION WHEN lock_not_available OR deadlock_detected OR SQLSTATE 'RN001' THEN
           NULL;
@@ -49,7 +42,6 @@ END $$;
 --> statement-breakpoint
 CREATE INDEX "space_hand_template_id_idx" ON "space" ("hand_template_id");--> statement-breakpoint
 ALTER TABLE "space" DROP CONSTRAINT "space_hand_check", ADD CONSTRAINT "space_hand_check" CHECK (case "hand_placement" when 'remote' then "hand_template_id" is not null when 'colocated' then "hand_template_id" is null when 'none' then "hand_template_id" is null else false end);--> statement-breakpoint
--- Each write of machine and session_hand is copied to the old tables. The old row is always written or locked before the new one, as an older server does. So a new row goes there before it is in the new table, and a delete does too.
 CREATE FUNCTION ren_machine_to_old() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -122,10 +114,6 @@ CREATE TRIGGER ren_hand_to_session_environment AFTER UPDATE OR DELETE ON session
 CREATE TRIGGER ren_hand_to_session_environment_insert BEFORE INSERT ON session_hand
   FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION ren_hand_to_session_environment();
 --> statement-breakpoint
--- A transaction calls these before it writes a row of machine or session_hand that exists. They lock the old row first. NO KEY, because a foreign key check takes the new row first: with FOR UPDATE, a chat that gets a hand deadlocks with a write of that hand.
--- A call can resume in this function body after the old tables have been dropped. Check only after locking
--- brain or agent_session: even an empty result takes ROW SHARE until commit. The drop takes ACCESS EXCLUSIVE
--- on both before dropping either old table, so it cannot pass between the check and the old row lock.
 CREATE FUNCTION ren_lock_machine(machine text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM 1 FROM brain b WHERE b.id = 'brn_' || substr(ren_lock_machine.machine, 5) FOR NO KEY UPDATE;
@@ -135,11 +123,8 @@ BEGIN
   PERFORM 1 FROM machine m WHERE m.id = ren_lock_machine.machine FOR NO KEY UPDATE;
 END $$;
 --> statement-breakpoint
--- With no_wait it fails at once when a chat or its old row is locked. A transaction that holds the template or other
--- chats must ask for that: an assignment locks the chat first and then the template.
 CREATE FUNCTION ren_lock_session_hands(sessions text[], no_wait boolean DEFAULT false) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  -- The chat is still there between unbind and bind, when neither hand row can be locked.
   IF no_wait THEN
     PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) ORDER BY s.id FOR NO KEY UPDATE NOWAIT;
     IF to_regclass('session_environment') IS NOT NULL THEN

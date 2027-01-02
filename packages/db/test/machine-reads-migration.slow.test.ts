@@ -17,7 +17,6 @@ const all = (connection: SqlConnection.Connection, statements: ReadonlyArray<str
 const problemOf = (result: Result.Result<void, SqlError.SqlError>) =>
   Result.isFailure(result) ? [`${result.failure.reason._tag}: ${String(result.failure.reason.cause)}`] : []
 
-// oxlint-disable-next-line ren/no-comments -- The first server stops in its transaction after `paused` statements. Then the second one sends its whole request, until it is done or waits for a lock of the first. Then the first one goes on.
 const race = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   first: ServerRequests.Request,
@@ -53,7 +52,6 @@ const race = Effect.fnUntraced(function* (
         request === ServerRequests.newer.applyHand ||
         request === ServerRequests.newer.applyNoHand)
     ) {
-      // oxlint-disable-next-line ren/no-comments -- Both transactions have ended, so the retry can take the entire batch now.
       return all(index === 0 ? one : two, ["begin", ...request.statements, "commit"]).pipe(Effect.as([]))
     }
     return Effect.succeed(problemOf(result))
@@ -74,7 +72,6 @@ const expected = (first: ServerRequests.Request, second: ServerRequests.Request)
 
 const lanes = 4
 
-// oxlint-disable-next-line ren/no-comments -- Every request of one server with every request of the other, the first one stopped after each of its statements. Each lane has a database of its own.
 const races = async (first: Server, second: Server) => {
   const pairs = Object.entries(first).flatMap((one) =>
     Object.entries(second).flatMap((two) => one[1].statements.map((_, index) => ({ one, two, paused: index + 1 }))),
@@ -109,7 +106,6 @@ const races = async (first: Server, second: Server) => {
   return found.flat()
 }
 
-// oxlint-disable-next-line ren/no-comments -- Two requests that take the lock of the same chat and of the same template or space in another order. They deadlock on every version; Postgres ends one of them, and its caller asks again.
 const knownDeadlocks = [
   ["applyHand", "assignHand"],
   ["applyHand", "assignNewHand"],
@@ -126,7 +122,6 @@ const check = (found: Races) => {
   expect(found.filter((race) => race.isDeadlock && !knownDeadlocks.includes(pairOf(race)))).toEqual([])
   expect(found.filter((race) => race.differences.length > 0)).toEqual([])
   expect(found.filter((race) => !race.isDeadlock && race.isWriteLost)).toEqual([])
-  // oxlint-disable-next-line ren/no-comments -- A chat that is deleted cannot get a hand any more.
   expect(
     found.filter((race) => !race.isDeadlock && race.problems.length > 0 && !race.names.includes("deleteChat")),
   ).toEqual([])
@@ -184,7 +179,6 @@ test("requests of both servers that meet inside one statement do not deadlock", 
   )
 }, 120_000)
 
-// oxlint-disable-next-line ren/no-comments -- The request holds one table until the tenth try of the migration waits for it, then asks for a table that comes earlier in the migration. A migration that held that one while it waits would be in a deadlock with the request.
 test("a request that crosses the tenth try of the migration ends neither of them", async () => {
   await Migration.before("machine_reads", (run) =>
     Effect.gen(function* () {

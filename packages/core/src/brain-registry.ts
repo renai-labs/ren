@@ -71,7 +71,6 @@ export const layer = Layer.effect(
                 })
                 .onConflictDoNothing({ target: machine.id })
                 .returning({ id: machine.id })
-              // oxlint-disable-next-line ren/no-comments -- The copy trigger may already have made and linked both rows in this transaction. Never adopt a machine it did not link.
               const linked = yield* transaction
                 .update(brain)
                 .set({ machine_id: machineId })

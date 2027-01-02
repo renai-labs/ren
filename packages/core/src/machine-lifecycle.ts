@@ -64,7 +64,6 @@ export const timing = {
   silentCount: Duration.minutes(10),
 }
 
-// oxlint-disable-next-line ren/no-comments -- The columns of a managed machine's row, under the id that its owner uses: a brain's, or the machine's own.
 export interface Row<Id extends string> {
   readonly id: Id
   readonly organization_id: Auth.OrganizationID
@@ -115,13 +114,11 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E, Set
   readonly bootWithin: Duration.Duration
   readonly wakeWithin: Duration.Duration
   readonly find: (id: Id) => Effect.Effect<Option.Option<R>>
-  // oxlint-disable-next-line ren/no-comments -- Writes only into the row that was read: a row can be deleted during a wait, and another space can have a new one with its ID. With `only`, the write happens only while the row still has that phase or generation, so a write after a wait cannot undo a change made during it. False when nothing was written.
   readonly update: (
     row: Pick<Row<Id>, "id" | "organization_id" | "space_id">,
     values: Partial<Row<Id>>,
     only?: Partial<Pick<Row<Id>, "phase" | "generation">>,
   ) => Effect.Effect<boolean>
-  // oxlint-disable-next-line ren/no-comments -- In one transaction: the next generation, no binding, url or keep-alive, `creating`, and the kind's own work, such as interrupting busy chats. False when the row is gone.
   readonly replace: (row: R, at: Date) => Effect.Effect<boolean>
   // oxlint-disable-next-line ren/no-comments -- Marks the machine of this generation `replacing`, unless it is already creating or replacing, and does the kind's own work in the same transaction. True when it marked it.
   readonly forceReplace: (id: Id, generation: number, at: Date) => Effect.Effect<boolean>
@@ -385,7 +382,6 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       },
       { generation: row.generation },
     )
-    // oxlint-disable-next-line ren/no-comments -- The row was deleted or replaced while the provider made the machine, so nothing would ever use it.
     if (!isKept)
       yield* provider
         .destroy(created.value.binding)
@@ -531,7 +527,6 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   })
 
   const replace = Effect.fnUntraced(function* (row: R) {
-    // oxlint-disable-next-line ren/no-comments -- A login has the ID of its machine, so without the row it can be the login of another space.
     if (yield* definition.replace(row, yield* now)) yield* retire(row)
     const provider = yield* definition.providerOf(row)
     if (row.binding)
@@ -669,7 +664,6 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     const found = yield* definition.find(id)
     if (Option.isNone(found)) return true
     const phase = found.value.phase
-    // oxlint-disable-next-line ren/no-comments -- Only a machine that a person connects goes offline, and Ren does not run that one.
     if (phase === "offline") return yield* Effect.die(new Error(`${noun} ${id} is offline`))
     return yield* phases[phase](found.value)
   })

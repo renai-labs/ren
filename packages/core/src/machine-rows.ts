@@ -26,23 +26,19 @@ export type Values = Omit<
 > &
   Pick<typeof table.$inferInsert, "image_template">
 
-// oxlint-disable-next-line ren/no-comments -- What names the machine outside this table: its provider's labels, its egress login and its token. A machine from before the table keeps its old id there until Ren replaces it.
 export const workloadId = (row: Pick<typeof table.$inferSelect, "id" | "old_id">) => row.old_id ?? row.id
 
 export const isWorkload = (id: Hand.ID | Machine.ID) => or(sql`${table.old_id} = ${id}`, sql`${table.id} = ${id}`)
 
-// oxlint-disable-next-line ren/no-comments -- Every write of a machine that exists takes this lock first. A server from before the machine table writes the old row and then this one; without the lock, the two servers deadlock.
 export const lock = (transaction: Database.Transaction, machineId: Machine.ID) =>
   transaction.execute(sql`select ren_lock_machine(${machineId})`)
 
-// oxlint-disable-next-line ren/no-comments -- The same for the hands of chats, before a write of session_hand. An assignment locks its chat and then the template, so a transaction that holds the template or another chat must not wait here: it uses `noWait` inside writeHands.
 export const lockHands = (
   transaction: Database.Transaction,
   sessionIds: ReadonlyArray<Session.ID>,
   options: { readonly noWait: boolean },
 ) => transaction.execute(sql`select ren_lock_session_hands(${sql.param([...sessionIds])}::text[], ${options.noWait})`)
 
-// oxlint-disable-next-line ren/no-comments -- NOWAIT on chats or a template can fail with 55P03. Release every lock before retrying the transaction.
 export const writeHands = <A, E>(
   database: Database.Interface,
   write: (transaction: Database.Transaction) => Effect.Effect<A, E>,
@@ -74,13 +70,11 @@ export const writeHands = <A, E>(
     }),
   )
 
-// oxlint-disable-next-line ren/no-comments -- The machine that this row was read for. A brain's machine gets its ID from its chat, so after a row is deleted, another space can make one with the same ID.
 export const isOf = (
   kind: Machine.Kind,
   row: { readonly organization_id: Auth.OrganizationID; readonly space_id: Space.ID },
 ) => and(eq(table.kind, kind), eq(table.organization_id, row.organization_id), eq(table.space_id, row.space_id))
 
-// oxlint-disable-next-line ren/no-comments -- True when the machine exists and `where` holds.
 export const update = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   machineId: Machine.ID,
@@ -92,7 +86,6 @@ export const update = Effect.fnUntraced(function* (
     .update(table)
     .set({
       ...values,
-      // oxlint-disable-next-line ren/no-comments -- A hand keeps its assigned template even when the provider builds no image. A brain follows the image it actually runs.
       ...("image_template" in values && {
         template_id: sql`case when ${table.kind} = 'brain' then
           (select id from machine_template where id = ${values.image_template?.machineTemplateId ?? null})

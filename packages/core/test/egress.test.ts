@@ -353,7 +353,6 @@ describe("Egress.resolve", () => {
         value: { type: "key", value: Redacted.make("sk_live_real") },
       })
       const machineId = yield* Seed.hand(found.space.id, yield* Seed.machineTemplate(found.organizationId))
-      // oxlint-disable-next-line ren/no-comments -- The login of a machine from before the machine table names its old id; a later one has only the new id.
       yield* Effect.forEach([HandToken.oldId(machineId), machineId], (id) =>
         Effect.gen(function* () {
           const hand = yield* callers.issue(

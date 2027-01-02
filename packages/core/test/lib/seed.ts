@@ -276,7 +276,6 @@ export const version = (environmentTemplateId: MachineTemplate.ID): Machine.OldV
   system: null,
 })
 
-// oxlint-disable-next-line ren/no-comments -- A machine of the template for the chats of a space, as a server from before the machine table made it.
 export const hand = Effect.fnUntraced(function* (spaceId: Space.ID, templateId: MachineTemplate.ID) {
   const database = yield* Database.Service
   const id = Machine.ID.create()

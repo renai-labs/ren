@@ -159,7 +159,6 @@ const isHand = eq(table.kind, "hand")
 const current = sql`${sessions.state} = 'current'`
 const currentHand = { target: sessions.session_id, where: current }
 
-// oxlint-disable-next-line ren/no-comments -- The run's payload keeps the old form of the id, because a server from before the machine table can run it too.
 const runOf = (machineId: Machine.ID, epoch: number) => ({ environmentId: HandToken.oldId(machineId), epoch })
 
 const isAvailable = (organizationId: Auth.OrganizationID) =>
@@ -232,7 +231,6 @@ export const layer = Layer.effect(
         .select({ provider: templates.provider })
         .from(templates)
         .where(and(eq(templates.id, machineTemplateId), isAvailable(placement.organizationId)))
-        // oxlint-disable-next-line ren/no-comments -- Cleanup takes the template first and can be waiting to clear this chat's machine.
         .for("share", { noWait: true })
       const provider = Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) => registry.get(row.provider))
       if (Option.isNone(provider))
