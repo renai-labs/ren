@@ -13,6 +13,7 @@ import { DateTime, Deferred, Effect, Fiber, Layer, Schedule } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import type { Actor } from "../src/actor.js"
 import { Session } from "../src/session.js"
+import { OpenCodeStore } from "../src/session/opencode-store.js"
 import { Models } from "../src/models.js"
 import { SettingsRows } from "../src/settings/rows.js"
 import { Space } from "../src/space.js"
@@ -418,6 +419,40 @@ describe("Session", () => {
       expect((yield* listed(actor, { search: "deploy" })).ids).toEqual([answered, asked])
       expect((yield* listed(actor, { search: "plan_v2" })).ids).toEqual([titled])
       expect((yield* listed(actor, { search: "plan%v2" })).ids).toEqual([])
+    }),
+  )
+
+  it.live("search works, and finds the text beside it, when a message has a zero byte or half an emoji", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const asked = yield* chat(owner, "2026-01-01")
+      const answered = yield* chat(owner, "2026-01-02")
+      const escaped = yield* chat(owner, "2026-01-03")
+      const row = (sessionId: Session.ID, type: string, data: string) => ({
+        id: SessionMessage.ID.create(),
+        session_id: sessionId,
+        type,
+        seq: 0,
+        data,
+      })
+      yield* database.transaction((transaction) =>
+        OpenCodeStore.writeMessages(transaction, [
+          row(asked, "user", JSON.stringify({ text: "deploy \u0000\u0000 C:\\u0000 \ud83d\ud83d 🚀 failed" })),
+          row(
+            answered,
+            "assistant",
+            JSON.stringify({ content: [{ type: "text", text: "\ude80 the deploy works\\\u0000" }] }),
+          ),
+          row(escaped, "user", String.raw`{ "text": "whole \ud83d\ude80 and half \uD83D" }`),
+        ]),
+      )
+      const actor = actorOf(owner)
+      expect((yield* listed(actor, { search: "deploy" })).ids).toEqual([answered, asked])
+      expect((yield* listed(actor, { search: "failed" })).ids).toEqual([asked])
+      expect((yield* listed(actor, { search: "C:\\u0000" })).ids).toEqual([asked])
+      expect((yield* listed(actor, { search: "🚀" })).ids).toEqual([escaped, asked])
+      expect((yield* listed(actor, { search: "works\\" })).ids).toEqual([answered])
     }),
   )
 

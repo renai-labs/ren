@@ -8,6 +8,7 @@ import { SessionModel } from "@ren/schema/session/model"
 import { and, asc, desc, eq, getColumns, ilike, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm"
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core"
 import { Effect, Option, Record, Schema, Struct } from "effect"
+import { StoredJson } from "./stored-json.js"
 
 export interface Cursor {
   readonly seq: number
@@ -59,7 +60,7 @@ export const writeMessages = Effect.fnUntraced(function* (
   if (rows.length === 0) return
   yield* transaction
     .insert(Database.Schema.opencode_message)
-    .values([...rows])
+    .values(rows.map((row) => Struct.evolve(row, { data: StoredJson.clean })))
     .onConflictDoUpdate({
       target: [Database.Schema.opencode_message.session_id, Database.Schema.opencode_message.id],
       set: excluded(Database.Schema.opencode_message),
@@ -104,7 +105,10 @@ export const keepInbox = Effect.fnUntraced(function* (
   yield* transaction
     .delete(Database.Schema.opencode_inbox)
     .where(eq(Database.Schema.opencode_inbox.session_id, sessionId))
-  if (rows.length > 0) yield* transaction.insert(Database.Schema.opencode_inbox).values([...rows])
+  if (rows.length > 0)
+    yield* transaction
+      .insert(Database.Schema.opencode_inbox)
+      .values(rows.map((row) => Struct.evolve(row, { payload: StoredJson.clean })))
 })
 
 // oxlint-disable-next-line ren/no-comments -- A chat is busy while its harness session is suspended mid-turn.

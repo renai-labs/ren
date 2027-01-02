@@ -499,7 +499,8 @@ describe("SessionSync", () => {
       const message = SyncFixture.message(rootId, "msg_1", 2 ** 40, { data: json })
       yield* SyncFixture.pass(host, row, 2 ** 40, [message])
       expect((yield* sync.restore(host, rootId)).map((chat) => chat.session)).toEqual([row])
-      expect(yield* pages(host, rootId)).toEqual([message])
+      const cleaned = json.replace("\\u0000", "\\ufffd").replace("\\ud800", "\\ufffd")
+      expect(yield* pages(host, rootId)).toEqual([SyncFixture.message(rootId, "msg_1", 2 ** 40, { data: cleaned })])
     }),
   )
 
