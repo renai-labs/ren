@@ -84,45 +84,51 @@ test("the factory migration keeps each space's agent order as the order of its f
   ])
 })
 
-test("the saved JSON migration cleans the messages and queued items that have an escape Postgres refuses in jsonb, and no others", async () => {
-  const saved = String.raw`{"text":"zero \u0000 half \uD83D whole \ud83d\ude80 C:\\u0000"}`
-  const fine = String.raw`{"text":"whole \ud83d\ude80 C:\\u0000 \\\\ud83d"}`
-  const rows = await across(
-    "clean_saved_json",
-    (sql) =>
-      sql.withTransaction(
-        Effect.gen(function* () {
-          yield* sql`set local session_replication_role = replica`
-          yield* sql`insert into "opencode_message" ("id", "session_id", "type", "seq", "data") values
+test.each(["clean_saved_json", "clean_saved_json_again"])(
+  "the migration %s cleans the messages and queued items that have an escape Postgres refuses in jsonb, and no others",
+  async (name) => {
+    const saved = String.raw`{"text":"zero \u0000 half \uD83D whole \ud83d\ude80 C:\\u0000"}`
+    const fine = String.raw`{"text":"whole \ud83d\ude80 C:\\u0000 \\\\ud83d"}`
+    const rows = await across(
+      name,
+      (sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`set local session_replication_role = replica`
+            yield* sql`insert into "opencode_message" ("id", "session_id", "type", "seq", "data") values
             ('msg_1', 'ses_1', 'synthetic', 1, ${saved}),
             ('msg_2', 'ses_1', 'user', 2, ${fine})`
-          yield* sql`insert into "opencode_inbox" ("id", "session_id", "type", "payload", "delivery", "enqueued_seq", "time_created") values
+            yield* sql`insert into "opencode_inbox" ("id", "session_id", "type", "payload", "delivery", "enqueued_seq", "time_created") values
             ('msg_3', 'ses_1', 'synthetic', ${saved}, 'steer', 1, 0),
             ('msg_4', 'ses_1', 'synthetic', ${fine}, 'steer', 2, 0)`
+          }),
+        ),
+      (sql) =>
+        Effect.gen(function* () {
+          return {
+            messages: yield* sql<{
+              id: string
+              data: string
+            }>`select "id", "data" from "opencode_message" order by "id"`,
+            inbox: yield* sql<{
+              id: string
+              payload: string
+            }>`select "id", "payload" from "opencode_inbox" order by "id"`,
+            readable: yield* sql<{
+              text: string
+            }>`select "data"::jsonb ->> 'text' as "text" from "opencode_message" where "id" = 'msg_1'`,
+          }
         }),
-      ),
-    (sql) =>
-      Effect.gen(function* () {
-        return {
-          messages: yield* sql<{ id: string; data: string }>`select "id", "data" from "opencode_message" order by "id"`,
-          inbox: yield* sql<{
-            id: string
-            payload: string
-          }>`select "id", "payload" from "opencode_inbox" order by "id"`,
-          readable: yield* sql<{
-            text: string
-          }>`select "data"::jsonb ->> 'text' as "text" from "opencode_message" where "id" = 'msg_1'`,
-        }
-      }),
-  )
-  const cleaned = String.raw`{"text":"zero \ufffd half \ufffd whole \ud83d\ude80 C:\\u0000"}`
-  expect(rows.messages).toEqual([
-    { id: "msg_1", data: cleaned },
-    { id: "msg_2", data: fine },
-  ])
-  expect(rows.inbox).toEqual([
-    { id: "msg_3", payload: cleaned },
-    { id: "msg_4", payload: fine },
-  ])
-  expect(rows.readable).toEqual([{ text: "zero � half � whole 🚀 C:\\u0000" }])
-})
+    )
+    const cleaned = String.raw`{"text":"zero \ufffd half \ufffd whole \ud83d\ude80 C:\\u0000"}`
+    expect(rows.messages).toEqual([
+      { id: "msg_1", data: cleaned },
+      { id: "msg_2", data: fine },
+    ])
+    expect(rows.inbox).toEqual([
+      { id: "msg_3", payload: cleaned },
+      { id: "msg_4", payload: fine },
+    ])
+    expect(rows.readable).toEqual([{ text: "zero � half � whole 🚀 C:\\u0000" }])
+  },
+)
