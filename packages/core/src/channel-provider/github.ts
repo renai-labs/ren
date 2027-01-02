@@ -88,6 +88,25 @@ const decodeDeployment = Schema.decodeUnknownOption(
   }),
 )
 
+const decodeWorkflowRun = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...repositoryFields,
+    action: Schema.Literal("completed"),
+    workflow_run: Schema.Struct({
+      id: Schema.Number,
+      name: Schema.NullOr(Schema.String),
+      run_number: Schema.Number,
+      run_attempt: Schema.Number,
+      conclusion: Schema.Literals(["failure", "timed_out", "startup_failure"]),
+      event: Schema.String,
+      head_branch: Schema.NullOr(Schema.String),
+      head_sha: Schema.NonEmptyString,
+      html_url: Schema.String,
+      pull_requests: Schema.Array(Schema.Struct({ number: Schema.Number })),
+    }),
+  }),
+)
+
 const IssueEvent = Schema.Struct({
   action: Schema.String,
   installation: Schema.Struct({ id: Schema.Number }),
@@ -195,6 +214,22 @@ const repositoryEvents: Readonly<Record<string, (delivery: string, body: unknown
         environment: data.deployment_status.environment ?? data.deployment.environment,
       }),
     ),
+  workflow_run: (delivery, body) =>
+    Option.map(decodeWorkflowRun(body), (data) => {
+      const run = data.workflow_run
+      return repositoryEvent(delivery, data, Channel.githubTriggers.workflowFailed, {
+        workflowRunId: run.id,
+        workflow: run.name,
+        runNumber: run.run_number,
+        attempt: run.run_attempt,
+        conclusion: run.conclusion,
+        event: run.event,
+        branch: run.head_branch,
+        sha: run.head_sha,
+        url: run.html_url,
+        pullRequests: run.pull_requests.map((pull) => pull.number),
+      })
+    }),
 }
 
 const subjectOf = (message: string) => {

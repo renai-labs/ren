@@ -301,15 +301,32 @@ describe("GitHub", () => {
       const deployment = { id: 7, environment: "production", sha: "deployed" }
       const status = (state: string) =>
         parse("deployment_status", { action: "created", deployment, deployment_status: { state } })
+      const run = {
+        id: 30433642,
+        name: "CI",
+        run_number: 562,
+        run_attempt: 2,
+        conclusion: "failure",
+        event: "pull_request",
+        head_branch: "fix-login",
+        head_sha: "acb5820ced9479c074f688cc328bf03f341a511d",
+        html_url: "https://github.com/acme/api/actions/runs/30433642",
+        pull_requests: [{ number: 41, head: { ref: "fix-login" } }],
+        head_commit: { message: "private commit text" },
+      }
+      const workflow = (fields: object) =>
+        parse("workflow_run", { action: "completed", workflow_run: { ...run, ...fields } })
       const before = github.posted.length
       const published = yield* parse("release", { action: "published", release })
       const tag = yield* parse("create", { ref_type: "tag", ref: "v3.2" })
       const deployed = yield* status("success")
+      const failed = yield* workflow({})
       yield* Effect.forEach(
         [
           { parsed: published, trigger: "release_published", detail: "v3.2" },
           { parsed: tag, trigger: "tag_created", detail: "v3.2" },
           { parsed: deployed, trigger: "deployment_succeeded", detail: "deployed" },
+          { parsed: failed, trigger: "workflow_failed", detail: "acb5820ced9479c074f688cc328bf03f341a511d" },
         ],
         (each) =>
           Effect.gen(function* () {
@@ -336,9 +353,25 @@ describe("GitHub", () => {
         parse("create", { ref_type: "branch", ref: "main" }),
         status("pending"),
         status("failure"),
+        workflow({ conclusion: "success" }),
+        workflow({ conclusion: "cancelled" }),
+        workflow({ conclusion: "skipped" }),
+        workflow({ conclusion: null }),
+        parse("workflow_run", { action: "requested", workflow_run: run }),
+        parse("workflow_run", { action: "in_progress", workflow_run: run }),
         parse("release", { action: "published", release, installation: undefined }),
       ])
       expect(ignored.every((result) => result._tag === "Ignore")).toBe(true)
+      if (failed._tag !== "Event") return yield* Effect.die(new Error("Missing workflow_failed"))
+      expect(JSON.stringify(failed.event)).not.toContain("private commit text")
+      expect(JSON.parse(Option.getOrThrow(yield* provider.context(failed.event)).text)).toMatchObject({
+        repositoryId: 42,
+        workflowRunId: 30433642,
+        attempt: 2,
+        branch: "fix-login",
+        pullRequests: [41],
+        url: "https://github.com/acme/api/actions/runs/30433642",
+      })
     }),
   )
 
