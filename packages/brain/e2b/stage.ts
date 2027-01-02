@@ -19,7 +19,7 @@ const Options = Schema.Struct({
   E2B_TEMPLATE_OWNER: Schema.optionalKey(Schema.String),
   E2B_TEMPLATE_SEED: Schema.optionalKey(Schema.String).annotate({
     description:
-      "A folder of bundles already built by machine/bundle.ts. The image holds a copy of the big ones, so a new machine downloads only what changed since. The copy is not part of the template’s tag.",
+      "A folder of bundles already built by machine/bundle.ts. The image holds a copy of the big ones, so a new machine downloads only what changed since. A new version of one builds the image again under the same tag, so running machines stay.",
   }),
 })
 
@@ -91,15 +91,16 @@ const clean = (name: string, tags: string[]) =>
     Effect.runPromise,
   )
 
-export const seedChecks = [
-  ...Array.from(copied, (kind) => `test -f ${kind}/*/.ready`),
-  "test -s starter/*/start.js",
-  "test -x starter/*/iron-proxy",
-  "test -d dependencies/*/node_modules",
-  "test -x claude/*/claude",
-].join(" && ")
+export const seedChecks = (parts: ReadonlyArray<Pick<Bundle.Info, "kind" | "version">>) =>
+  [
+    ...parts.filter((part) => copied.has(part.kind)).map((part) => `test -f ${part.kind}/${part.version}/.ready`),
+    "test -s starter/*/start.js",
+    "test -x starter/*/iron-proxy",
+    "test -d dependencies/*/node_modules",
+    "test -x claude/*/claude",
+  ].join(" && ")
 
-const smoke = async (tag: string, owner: string, seed: string | undefined) => {
+const smoke = async (tag: string, owner: string, parts: ReadonlyArray<Bundle.Info> | undefined) => {
   await using cleanup = new AsyncDisposableStack()
   const sandbox = await Sandbox.create(tag, { metadata: { owner, smoke: "true" }, timeoutMs: 300_000 })
   cleanup.defer(() =>
@@ -108,7 +109,7 @@ const smoke = async (tag: string, owner: string, seed: string | undefined) => {
     }),
   )
   const checks = ["test -x /opt/ren/start.sh", "bun --version"]
-  if (seed !== undefined) checks.push(`cd ${code}`, seedChecks)
+  if (parts) checks.push(`cd ${code}`, seedChecks(parts))
   const checked = await sandbox.commands.run(checks.join(" && "), { timeoutMs: 60_000 }).then(
     (result) => result.exitCode === 0,
     () => false,
@@ -125,22 +126,24 @@ if (import.meta.main) {
   const tag = `${name}:${image.version}`
   const tags = (await Template.exists(name)) ? await Template.getTags(name) : []
   const seed = options.E2B_TEMPLATE_SEED
+  const current =
+    seed === undefined
+      ? undefined
+      : Schema.decodeUnknownSync(Bundle.Manifest)(await Bun.file(join(seed, Bundle.manifestKey)).json()).parts
   const owner = options.E2B_TEMPLATE_OWNER ?? "ren-v2-dev"
   const stale = abandoned(tags, Date.now())
   if (stale.length) await clean(name, stale)
   const previous = tags.find((each) => each.tag === image.version)?.buildId
-  if (!previous || !(await smoke(tag, owner, seed).catch(() => false))) {
+  if (!previous || !(await smoke(tag, owner, current).catch(() => false))) {
     const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
     await using cleanup = new AsyncDisposableStack()
     const context = await mkdtemp(join(tmpdir(), "ren-image-"))
     cleanup.defer(() => rm(context, { recursive: true, force: true }))
     await Bun.write(join(context, "start.sh"), image.start)
     const parts =
-      seed === undefined
+      seed === undefined || !current
         ? []
-        : Schema.decodeUnknownSync(Bundle.Manifest)(
-            await Bun.file(join(seed, Bundle.manifestKey)).json(),
-          ).parts.flatMap((part) =>
+        : current.flatMap((part) =>
             copied.has(part.kind)
               ? [
                   {
@@ -167,7 +170,7 @@ if (import.meta.main) {
       target,
       { ...size, skipCache: true, onBuildLogs: defaultBuildLogger() },
     )
-    const passed = await smoke(target, owner, seed)
+    const passed = await smoke(target, owner, current)
     if (
       !canPromote(await Template.getTags(name), {
         version: image.version,

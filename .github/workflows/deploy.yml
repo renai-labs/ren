@@ -79,7 +79,9 @@ jobs:
           echo "Last successful deploy: $base"
           changed() { if git diff --quiet "$base" "$GITHUB_SHA" -- "$@"; then echo false; else echo true; fi; }
           affected() { bun turbo query affected --packages "$@" --base "$base" --head "$GITHUB_SHA" | jq '.data.affectedPackages.length > 0'; }
-          template=$(changed packages/brain/e2b packages/brain/machine/start.sh package.json)
+          template=$(changed packages/brain/e2b packages/brain/machine/start.sh)
+          bun_of() { git show "$1:package.json" | jq -r .packageManager; }
+          if [ "$(bun_of "$base")" != "$(bun_of "$GITHUB_SHA")" ]; then template=true; fi
           egress=$(changed repos/iron-proxy)
           bundles=$(affected @ren/brain @ren/executor)
           if [ "$egress" = true ]; then bundles=true; fi
@@ -99,6 +101,7 @@ jobs:
       contents: read
     outputs:
       artifact: bundles-${{ github.run_attempt }}
+      parts: ${{ steps.bundles.outputs.parts }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -109,7 +112,11 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Build the bundles
-        run: bun packages/brain/machine/bundle.ts "$RUNNER_TEMP/bundles" >/dev/null
+        id: bundles
+        run: |
+          set -euo pipefail
+          bun packages/brain/machine/bundle.ts "$RUNNER_TEMP/bundles" >/dev/null
+          echo "parts=$(jq -c .parts "$RUNNER_TEMP/bundles/current.json")" >>"$GITHUB_OUTPUT"
 
       - name: Save the bundles
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -120,10 +127,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  image:
+    name: check the brain template
+    needs: [changes, build]
+    runs-on: ubuntu-latest
+    environment: v2-prod
+    timeout-minutes: 5
+    outputs:
+      outdated: ${{ steps.compare.outputs.outdated }}
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      # The image holds a copy of the big parts. A new version of the brain's or the executor's own code does not need a new image.
+      - name: Compare the copies in the image with this build
+        id: compare
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          CHANGED: ${{ needs.changes.outputs.template }}
+          BUILT: ${{ needs.build.outputs.parts }}
+        run: |
+          set -euo pipefail
+          outdated=true
+          if [ "$CHANGED" != true ]; then
+            bucket="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+            aws s3api get-object --bucket "$bucket" --key bundles/current.json current.json >/dev/null
+            outdated=$(jq --argjson built "$BUILT" '
+              def copies: map(select(.kind | IN("starter", "dependencies", "claude")) | [.kind, .version]) | sort;
+              (.parts // [] | copies) != ($built | copies)' current.json)
+          fi
+          echo "outdated=$outdated" | tee -a "$GITHUB_OUTPUT"
+
   template:
     name: brain template
-    needs: [changes, build]
-    if: needs.changes.outputs.template == 'true'
+    needs: [build, image]
+    if: needs.image.outputs.outdated == 'true'
     runs-on: ubuntu-latest
     environment: v2-prod
     timeout-minutes: 60
