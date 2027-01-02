@@ -1,5 +1,5 @@
 import { expect } from "bun:test"
-import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Brain } from "@ren/schema/brain"
 import { BunServices } from "@effect/platform-bun"
@@ -183,7 +183,7 @@ it.live("gives a command every variable except the ones Ren gave the machine for
     expect(seen).not.toHaveProperty("OTEL_EXPORTER_OTLP_HEADERS")
     expect(seen).not.toHaveProperty("REN_BRAIN_ID")
     expect(seen).not.toHaveProperty("PORT")
-    expect(seen).not.toHaveProperty(ExecutorVariables.hidden)
+    expect(seen).not.toHaveProperty(HiddenVariables.key)
     expect(seen).toMatchObject({
       POSTHOG_PROJECT_KEY: "phc_the_users_own",
       STRIPE_API_KEY: "ren:STRIPE_API_KEY",

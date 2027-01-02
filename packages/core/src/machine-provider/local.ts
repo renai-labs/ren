@@ -1,6 +1,6 @@
 export * as Local from "./local.js"
 
-import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Workload } from "@ren/schema/workload"
 import { DateTime, Duration, Effect, FiberMap, Option, Schema, Stream } from "effect"
 import { spawn } from "node:child_process"
@@ -162,7 +162,7 @@ export const provider = (options: {
                 onSome: (proxy) => MachineProvider.proxyEnv(proxy, join(state, "egress-ca.pem")),
               }),
               ...input.variables,
-              ...ExecutorVariables.hiding([...ExecutorVariables.hiddenIn(input.variables), ...Object.keys(own)]),
+              ...HiddenVariables.hide([...HiddenVariables.namesIn(input.variables), ...Object.keys(own)]),
             },
           },
         )

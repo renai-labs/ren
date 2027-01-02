@@ -1,6 +1,6 @@
 export * as MachineStart from "./start.js"
 
-import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Forwarder } from "@ren/hand-api/forwarder"
 import { Bundle } from "@ren/schema/bundle"
 import { Option, Schema } from "effect"
@@ -625,7 +625,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
       env: {
         ...base,
         ...own,
-        ...ExecutorVariables.hiding([...ExecutorVariables.hiddenIn(env), ...Object.keys(own)]),
+        ...HiddenVariables.hide([...HiddenVariables.namesIn(env), ...Object.keys(own)]),
       },
     })
     await writeAtomic(join(ren, "executor.running"), Schema.encodeSync(Running)({ pid: child.pid, tree, starter }))

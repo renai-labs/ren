@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Auth } from "@ren/schema/auth"
 import { Hand } from "@ren/schema/hand"
 import { MachineTemplate } from "@ren/schema/machine-template"
@@ -387,7 +387,7 @@ describe("MachineLifecycle", () => {
         {
           POSTHOG_PROJECT_KEY: "phc_ren",
           REN_URL: "https://ren.test",
-          [ExecutorVariables.hidden]: "POSTHOG_PROJECT_KEY",
+          [HiddenVariables.key]: "POSTHOG_PROJECT_KEY",
         },
       ])
     }),
