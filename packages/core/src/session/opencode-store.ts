@@ -33,19 +33,13 @@ export const state = {
 
 const data = sql`${Database.Schema.opencode_message.data}::jsonb`
 
-const filesResetSource = "ren.files-reset"
-
 export const message = {
   text: sql<string | null>`(case ${Database.Schema.opencode_message.type}
     when 'user' then ${data} ->> 'text'
     when 'assistant' then jsonb_path_query_array(${data}, '$.content[*] ? (@.type == "text").text')::text
   end)`,
   isFromChannel: sql<boolean>`(${data} -> 'metadata' -> 'channel') is not null`,
-  isFilesReset: sql<boolean>`coalesce(${data} -> 'metadata' ->> 'source' = ${filesResetSource}, false)`,
-  createdAt: sql<string | null>`(${data} -> 'time' ->> 'created')::bigint`,
 }
-
-export const inboxIsFilesReset = sql<boolean>`coalesce(${Database.Schema.opencode_inbox.payload}::jsonb -> 'metadata' ->> 'source' = ${filesResetSource}, false)`
 
 export const search = (text: string | undefined) =>
   Database.search(text, (pattern) => [
@@ -100,35 +94,6 @@ export const keepMessages = Effect.fnUntraced(function* (
         ids.length > 0 ? sql`${Database.Schema.opencode_message.id} <> all(${sql.param(ids)}::text[])` : undefined,
       ),
     )
-})
-
-// oxlint-disable-next-line ren/no-comments -- The brain notes a chat whose workspace files were lost with a synthetic message; Ren keeps its time for the app's notice.
-export const filesResetAt = Effect.fnUntraced(function* (transaction: Database.Transaction, sessionId: Session.ID) {
-  const delivered = yield* transaction
-    .select({
-      at: sql<string | null>`max(${message.createdAt})`,
-    })
-    .from(Database.Schema.opencode_message)
-    .where(
-      and(
-        eq(Database.Schema.opencode_message.session_id, sessionId),
-        eq(Database.Schema.opencode_message.type, "synthetic"),
-        isNull(Database.Schema.opencode_message.removed_at),
-        message.isFilesReset,
-      ),
-    )
-  const waiting = yield* transaction
-    .select({ at: sql<string | null>`max(${Database.Schema.opencode_inbox.time_created})` })
-    .from(Database.Schema.opencode_inbox)
-    .where(
-      and(
-        eq(Database.Schema.opencode_inbox.session_id, sessionId),
-        eq(Database.Schema.opencode_inbox.type, "synthetic"),
-        inboxIsFilesReset,
-      ),
-    )
-  const times = [delivered.at(0)?.at, waiting.at(0)?.at].flatMap((at) => (at ? [Number(at)] : []))
-  return times.length === 0 ? Option.none<Date>() : Option.some(new Date(Math.max(...times)))
 })
 
 export const keepInbox = Effect.fnUntraced(function* (

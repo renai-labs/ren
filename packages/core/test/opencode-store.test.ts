@@ -3,7 +3,7 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import { OpenCodeFixtures } from "@ren/opencode-transcript/testing"
-import { DateTime, Effect, Exit, Option, Schema } from "effect"
+import { Effect, Exit, Schema } from "effect"
 import { OpenCodeStore } from "../src/session/opencode-store.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
@@ -62,48 +62,13 @@ describe.each(OpenCodeFixtures.recordings.map((recording) => [recording.version,
             id: row.id,
             text: Array.isArray(textOf(info)) ? Schema.decodeUnknownSync(Texts)(sql.text) : sql.text,
             isFromChannel: sql.isFromChannel,
-            isFilesReset: sql.isFilesReset,
-            createdAt: sql.createdAt === null ? null : Number(sql.createdAt),
           }
           expect(actual).toEqual({
             id: row.id,
             text: textOf(info),
             isFromChannel: info.metadata?.channel !== undefined,
-            isFilesReset: info.metadata?.source === "ren.files-reset",
-            createdAt: DateTime.toEpochMillis(info.time.created),
           })
         }
-      }),
-    )
-
-    it.live("a chat's files reset is its latest files-reset synthetic message or queued item", () =>
-      Effect.gen(function* () {
-        const database = yield* store
-        for (const chat of recording.chats) {
-          const times = [
-            ...chat.messages.flatMap((row) => {
-              const decoded = OpenCodeRows.message(row)
-              return Exit.isSuccess(decoded) &&
-                decoded.value.type === "synthetic" &&
-                decoded.value.metadata?.source === "ren.files-reset"
-                ? [DateTime.toEpochMillis(decoded.value.time.created)]
-                : []
-            }),
-            ...chat.inbox.flatMap((row) =>
-              row.type === "synthetic" && row.payload.includes("ren.files-reset") ? [row.time_created] : [],
-            ),
-          ]
-          const actual = yield* database.transaction((transaction) =>
-            OpenCodeStore.filesResetAt(transaction, chat.session.id),
-          )
-          expect({ id: chat.session.id, at: Option.map(actual, (at) => at.getTime()) }).toEqual({
-            id: chat.session.id,
-            at: times.length === 0 ? Option.none() : Option.some(Math.max(...times)),
-          })
-        }
-        expect(recording.chats.some((chat) => chat.inbox.some((row) => row.payload.includes("ren.files-reset")))).toBe(
-          true,
-        )
       }),
     )
   },
