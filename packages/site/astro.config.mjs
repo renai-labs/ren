@@ -7,6 +7,7 @@ import { defineConfig } from "astro/config"
 import { rehypeCode, remarkHeading } from "fumadocs-core/mdx-plugins"
 import { agentMarkdown } from "./src/lib/agent-markdown.ts"
 import { rehypeAutolinkHeadings } from "./src/lib/docs/rehype-autolink.ts"
+import { lastModified } from "./src/lib/last-modified.ts"
 
 export default defineConfig({
   site: "https://useren.ai",
@@ -17,7 +18,10 @@ export default defineConfig({
   vite: { plugins: [tailwind()] },
   integrations: [
     react(),
-    sitemap({ filter: (page) => !page.endsWith("/delete-account/") }),
+    sitemap({
+      filter: (page) => !page.endsWith("/delete-account/"),
+      serialize: (item) => ({ ...item, lastmod: lastModified(new URL(item.url).pathname) }),
+    }),
     agentMarkdown(),
     mdx({
       syntaxHighlight: false,

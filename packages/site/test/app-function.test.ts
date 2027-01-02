@@ -41,6 +41,44 @@ describe("an old /app link", () => {
   )
 })
 
+describe("an old docs link", () => {
+  test.each([
+    ["/docs/concepts/overview/", "/docs/"],
+    ["/docs/concepts/projects/", "/docs/spaces/"],
+    ["/docs/concepts/tasks", "/docs/tasks/"],
+    ["/docs/concepts/channels/", "/docs/channels/"],
+    ["/docs/concepts/channels/slack/", "/docs/channels/slack/"],
+    ["/docs/concepts/channels/telegram/", "/docs/channels/"],
+    ["/docs/concepts/environments/", "/docs/machines/"],
+    ["/docs/channels/whatsapp/", "/docs/channels/"],
+    ["/docs/guides/integrate/github/", "/docs/channels/github/"],
+    ["/docs/migrate/claude-code/", "/docs/developers/import-agent/"],
+    ["/docs/surfaces/mcp/", "/docs/developers/mcp/"],
+    ["/docs/faq/", "/docs/"],
+  ])("%s moves to %s", (uri, location) =>
+    expect(request(uri)).toMatchObject({ statusCode: 301, headers: { location: { value: location } } }),
+  )
+
+  test("keeps its query", () =>
+    expect(request("/docs/faq/", { query: { utm_source: ["chatgpt.com"] } })).toMatchObject({
+      headers: { location: { value: "/docs/?utm_source=chatgpt.com" } },
+    }))
+
+  test("moves to a page that exists", async () => {
+    const moved = Object.values(context["moved"] ?? {})
+    expect(moved).not.toBeEmpty()
+    const docs = path.join(import.meta.dir, "../src/content/docs")
+    const found = await Promise.all(
+      moved.map(
+        async (page) =>
+          (await Bun.file(path.join(docs, `${page}.mdx`)).exists()) ||
+          (await Bun.file(path.join(docs, page, "index.mdx")).exists()),
+      ),
+    )
+    expect(moved.filter((_, index) => !found[index])).toEqual([])
+  })
+})
+
 describe("a page", () => {
   test.each([
     ["/", { signedIn: false }, "/index.html"],
