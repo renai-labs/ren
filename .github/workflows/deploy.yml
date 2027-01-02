@@ -386,13 +386,17 @@ jobs:
           if [[ "$EXPECTED" != arn:* ]]; then
             EXPECTED=$(aws ecs describe-task-definition --task-definition "$EXPECTED" --query taskDefinition.taskDefinitionArn --output text)
           fi
-          aws ecs wait services-stable --cluster "$DEPLOY" --services server
-          aws ecs describe-services --cluster "$DEPLOY" --services server \
-            | jq -e --arg expected "$EXPECTED" '
-                .services[0] | .desiredCount > 0 and .runningCount == .desiredCount and
-                .taskDefinition == $expected and (.deployments | length) == 1 and
-                (.deployments[0] | .status == "PRIMARY" and .taskDefinition == $expected and .rolloutState == "COMPLETED")
-              ' || { echo "Server is not running $EXPECTED. Check the rollout and desired count before retrying." >&2; exit 1; }
+          for _ in $(seq 90); do
+            aws ecs describe-services --cluster "$DEPLOY" --services server --query 'services[0]' >service.json
+            state=$(jq -r --arg expected "$EXPECTED" '
+              if .desiredCount == 0 or .taskDefinition != $expected or any(.deployments[]; .rolloutState == "FAILED") then "failed"
+              elif .runningCount == .desiredCount and (.deployments | length) == 1 and
+                (.deployments[0] | .status == "PRIMARY" and .taskDefinition == $expected and .rolloutState == "COMPLETED") then "ready"
+              else "waiting" end' service.json)
+            if [ "$state" != waiting ]; then break; fi
+            sleep 10
+          done
+          [ "$state" = ready ] || { echo "Server is not running $EXPECTED. Check the rollout and desired count before retrying." >&2; exit 1; }
           echo "revision=${EXPECTED##*/}" >>"$GITHUB_OUTPUT"
 
       - name: Record the rollback
