@@ -7,6 +7,7 @@ import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
 import { and, asc, eq, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Schema } from "effect"
+import { MachineRows } from "./machine-rows.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
 
 export { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
@@ -82,7 +83,7 @@ const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transa
   const current = yield* transaction
     .select({ id: Database.Schema.brain.id })
     .from(Database.Schema.brain)
-    .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
+    .innerJoin(Database.Schema.machine, MachineRows.ownedByBrain)
     .where(
       and(
         eq(Database.Schema.brain.id, caller.brainId),

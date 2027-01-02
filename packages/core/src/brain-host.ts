@@ -3,8 +3,8 @@ export * as BrainHost from "./brain-host.js"
 import { Database } from "@ren/db/database"
 import type { PullRequest } from "@ren/brain-api/ren-api"
 import type { Brain } from "@ren/schema/brain"
-import { eq } from "drizzle-orm"
 import { Config, Context, Duration, Effect, Layer, Option, Schema } from "effect"
+import { MachineRows } from "./machine-rows.js"
 import { BrainClient } from "./brain-client.js"
 import { BrainLifecycle } from "./brain-lifecycle.js"
 import type { Hands } from "./hands.js"
@@ -66,24 +66,15 @@ export const layerCloudflare = Layer.effect(
     const database = yield* Database.Service
     const client = yield* BrainClient.Service
     const target = Effect.fnUntraced(function* (brainId: Brain.ID) {
-      const row = (yield* database.db
-        .select({
-          organizationId: Database.Schema.brain.organization_id,
-          generation: Database.Schema.machine.generation,
-          keyIds: Database.Schema.brain.key_ids,
-        })
-        .from(Database.Schema.brain)
-        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
-        .where(eq(Database.Schema.brain.id, brainId))
-        .pipe(Effect.orDie)).at(0)
+      const row = Option.getOrUndefined(yield* MachineRows.ofBrain(database.db, brainId).pipe(Effect.orDie))
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
       // oxlint-disable-next-line ren/no-comments -- A Cloudflare brain has no egress in front of it: it always holds its own keys.
       return {
         brainId,
-        generation: row.generation,
-        organizationId: row.organizationId,
+        generation: row.machine.generation,
+        organizationId: row.brain.organization_id,
         url,
-        keyIds: row.keyIds,
+        keyIds: row.brain.key_ids,
         egress: false,
       }
     })

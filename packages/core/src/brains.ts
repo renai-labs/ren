@@ -43,7 +43,7 @@ import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
-import type { MachineRows } from "./machine-rows.js"
+import { MachineRows } from "./machine-rows.js"
 import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
@@ -199,14 +199,9 @@ export const layer = Layer.effect(
     const rejectedListeners = yield* Ref.make<ReadonlyArray<(sessionId: Session.ID) => Effect.Effect<void>>>([])
 
     const brainRow = Effect.fnUntraced(function* (brainId: Brain.ID) {
-      const row = (yield* database.db
-        .select({ runEpoch: Database.Schema.machine.run_epoch })
-        .from(Database.Schema.brain)
-        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
-        .where(eq(Database.Schema.brain.id, brainId))
-        .pipe(Effect.orDie)).at(0)
+      const row = Option.getOrUndefined(yield* MachineRows.ofBrain(database.db, brainId).pipe(Effect.orDie))
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      return row
+      return { runEpoch: row.machine.run_epoch }
     })
 
     const brainOf = Effect.fnUntraced(function* (sessionId: Session.ID) {
@@ -229,7 +224,7 @@ export const layer = Layer.effect(
       const row = (yield* database.db
         .select({ phase: Database.Schema.machine.phase, shutdown: Database.Schema.space.shutdown_state })
         .from(Database.Schema.brain)
-        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
+        .innerJoin(Database.Schema.machine, MachineRows.ownedByBrain)
         .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.brain.space_id))
         .where(eq(Database.Schema.brain.id, brainId))
         .pipe(Effect.orDie)).at(0)
@@ -546,26 +541,19 @@ export const layer = Layer.effect(
         const claims = yield* client.verify(Redacted.value(brainToken))
         if (Option.isNone(claims) || claims.value.scope !== "host")
           return yield* new UnauthorizedError({ message: "The brain token is not valid" })
-        const brain = (yield* database.db
-          .select({
-            organizationId: Database.Schema.brain.organization_id,
-            spaceId: Database.Schema.brain.space_id,
-            generation: Database.Schema.machine.generation,
-          })
-          .from(Database.Schema.brain)
-          .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
-          .where(eq(Database.Schema.brain.id, claims.value.brain))
-          .pipe(Effect.orDie)).at(0)
-        if (!brain || brain.organizationId !== claims.value.org)
+        const found = Option.getOrUndefined(
+          yield* MachineRows.ofBrain(database.db, claims.value.brain).pipe(Effect.orDie),
+        )
+        if (!found || found.brain.organization_id !== claims.value.org)
           return yield* new ForbiddenError({ message: "The brain token names no brain of its organization" })
-        if (brain.generation !== claims.value.gen)
+        if (found.machine.generation !== claims.value.gen)
           return yield* new GenerationRetiredError({
             message: `Generation ${claims.value.gen} of brain ${claims.value.brain} is retired`,
           })
         return {
           brainId: claims.value.brain,
           organizationId: claims.value.org,
-          spaceId: brain.spaceId,
+          spaceId: found.brain.space_id,
           generation: claims.value.gen,
         }
       }),

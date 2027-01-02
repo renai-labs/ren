@@ -162,25 +162,16 @@ export const layer = Layer.effect(
       machine: "new" | "running" | "none",
     ) {
       yield* MachineRows.lock(transaction, Machine.ofBrain(brainId))
-      const row = (yield* transaction
-        .select({
-          spaceId: brains.space_id,
-          provider: Database.Schema.machine.provider,
-          placement: brains.hand_placement,
-          hand: brains.hand,
-        })
-        .from(brains)
-        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, brains.machine_id))
-        .where(eq(brains.id, brainId))).at(0)
+      const row = Option.getOrUndefined(yield* MachineRows.ofBrain(transaction, brainId))
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-      const desired = yield* desiredOf(transaction, row.spaceId)
+      const desired = yield* desiredOf(transaction, row.brain.space_id)
       const running =
         machine === "running"
           ? Option.some({
-              provider: row.provider,
-              isRemote: row.placement === "remote",
-              hand: row.hand,
-              workspace: yield* workspaceOfHand(transaction, row.hand),
+              provider: row.machine.provider,
+              isRemote: row.brain.hand_placement === "remote",
+              hand: row.brain.hand,
+              workspace: yield* workspaceOfHand(transaction, row.brain.hand),
             } satisfies Machine)
           : Option.none<Machine>()
       return { plan: plan(running, desired), revision: desired.revision }
