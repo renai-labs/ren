@@ -235,7 +235,7 @@ export const Info = Schema.Struct({
   updatedAt: Schema.DateTimeUtc,
   archivedAt: Schema.NullOr(Schema.DateTimeUtc),
   filesResetAt: Schema.NullOr(Schema.DateTimeUtc).annotate({
-    description: "When the chat moved to a new machine and its workspace files from before were lost, or null.",
+    description: "Always null. Installed apps and commands still need the field.",
   }),
 }).annotate({ identifier: "Session.Info" })
 

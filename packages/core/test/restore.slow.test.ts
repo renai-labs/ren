@@ -646,7 +646,7 @@ it.live(
 )
 
 it.live(
-  "a chat restored into a missing folder on the brain's own hand gets the folder back, one note that the app shows, and a files reset time in Ren; a kept folder gets no note",
+  "a chat restored into a missing folder on the brain's own hand gets the folder back and one note in the chat; a kept folder gets no note",
   () =>
     Effect.gen(function* () {
       const script = stub.script()
@@ -689,10 +689,6 @@ it.live(
       yield* Host.forgetHarness(chat.brainId, { folderOf: chat.sessionId })
       const shown = (yield* notes).map((note) => note.description ?? note.payload?.description ?? "")
       expect([shown.length, shown.every((description) => description.length > 0)]).toEqual([1, true])
-      yield* chat.synced
-      const sessions = yield* Session.Service
-      const actor = { userId: chat.owner.createdBy, organizationId: chat.owner.organizationId, roles: ["owner"] }
-      expect((yield* sessions.get(actor, chat.sessionId)).filesResetAt).not.toBeNull()
     }),
 )
 

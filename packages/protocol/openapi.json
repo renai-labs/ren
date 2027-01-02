@@ -29043,7 +29043,7 @@
                 "type": "null"
               }
             ],
-            "description": "When the chat moved to a new machine and its workspace files from before were lost, or null."
+            "description": "Always null. Installed apps and commands still need the field."
           }
         },
         "required": [
