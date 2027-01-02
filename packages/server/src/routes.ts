@@ -58,6 +58,7 @@ import { TaskComment } from "@ren/core/task/comment"
 import { Usage } from "@ren/core/usage"
 import { View } from "@ren/core/view"
 import { UsageIngestApi } from "@ren/protocol/usage-ingest"
+import { ApiVersion } from "@ren/protocol/api-version"
 import { Effect, Layer } from "effect"
 import { HttpEffect, HttpMiddleware, HttpPlatform, HttpRouter } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -129,6 +130,8 @@ import { BillingChangedHandler, InferenceHandler, UsageAuthenticationLayer, Usag
 import { ActiveOrganizationLayer } from "./middleware/active-organization.js"
 import { AuthenticationLayer } from "./middleware/authentication.js"
 import { bodyLimit } from "./middleware/body-limit.js"
+import { ApiHeaders } from "./middleware/api-headers.js"
+import { ProblemDetails } from "./middleware/problem-details.js"
 import { RenMcp } from "./ren-mcp.js"
 import { SlackMcp } from "./slack-mcp.js"
 
@@ -149,11 +152,13 @@ const Cors = HttpRouter.middleware(
       allowedHeaders: [
         "authorization",
         "content-type",
+        ApiVersion.header,
         Auth.consentOrganizationHeader,
         "x-posthog-session-id",
         "x-posthog-window-id",
         "x-posthog-distinct-id",
       ],
+      exposedHeaders: [ApiVersion.header, "RateLimit-Policy"],
       credentials: true,
     })
   }),
@@ -258,7 +263,7 @@ export const layer = Layer.mergeAll(
         InsightsHandler,
         FeedbackHandler,
       ]),
-      Layer.provide([ActiveOrganizationLayer, AuthenticationLayer, Compression]),
+      Layer.provide([ActiveOrganizationLayer, AuthenticationLayer, Compression, ApiHeaders]),
       Layer.provide([
         Health.layer,
         Invitation.layer,
@@ -364,4 +369,5 @@ export const layer = Layer.mergeAll(
     ]),
   ),
   Cors,
+  ProblemDetails,
 ).pipe(Layer.provide(Auth.layer), Layer.provide(Access.layer), Layer.provide(PullRequest.layer))

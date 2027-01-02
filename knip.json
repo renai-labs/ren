@@ -8,7 +8,8 @@
         "oxlint.config.ts",
         ".opencode/plugins/*.ts",
         "infra/cloudflare/dispatcher.js",
-        "infra/aws/app-function.js"
+        "infra/aws/app-function.js",
+        "infra/aws/app-response-function.js"
       ],
       "ignoreBinaries": ["fmt"],
       "ignoreDependencies": ["@opencode/plugin"]
@@ -60,7 +61,7 @@
       "ignoreDependencies": ["@ren/server"]
     },
     "packages/site": {
-      "entry": ["src/layouts/legal.astro", "test/**/*.test.ts", "script/**/*.ts"],
+      "entry": ["src/layouts/legal.astro", "test/**/*.test.{ts,tsx}", "script/**/*.ts"],
       "ignore": ["public/**"],
       "ignoreDependencies": ["react-dom", "@types/react-dom"]
     },

@@ -41,13 +41,35 @@ resource "aws_cloudfront_origin_access_control" "app" {
 # extension is a file and goes to the bucket; the app's files sit under /app/. The app's pages are at the root, so any other path under /app is an old
 # link: it redirects to the same page without /app and sets the signed-in hint, because whoever opens it
 # wants the app. A site section gets that directory's index and /home the landing page. / gets the app
-# when the app has set the hint cookie and the landing page when it has not. Every other path is a page
-# of the app.
+# when the app has set the hint cookie and the landing page when it has not. The app's generated
+# route tree supplies the other app paths; unknown paths get a 404.
+# A request that prefers text/markdown gets a site page's index.md, which the site's build writes next to
+# each index.html, so agents can read a page without its HTML. The viewer-response function adds
+# Vary: Accept to HTML and Markdown responses so that caches keep the two apart. A file the bucket does not
+# have is a 403 from S3; the distribution answers it with a 404 and the site's /404.md.
 resource "aws_cloudfront_function" "app" {
   name    = "${var.name}-app"
   runtime = "cloudfront-js-2.0"
   publish = true
-  code    = file("${path.module}/app-function.js")
+  code = replace(
+    file("${path.module}/app-function.js"),
+    "var appRoutes = []",
+    "var appRoutes = ${jsonencode(local.app_routes)}",
+  )
+}
+
+locals {
+  app_routes = distinct([
+    for match in regexall("(?m)^\\s+fullPath: \"([^\"]+)\"$", file("${path.module}/../../packages/app/src/route-tree.gen.ts")) : match[0]
+    if !endswith(match[0], "/$")
+  ])
+}
+
+resource "aws_cloudfront_function" "app_response" {
+  name    = "${var.name}-app-response"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = file("${path.module}/app-response-function.js")
 }
 
 resource "aws_cloudfront_distribution" "app" {
@@ -77,6 +99,18 @@ resource "aws_cloudfront_distribution" "app" {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.app.arn
     }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.app_response.arn
+    }
+  }
+
+  custom_error_response {
+    error_code            = 403
+    response_code         = 404
+    response_page_path    = "/404.md"
+    error_caching_min_ttl = 10
   }
 
   viewer_certificate {

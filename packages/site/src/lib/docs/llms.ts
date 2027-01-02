@@ -31,7 +31,8 @@ export const index = () =>
       "## API",
       "",
       "- [Ren API OpenAPI document](https://api.useren.ai/openapi.json): OpenAPI 3.1 description of the Ren HTTP API",
-      `- [Ren API reference](${absolute("/docs/developers/api/")}): authentication, paths, pagination and errors`,
+      `- [API catalog](${absolute("/.well-known/api-catalog")}): RFC 9727 catalog of Ren's APIs`,
+      `- [Ren API reference](${absolute("/docs/developers/api/")}): authentication, paths, pagination, errors, versions and rate limits`,
       `- [Ren MCP server](${absolute("/docs/developers/mcp/")}): connect a coding agent to Ren at https://api.useren.ai/mcp`,
       `- [Ren CLI](${absolute("/docs/developers/cli/")}): run Ren from the terminal`,
       "",
@@ -39,6 +40,8 @@ export const index = () =>
       "",
       `- [Home](${absolute("/index.md")}): what Ren is and what teams build with it`,
       `- [Pricing](${absolute("/pricing/index.md")}): the Free and Team plans`,
+      `- [Templates](${absolute("/templates.md")}): find templates and their install details in the live catalog API`,
+      `- [Contact](${absolute("/contact/index.md")}): support email, demos, community and bug reports`,
       "",
       ...navGroups().flatMap((group) => [
         `## ${group.title}`,

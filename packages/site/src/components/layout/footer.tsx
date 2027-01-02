@@ -1,8 +1,20 @@
-import { CHANGELOG_URL, DEVELOPER_DOCS_URL, DISCORD_URL, DOCS_URL, GITHUB_URL } from "../../lib/links.js"
+import {
+  CHANGELOG_URL,
+  DEVELOPER_DOCS_URL,
+  DISCORD_URL,
+  DOCS_URL,
+  GITHUB_ORG_URL,
+  GITHUB_URL,
+} from "../../lib/links.js"
 import { GithubIcon } from "../ui/github-icon.js"
+import { CODERABBIT } from "../vs/coderabbit-data.js"
+import { GREPTILE } from "../vs/greptile-data.js"
+import { GROK_BOT } from "../vs/grok-bot-data.js"
+import { MACROSCOPE } from "../vs/macroscope-data.js"
+import { VIKTOR } from "../vs/viktor-data.js"
 import { SiteLink, type SiteLinkItem } from "./site-link.js"
 
-const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkItem[] }[] => [
+const columns = (useCases: SiteLinkItem[]): { heading: string; links: SiteLinkItem[] }[] => [
   {
     heading: "Features",
     links: [
@@ -15,13 +27,30 @@ const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkI
   },
   { heading: "Use cases", links: useCases },
   {
+    heading: "Compare",
+    links: [CODERABBIT, GREPTILE, GROK_BOT, MACROSCOPE, VIKTOR].map((page) => ({
+      label: `Ren vs ${page.name}`,
+      href: `/vs/${page.slug}/`,
+    })),
+  },
+  {
     heading: "Resources",
     links: [
       { label: "Docs", href: DOCS_URL },
       { label: "Templates", href: "/templates/" },
-      { label: "Developer docs", href: DEVELOPER_DOCS_URL },
+      { label: "Pricing", href: "/pricing/" },
       { label: "Changelog", href: CHANGELOG_URL, external: true },
       { label: "Community", href: DISCORD_URL, external: true },
+    ],
+  },
+  {
+    heading: "Developers",
+    links: [
+      { label: "Developer docs", href: DEVELOPER_DOCS_URL },
+      { label: "API", href: "/docs/developers/api/" },
+      { label: "MCP server", href: "/docs/developers/mcp/" },
+      { label: "CLI", href: "/docs/developers/cli/" },
+      { label: "GitHub", href: GITHUB_ORG_URL, external: true },
     ],
   },
   {
@@ -30,11 +59,7 @@ const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkI
       { label: "About", href: "/why/" },
       { label: "Blog", href: "/blog/" },
       { label: "Support", href: "/support/" },
-    ],
-  },
-  {
-    links: [
-      { label: "Pricing", href: "/pricing/" },
+      { label: "Contact", href: "/contact/" },
       { label: "Terms of service", href: "/terms/" },
       { label: "Privacy policy", href: "/privacy/" },
     ],
@@ -68,10 +93,10 @@ const YEAR = new Date().getFullYear()
 export function Footer(props: { useCases: SiteLinkItem[] }) {
   return (
     <footer className="l-wrap w-full l-root">
-      <div className="grid grid-cols-2 gap-x-6 gap-y-10 pt-16 md:grid-cols-5 lg:pt-24">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-10 pt-16 md:grid-cols-3 lg:grid-cols-6 lg:pt-24">
         {columns(props.useCases).map((column) => (
-          <div key={column.heading ?? "legal"}>
-            {column.heading ? <h3 className="mb-[23px] l-small font-normal text-l-muted">{column.heading}</h3> : null}
+          <div key={column.heading}>
+            <h3 className="mb-[23px] l-small font-normal text-l-muted">{column.heading}</h3>
             <ul className="flex flex-col gap-[9px]">
               {column.links.map((link) => (
                 <li key={link.label} className="l-small text-l-fg">
