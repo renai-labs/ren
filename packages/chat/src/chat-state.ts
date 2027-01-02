@@ -37,6 +37,7 @@ export interface State {
   readonly partial: ReadonlySet<string>
   // oxlint-disable-next-line ren/no-comments -- Sessions whose messages came from a read, not only from events or a prompt: only those can be a complete history or need older pages to cover what shows.
   readonly loaded: ReadonlySet<string>
+  readonly unread: Readonly<Record<string, string>>
   readonly connection: number
   readonly activeOverlay: ReadonlyMap<string, Activity | undefined> | undefined
   readonly pendingOverlay: Readonly<Record<string, ReadonlyMap<string, PendingUpdate>>>
@@ -60,6 +61,7 @@ export const empty: State = {
   history: new Set(),
   partial: new Set(),
   loaded: new Set(),
+  unread: {},
   connection: 0,
   activeOverlay: undefined,
   pendingOverlay: {},
@@ -97,12 +99,15 @@ export const inputs = (state: State, sessionID: string) =>
 export const hasInput = (state: State, sessionID: string, inboxID: string) =>
   pending(state, sessionID).some((item) => item.id === inboxID && item.type !== "compaction")
 
+export const stalled = (state: State, inboxID: string) =>
+  state.outbox.has(inboxID) ? state.stalled.get(inboxID) : undefined
+
 export const pendingStatus = (state: State, sessionID: string, inboxID: string): PendingStatus | undefined => {
   const items = pending(state, sessionID)
   const item = items.find((entry) => entry.id === inboxID && entry.type === "user")
   if (!item) return undefined
-  const stalled = state.stalled.get(inboxID)
-  if (stalled) return stalled
+  const stall = stalled(state, inboxID)
+  if (stall) return stall
   if (item.delivery === "queue") return "queued"
   const list = messages(state, sessionID)
   const boundary = list.findLastIndex((entry) => entry.type === "idle")

@@ -501,6 +501,8 @@ const elsewhere = new Map([
   ["chat.access", "Chat commands, which stream."],
   ["chat.messages", "Chat commands, which stream."],
   ["chat.retry", "Chat commands, which stream."],
+  ["chat.state", "The status line of the app."],
+  ["chat.retryHand", "The Retry button of the status line in the app."],
   ["chat.prepare", "Chat commands, which stream."],
   ["chat.models", "Chat commands, which stream."],
   ["invitation.preview", "The sign-up page shows an invitation before its invitee signs in."],

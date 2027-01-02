@@ -273,6 +273,7 @@ const kindWith = (options: {
         generation: 1,
         run_epoch: 0,
         phase: "creating",
+        phase_since: new Date(0),
         failures: 0,
         failure: null,
         keep_alive_until: null,
@@ -554,8 +555,33 @@ describe("MachineLifecycle", () => {
           url: "http://machine-1.test",
           keep_alive_until: new Date(now + Duration.toMillis(Duration.minutes(1))),
         })
-        expect(yield* memory.machines.access(id)).toEqual({ _tag: "Starting", phase: "replacing" })
+        expect(yield* memory.machines.access(id)).toEqual({
+          _tag: "Starting",
+          phase: "replacing",
+          since: new Date(now),
+        })
       }),
+  )
+
+  it.effect("a start counts from the access that begins it, not from the clean-up that left the machine unmade", () =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust("2 days")
+      const memory = yield* kind
+      const now = yield* Clock.currentTimeMillis
+      const ago = (duration: Duration.Input) => new Date(now - Duration.toMillis(duration))
+      const unused = memory.add({ phase_since: ago("1 day"), last_active_at: ago("25 hours") })
+      expect(yield* memory.machines.access(unused)).toEqual({
+        _tag: "Starting",
+        phase: "creating",
+        since: new Date(now),
+      })
+      const begun = memory.add({ phase_since: ago("1 minute"), last_active_at: ago("2 minutes") })
+      expect(yield* memory.machines.access(begun)).toEqual({
+        _tag: "Starting",
+        phase: "creating",
+        since: ago("1 minute"),
+      })
+    }),
   )
 
   it.effect("the Retry button starts a failed machine at once, and the timed retries count from 10 min again", () =>
@@ -634,6 +660,19 @@ describe("MachineLifecycle", () => {
       expect(yield* memory.read(id)).toMatchObject({ phase: "ready", failures: 0 })
       expect(reports.filter((report) => report.includes("no room"))).toHaveLength(1)
     }),
+  )
+
+  it.effect(
+    "a retry of a failed machine counts as its use and moves its run epoch, so the start of its chat runs again",
+    () =>
+      Effect.gen(function* () {
+        const memory = yield* kind
+        const retryAt = new Date(Duration.toMillis(Duration.hours(1)))
+        const id = memory.add({ phase: "failed", failure: "the template is broken", retry_at: retryAt, run_epoch: 1 })
+        memory.switches.boots = true
+        yield* memory.machines.retry(id)
+        expect(yield* memory.read(id)).toMatchObject({ phase: "ready", run_epoch: 2, last_active_at: new Date(0) })
+      }),
   )
 
   it.effect("a stopped machine answers Stopped to an access and makes nothing; a retry starts it again", () =>
@@ -751,7 +790,7 @@ describe("MachineLifecycle of a machine that its provider paused", () => {
       const found = yield* awake
       const first = yield* found.memory.machines.access(found.id)
       const row = yield* found.memory.read(found.id)
-      expect(first).toEqual({ _tag: "Starting", phase: "resuming" })
+      expect(first).toEqual({ _tag: "Starting", phase: "resuming", since: expect.any(Date) })
       expect(row).toMatchObject({ phase: "ready", generation: 1, binding: { number: 1 } })
       expect(found.memory.destroyed).toEqual([])
     }),

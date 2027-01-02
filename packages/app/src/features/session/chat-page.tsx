@@ -21,6 +21,7 @@ import { ChatActions } from "./chat-actions.js"
 import { ChatRequests } from "./requests.js"
 import { Transcript } from "./transcript.js"
 import { PromptInput } from "./prompt-input.js"
+import { StatusLine } from "./status-line.js"
 import { useChatKeys } from "./use-chat-keys.js"
 import { ModelPicker } from "../../components/model-picker.js"
 import { useCanAdminister } from "../../lib/use-organization.js"
@@ -81,6 +82,7 @@ function ChatThread(props: { chat: Chat; dock?: ReactNode }) {
         busy={chat.busy && !terminalOnly}
         working={chat.working && !terminalOnly}
         starting={chat.starting}
+        deviceStarting={chat.hand.isStarting}
         asking={chat.blocked}
         simple={chat.simple}
         waiting={chat.waiting}
@@ -141,6 +143,25 @@ function UndoneAlert(props: { chat: Chat }) {
   )
 }
 
+function ChatStatus(props: { chat: Chat }) {
+  const chat = props.chat
+  const onNew = chat.onNew
+  if (chat.child) return null
+  return (
+    <StatusLine
+      root={chat.root}
+      boot={chat.boot}
+      hand={chat.hand.info}
+      unread={chat.unread}
+      working={chat.running || chat.statuses.size > 0}
+      onNew={onNew && (() => onNew(chat.spaceId))}
+      onRetry={chat.retry}
+      onRetryNow={chat.retryNow}
+      onReadAgain={chat.readAgain}
+    />
+  )
+}
+
 function ChatComposer(props: {
   chat: Chat
   dock?: ReactNode
@@ -187,6 +208,7 @@ function ChatComposer(props: {
         />
       </div>
       {chat.child ? null : <LimitBanner sessionId={chat.root} messages={chat.messages} admin={admin} />}
+      <ChatStatus chat={chat} />
       {chat.blocked || chat.child ? null : (
         <PromptInput
           textareaRef={props.onComposer}
@@ -197,10 +219,7 @@ function ChatComposer(props: {
           files={composer.files}
           onSubmit={composer.send}
           onChooseModel={chat.canChooseModel ? () => chat.setPicking(true) : undefined}
-          boot={chat.bootStatus}
           preparing={chat.preparing}
-          onRetry={chat.retry}
-          onRetryNow={chat.retryNow}
           running={chat.running}
           onStop={chat.stop}
           suggest={composer.suggest}

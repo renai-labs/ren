@@ -8,7 +8,7 @@ import {
   type Ref,
   type RefObject,
 } from "react"
-import { Composer, ComposerHistory, Mentions, type ChatSession } from "@ren/chat"
+import { Composer, ComposerHistory, Mentions } from "@ren/chat"
 import { Drive } from "@ren/schema/drive"
 import { Session } from "@ren/schema/session"
 import { Search } from "@ren/schema/search"
@@ -78,7 +78,6 @@ import { useApps } from "../../lib/use-app.js"
 import { errorMessage } from "../../lib/errors.js"
 import { connectTarget, useSpaceApps } from "./use-space-apps.js"
 import { ComposerMotion } from "../../lib/composer-motion.js"
-import { useCountdown } from "../../lib/use-countdown.js"
 import { useHeld } from "../../lib/use-held.js"
 import { AgentIcon, ChatIcon, mentionIcons, RepositoryIcon, TaskIcon } from "../../components/mention-icon.js"
 import { useRoom } from "../../lib/use-room.js"
@@ -390,67 +389,6 @@ function useMentions(spaceId: string | undefined, suggest: Suggest | undefined, 
   }
 }
 
-export type PromptInputBoot =
-  | Exclude<ChatSession.Boot, { readonly _tag: "Ready" }>
-  | { readonly _tag: "Reconnecting" }
-  | { readonly _tag: "Waiting"; readonly retryAt: number }
-
-function RetryCountdown(props: { retryAt: number }) {
-  return <span className="mr-auto">Reconnecting in {useCountdown(props.retryAt)}s…</span>
-}
-
-function PromptInputStatus(props: {
-  boot: Exclude<PromptInputBoot, { readonly _tag: "Checking" | "Starting" }>
-  onRetry?: (() => void) | undefined
-  onRetryNow?: (() => void) | undefined
-}) {
-  if (props.boot._tag === "Waiting")
-    return (
-      <div className="absolute inset-x-4 top-3 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-        <IconLoader2 className="size-3.5 animate-spin" />
-        <RetryCountdown retryAt={props.boot.retryAt} />
-        <Button variant="outline" size="sm" onClick={props.onRetryNow}>
-          Try now
-        </Button>
-      </div>
-    )
-  if (props.boot._tag === "Failed")
-    return (
-      <div className="absolute inset-x-4 top-3 flex min-w-0 items-center gap-2">
-        <span className="mr-auto min-w-0 text-sm text-muted-foreground">Couldn’t start this chat</span>
-        <Popover>
-          <PopoverTrigger render={<Button variant="ghost" size="sm" />}>Details</PopoverTrigger>
-          <PopoverContent side="top" align="end" className="w-80">
-            <PopoverTitle>Startup error</PopoverTitle>
-            <p className="max-h-40 overflow-y-auto overscroll-contain font-mono text-xs/5 break-all whitespace-pre-wrap text-muted-foreground">
-              {props.boot.reason}
-            </p>
-          </PopoverContent>
-        </Popover>
-        <Button variant="outline" size="sm" onClick={props.onRetry}>
-          Retry
-        </Button>
-      </div>
-    )
-  if (props.boot._tag === "Stopped")
-    return (
-      <div className="pointer-events-none absolute inset-x-4 top-3 flex min-w-0 items-center gap-2">
-        <span className="mr-auto min-w-0 text-sm text-muted-foreground">
-          This space was shut down. Send a message or retry to start it again.
-        </span>
-        <Button variant="outline" size="sm" className="pointer-events-auto" onClick={props.onRetry}>
-          Retry
-        </Button>
-      </div>
-    )
-  return (
-    <span className="pointer-events-none absolute inset-x-4 top-4 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-      <IconLoader2 className="size-3.5 animate-spin" />
-      Reconnecting…
-    </span>
-  )
-}
-
 function ShellPrefix(props: { active: boolean }) {
   if (!props.active) return null
   return (
@@ -476,11 +414,6 @@ const linksOf = (text: string) =>
       link: true,
     }
   })
-
-const placeholder = (input: { readonly status: unknown; readonly shell: boolean }) => {
-  if (input.status) return ""
-  return input.shell ? "e.g. git status" : "Ask anything, @ to mention"
-}
 
 function QuoteChips(props: {
   quotes: ReadonlyArray<Composer.Quote>
@@ -711,7 +644,6 @@ const textareaClass = (layout: { home: boolean; marked: boolean; shell: boolean 
 
 function composerState(
   props: {
-    readonly boot?: PromptInputBoot | undefined
     readonly preparing?: boolean | undefined
     readonly running?: boolean | undefined
     readonly sending?: boolean | undefined
@@ -719,11 +651,9 @@ function composerState(
   },
   draft: { readonly blank: boolean; readonly adding: boolean; readonly shell: boolean },
 ) {
-  const boot = props.boot
   return {
     booting: props.preparing === true,
     sending: props.sending === true || draft.adding,
-    status: boot && boot._tag !== "Checking" && boot._tag !== "Starting" && draft.blank ? boot : undefined,
     stop: Boolean(props.running && draft.blank && props.onStop && !draft.shell),
   }
 }
@@ -866,10 +796,7 @@ export function PromptInput(props: {
   placement: "home" | "chat"
   spaceId: string | undefined
   model: ReactNode
-  boot?: PromptInputBoot | undefined
   preparing?: boolean | undefined
-  onRetry?: (() => void) | undefined
-  onRetryNow?: (() => void) | undefined
   running?: boolean | undefined
   onStop?: (() => void) | undefined
   sending?: boolean | undefined
@@ -927,7 +854,6 @@ export function PromptInput(props: {
     mentions.send(() => props.onSubmit(options))
   }
   const home = props.placement === "home"
-  const status = state.status
   const sendProps = {
     blank,
     stop: state.stop,
@@ -1079,7 +1005,6 @@ export function PromptInput(props: {
             </ImageSet>
           </InputGroupAddon>
         ) : null}
-        {status ? <PromptInputStatus boot={status} onRetry={props.onRetry} onRetryNow={props.onRetryNow} /> : null}
         <MentionOverlay textarea={textarea} text={text} marks={marks} labelClassName="bg-card" />
         <InputGroupTextarea
           dir="auto"
@@ -1154,7 +1079,7 @@ export function PromptInput(props: {
             )
             if (action && act(action, event.currentTarget)) event.preventDefault()
           }}
-          placeholder={placeholder({ status, shell })}
+          placeholder={shell ? "e.g. git status" : "Ask anything, @ to mention"}
           aria-label={shell ? "Command" : "Message"}
           readOnly={state.sending}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the composer is the page’s one input, as in Ren

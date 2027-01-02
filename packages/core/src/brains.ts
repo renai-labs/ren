@@ -8,7 +8,7 @@ import {
   BrainRejectedError,
   HandNotFoundError,
   HandStartingError,
-  HandUnavailableError,
+  HandFailedError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsNotConfiguredError,
@@ -28,6 +28,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
+import type { SessionHand } from "@ren/schema/session-hand"
 import { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema, Struct } from "effect"
@@ -55,7 +56,7 @@ export {
   BrainRejectedError,
   HandNotFoundError,
   HandStartingError,
-  HandUnavailableError,
+  HandFailedError,
   ForbiddenError,
   ModelsUnavailableError,
   SessionNotStartedError,
@@ -82,6 +83,8 @@ export interface Interface {
   readonly prepare: (spaceId: Space.ID) => Effect.Effect<void>
   readonly flush: (sessionId: Session.ID) => Effect.Effect<Synced, BrainHost.BrainUnavailable | BrainRejectedError>
   readonly retry: (sessionId: Session.ID) => Effect.Effect<void>
+  readonly handInfo: (sessionId: Session.ID) => Effect.Effect<SessionHand.Info>
+  readonly retryHand: (sessionId: Session.ID) => Effect.Effect<void>
   readonly authenticateBrain: (
     brainToken: Redacted.Redacted,
   ) => Effect.Effect<CallingBrain["Service"], UnauthorizedError | ForbiddenError | GenerationRetiredError>
@@ -97,7 +100,7 @@ export interface Interface {
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<
     Hand.Access,
-    HandNotFoundError | HandUnavailableError | HandStartingError | ForbiddenError | GenerationRetiredError
+    HandNotFoundError | HandFailedError | HandStartingError | ForbiddenError | GenerationRetiredError
   >
   readonly renewHand: (
     caller: CallingBrain["Service"],
@@ -167,10 +170,24 @@ export const StartRun = DurableRunner.make("StartRun", {
     input: Session.StartInput,
     placement: Schema.Struct({ organizationId: Auth.OrganizationID, spaceId: Space.ID, brainId: Brain.ID }),
     epoch: Schema.Int,
+    attempt: Schema.optionalKey(Schema.Int),
   },
   idempotencyKey: (payload) =>
-    `start:${payload.input.sessionId}:${payload.input.initialMessage?.messageId ?? ""}:${payload.epoch}`,
+    [
+      `start:${payload.input.sessionId}:${payload.input.initialMessage?.messageId ?? ""}:${payload.epoch}`,
+      ...(payload.attempt ? [payload.attempt] : []),
+    ].join(":"),
 })
+
+const StartAttempt = Schema.Struct({
+  startAttempt: Schema.Struct({ count: Schema.Int, refused: Schema.NullOr(Schema.String) }),
+})
+
+const attemptOf = (startInput: unknown) =>
+  Option.match(Schema.decodeUnknownOption(StartAttempt)(startInput), {
+    onNone: () => ({ count: 0, refused: null }),
+    onSome: (found) => found.startAttempt,
+  })
 
 // oxlint-disable-next-line ren/no-comments -- One note for every replace that stopped a chat, forced or planned (a template change at a wake): what the model lost, not why.
 const replacedMachine = {
@@ -214,6 +231,7 @@ export const layer = Layer.effect(
           organizationId: Database.Schema.agent_session.organization_id,
           spaceId: Database.Schema.agent_session.space_id,
           startedAt: Database.Schema.agent_session.started_at,
+          startInput: Database.Schema.agent_session.start_input,
         })
         .from(Database.Schema.agent_session)
         .where(eq(Database.Schema.agent_session.id, sessionId))
@@ -274,6 +292,47 @@ export const layer = Layer.effect(
       return Effect.succeed<Hands.Applied>(hand.placement === "remote" ? { _tag: "Remote" } : { _tag: "None" })
     }
 
+    const handOf = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      const row = (yield* database.db
+        .select({
+          applied: Database.Schema.brain.hand,
+          placement: Database.Schema.space.hand_placement,
+          templateId: Database.Schema.space.hand_template_id,
+        })
+        .from(Database.Schema.brain)
+        .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.brain.space_id))
+        .where(eq(Database.Schema.brain.id, brainId))
+        .pipe(Effect.orDie)).at(0)
+      if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
+      if (!row.applied) return { placement: row.placement, templateId: row.templateId }
+      return {
+        placement: row.applied.placement,
+        templateId: row.applied.placement === "remote" ? row.applied.version.environmentTemplateId : null,
+      }
+    })
+
+    const handInfo = Effect.fn("Brains.handInfo")(function* (
+      sessionId: Session.ID,
+    ): Effect.fn.Return<SessionHand.Info> {
+      const session = yield* brainOf(sessionId)
+      const hand = yield* handOf(session.brainId)
+      const rest = { folder: null, move: null, failedMove: null, checkpoint: null }
+      if (hand.placement === "remote" && hand.templateId)
+        return {
+          ...rest,
+          hand: { placement: "remote", machineTemplateId: hand.templateId },
+          ...(yield* hands.describe(sessionId, hand.templateId)),
+        }
+      if (hand.placement === "colocated" && brainHost.isManaged)
+        return {
+          ...rest,
+          hand: { placement: "colocated" },
+          name: "Space device",
+          state: yield* hands.ownStatus(session.brainId),
+        }
+      return { ...rest, hand: { placement: "none" }, name: "No device", state: { status: "ready" } }
+    })
+
     const creatorSees = Effect.fnUntraced(function* (sessionId: Session.ID, placement: Placement) {
       return yield* database.transaction((transaction) =>
         Effect.gen(function* () {
@@ -301,6 +360,13 @@ export const layer = Layer.effect(
         }),
       )
     })
+
+    const markStarted = (sessionId: Session.ID) =>
+      database.db
+        .update(Database.Schema.agent_session)
+        .set({ started_at: sql`now()` })
+        .where(and(eq(Database.Schema.agent_session.id, sessionId), isNull(Database.Schema.agent_session.started_at)))
+        .pipe(Effect.orDie, Effect.asVoid)
 
     const startNow = Effect.fn("Brains.startNow")(function* (input: Session.StartInput, placement: Placement) {
       const subject = { sessionId: input.sessionId, organizationId: placement.organizationId }
@@ -334,18 +400,7 @@ export const layer = Layer.effect(
       } satisfies StartBody
       const api = yield* client.brain(target)
       yield* call(api.brain["brain.start"]({ payload })).pipe(
-        Effect.andThen(
-          database.db
-            .update(Database.Schema.agent_session)
-            .set({ started_at: sql`now()` })
-            .where(
-              and(
-                eq(Database.Schema.agent_session.id, input.sessionId),
-                isNull(Database.Schema.agent_session.started_at),
-              ),
-            )
-            .pipe(Effect.orDie),
-        ),
+        Effect.andThen(markStarted(input.sessionId)),
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(placement.brainId)),
         Effect.tapErrorTag("BrainRejectedError", () =>
@@ -373,6 +428,7 @@ export const layer = Layer.effect(
       return yield* call(
         api.brain["brain.send"]({ params: { id: input.sessionId }, payload: Struct.omit(input, ["sessionId"]) }),
       ).pipe(
+        Effect.tap(session.startedAt ? Effect.void : markStarted(input.sessionId)),
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(session.brainId)),
       )
@@ -431,6 +487,57 @@ export const layer = Layer.effect(
     yield* brainHost.onInterrupted((interrupted) =>
       interrupted.repeated ? Effect.void : continueMarked(interrupted.brainId),
     )
+    const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
+      database.db
+        .update(Database.Schema.agent_session)
+        .set({
+          start_input: sql`${Database.Schema.agent_session.start_input} || ${JSON.stringify({
+            startAttempt: { count: attempt, refused },
+          } satisfies typeof StartAttempt.Type)}::jsonb`,
+        })
+        .where(and(eq(Database.Schema.agent_session.id, sessionId), isNull(Database.Schema.agent_session.started_at)))
+        .pipe(Effect.orDie)
+
+    const nextAttempt = Effect.fnUntraced(function* (sessionId: Session.ID) {
+      const startInput = Database.Schema.agent_session.start_input
+      yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({
+          start_input: sql`${startInput} || jsonb_build_object('startAttempt', jsonb_build_object(
+            'count', (${startInput} #>> '{startAttempt,count}')::int + 1, 'refused', null))`,
+        })
+        .where(
+          and(
+            eq(Database.Schema.agent_session.id, sessionId),
+            isNotNull(sql`${startInput} #>> '{startAttempt,refused}'`),
+          ),
+        )
+        .pipe(Effect.orDie)
+      return attemptOf((yield* brainOf(sessionId)).startInput).count
+    })
+
+    const ensureStart = Effect.fnUntraced(function* (input: Session.StartInput, placement: Placement, attempt: number) {
+      const row = yield* brainRow(placement.brainId)
+      yield* DurableRunner.ensure(StartRun, {
+        input,
+        placement,
+        epoch: row.runEpoch,
+        ...(attempt > 0 && { attempt }),
+      }).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine))
+    })
+
+    const startingChat = Effect.fnUntraced(function* (session: Effect.Success<ReturnType<typeof brainOf>>) {
+      const attempt = attemptOf(session.startInput)
+      if (attempt.refused)
+        return { status: "failed", reason: attempt.refused, retryAt: null } satisfies Session.ClientAccess
+      if (session.startInput)
+        yield* ensureStart(
+          yield* Schema.decodeUnknownEffect(Session.StartInput)(session.startInput).pipe(Effect.orDie),
+          { organizationId: session.organizationId, spaceId: session.spaceId, brainId: session.brainId },
+          attempt.count,
+        )
+      return { status: "starting", phase: "starting the chat" } satisfies Session.ClientAccess
+    })
 
     yield* DurableRunner.register(StartRun, (payload) =>
       DurableRunner.supervise(
@@ -439,12 +546,13 @@ export const layer = Layer.effect(
           Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
           Effect.catchTag("BrainFailed", (error) =>
             Effect.logWarning(
-              `The brain of ${payload.input.sessionId} failed; the start waits for a Retry: ${error.reason}`,
+              `The brain of ${payload.input.sessionId} failed; the start waits until it runs again: ${error.reason}`,
             ),
           ),
           Effect.catchTag("BrainRejectedError", (error) =>
             Effect.logError("The brain rejected a start").pipe(
               Effect.annotateLogs({ "ren.session.id": payload.input.sessionId, reason: error.message }),
+              Effect.andThen(refuseStart(payload.input.sessionId, payload.attempt ?? 0, error.message)),
               Effect.andThen(Ref.get(rejectedListeners)),
               Effect.flatMap((listeners) =>
                 Effect.forEach(
@@ -463,6 +571,9 @@ export const layer = Layer.effect(
               Effect.andThen(Effect.fail(error)),
             ),
           ),
+          Effect.tapDefect(() =>
+            refuseStart(payload.input.sessionId, payload.attempt ?? 0, "Ren could not start the chat"),
+          ),
           Observability.Trace.sessionStart,
           Effect.annotateSpans({
             "ren.session.id": payload.input.sessionId,
@@ -478,10 +589,7 @@ export const layer = Layer.effect(
       start: Effect.fn("Brains.start")(function* (input: Session.StartInput, placement: Placement) {
         if (input.initialMessage) yield* validatePrompt(input.initialMessage.prompt)
         yield* admit(placement.brainId)
-        const row = yield* brainRow(placement.brainId)
-        yield* DurableRunner.ensure(StartRun, { input, placement, epoch: row.runEpoch }).pipe(
-          Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
-        )
+        yield* ensureStart(input, placement, yield* nextAttempt(input.sessionId))
       }),
       onInterrupted: brainHost.onInterrupted,
       onStartRejected: Effect.fn("Brains.onStartRejected")(function* (
@@ -500,10 +608,20 @@ export const layer = Layer.effect(
         // oxlint-disable-next-line ren/no-comments -- The app could not reach the brain's URL: Ren checks the machine before Ren answers.
         if (options.unreachable) yield* brainHost.unavailable(session.brainId)
         const state = yield* brainHost.access(session.brainId)
-        if (state._tag === "Starting") return { status: "starting", phase: state.phase } satisfies Session.ClientAccess
-        if (state._tag === "Failed") return { status: "failed", reason: state.reason } satisfies Session.ClientAccess
+        if (state._tag === "Starting")
+          return {
+            status: "starting",
+            phase: state.phase,
+            since: DateTime.makeUnsafe(state.since),
+          } satisfies Session.ClientAccess
+        if (state._tag === "Failed")
+          return {
+            status: "failed",
+            reason: state.reason,
+            retryAt: state.retryAt && DateTime.makeUnsafe(state.retryAt),
+          } satisfies Session.ClientAccess
         if (state._tag === "Stopped") return { status: "stopped" } satisfies Session.ClientAccess
-        if (!session.startedAt) return { status: "starting", phase: "starting the chat" } satisfies Session.ClientAccess
+        if (!session.startedAt) return yield* startingChat(session)
         const signed = yield* client.clientToken(state.target, {
           sid: sessionId,
           sub: member.userId,
@@ -527,8 +645,14 @@ export const layer = Layer.effect(
       }),
       retry: Effect.fn("Brains.retry")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)
-        yield* admit(session.brainId).pipe(Effect.ignore)
-        yield* brainHost.retry(session.brainId)
+        yield* admit(session.brainId).pipe(Effect.andThen(brainHost.retry(session.brainId)), Effect.ignore)
+      }),
+      handInfo,
+      retryHand: Effect.fn("Brains.retryHand")(function* (sessionId: Session.ID) {
+        const info = yield* handInfo(sessionId)
+        if (info.state.status !== "failed") return
+        if (info.hand.placement === "remote") return yield* hands.retry(sessionId)
+        yield* brainHost.retry((yield* brainOf(sessionId)).brainId)
       }),
       flush: Effect.fn("Brains.flush")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)
@@ -677,13 +801,33 @@ export const layer = Layer.effect(
         const subject = yield* inBrain(caller, sessionId)
         const applied = yield* compute
           .appliedOrApply(caller.brainId)
-          .pipe(Effect.mapError((error) => new HandStartingError({ message: error.message })))
+          .pipe(
+            Effect.catch((error) =>
+              Effect.flatMap(DateTime.now, (since) =>
+                Effect.fail(new HandStartingError({ message: error.message, since })),
+              ),
+            ),
+          )
         const tools = yield* appliedOf(caller.brainId, applied.hand)
         return yield* hands.access(subject, tools, options).pipe(
           Effect.catchTags({
-            "Hands.NotFound": (error) => Effect.fail(new HandNotFoundError({ message: error.message })),
-            "Hands.Unavailable": (error) => Effect.fail(new HandUnavailableError({ message: error.message })),
-            "Hands.Starting": (error) => Effect.fail(new HandStartingError({ message: error.message })),
+            "Hands.NotFound": (error) =>
+              Effect.fail(
+                new HandNotFoundError({
+                  message:
+                    error.reason === "typeRemoved"
+                      ? "This chat’s device type was removed."
+                      : "This chat has no device.",
+                  reason: error.reason,
+                  name: null,
+                }),
+              ),
+            "Hands.Unavailable": (error) =>
+              Effect.fail(
+                new HandFailedError({ message: error.message, reason: error.reason, retryAt: error.retryAt }),
+              ),
+            "Hands.Starting": (error) =>
+              Effect.fail(new HandStartingError({ message: "The device is still starting.", since: error.since })),
           }),
         )
       }),

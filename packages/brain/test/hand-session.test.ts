@@ -7,6 +7,7 @@ import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import {
+  Cause,
   Clock,
   Context,
   DateTime,
@@ -17,7 +18,6 @@ import {
   Fiber,
   Layer,
   Ref,
-  Schedule,
   Scope,
   Stream,
 } from "effect"
@@ -143,7 +143,62 @@ it.live("loses no output and keeps the exit code when the connection drops mid-c
   }),
 )
 
-const disconnected = "[environment disconnected: the command did not finish]"
+const disconnected = "The connection to the device was lost. The command may have run. Check before you run it again."
+const restartedMessage =
+  "The device's worker restarted. The command was stopped. The command may have run. Check before you run it again."
+
+it.live("an older worker interrupting its output gives a check error without cancelling the caller", () =>
+  Effect.gen(function* () {
+    const executor = Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (local) =>
+        Executor.Service.of({
+          ...local,
+          output: (brain, id, cursor) =>
+            local
+              .output(brain, id, cursor)
+              .pipe(Effect.map((events) => Stream.concat(Stream.take(events, 1), Stream.fromEffect(Effect.interrupt)))),
+        }),
+      ),
+    ).pipe(Layer.provide(Executor.layer))
+    const url = yield* Probe.start({ machineId, workspace, executor })
+    const handle = yield* HandSpawner.make(yield* connectTo(url), killed).spawn(
+      ChildProcess.make("sh", ["-c", "echo ready; exec cat"]),
+    )
+    expect(yield* firstLine(handle.stdout)).toContain("ready")
+    expect((yield* Effect.flip(handle.exitCode)).cause).toMatchObject({ kind: "check", message: disconnected })
+    expect(yield* text(handle.stderr)).toContain(disconnected)
+  }),
+)
+
+it.live("a device clock error while reconnecting output warns that the command may have run", () =>
+  Effect.gen(function* () {
+    const clock = yield* TestClock.make()
+    const issuedAt = yield* Clock.currentTimeMillis
+    yield* clock.setTime(issuedAt + 70_000)
+    const url = yield* Probe.start({ machineId, workspace }).pipe(Effect.provideService(Clock.Clock, clock))
+    const relay = yield* Relay.make(Relay.portOf(url))
+    const access = yield* TestHand.access({
+      url: relay.url,
+      machineId,
+      directory: workspace,
+      brain: Brain.ofSession(sessionId),
+      issuedAt,
+      lifetimeMs: 90_000,
+    })
+    const hands = yield* handsWith(TestAccess.fixed(new Map([[sessionId, access]])))
+    const handle = yield* HandSpawner.make(yield* hands.connect(sessionId), killed).spawn(
+      ChildProcess.make("sh", ["-c", "echo ready; exec cat"]),
+    )
+    yield* firstLine(handle.stdout)
+    yield* clock.setTime(issuedAt + 91_000)
+    yield* relay.cut
+    const failed = yield* Effect.flip(handle.exitCode)
+    expect(failed.cause).toMatchObject({ kind: "check" })
+    expect(failed.message).toContain("The device clock is wrong.")
+    expect(yield* text(handle.stderr)).toContain("The command may have run.")
+  }),
+)
 
 it.live("says the hand lost the command when a restarted executor no longer knows it", () =>
   Effect.gen(function* () {
@@ -151,13 +206,28 @@ it.live("says the hand lost the command when a restarted executor no longer know
     const restarted = yield* Layer.build(Layer.fresh(TestHand.layer({ machineId, workspace }))).pipe(
       Effect.flatMap((context) => Effect.provide(TestHand.url, context)),
     )
-    const handle = yield* through.spawner.spawn(ChildProcess.make("sh", ["-c", "echo started; sleep 30"]))
+    const handle = yield* through.spawner.spawn(ChildProcess.make("sh", ["-c", "echo started; exec cat"]))
     yield* firstLine(handle.stdout)
     yield* through.relay.target(Relay.portOf(restarted))
     yield* through.relay.cut
     const error = yield* handle.exitCode.pipe(Effect.flip, Effect.timeout(10_000))
-    expect(error.cause).toMatchObject({ message: disconnected })
-    expect(yield* text(handle.stderr)).toContain(disconnected)
+    expect(error.cause).toMatchObject({ code: "executorRestarted", kind: "check", message: restartedMessage })
+    expect(yield* text(handle.stderr)).toContain(restartedMessage)
+  }),
+)
+
+it.live("the device reports that it stopped the command after 30 seconds without a heartbeat", () =>
+  Effect.gen(function* () {
+    const clock = yield* TestClock.make()
+    const url = yield* Probe.start({ machineId, workspace }).pipe(Effect.provideService(Clock.Clock, clock))
+    const handle = yield* HandSpawner.make(yield* connectTo(url), killed).spawn(
+      ChildProcess.make("sh", ["-c", "echo ready; exec cat"]),
+    )
+    yield* firstLine(handle.stdout)
+    yield* clock.setTime(31_000)
+    expect((yield* Effect.flip(handle.exitCode)).cause).toMatchObject({ code: "contactLost", kind: "check" })
+    expect(yield* text(handle.stderr)).toContain("The command was stopped because Ren lost contact for 30 s.")
+    expect(Processes.running(handle.pid)).toBe(false)
   }),
 )
 
@@ -174,7 +244,7 @@ it.live("notes how much output was lost when the executor no longer has it", () 
     yield* through.relay.refuse(false)
     const stdout = yield* text(handle.stdout)
     expect(stdout.endsWith("\nend\n")).toBe(true)
-    expect(yield* text(handle.stderr)).toMatch(/\[environment reconnected: \d+ bytes of output were lost\]/)
+    expect(yield* text(handle.stderr)).toMatch(/\[device reconnected: \d+ bytes of output were lost\]/)
     expect(Number(yield* handle.exitCode)).toBe(0)
   }),
 )
@@ -215,6 +285,8 @@ it.live("runs a shell script in a shell the machine has, and leaves other comman
     expect(yield* text(present.stdout)).toBe("not zsh\n")
     const notScript = yield* spawner.spawn(ChildProcess.make("/no/such/dir/ksh", ["--version"])).pipe(Effect.flip)
     expect(notScript.reason._tag).toBe("Unknown")
+    expect(notScript.message).toContain("/no/such/dir/ksh")
+    expect(notScript.message).toContain("The command did not run.")
   }),
 )
 
@@ -226,39 +298,53 @@ const replaceable = Effect.gen(function* () {
     brain: Brain.ofSession(sessionId),
     directory: join(workspace, sessionId),
     lifetimeMs: 6_000,
+    issuedAt: yield* Clock.currentTimeMillis,
   })
   const context = yield* Layer.build(TestAccess.memory(new Map([[sessionId, access]])))
   const hands = yield* handsWith(Layer.succeedContext(context))
-  const original = yield* Effect.scoped(hands.connect(sessionId))
-  const replacement = yield* Scope.make()
+  yield* Effect.scoped(hands.connect(sessionId))
+  const replacement = yield* Scope.fork(yield* Effect.scope)
   const next = yield* Layer.buildWithScope(Layer.fresh(TestHand.layer({ machineId, workspace })), replacement).pipe(
     Effect.flatMap((built) => Effect.provide(TestHand.url, built)),
   )
   return {
     hand: HandSession.make(hands, sessionId, killed),
     replace: Context.get(context, TestAccess.Memory)
-      .set(sessionId, { ...access, url: new URL(next), generation: 2 })
+      .set(
+        sessionId,
+        yield* TestHand.access({
+          url: next,
+          machineId,
+          generation: 2,
+          brain: Brain.ofSession(sessionId),
+          directory: access.directory,
+          issuedAt: yield* Clock.currentTimeMillis,
+        }),
+      )
       .pipe(
-        Effect.andThen(
-          Effect.scoped(hands.connect(sessionId)).pipe(
-            Effect.repeat({ until: (current) => current !== original, schedule: Schedule.spaced(50) }),
-            Effect.timeout(10_000),
-          ),
-        ),
+        Effect.andThen(TestClock.adjust(Duration.seconds(4))),
+        Effect.andThen(Effect.flip(Effect.scoped(hands.connect(sessionId)))),
+        Effect.tap((error) => Effect.sync(() => expect(error.failure.code).toBe("replaced"))),
       ),
     stopReplacement: Scope.close(replacement, Exit.void),
   }
 })
 
-it.live(
+it.effect(
   "a command started before a replacement finishes there and returns its result, and the next goes to the new sandbox",
   () =>
     Effect.gen(function* () {
       const subject = yield* replaceable
-      const old = yield* subject.hand.spawner.spawn(ChildProcess.make("sh", ["-c", "sleep 0.5; echo old; exit 6"]))
+      const finish = join(workspace, crypto.randomUUID())
+      const old = yield* subject.hand.spawner.spawn(
+        ChildProcess.make("sh", ["-c", 'mkfifo "$1" && echo ready && cat "$1"; exit 6', "sh", finish]),
+      )
+      expect(yield* firstLine(old.stdout)).toBe("ready\n")
       yield* subject.replace
       const next = yield* subject.hand.spawner.spawn(ChildProcess.make("sh", ["-c", "echo new"]))
       expect(yield* text(next.stdout)).toBe("new\n")
+      expect(yield* old.isRunning).toBe(true)
+      yield* Effect.promise(() => writeFile(finish, "old\n"))
       expect(yield* text(old.stdout)).toBe("old\n")
       expect(Number(yield* old.exitCode)).toBe(6)
       yield* subject.stopReplacement
@@ -267,13 +353,16 @@ it.live(
     }),
 )
 
-it.live("stopping a command after a replacement still kills it on the old sandbox", () =>
+it.effect("after replacement the old device reaps the process without another use of the retired token", () =>
   Effect.gen(function* () {
     const subject = yield* replaceable
-    const scope = yield* Scope.make()
-    const old = yield* subject.hand.spawner.spawn(ChildProcess.make("sleep", ["30"])).pipe(Scope.provide(scope))
+    const scope = yield* Scope.fork(yield* Effect.scope)
+    const old = yield* subject.hand.spawner.spawn(ChildProcess.make("cat", [])).pipe(Scope.provide(scope))
     yield* subject.replace
+    const refused = yield* Effect.flip(old.kill({ killSignal: "SIGKILL" }))
+    expect(refused.cause).toMatchObject({ code: "replaced" })
     yield* Scope.close(scope, Exit.void)
+    yield* TestClock.adjust(Duration.seconds(31))
     expect(yield* Processes.exits(old.pid)).toBe(true)
   }),
 )
@@ -336,8 +425,10 @@ it.live("refuses a piped command with a clear cause", () =>
       .pipe(Effect.flip)
     expect([error.reason._tag, error.message]).toEqual([
       "BadArgument",
-      expect.stringContaining("A ren environment does not run piped commands"),
+      expect.stringContaining("Run the pipeline in a single shell command"),
     ])
+    expect(error.cause).toMatchObject({ code: "pipedCommand", kind: "final" })
+    expect(error.message).toContain("The command did not run. Do not retry this form.")
   }),
 )
 
@@ -425,6 +516,9 @@ it.live("stops with SIGKILL a command that ignores SIGTERM when its scope closes
     yield* firstLine(handle.stdout)
     yield* Scope.close(scope, Exit.void)
     expect(yield* Processes.exits(handle.pid)).toBe(true)
+    const exit = yield* Effect.exit(handle.exitCode)
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+    expect(yield* text(handle.stderr)).toBe("")
   }),
 )
 
@@ -626,7 +720,11 @@ it.effect(
       const long = yield* lossy(ChildProcess.make("cat", []))
       yield* long.lose
       yield* Probe.advance(Duration.seconds(35))
-      expect((yield* long.handle.exitCode.pipe(Effect.flip)).cause).toMatchObject({ message: disconnected })
+      expect((yield* long.handle.exitCode.pipe(Effect.flip)).cause).toMatchObject({
+        code: "lineDropped",
+        kind: "check",
+        message: disconnected,
+      })
       expect(yield* text(long.handle.stderr)).toContain(disconnected)
       expect(yield* Processes.exits(long.handle.pid)).toBe(true)
     }),
@@ -704,7 +802,7 @@ it.effect(
       yield* Probe.advanceUntil(isStopped(forgotten))
       yield* Probe.advance(Duration.seconds(15))
       expect(yield* heartbeats).toBeGreaterThanOrEqual(before + 2)
-      expect(yield* text(forgotten.stderr)).toBe(`\n${disconnected}\n`)
+      expect(yield* text(forgotten.stderr)).toBe(`\n${restartedMessage}\n`)
       const racing = yield* spawner.spawn(ChildProcess.make("cat", []))
       yield* TestClock.adjust(Duration.seconds(3))
       yield* Effect.all([TestClock.adjust(Duration.seconds(2)), racing.kill({ killSignal: "SIGKILL" })], {

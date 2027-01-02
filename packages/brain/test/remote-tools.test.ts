@@ -2,9 +2,11 @@ import { expect, test } from "bun:test"
 import { TestAccess } from "./lib/access.js"
 import { OpenCode, SessionMessage } from "@opencode/client/effect"
 import { SessionID } from "@opencode/schema/session-id"
+import { Tool } from "@opencode/schema/tool"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { HandConnections } from "../src/hand/connections.js"
 import { HandAccess } from "../src/hand/access.js"
+import { HandError } from "../src/hand/error.js"
 import { TestHand, Processes, Relay, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
@@ -12,6 +14,7 @@ import { Session } from "@ren/schema/session"
 import { Shell } from "@ren/schema/shell"
 import {
   Context,
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -32,6 +35,7 @@ import { join } from "node:path"
 import { Env } from "../src/env.js"
 import type { Harness } from "../src/harness/harness.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
+import { RenPlugin } from "../src/harness/opencode/plugin.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
 import { FrozenMachine } from "./lib/frozen-machine.js"
@@ -475,6 +479,22 @@ it.live("a new session started with a first message runs that first turn on the 
   }),
 )
 
+test("a tool that already explains the failure retains its text, cause and metadata alongside the retry time", () => {
+  const cause = HandError.failed(
+    "renUnreachable",
+    "Ren couldn't get access to the device.",
+    DateTime.makeUnsafe(30_000),
+  )
+  const original = new Tool.Error({ message: cause.message, error: cause, metadata: { output: "retained" } })
+  const error = RenPlugin.handToolError(original)
+  expect(error.message).toBe(original.message)
+  expect(error.error).toBe(cause)
+  expect(error.metadata).toEqual({
+    output: "retained",
+    hand: { kind: "retry", code: "renUnreachable", retryAt: "1970-01-01T00:00:30.000Z" },
+  })
+})
+
 it.live(
   "a sandbox that cannot be used does not stop the start; the first tool call fails with the cause, and contacts the sandbox once",
   () =>
@@ -492,7 +512,10 @@ it.live(
         turn: (script) =>
           sendTo(opened.harness, fileSession, script).pipe(Effect.andThen(Effect.promise(() => script.called(2)))),
       })
-      expect([fileTurn.ran, fileTurn.result]).toEqual([false, expect.stringContaining("Could not make the directory")])
+      expect([fileTurn.ran, fileTurn.result]).toEqual([
+        false,
+        expect.stringContaining("Could not create the chat folder"),
+      ])
       const missing = Session.ID.create()
       yield* restart(opened.harness, missing, folder(missing))
       const missingTurn = yield* refusedTurn({
@@ -502,8 +525,14 @@ it.live(
       })
       expect([missingTurn.ran, missingTurn.result]).toEqual([
         false,
-        expect.stringContaining("No access to an environment"),
+        expect.stringContaining("This chat has no device. The command did not run. Do not retry."),
       ])
+      expect(missingTurn.result.match(/This chat has no device\./gu)).toHaveLength(1)
+      const page = yield* opened.harness.chat.messages(missing, {})
+      const failed = page.items
+        .flatMap((message) => (message.type === "assistant" ? message.content : []))
+        .flatMap((part) => (part.type === "tool" && part.state.status === "error" ? [part.state.metadata] : []))
+      expect(failed).toEqual([expect.objectContaining({ hand: { code: "noHand", kind: "final", retryAt: null } })])
     }),
 )
 
@@ -899,7 +928,7 @@ it.live("V2 the execute.after hook runs for a subagent's tool call: its failed s
         },
       }),
     )
-    expect(lastToolResult(yield* Effect.promise(() => child.called(2)))).toContain("No access to an environment")
+    expect(lastToolResult(yield* Effect.promise(() => child.called(2)))).toContain("This chat has no device.")
   }),
 )
 
@@ -929,7 +958,11 @@ it.live("a tool call fails clearly while the sandbox is down, and the next one w
     const down = yield* refusedTurn(session)
     yield* relay.refuse(false)
     const back = lastToolResult(yield* session.turn(stub.script(shell("echo back"))))
-    expect({ ran: down.ran, unreachable: down.result.includes("does not answer"), back }).toEqual({
+    expect({
+      ran: down.ran,
+      unreachable: down.result.includes("The command may have run. Check before you run it again."),
+      back,
+    }).toEqual({
       ran: false,
       unreachable: true,
       back: JSON.stringify("back\n"),

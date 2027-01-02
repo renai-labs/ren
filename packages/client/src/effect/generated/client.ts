@@ -1080,6 +1080,16 @@ const EndpointChatRetry = (raw: RawClient["chat"]) => (input: ChatRetryInput) =>
     Effect.mapError(mapClientError),
   )
 
+type ChatStateRequest = Parameters<RawClient["chat"]["chat.state"]>[0]
+type ChatStateInput = { readonly id: ChatStateRequest["params"]["id"] }
+const EndpointChatState = (raw: RawClient["chat"]) => (input: ChatStateInput) =>
+  raw["chat.state"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
+
+type ChatRetryHandRequest = Parameters<RawClient["chat"]["chat.retryHand"]>[0]
+type ChatRetryHandInput = { readonly id: ChatRetryHandRequest["params"]["id"] }
+const EndpointChatRetryHand = (raw: RawClient["chat"]) => (input: ChatRetryHandInput) =>
+  raw["chat.retryHand"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
+
 type ChatPrepareRequest = Parameters<RawClient["chat"]["chat.prepare"]>[0]
 type ChatPrepareInput = { readonly id: ChatPrepareRequest["params"]["id"] }
 const EndpointChatPrepare = (raw: RawClient["chat"]) => (input: ChatPrepareInput) =>
@@ -1099,6 +1109,8 @@ const adaptGroupChat = (raw: RawClient["chat"]) => ({
   access: EndpointChatAccess(raw),
   messages: EndpointChatMessages(raw),
   retry: EndpointChatRetry(raw),
+  state: EndpointChatState(raw),
+  retryHand: EndpointChatRetryHand(raw),
   prepare: EndpointChatPrepare(raw),
   models: EndpointChatModels(raw),
 })

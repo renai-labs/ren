@@ -8,6 +8,7 @@ import { SessionID } from "@opencode/schema/session-id"
 import { Tool } from "@opencode/schema/tool"
 import { Wildcard } from "@opencode/core/util/wildcard"
 import { HandConnections } from "../../hand/connections.js"
+import { HandError } from "../../hand/error.js"
 import { HandCopies } from "../../hand/copies.js"
 import { DriveFiles } from "../../reference/drive-files.js"
 import type { HandClient } from "@ren/hand-api/hand-client"
@@ -245,13 +246,23 @@ const withoutModel = (value: unknown) =>
 
 const maxErrorDepth = 8
 
-const handFailure = (value: unknown, depth = 0): { readonly message: string } | undefined => {
+const handFailure = (value: unknown, depth = 0): HandError.Failed | undefined => {
   const failure = HandConnections.failureOf(value)
   if (failure) return failure
   if (depth > maxErrorDepth || !Predicate.isObject(value)) return undefined
   return ["cause", "error", "reason"]
     .map((key) => (Predicate.hasProperty(value, key) ? handFailure(value[key], depth + 1) : undefined))
     .find(Boolean)
+}
+
+export const handToolError = (error: Tool.Error) => {
+  const failure = handFailure(error.error)
+  if (!failure) return error
+  return new Tool.Error({
+    message: error.message.includes(failure.message) ? error.message : `${error.message}: ${failure.message}`,
+    ...(Predicate.isNotUndefined(error.error) && { error: error.error }),
+    metadata: { ...error.metadata, hand: Schema.encodeSync(HandError.Metadata)(failure) },
+  })
 }
 
 export const refresh = Effect.fn("RenPlugin.refresh")(function* (
@@ -347,14 +358,7 @@ export const make = (
         if (Option.isSome(connections))
           yield* tool.hook("execute.after", (event) =>
             Effect.sync(() => {
-              if (event.status !== "error") return
-              const failure = handFailure(event.error.error)
-              if (!failure || event.error.message.includes(failure.message)) return
-              event.error = new Tool.Error({
-                message: `${event.error.message}: ${failure.message}`,
-                ...(Predicate.isNotUndefined(event.error.error) && { error: event.error.error }),
-                ...(event.error.metadata && { metadata: event.error.metadata }),
-              })
+              if (event.status === "error") event.error = handToolError(event.error)
             }),
           )
         const folder = context.location.directory

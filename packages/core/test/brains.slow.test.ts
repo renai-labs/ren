@@ -171,7 +171,7 @@ for (const host of hosts)
             Result.isSuccess(found)
               ? { hand: found.success.url.hostname, directory: found.success.directory.endsWith(`/${chat.sessionId}`) }
               : found.failure._tag,
-          ).toEqual(host.hasHand ? { hand: "127.0.0.1", directory: true } : "EnvironmentNotFoundError")
+          ).toEqual(host.hasHand ? { hand: "127.0.0.1", directory: true } : "HandNotFoundError")
         }),
     )
   })

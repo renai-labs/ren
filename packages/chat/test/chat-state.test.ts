@@ -213,6 +213,8 @@ test("an unsent prompt is unsent, not starting", () => {
   const stalled = Outbox.stall(sent, id, "unsent")
   expect(ChatState.pendingStatus(stalled, sessionID, id)).toBe("unsent")
   expect(ChatState.pendingStatus(Outbox.acknowledge(stalled, id), sessionID, id)).toBe("starting")
+  const listed = Hydrate.pending(stalled, sessionID, ChatState.pending(stalled, sessionID))
+  expect(ChatState.pendingStatus(listed, sessionID, id)).toBe("starting")
   expect(ChatState.pending(Outbox.rollback(stalled, sessionID, id), sessionID)).toEqual([])
   expect(Outbox.rollback(stalled, sessionID, id).stalled.has(id)).toBe(false)
 })

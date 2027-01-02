@@ -1,26 +1,17 @@
 export * as HandAccess from "./access.js"
 
 import type { Hand } from "@ren/schema/hand"
-import { Session } from "@ren/schema/session"
-import { Context, type Effect, Schema } from "effect"
-
-export class NotFound extends Schema.TaggedError<NotFound>()("HandAccess.NotFound", {
-  sessionId: Session.ID,
-  message: Schema.String,
-}) {}
-
-export class Unavailable extends Schema.TaggedError<Unavailable>()("HandAccess.Unavailable", {
-  sessionId: Session.ID,
-  message: Schema.String,
-}) {}
+import type { Session } from "@ren/schema/session"
+import { Context, type Effect } from "effect"
+import type { HandError } from "./error.js"
 
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- `unreachable` when the last connection to the session's hand got no answer.
   readonly open: (
     sessionId: Session.ID,
-    options: { readonly unreachable: boolean },
-  ) => Effect.Effect<Hand.Access, NotFound | Unavailable>
-  readonly renew: (sessionId: Session.ID) => Effect.Effect<void, Unavailable>
+    options: { readonly unreachable: boolean; readonly refresh?: boolean },
+  ) => Effect.Effect<Hand.Access, HandError.Failed>
+  readonly renew: (sessionId: Session.ID) => Effect.Effect<void, HandError.Failed>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/HandAccess") {}

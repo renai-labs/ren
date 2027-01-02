@@ -1,7 +1,7 @@
 export * as HandClient from "./hand-client.js"
 
-import { Duration, Effect, Layer, Option, Record } from "effect"
-import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
+import { Clock, Context, DateTime, Duration, Effect, Layer, Option, Record, Redacted, Schema } from "effect"
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { RpcClient, RpcClientError, RpcGroup, RpcMiddleware, RpcSerialization } from "effect/rpc"
 import { HandApi } from "./hand-api.js"
 
@@ -24,26 +24,41 @@ const answerWithinFor: Readonly<Record<string, Duration.Duration>> = {
   "setup.run": Duration.minutes(15),
 } satisfies Partial<Record<RpcGroup.Rpcs<typeof HandApi.Rpcs>["_tag"], Duration.Duration>>
 
-const isUnauthorizedResponse = (error: unknown) =>
+const unauthorizedResponse = (error: unknown) =>
   error instanceof RpcClientError.RpcClientError &&
   error.reason._tag === "HttpError" &&
   error.reason.kind === "StatusCodeError" &&
   error.reason.cause instanceof HttpClientError.StatusCodeError &&
   error.reason.cause.response.status === 401
+    ? error.reason.cause.response
+    : undefined
 
 export const isNoAnswer = (error: unknown) =>
-  error instanceof RpcClientError.RpcClientError && !isUnauthorizedResponse(error)
+  error instanceof RpcClientError.RpcClientError && !unauthorizedResponse(error)
 
 export type Client = RpcClient.RpcClient<RpcGroup.Rpcs<typeof HandApi.Rpcs>, RpcClientError.RpcClientError>
 
 export interface Options {
   readonly url: URL
-  readonly token: Effect.Effect<string>
+  readonly token: Effect.Effect<string, Error>
   readonly onNoAnswer?: Effect.Effect<void>
   readonly onRefused?: (token: string) => Effect.Effect<void>
 }
 
-const unauthorized = () => Effect.fail(new HandApi.UnauthorizedError({ message: "Authentication required" }))
+export class TokenUnavailable extends HandApi.UnauthorizedError {
+  constructor(override readonly cause: Error) {
+    super({ message: cause.message })
+  }
+}
+
+class Bearer extends Context.Reference<Redacted.Redacted>("@ren/hand-api/Bearer", {
+  defaultValue: () => Redacted.make(""),
+}) {}
+
+class Refused extends HandApi.UnauthorizedError {}
+
+const refusal = HttpClientResponse.schemaBodyJson(Schema.Union([HandApi.TokenExpiredError, HandApi.UnauthorizedError]))
+const clockTolerance = Duration.minutes(1)
 
 const limit = (tag: string) =>
   tag === "process.output"
@@ -53,32 +68,50 @@ const limit = (tag: string) =>
 const layer = (options: Options) => {
   const authenticate: RpcMiddleware.RpcMiddlewareClient<
     HandApi.UnauthorizedError,
-    RpcClientError.RpcClientError,
+    RpcClientError.RpcClientError | HandApi.TokenExpiredError,
     never
   > = (call) => {
-    const answered = Option.match(limit(call.rpc._tag), {
-      onNone: () => call.next,
-      onSome: (duration) => (request: typeof call.request) =>
-        call.next(request).pipe(
-          Effect.timeoutOrElse({
-            duration,
-            orElse: () =>
-              Effect.fail(
-                new RpcClientError.RpcClientError({
-                  reason: new RpcClientError.RpcClientDefect({
-                    message: `The environment did not answer ${call.rpc._tag} within ${Duration.format(duration)}`,
-                    cause: undefined,
-                  }),
-                }),
-              ),
+    const send = Effect.gen(function* () {
+      const token = yield* options.token.pipe(Effect.mapError((cause) => new TokenUnavailable(cause)))
+      const request = call.next(call.request).pipe(
+        Effect.provideService(Bearer, Redacted.make(token)),
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const response = unauthorizedResponse(error)
+            if (!response) return yield* Effect.fail(error)
+            const rejected = yield* refusal(response).pipe(Effect.option)
+            if (Option.isNone(rejected))
+              return yield* new HandApi.UnauthorizedError({ message: "Authentication required" })
+            if (
+              rejected.value._tag === "TokenExpiredError" &&
+              Math.abs(DateTime.toEpochMillis(rejected.value.now) - (yield* Clock.currentTimeMillis)) >
+                Duration.toMillis(clockTolerance)
+            )
+              return yield* rejected.value
+            if (options.onRefused) yield* options.onRefused(token)
+            return yield* new Refused({ message: "Authentication required" })
           }),
         ),
+      )
+      const duration = limit(call.rpc._tag)
+      if (Option.isNone(duration)) return yield* request
+      return yield* request.pipe(
+        Effect.timeoutOrElse({
+          duration: duration.value,
+          orElse: () =>
+            Effect.fail(
+              new RpcClientError.RpcClientError({
+                reason: new RpcClientError.RpcClientDefect({
+                  message: `The device did not answer within ${Duration.format(duration.value)}`,
+                  cause: undefined,
+                }),
+              }),
+            ),
+        }),
+      )
     })
-    return answered(call.request).pipe(
-      // oxlint-disable-next-line ren/no-comments -- A refused call is sent once more: the token is read again, so a caller that renews a refused token gets one retry with the new one.
-      Effect.catchIf(isUnauthorizedResponse, () =>
-        answered(call.request).pipe(Effect.catchIf(isUnauthorizedResponse, unauthorized)),
-      ),
+    return send.pipe(
+      Effect.retry({ times: 1, while: (error): boolean => Boolean(options.onRefused) && error instanceof Refused }),
       Effect.tapError((error) => (isNoAnswer(error) && options.onNoAnswer) || Effect.void),
     )
   }
@@ -92,14 +125,7 @@ const layer = (options: Options) => {
           client.pipe(
             HttpClient.mapRequest(HttpClientRequest.prependUrl(rpcUrl(options.url))),
             HttpClient.mapRequestEffect((request) =>
-              Effect.map(options.token, (token) => HttpClientRequest.bearerToken(request, token)),
-            ),
-            HttpClient.transform((response, request) =>
-              Effect.tap(response, (received) =>
-                received.status === 401 && options.onRefused
-                  ? options.onRefused(request.headers.authorization?.replace(/^Bearer /u, "") ?? "")
-                  : Effect.void,
-              ),
+              Effect.map(Bearer, (token) => HttpClientRequest.bearerToken(request, token)),
             ),
             HttpClient.filterStatusOk,
           ),

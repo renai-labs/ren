@@ -16,39 +16,42 @@ import {
   RcMap,
   Redacted,
   Ref,
+  type Result,
   Schema,
   Scope,
-  SynchronizedRef,
 } from "effect"
 import { HttpClient } from "effect/http"
+import { CurrentToken } from "../current-token.js"
 import { HandAccess } from "./access.js"
+import { HandError } from "./error.js"
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("HandConnections.Unavailable", {
   sessionId: Session.ID,
-  reason: Schema.Literals([
-    "no_access",
-    "ren_unavailable",
-    "unreachable",
-    "token_refused",
-    "incompatible",
-    "directory_failed",
-  ]),
-  message: Schema.String,
-}) {}
+  failure: HandError.Failed,
+}) {
+  override get message(): string {
+    return this.failure.message
+  }
+}
 
-export const failureOf = (value: unknown): { readonly message: string } | undefined => {
-  if (value instanceof Unavailable) return value
-  if (HandClient.isNoAnswer(value) && value instanceof Error)
-    return { message: `The environment does not answer: ${value.message}` }
+export const failureOf = (value: unknown): HandError.Failed | undefined => {
+  if (value instanceof HandError.Failed) return value
+  if (value instanceof Unavailable) return value.failure
+  if (value instanceof HandClient.TokenUnavailable && value.cause instanceof Unavailable) return value.cause.failure
+  if (value instanceof HandApi.TokenExpiredError) return HandError.failed("clockWrong", "The device clock is wrong.")
+  if (value instanceof HandApi.UnauthorizedError)
+    return HandError.failed("tokenRefused", "The device refused the access token from Ren.")
+  if (HandClient.isNoAnswer(value)) return HandError.failed("lostDuringCall", "The device stopped answering.")
   return undefined
 }
 
 export const refreshBefore = Duration.minutes(5)
 
-export const retryRenAfter = Duration.seconds(30)
-
 const isSameHand = (held: Hand.Access, fresh: Hand.Access) =>
-  fresh.url.href === held.url.href && fresh.generation === held.generation && fresh.directory === held.directory
+  fresh.url.href === held.url.href &&
+  fresh.generation === held.generation &&
+  fresh.directory === held.directory &&
+  fresh.egress === held.egress
 
 export interface Connection {
   readonly hello: HandApi.Hello
@@ -80,45 +83,39 @@ interface Entry {
   readonly checkAccess: Effect.Effect<void, Unavailable>
 }
 
+interface Borrowed {
+  readonly access: Hand.Access
+  retired?: Unavailable
+}
+
+interface SessionEntries {
+  current?: Scope.Closeable
+  revision: number
+  readonly borrowed: Set<Borrowed>
+}
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const handAccess = yield* HandAccess.Service
     const http = yield* HttpClient.HttpClient
-    const liveEntries = new Map<Session.ID, SynchronizedRef.SynchronizedRef<Hand.Access>>()
-    const renDown = new Map<Session.ID, { readonly untilMs: number; readonly error: Unavailable }>()
+    const sessions = new Map<Session.ID, SessionEntries>()
     // oxlint-disable-next-line ren/no-comments -- Sessions whose hand gave no answer; their next access asks Ren to check the machine.
     const unanswered = new Set<Session.ID>()
-    const openAccess = Effect.fn("HandConnections.openAccess")(function* (sessionId: Session.ID) {
-      const down = renDown.get(sessionId)
-      if (down && (yield* Clock.currentTimeMillis) < down.untilMs) return yield* down.error
-      return yield* handAccess.open(sessionId, { unreachable: unanswered.has(sessionId) }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "HandAccess.NotFound"
-            ? new Unavailable({
-                sessionId,
-                reason: "no_access",
-                message: `No access to an environment: ${error.message}`,
-              })
-            : new Unavailable({
-                sessionId,
-                reason: "ren_unavailable",
-                message: `Ren does not answer: ${error.message}`,
-              }),
-        ),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            renDown.delete(sessionId)
-            unanswered.delete(sessionId)
-          }),
-        ),
-        Effect.tapError((error) =>
-          error.reason === "ren_unavailable"
-            ? Effect.map(Clock.currentTimeMillis, (now) =>
-                renDown.set(sessionId, { untilMs: now + Duration.toMillis(retryRenAfter), error }),
-              )
-            : Effect.void,
-        ),
+    const openAccess = Effect.fn("HandConnections.openAccess")(function* (
+      sessionId: Session.ID,
+      mode: "open" | "refresh",
+    ) {
+      const request = handAccess.open(sessionId, {
+        unreachable: unanswered.has(sessionId),
+        refresh: mode === "refresh",
+      })
+      if (mode === "open") return yield* request
+      return yield* request.pipe(
+        Effect.timeoutOrElse({
+          duration: CurrentToken.renAnswersWithin,
+          orElse: () => HandError.retryLater("renUnreachable", "Ren can't be reached."),
+        }),
       )
     })
 
@@ -127,62 +124,128 @@ export const layer = Layer.effect(
       lookup: Effect.fn("HandConnections.lookup")(function* (sessionId: Session.ID) {
         const entryScope = yield* Effect.scope
         const attempt = yield* Scope.fork(entryScope)
+        const entries: SessionEntries = sessions.get(sessionId) ?? { revision: 0, borrowed: new Set() }
+        entries.current = attempt
+        sessions.set(sessionId, entries)
+        const isCurrent = () => sessions.get(sessionId) === entries && entries.current === attempt
+        const invalidateSelf = Effect.suspend(() =>
+          isCurrent() ? RcMap.invalidate(connections, sessionId) : Effect.void,
+        )
+        const changed = () =>
+          new Unavailable({ sessionId, failure: HandError.failed("noAnswer", "The device connection changed.") })
+        const retire = (borrowed: Iterable<Borrowed>, result: Result.Result<Hand.Access, HandError.Failed>) => {
+          if (result._tag === "Failure" && result.failure.kind !== "final") return false
+          let retired = false
+          for (const held of borrowed) {
+            if (held.retired || (result._tag === "Success" && isSameHand(held.access, result.success))) continue
+            retired = true
+            if (result._tag === "Failure") held.retired = new Unavailable({ sessionId, failure: result.failure })
+            else if (held.access.generation === result.success.generation) held.retired = changed()
+            else
+              held.retired = new Unavailable({
+                sessionId,
+                failure: HandError.failed("replaced", "This chat has a new device. Files from the old one are gone."),
+              })
+          }
+          return retired
+        }
         return yield* Effect.gen(function* () {
-          const access = yield* openAccess(sessionId)
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => {
+              if (isCurrent()) delete entries.current
+              if (!entries.current && !entries.borrowed.size && sessions.get(sessionId) === entries)
+                sessions.delete(sessionId)
+            }),
+          )
+          const openingRevision = entries.revision
+          const opened = yield* openAccess(sessionId, "open").pipe(Effect.result)
+          if (sessions.get(sessionId) !== entries || entries.revision !== openingRevision) return yield* changed()
+          if (isCurrent() && retire(entries.borrowed, opened)) entries.revision++
+          if (opened._tag === "Failure") return yield* new Unavailable({ sessionId, failure: opened.failure })
+          const access = opened.success
+          if (!isCurrent() && [...entries.borrowed].some((held) => !held.retired && !isSameHand(held.access, access)))
+            return yield* changed()
+          const held: Borrowed = { access }
+          entries.borrowed.add(held)
+          yield* Effect.addFinalizer(() => Effect.sync(() => entries.borrowed.delete(held)))
+          const checkRetired = Effect.suspend(() => {
+            if (held.retired) return Effect.fail(held.retired)
+            return sessions.get(sessionId) === entries && entries.borrowed.has(held)
+              ? Effect.void
+              : Effect.fail(changed())
+          })
           const receivedAtMs = yield* Clock.currentTimeMillis
           const refreshWindow = Duration.min(
             refreshBefore,
             Duration.millis((DateTime.toEpochMillis(access.expiresAt) - receivedAtMs) / 3),
           )
-          const storedAccess = yield* SynchronizedRef.make(access)
-          liveEntries.set(sessionId, storedAccess)
-          yield* Effect.addFinalizer(() =>
-            Effect.sync(() => {
-              if (liveEntries.get(sessionId) === storedAccess) liveEntries.delete(sessionId)
-            }),
-          )
-          const invalidateSelf = Effect.suspend(() =>
-            liveEntries.get(sessionId) === storedAccess ? RcMap.invalidate(connections, sessionId) : Effect.void,
-          )
+          const storedAccess = yield* Ref.make(access)
+          const ready = yield* Ref.make(false)
           const refusedToken = yield* Ref.make<string | undefined>(undefined)
-          const freshAccess = SynchronizedRef.updateAndGetEffect(storedAccess, (latest) =>
-            Effect.gen(function* () {
-              const isRefused = (yield* Ref.get(refusedToken)) === Redacted.value(latest.token)
-              const now = yield* Clock.currentTimeMillis
-              if (!isRefused && DateTime.toEpochMillis(latest.expiresAt) - now > Duration.toMillis(refreshWindow))
-                return latest
-              return yield* openAccess(sessionId).pipe(
-                Effect.flatMap((fresh) =>
-                  isSameHand(latest, fresh) ? Effect.succeed(fresh) : invalidateSelf.pipe(Effect.as(latest)),
-                ),
-                Effect.catch((error) =>
-                  error.reason === "no_access"
-                    ? invalidateSelf.pipe(Effect.as(latest))
-                    : Effect.logWarning(`Could not refresh the access of session ${sessionId}: ${error.message}`).pipe(
-                        Effect.as(latest),
-                      ),
-                ),
-              )
-            }),
-          )
+          const retryRefreshAtMs = yield* Ref.make(0)
+          const freshAccess = yield* Effect.gen(function* () {
+            yield* checkRetired
+            const latest = yield* Ref.get(storedAccess)
+            const isRefused = (yield* Ref.get(refusedToken)) === Redacted.value(latest.token)
+            const now = yield* Clock.currentTimeMillis
+            const remainingMs = DateTime.toEpochMillis(latest.expiresAt) - now
+            if (
+              !isRefused &&
+              remainingMs > 0 &&
+              (remainingMs > Duration.toMillis(refreshWindow) || now < (yield* Ref.get(retryRefreshAtMs)))
+            )
+              return latest
+            const revision = entries.revision
+            const renewed = yield* openAccess(sessionId, "refresh").pipe(Effect.result)
+            yield* checkRetired
+            if (revision !== entries.revision) retire([held], renewed)
+            else if (retire(entries.borrowed, renewed)) {
+              entries.revision++
+              delete entries.current
+              yield* RcMap.invalidate(connections, sessionId)
+            }
+            yield* checkRetired
+            if (renewed._tag === "Failure") {
+              const failedAtMs = yield* Clock.currentTimeMillis
+              if (
+                (yield* Ref.get(refusedToken)) === Redacted.value(latest.token) ||
+                DateTime.toEpochMillis(latest.expiresAt) <= failedAtMs
+              ) {
+                yield* invalidateSelf
+                return yield* new Unavailable({ sessionId, failure: renewed.failure })
+              }
+              yield* Ref.set(retryRefreshAtMs, failedAtMs + Duration.toMillis(HandError.retryAfter))
+              yield* Effect.logWarning(`Could not refresh the access of session ${sessionId}: ${renewed.failure.what}`)
+              return latest
+            }
+            yield* Ref.set(retryRefreshAtMs, 0)
+            yield* Ref.set(storedAccess, renewed.success)
+            return renewed.success
+          }).pipe(Effect.cachedWithTTL(Duration.zero))
           const client = yield* HandClient.make({
             url: access.url,
-            token: Effect.map(freshAccess, (latest) => Redacted.value(latest.token)),
-            onNoAnswer: Effect.sync(() => unanswered.add(sessionId)).pipe(Effect.andThen(invalidateSelf)),
+            token: Effect.gen(function* () {
+              const latest = yield* freshAccess
+              yield* checkRetired
+              return Redacted.value(latest.token)
+            }),
+            onNoAnswer: Effect.gen(function* () {
+              if (!isCurrent()) return
+              unanswered.add(sessionId)
+              if (yield* Ref.get(ready)) yield* invalidateSelf
+            }),
             onRefused: (token) => Ref.set(refusedToken, token),
           }).pipe(Effect.provideService(HttpClient.HttpClient, http))
-          const unreachableBecause = (cause: { readonly _tag: string; readonly message: string }) =>
-            cause._tag === "UnauthorizedError"
-              ? new Unavailable({
-                  sessionId,
-                  reason: "token_refused",
-                  message: `The environment at ${access.url.href} refused the access token from Ren`,
-                })
-              : new Unavailable({
-                  sessionId,
-                  reason: "unreachable",
-                  message: `The environment at ${access.url.href} does not answer: ${cause.message}`,
-                })
+          const unreachableBecause = (cause: unknown) => {
+            const failure = failureOf(cause)
+            return new Unavailable({
+              sessionId,
+              failure:
+                !failure || failure.code === "lostDuringCall"
+                  ? HandError.failed("noAnswer", "The device does not answer.")
+                  : failure,
+            })
+          }
           const hello = yield* client["executor.hello"]().pipe(
             Effect.retry({
               times: 1,
@@ -192,61 +255,47 @@ export const layer = Layer.effect(
                 error.reason.kind === "TransportError",
             }),
             Effect.mapError(unreachableBecause),
-            Effect.tapError((error) =>
-              error.reason === "unreachable" ? Effect.sync(() => unanswered.add(sessionId)) : Effect.void,
-            ),
           )
           if (hello.protocol !== HandApi.protocol)
             return yield* new Unavailable({
               sessionId,
-              reason: "incompatible",
-              message: `The executor is not compatible: it speaks protocol ${hello.protocol}, not ${HandApi.protocol}`,
+              failure: HandError.failed("incompatible", "This device and Ren use incompatible versions."),
             })
           yield* client["files.mkdir"]({ path: access.directory }).pipe(
             Effect.mapError((error) =>
               error._tag === "FileSystemError"
                 ? new Unavailable({
                     sessionId,
-                    reason: "directory_failed",
-                    message: `Could not make the directory ${access.directory} on the environment: ${error.message}`,
+                    failure: HandError.failed(
+                      "folderFailed",
+                      `Could not create the chat folder: ${error.message.replaceAll(access.directory, "the chat folder").replaceAll(sessionId, "this chat")}.`,
+                    ),
                   })
                 : unreachableBecause(error),
             ),
           )
-          const checkAccess: Effect.Effect<void, Unavailable> = Effect.gen(function* () {
-            const latest = yield* freshAccess
-            const now = yield* Clock.currentTimeMillis
-            if (DateTime.toEpochMillis(latest.expiresAt) > now) return
-            yield* invalidateSelf
-            const down = renDown.get(sessionId)
-            if (down && now < down.untilMs) return yield* down.error
-            return yield* new Unavailable({
-              sessionId,
-              reason: "ren_unavailable",
-              message: "The access to the environment expired",
-            })
-          })
+          yield* checkRetired
+          unanswered.delete(sessionId)
+          yield* Ref.set(ready, true)
           return {
             connection: { hello, client, generation: access.generation, egress: access.egress },
-            checkAccess,
+            checkAccess: Effect.asVoid(freshAccess),
           }
         }).pipe(
           Scope.provide(attempt),
-          Effect.onError(() => Scope.close(attempt, Exit.void)),
+          Effect.onError(() => invalidateSelf.pipe(Effect.andThen(Scope.close(attempt, Exit.void)))),
         )
       }),
     })
     return Service.of({
       reset: Effect.gen(function* () {
         const keys = [...(yield* RcMap.keys(connections))]
-        renDown.clear()
         unanswered.clear()
+        sessions.clear()
         yield* Effect.forEach(keys, (sessionId) => RcMap.invalidate(connections, sessionId), { discard: true })
       }).pipe(Effect.withSpan("HandConnections.reset")),
       connect: Effect.fn("HandConnections.connect")(function* (sessionId: Session.ID) {
-        const entry = yield* RcMap.get(connections, sessionId).pipe(
-          Effect.tapError(() => RcMap.invalidate(connections, sessionId)),
-        )
+        const entry = yield* RcMap.get(connections, sessionId)
         yield* entry.checkAccess
         return entry.connection
       }),
@@ -256,7 +305,7 @@ export const layer = Layer.effect(
           .renew(sessionId)
           .pipe(
             Effect.catch((error) =>
-              Effect.logWarning(`Could not renew the reservation of session ${sessionId}: ${error.message}`),
+              Effect.logWarning(`Could not renew the reservation of session ${sessionId}: ${error.what}`),
             ),
           )
       }),

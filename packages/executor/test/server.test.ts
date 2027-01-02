@@ -105,6 +105,36 @@ it.live("answers a bad token before it decodes the payload, and gives a client t
   }),
 )
 
+it.effect("only an expired hand token for this machine gets the executor clock in the 401", () =>
+  Effect.gen(function* () {
+    const claims = {
+      machine: TestServer.machineId,
+      generation: 1,
+      brain: TestServer.brain,
+      brainGeneration: 1,
+      iat: 0,
+      exp: 60,
+    }
+    const token = yield* HandToken.sign(TestHand.keys.privateKey, claims)
+    const hello = TestServer.rpc("executor.hello", null)
+    expect((yield* TestServer.post(hello, `Bearer ${token}`)).status).toBe(200)
+    yield* TestClock.adjust(Duration.minutes(1))
+    const expired = yield* TestServer.post(hello, `Bearer ${token}`)
+    expect(expired.status).toBe(401)
+    expect(expired.body).toBe(
+      JSON.stringify({ _tag: "TokenExpiredError", message: "Access token expired", now: 60_000 }),
+    )
+    const foreign = yield* HandToken.sign(TestHand.keys.privateKey, { ...claims, generation: 2 })
+    const invalid = yield* Signature.sign(TestHand.keys.privateKey, { ...HandToken.payload(claims), typ: "host" })
+    const other = yield* Signature.generate(TestHand.keys.publicKey.id)
+    const unsigned = yield* HandToken.sign(other.privateKey, claims)
+    const refused = yield* TestServer.post(hello)
+    expect(
+      yield* Effect.forEach([foreign, invalid, unsigned], (value) => TestServer.post(hello, `Bearer ${value}`)),
+    ).toEqual([refused, refused, refused])
+  }),
+)
+
 it.live("streams a process's bytes until it exits", () =>
   Effect.gen(function* () {
     const api = yield* TestServer.client()

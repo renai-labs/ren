@@ -24,13 +24,12 @@ import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { toast } from "@ren/ui/sonner"
 import { Preference } from "../../lib/preference.js"
-import type { PromptInputBoot } from "./prompt-input.js"
 import { quoteOf } from "./use-chat-quote.js"
 import { useMe } from "../../lib/use-me.js"
 import { useMembers } from "../../lib/use-members.js"
 import { useModels } from "../../lib/use-models.js"
 import { useSpaces } from "../../lib/use-spaces.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, errorStatus } from "../../lib/errors.js"
 import { useComposerSuggestions } from "./use-composer-suggestions.js"
 import { notificationsOf } from "./chat-view.js"
 import { useStartingChat } from "../../lib/chat.js"
@@ -134,15 +133,21 @@ function useChatSuggestions(input: {
   }
 }
 
-function bootStatusOf(
-  connection: { readonly status: string | undefined; readonly retryAt: number },
-  boot: PromptInputBoot | { readonly _tag: "Ready" } | undefined,
-): PromptInputBoot | undefined {
-  if (boot && boot._tag !== "Ready") return boot
-  if (connection.status !== "reconnecting") return
-  return connection.retryAt - Date.now() >= 2_000
-    ? { _tag: "Waiting", retryAt: connection.retryAt }
-    : { _tag: "Reconnecting" }
+const handEvery = 10_000
+
+const changingHandEvery = 2_000
+
+function useHand(root: Session.ID, boot: ChatSession.Boot | undefined) {
+  const { api } = RouterContext.useRouterContext()
+  const state = useQuery({
+    ...api.chat.state.queryOptions({ id: root }),
+    enabled: boot?._tag === "Ready",
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.state.status === "starting" || query.state.data?.move ? changingHandEvery : handEvery,
+  })
+  const info = errorStatus(state.error) === 404 ? undefined : state.data
+  return { info, isStarting: info?.state.status === "starting" }
 }
 
 const openingOf = (
@@ -156,7 +161,7 @@ const startupOf = (
   state: ChatState.State,
   view: { readonly viewed: Session.ID; readonly rows: ReadonlyArray<unknown>; readonly loading: boolean },
   input: {
-    readonly boot: PromptInputBoot | { readonly _tag: "Ready" } | undefined
+    readonly boot: ChatSession.Boot | undefined
     readonly statuses: ReadonlyMap<string, ChatState.PendingStatus>
   },
 ) => {
@@ -273,7 +278,6 @@ export function useChat(
   const [picking, setPicking] = useState(false)
   const abilities = capabilitiesOf(info)
   const boot = AsyncResult.getOrElse(view.session.boot, () => undefined)
-  const connection = AsyncResult.getOrElse(view.session.status, () => undefined)
   const browserIds = Browser.idsOf(ChatState.messages(state, root))
   Browser.useAutoOpen(root, { ids: browserIds, running, onOpen: () => options.workspace?.openBrowser() })
   const prompt = ChatReact.usePrompt(root)
@@ -283,6 +287,7 @@ export function useChat(
   const removeMessage = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.removeMessage(id))
   const interrupt = ChatReact.useAction(root, (opened) => opened.interrupt)
   const retryNow = ChatReact.useAction(root, (opened) => opened.retryNow)
+  const readAgain = ChatReact.useAction(root, (opened) => opened.resync("The person asked for the messages again"))
   const cancelQueued = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.cancelInput(id))
   const steerQueued = ChatReact.useAction(root, (opened, id: SessionMessage.ID) => opened.steerInput(id))
   const loadMore = ChatReact.useAction(root, (opened) => opened.loadMore(view.viewed))
@@ -316,10 +321,7 @@ export function useChat(
     return current ? current(request, send) : send(request)
   }
   const statuses = ChatState.pendingStatuses(state, view.viewed)
-  const bootStatus = bootStatusOf(
-    { status: connection, retryAt: AsyncResult.getOrElse(view.session.retryAt, () => 0) },
-    boot,
-  )
+  const hand = useHand(root, boot)
   return {
     root,
     child,
@@ -331,7 +333,7 @@ export function useChat(
     detail,
     simple: liveTimeline({ fold, detail }),
     foldMessages,
-    bootStatus,
+    hand,
     blocked,
     view: { root, sessionID: view.viewed },
     messages: view.messages,
@@ -349,6 +351,7 @@ export function useChat(
     modelNames: new Map(modelList.map((each) => [each.id, each.name])),
     more: ChatState.more(state, view.viewed),
     loading: view.loading,
+    unread: view.unread,
     loadingHistory: ChatState.loadingHistory(state, view.viewed),
     childTitle: child && SessionTitle.child(state, child),
     requests: {
@@ -487,6 +490,7 @@ export function useChat(
       ),
     reopen,
     retryNow: () => void retryNow(),
+    readAgain: () => void readAgain(),
     retry: () =>
       void restart().catch((error: unknown) =>
         toast.error("Could not start this chat again", { description: errorMessage(error) }),

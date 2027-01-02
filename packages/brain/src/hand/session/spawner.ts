@@ -23,12 +23,11 @@ import {
   Struct,
 } from "effect"
 import { ChildProcessSpawner } from "effect/process"
-import type { HandConnections } from "../connections.js"
-
-const disconnected = "[environment disconnected: the command did not finish]"
+import { HandConnections } from "../connections.js"
+import { HandError } from "../error.js"
 
 const lostNotice = (bytes: number) =>
-  new TextEncoder().encode(`\n[environment reconnected: ${bytes} bytes of output were lost]\n`)
+  new TextEncoder().encode(`\n[device reconnected: ${bytes} bytes of output were lost]\n`)
 
 const reconnectAfter = Duration.seconds(1)
 
@@ -48,14 +47,20 @@ class OutputDropped extends Schema.TaggedError<OutputDropped>()("HandSpawner.Out
   message: Schema.String,
 }) {}
 
-export const childProcessError = (method: string) => (cause: unknown) =>
-  PlatformError.systemError({
+export const childProcessError = (method: string) => (error: unknown) => {
+  const cause = HandConnections.failureOf(error) ?? error
+  const message = cause instanceof Error ? cause.message : String(cause)
+  return PlatformError.systemError({
     _tag: "Unknown",
     module: "ChildProcess",
     method,
-    description: cause instanceof Error ? cause.message : String(cause),
+    description:
+      cause instanceof HandApi.SpawnFailedError
+        ? `${message}. The command did not run. Check the executable and working directory before trying again.`
+        : message,
     cause,
   })
+}
 
 export type KilledBySignal = (signal: Signal.Name) => unknown
 
@@ -71,12 +76,15 @@ export const make = (
 ) =>
   ChildProcessSpawner.make(
     Effect.fn("HandSpawner.spawn")(function* (command) {
-      if (command._tag === "PipedCommand")
+      if (command._tag === "PipedCommand") {
+        const cause = HandError.failed("pipedCommand", "The device can't start separate commands as a pipeline.")
         return yield* PlatformError.badArgument({
           module: "ChildProcess",
           method: "spawn",
-          description: "A ren environment does not run piped commands",
+          description: cause.message,
+          cause,
         })
+      }
       const executor = connection.client
       const stdin = command.options.stdin
       const stdinConfig =
@@ -124,6 +132,7 @@ export const make = (
       )
       const position = yield* Ref.make(0)
       const lastContactAtMs = yield* Ref.make(yield* Clock.currentTimeMillis)
+      const commandScope = yield* Effect.scope
       const receive = Effect.fnUntraced(function* (event: HandApi.ProcessEvent) {
         yield* Ref.set(lastContactAtMs, yield* Clock.currentTimeMillis)
         if (event.type === "ping") return
@@ -169,7 +178,9 @@ export const make = (
         Effect.retry({
           schedule: Schedule.spaced(reconnectAfter),
           while: (error) =>
-            error._tag === "ProcessNotFoundError"
+            error._tag === "ProcessNotFoundError" ||
+            error._tag === "TokenExpiredError" ||
+            HandConnections.failureOf(error)?.code === "replaced"
               ? Effect.succeed(false)
               : Effect.zipWith(
                   Clock.currentTimeMillis,
@@ -177,21 +188,25 @@ export const make = (
                   (now, contact) => now - contact < Duration.toMillis(HandApi.orphanAfter),
                 ),
         }),
-        Effect.mapError(childProcessError("output")),
         Effect.onExit((exit) =>
           Effect.gen(function* () {
-            const isDisconnected =
-              !(yield* Deferred.isDone(exitReported)) && (Exit.isSuccess(exit) || !Cause.hasInterruptsOnly(exit.cause))
-            if (isDisconnected) yield* Queue.offer(stderrChunks, new TextEncoder().encode(`\n${disconnected}\n`))
+            if (Exit.isFailure(exit) && commandScope.state._tag === "Closed" && Cause.hasInterruptsOnly(exit.cause)) {
+              yield* Deferred.interrupt(exitResult)
+            } else if (Exit.isFailure(exit) && !(yield* Deferred.isDone(exitReported))) {
+              const error = Cause.squash(exit.cause)
+              const failure = HandConnections.failureOf(error)
+              let lost = HandError.failed("lineDropped", "The connection to the device was lost.")
+              if (failure?.code === "clockWrong") lost = HandError.failed("lineDropped", failure.what)
+              if (failure?.code === "replaced") lost = failure
+              if (error instanceof HandApi.ProcessNotFoundError)
+                lost = error.contactLost
+                  ? HandError.failed("contactLost", "The command was stopped because Ren lost contact for 30 s.")
+                  : HandError.failed("executorRestarted", "The device's worker restarted. The command was stopped.")
+              yield* Queue.offer(stderrChunks, new TextEncoder().encode(`\n${lost.message}\n`))
+              yield* Deferred.fail(exitResult, childProcessError("output")(lost))
+            }
             yield* Queue.end(stdoutChunks)
             yield* Queue.end(stderrChunks)
-            // oxlint-disable-next-line ren/no-comments -- OpenCode shows the model this message.
-            yield* Deferred.fail(
-              exitResult,
-              childProcessError("output")(
-                new Error(disconnected, { ...(Exit.isFailure(exit) && { cause: Cause.squash(exit.cause) }) }),
-              ),
-            )
           }),
         ),
         Effect.forkScoped,

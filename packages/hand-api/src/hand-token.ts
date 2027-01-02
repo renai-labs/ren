@@ -3,7 +3,7 @@ export * as HandToken from "./hand-token.js"
 import { Brain } from "@ren/schema/brain"
 import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
-import { Schema, Struct } from "effect"
+import { type DateTime, Schema, Struct } from "effect"
 import { Signature } from "@ren/schema/signature"
 
 export interface Claims extends Schema.Schema.Type<typeof Claims> {}
@@ -73,8 +73,11 @@ export const oldPayload = (subject: OldSubject) => ({
 
 export const sign = (key: Signature.PrivateKey, subject: OldSubject) => Signature.sign(key, oldPayload(subject))
 
-export const verify = (keys: ReadonlyArray<Signature.PublicKey>, token: string) =>
-  Signature.verify(keys, Accepted, token)
+export const verify = <E = never>(
+  keys: ReadonlyArray<Signature.PublicKey>,
+  token: string,
+  options: { readonly onExpired?: (claims: Accepted, now: DateTime.Utc) => E | undefined } = {},
+) => Signature.verify(keys, Accepted, token, options)
 
 export const verifyRefuse = (keys: ReadonlyArray<Signature.PublicKey>, token: string) =>
   Signature.verify(keys, RefuseClaims, token)

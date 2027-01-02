@@ -6,6 +6,7 @@ import { Probe } from "./lib/probe.js"
 import { TestHand, Relay, testEffect } from "@ren/executor/testing"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
+import { Signature } from "@ren/schema/signature"
 import { Context, DateTime, Duration, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
@@ -69,6 +70,7 @@ const build = Effect.fnUntraced(function* (url: string = ren.url, stored = new M
     brainId,
     store,
     brainToken: Context.get(context, CurrentToken.Service),
+    fence: Context.get(context, Fence.Service),
     access: Context.get(context, HandAccess.Service),
     configure: (brainToken: string) => store.write(Shared.access(undefined, Shared.stub().url), brainToken),
   }
@@ -100,6 +102,34 @@ it.live("asks Ren once for the session of its brain token and gives the access R
   }),
 )
 
+it.live("a reverted server gets the old access and release only after an untagged 404", () =>
+  Effect.gen(function* () {
+    const legacy = yield* Effect.acquireRelease(
+      Effect.sync(() => FakeRen.start({ legacyHands: true })),
+      (old) => Effect.promise(() => old.stop()),
+    )
+    const subject = yield* build(legacy.url)
+    const access = yield* accessFor(subject.sessionId)
+    legacy.answer(subject.sessionId, () => ({ type: "access", access }))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
+    expect((yield* subject.access.open(subject.sessionId, { unreachable: true })).generation).toBe(1)
+    yield* subject.access.renew(subject.sessionId)
+    const root = `/host/sessions/${subject.sessionId}`
+    expect(legacy.handRequests).toEqual([
+      `${root}/hand/access?unreachable=true`,
+      `${root}/environment/access?unreachable=true`,
+      `${root}/hand/renew`,
+      `${root}/environment/release`,
+    ])
+    legacy.answer(subject.sessionId, () => ({ type: "not_found" }))
+    expect((yield* Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))).code).toBe("noHand")
+    legacy.answer(subject.sessionId, () => ({ type: "unavailable", message: "environment env_private" }))
+    const failure = yield* Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))
+    expect(failure.code).toBe("startFailed")
+    expect(failure.message).not.toContain("env_private")
+  }),
+)
+
 it.live("uses the brain token that a later model configuration stored", () =>
   Effect.gen(function* () {
     const subject = yield* build()
@@ -127,7 +157,7 @@ test.each<[string, number | undefined, boolean]>([
     if (removed) yield* subject.store.remove
     expect(yield* subject.brainToken.isValid).toBe(false)
     const error = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip)
-    expect([error._tag, error.message]).toEqual(["HandAccess.Unavailable", "the brain has no valid token"])
+    expect(error.code).toBe("noToken")
     expect(ren.calls.filter((call) => call.brainId === subject.brainId)).toEqual([])
     yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     expect([
@@ -137,30 +167,111 @@ test.each<[string, number | undefined, boolean]>([
   }).pipe(Effect.scoped, Effect.runPromise),
 )
 
-it.live("a brain token that Ren refuses is not a revoke: it is Ren does not answer, and the token is dropped", () =>
+it.live("an access or a renewal that Ren refuses for one chat keeps the token that the brain's other chats use", () =>
   Effect.gen(function* () {
     const subject = yield* build()
+    const token = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId))
+    yield* subject.configure(token)
     ren.refuseHosts(true)
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
-    const error = yield* subject.access
-      .open(subject.sessionId, { unreachable: false })
-      .pipe(Effect.flip, Effect.ensuring(Effect.sync(() => ren.refuseHosts(false))))
-    expect(error._tag).toBe("HandAccess.Unavailable")
-    expect(yield* subject.store.readBrainToken).toEqual(Option.none())
+    const errors = yield* Effect.all([
+      Effect.flip(subject.access.open(subject.sessionId, { unreachable: false })),
+      Effect.flip(subject.access.renew(subject.sessionId)),
+    ]).pipe(Effect.ensuring(Effect.sync(() => ren.refuseHosts(false))))
+    expect(errors.map((error) => error.code)).toEqual(["noToken", "noToken"])
+    expect(yield* subject.store.readBrainToken).toEqual(Option.some(token))
   }),
 )
 
-it.live("Ren's no access is NotFound, and a sandbox Ren cannot give is unavailable with Ren's cause", () =>
+for (const server of ["current", "legacy"] as const)
+  it.live(
+    `a renewal that a busy ${server} server answers with an empty 503 is asked once and keeps the brain's token`,
+    () =>
+      Effect.gen(function* () {
+        const busy = yield* Effect.acquireRelease(
+          Effect.sync(() => FakeRen.start({ legacyHands: server === "legacy" })),
+          (started) => Effect.promise(() => started.stop()),
+        )
+        const subject = yield* build(busy.url)
+        const token = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId))
+        yield* subject.configure(token)
+        busy.refuseRenewals(true)
+        const error = yield* Effect.flip(subject.access.renew(subject.sessionId))
+        expect([error.code, error.kind]).toEqual(["startFailed", "retry"])
+        const root = `/host/sessions/${subject.sessionId}`
+        expect(busy.handRequests).toEqual([
+          `${root}/hand/renew`,
+          ...(server === "legacy" ? [`${root}/environment/release`] : []),
+        ])
+        expect(yield* subject.store.readBrainToken).toEqual(Option.some(token))
+        busy.refuseRenewals(false)
+        yield* subject.access.renew(subject.sessionId)
+      }),
+  )
+
+it.live("a 401 during access or renewal discards only the refused token and a new token restores access", () =>
+  Effect.gen(function* () {
+    const subject = yield* build()
+    const access = yield* accessFor(subject.sessionId)
+    ren.answer(subject.sessionId, () => ({ type: "access", access }))
+    const signer = yield* Signature.generate("unknown")
+    const unknown = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, 7200, { key: signer.privateKey }))
+    yield* subject.configure(unknown)
+    expect((yield* Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))).code).toBe("noToken")
+    expect(yield* subject.store.readBrainToken).toEqual(Option.none())
+    yield* subject.configure(unknown)
+    expect((yield* Effect.flip(subject.access.renew(subject.sessionId))).code).toBe("noToken")
+    expect(yield* subject.store.readBrainToken).toEqual(Option.none())
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
+    expect((yield* subject.access.open(subject.sessionId, { unreachable: false })).generation).toBe(1)
+    yield* subject.access.renew(subject.sessionId)
+    expect(ren.calls.findLast((call) => call.sessionId === subject.sessionId)?.endpoint).toBe("hands.renew")
+  }),
+)
+
+it.live("a retired generation fences the brain on both access and renewal without a legacy request", () =>
+  Effect.forEach(["access", "renew"] as const, (operation) =>
+    Effect.gen(function* () {
+      const subject = yield* build()
+      yield* subject.configure(
+        yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, 7200, { generation: 2 })),
+      )
+      const error =
+        operation === "access"
+          ? yield* Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))
+          : yield* Effect.flip(subject.access.renew(subject.sessionId))
+      expect(error.code).toBe("noToken")
+      expect(yield* subject.fence.isRetired).toBe(true)
+      expect(ren.handRequests.filter((path) => path.includes(subject.sessionId))).toEqual([
+        `/host/sessions/${subject.sessionId}/hand/${operation}`,
+      ])
+    }),
+  ),
+)
+
+it.live("a tagged missing device never falls back and a failed start carries the reason and retry time", () =>
   Effect.gen(function* () {
     const subject = yield* build()
     yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     ren.answer(subject.sessionId, () => ({ type: "not_found" }))
-    expect((yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip))._tag).toBe(
-      "HandAccess.NotFound",
+    expect((yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip)).code).toBe(
+      "noHand",
     )
-    ren.answer(subject.sessionId, () => ({ type: "unavailable", message: "Every sandbox of env_1 is full" }))
+    expect(ren.handRequests.filter((path) => path.includes(subject.sessionId))).toEqual([
+      `/host/sessions/${subject.sessionId}/hand/access`,
+    ])
+    const retryAt = DateTime.makeUnsafe(90_000)
+    ren.answer(subject.sessionId, () => ({ type: "unavailable", message: "The device could not start.", retryAt }))
     const full = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip)
-    expect([full._tag, full.message]).toEqual(["HandAccess.Unavailable", "Every sandbox of env_1 is full"])
+    expect(full.code).toBe("startFailed")
+    expect(full.message).toBe(
+      "The device could not start. The command did not run. Try again at 1970-01-01T00:01:30.000Z.",
+    )
+    ren.answer(subject.sessionId, () => ({ type: "unavailable", reason: "capacity", message: "No capacity.", retryAt }))
+    const capacity = yield* Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))
+    expect([capacity.code, capacity.retryAt]).toEqual(["noCapacity", retryAt])
+    ren.answer(subject.sessionId, () => ({ type: "not_found", reason: "typeRemoved" }))
+    const missing = yield* Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))
+    expect([missing.code, missing.kind]).toEqual(["deviceTypeRemoved", "final"])
   }),
 )
 
@@ -170,26 +281,94 @@ it.live("a refused connection to Ren fails at once and is not NotFound", () =>
     yield* relay.refuse(true)
     const subject = yield* build(relay.url)
     yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
-    expect((yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip))._tag).toBe(
-      "HandAccess.Unavailable",
+    expect((yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip)).code).toBe(
+      "renUnreachable",
     )
   }),
 )
 
-it.effect("while Ren answers that the hand is starting, the access asks again every 2 seconds and gets it", () =>
+it.live("offline, removed and moving devices stop access without polling or using the old route", () =>
   Effect.gen(function* () {
     const subject = yield* build()
-    const access = yield* accessFor(subject.sessionId)
-    const answers = [{ type: "starting" } as const, { type: "starting" } as const]
-    ren.answer(subject.sessionId, () => answers.shift() ?? { type: "access", access })
     yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
-    const opening = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.forkScoped)
+    const open = Effect.flip(subject.access.open(subject.sessionId, { unreachable: false }))
+    ren.answer(subject.sessionId, () => ({ type: "offline", name: "Laptop", since: DateTime.makeUnsafe(0) }))
+    const offline = yield* open
+    expect(offline.code).toBe("offline")
+    expect(offline.message).toContain("Laptop offline since 1970-01-01T00:00:00.000Z.")
+    ren.answer(subject.sessionId, () => ({ type: "moving" }))
+    expect((yield* open).code).toBe("moving")
+    ren.answer(subject.sessionId, () => ({ type: "not_found", reason: "deviceRemoved", name: "Laptop" }))
+    expect((yield* open).message).toContain("Laptop was removed from Ren.")
+    ren.answer(subject.sessionId, () => ({ type: "not_found", reason: "spaceRemoved", name: "Laptop" }))
+    expect((yield* open).message).toContain("This space can no longer use Laptop.")
+    ren.answer(subject.sessionId, () => ({ type: "not_found", reason: "deviceRemoved" }))
+    expect((yield* open).message).toContain("This device was removed from Ren.")
+    expect(ren.handRequests.filter((path) => path.includes(subject.sessionId))).toHaveLength(5)
+  }),
+)
+
+for (const server of ["current", "legacy"] as const)
+  it.effect(`while the ${server} server reports startup, access polls until the device wakes`, () =>
+    Effect.gen(function* () {
+      const serving =
+        server === "current"
+          ? ren
+          : yield* Effect.acquireRelease(
+              Effect.sync(() => FakeRen.start({ legacyHands: true })),
+              (old) => Effect.promise(() => old.stop()),
+            )
+      const subject = yield* build(serving.url)
+      const access = yield* accessFor(subject.sessionId)
+      const answers = [{ type: "starting" } as const, { type: "starting" } as const]
+      serving.answer(subject.sessionId, () => answers.shift() ?? { type: "access", access })
+      yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
+      const opening = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.forkScoped)
+      yield* Probe.advanceUntil(
+        Effect.sync(() => opening.pollUnsafe() !== undefined),
+        Duration.seconds(30),
+      )
+      expect((yield* Fiber.join(opening)).url.href).toBe(access.url.href)
+      expect(serving.accessCalls(subject.sessionId)).toBe(3)
+    }),
+  )
+
+it.effect("a failed start ends polling as soon as Ren reports it", () =>
+  Effect.gen(function* () {
+    const subject = yield* build()
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
+    const retryAt = DateTime.makeUnsafe(120_000)
+    ren.answer(subject.sessionId, () =>
+      ren.accessCalls(subject.sessionId) === 0
+        ? { type: "starting" }
+        : { type: "unavailable", message: "The device failed to start.", retryAt },
+    )
+    const opening = yield* subject.access
+      .open(subject.sessionId, { unreachable: false })
+      .pipe(Effect.flip, Effect.forkScoped)
     yield* Probe.advanceUntil(
       Effect.sync(() => opening.pollUnsafe() !== undefined),
       Duration.seconds(30),
     )
-    expect((yield* Fiber.join(opening)).url.href).toBe(access.url.href)
-    expect(ren.accessCalls(subject.sessionId)).toBe(3)
+    expect(yield* Fiber.join(opening)).toMatchObject({ code: "startFailed", retryAt })
+    expect(ren.accessCalls(subject.sessionId)).toBe(2)
+  }),
+)
+
+it.effect("a device still waking during token refresh returns the startup error before the renewal deadline", () =>
+  Effect.gen(function* () {
+    const subject = yield* build()
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
+    ren.answer(subject.sessionId, () => ({ type: "starting" }))
+    const opening = yield* subject.access
+      .open(subject.sessionId, { unreachable: false, refresh: true })
+      .pipe(Effect.flip, Effect.forkScoped)
+    yield* Probe.advanceUntil(
+      Effect.sync(() => opening.pollUnsafe() !== undefined),
+      CurrentToken.renAnswersWithin,
+    )
+    expect((yield* Fiber.join(opening)).code).toBe("stillStarting")
+    expect(ren.accessCalls(subject.sessionId)).toBe(1)
   }),
 )
 
@@ -248,7 +427,8 @@ it.effect("a hand that is still starting after 3 minutes fails the access as una
       Duration.sum(RenClient.handStartsWithin, Duration.seconds(30)),
     )
     const error = yield* Fiber.join(opening)
-    expect([error._tag, error.message]).toEqual(["HandAccess.Unavailable", "The hand did not start within 3 minutes"])
+    expect([error.code, error.retryAt]).toEqual(["stillStarting", DateTime.makeUnsafe(210_000)])
+    expect(error.message).toContain("The device is still starting.")
   }),
 )
 
@@ -323,7 +503,7 @@ it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on o
     const errors = yield* Fiber.join(calls)
     expect(
       errors.filter(
-        (error) => error instanceof EnvironmentFiles.Failed && String(error.cause).includes("Ren does not answer"),
+        (error) => error instanceof EnvironmentFiles.Failed && String(error.cause).includes("Ren can't be reached."),
       ),
     ).toHaveLength(20)
     expect(ren.accessCalls(subject.sessionId)).toBe(1)

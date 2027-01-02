@@ -171,6 +171,10 @@ import type {
   ChatMessagesOutput,
   ChatRetryInput,
   ChatRetryOutput,
+  ChatStateInput,
+  ChatStateOutput,
+  ChatRetryHandInput,
+  ChatRetryHandOutput,
   ChatPrepareInput,
   ChatPrepareOutput,
   ChatModelsInput,
@@ -1694,6 +1698,28 @@ export function make(options: ClientOptions) {
             method: "POST",
             path: `/sessions/${encodeURIComponent(input.id)}/chat/retry`,
             body: { message: input["message"] },
+            successStatus: 204,
+            declaredStatuses: [401, 403, 404],
+            empty: true,
+          },
+          requestOptions,
+        ),
+      state: (input: ChatStateInput, requestOptions?: RequestOptions) =>
+        request<ChatStateOutput>(
+          {
+            method: "GET",
+            path: `/sessions/${encodeURIComponent(input.id)}/state`,
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      retryHand: (input: ChatRetryHandInput, requestOptions?: RequestOptions) =>
+        request<ChatRetryHandOutput>(
+          {
+            method: "POST",
+            path: `/sessions/${encodeURIComponent(input.id)}/hand/retry`,
             successStatus: 204,
             declaredStatuses: [401, 403, 404],
             empty: true,

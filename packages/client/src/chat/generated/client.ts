@@ -7,6 +7,8 @@ import type {
   SessionMessagesOutput,
   SessionMessageInput,
   SessionMessageOutput,
+  SessionLiveInput,
+  SessionLiveOutput,
   SessionChildrenInput,
   SessionChildrenOutput,
   SessionInboxListInput,
@@ -261,6 +263,17 @@ export function make(options: ClientOptions) {
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/message/${encodeURIComponent(input.messageID)}`,
+            successStatus: 200,
+            declaredStatuses: [403, 404, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      live: (input: SessionLiveInput, requestOptions?: RequestOptions) =>
+        request<SessionLiveOutput>(
+          {
+            method: "GET",
+            path: `/chat/session/${encodeURIComponent(input.sessionID)}/live`,
             successStatus: 200,
             declaredStatuses: [403, 404, 503],
             empty: false,

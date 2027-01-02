@@ -83,6 +83,7 @@ export interface Row<Id extends string> {
   readonly generation: number
   readonly run_epoch: number
   readonly phase: Machine.Phase
+  readonly phase_since: Date
   readonly failures: number
   readonly failure: string | null
   readonly keep_alive_until: Date | null
@@ -185,6 +186,12 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
   if (sample && sample.disk >= timing.fullShare) return "disk" as const
   return "unknown" as const
 }
+
+export const isUnstarted = (row: Pick<Row<string>, "phase" | "failures" | "phase_since" | "last_active_at">) =>
+  row.phase === "creating" &&
+  row.failures === 0 &&
+  (!row.last_active_at ||
+    row.phase_since.getTime() - row.last_active_at.getTime() > Duration.toMillis(Duration.minutes(5)))
 
 const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
   creating: "new",
@@ -337,9 +344,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
   const waitForCapacity = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
     yield* Effect.logWarning(`Waiting for capacity: ${error.message}`)
     yield* report(row, error)
-    yield* update(row, { phase: "capacity" }, { phase: row.phase, generation: row.generation })
+    yield* update(
+      row,
+      { phase: "capacity", retry_at: later(yield* now, error.retryAfter) },
+      { phase: row.phase, generation: row.generation },
+    )
     yield* Effect.sleep(error.retryAfter)
-    yield* update(row, { phase: row.phase }, { phase: "capacity", generation: row.generation })
+    yield* update(row, { phase: row.phase, retry_at: null }, { phase: "capacity", generation: row.generation })
   })
 
   const trafficOf = (row: R, provider: MachineProvider.Provider, format: "current" | "legacy") =>
@@ -832,14 +843,28 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
 
   const ensure = (id: Id) => Effect.flatMap(read(id), definition.ensure)
 
-  const restart = (row: R, retries: number) =>
+  const restart = (row: R, retries: number, at: Date) =>
     update(row, {
       phase: row.binding ? "resuming" : "creating",
       failures: 0,
       run_epoch: row.run_epoch + 1,
       retries,
       retry_at: null,
+      last_active_at: at,
     })
+
+  const start = Effect.fnUntraced(function* (row: R, at: Date) {
+    if (row.phase === "failed") yield* restart(row, row.retries + 1, at)
+    const isBeginning = row.phase === "ready" || row.phase === "failed" || isUnstarted(row)
+    if (isBeginning) yield* update(row, { last_active_at: at, phase_since: at })
+    yield* ensure(row.id)
+    const shown: Partial<Record<Machine.Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
+    return {
+      _tag: "Starting",
+      phase: shown[row.phase] ?? row.phase,
+      since: isBeginning ? at : row.phase_since,
+    } as const
+  })
 
   const access = Effect.fn(`${name}.access`)(function* (id: Id): Effect.fn.Return<MachineAccess.Access<Target>> {
     const row = yield* read(id)
@@ -860,16 +885,17 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       if (phase === "ready") return { _tag: "Ready", target: target.value } as const
       yield* update(row, { phase }, row)
       yield* ensure(row.id)
-      return { _tag: "Starting", phase } as const
+      return { _tag: "Starting", phase, since: at } as const
     }
     // oxlint-disable-next-line ren/no-comments -- A stopped machine starts again only for new work or a retry, never for an access alone.
     if (row.phase === "stopped") return { _tag: "Stopped" } as const
     if (row.phase === "failed" && !(row.retry_at && row.retry_at.getTime() <= at.getTime()))
-      return { _tag: "Failed", reason: row.failure ?? `The ${noun.toLowerCase()} failed` } as const
-    if (row.phase === "failed") yield* restart(row, row.retries + 1)
-    yield* ensure(id)
-    const shown: Partial<Record<Machine.Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
-    return { _tag: "Starting", phase: shown[row.phase] ?? row.phase } as const
+      return {
+        _tag: "Failed",
+        reason: row.failure ?? `The ${noun.toLowerCase()} failed`,
+        retryAt: row.retry_at,
+      } as const
+    return yield* start(row, at)
   })
 
   // oxlint-disable-next-line ren/no-comments -- An awake machine gets its owner's new host list at once, and the provider hears nothing while the list is the same. A paused one gets it at its wake.
@@ -934,7 +960,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     }),
     retry: Effect.fn(`${name}.retry`)(function* (id: Id) {
       const row = yield* read(id)
-      if (row.phase === "failed" || row.phase === "stopped") yield* restart(row, 0)
+      if (row.phase === "failed" || row.phase === "stopped") yield* restart(row, 0, yield* now)
       yield* ensure(id)
     }),
   }

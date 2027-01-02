@@ -108,7 +108,6 @@ export const useSession = (
   return {
     state: useAtomValue(atoms.state(sessionID)),
     status: useAtomValue(atoms.status(sessionID)),
-    retryAt: useAtomValue(atoms.retryAt(sessionID)),
     boot: useAtomValue(atoms.boot(sessionID)),
     timeline: useAtomValue(
       options.child && options.child !== sessionID
@@ -186,6 +185,7 @@ export function useView(root: Session.ID, child: Session.ID | undefined, detail?
     viewed,
     projection,
     loading: !AsyncResult.isFailure(session.state) && !showable(state, viewed),
+    unread: state.unread[viewed],
     messages: ChatState.messages(state, viewed),
     contextUsage: contextUsageOf(state, viewed, models),
     rows: projection?.rows ?? noRows,
@@ -284,6 +284,11 @@ export function useAttention(sessionId: string, options: { readonly busy: boolea
   )
   return attention ?? (options.busy ? "running" : "idle")
 }
+
+export const useReconnecting = (sessionID: Session.ID) => useAtomValue(useAtoms().reconnecting(sessionID))
+
+export const useLive = (sessionID: Session.ID) =>
+  AsyncResult.getOrElse(useAtomValue(useAtoms().live(sessionID)), () => undefined)
 
 export const useStatus = (sessionID: Session.ID) => useAtomValue(useAtoms().status(sessionID))
 
