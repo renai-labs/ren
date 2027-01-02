@@ -1,7 +1,7 @@
 export * as TestExecutor from "./test-executor.js"
 
 import { BunServices } from "@effect/platform-bun"
-import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
@@ -22,7 +22,7 @@ export const layer = Executor.layer.pipe(
         EXECUTOR_WORKSPACE: workspace,
         EXECUTOR_SETUP_DIRECTORY: await mkdtemp(join(tmpdir(), "ren-setup-")),
         ...(process.env.SHELL && { SHELL: process.env.SHELL }),
-        ...ExecutorVariables.hiding([
+        ...HiddenVariables.hide([
           "POSTHOG_PROJECT_KEY",
           "OTEL_EXPORTER_OTLP_HEADERS",
           "REN_BRAIN_ID",

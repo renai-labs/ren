@@ -1,6 +1,6 @@
 export * as MachineLifecycle from "./machine-lifecycle.js"
 
-import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import type { Auth } from "@ren/schema/auth"
 import type { Hand } from "@ren/schema/hand"
 import type { MachineTemplate } from "@ren/schema/machine-template"
@@ -371,7 +371,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       ...(traffic._tag !== "None" && { REN_EGRESS: "1" }),
       ...(traffic._tag === "CredentialRequests" && { REN_EGRESS_FORWARD: traffic.entry.url }),
     }
-    return { ...variables, ...ExecutorVariables.hiding(Object.keys(variables)) }
+    return { ...variables, ...HiddenVariables.hide(Object.keys(variables)) }
   }
 
   const create = Effect.fnUntraced(function* (row: R) {

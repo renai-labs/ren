@@ -1,6 +1,7 @@
 export * as Executor from "./executor.js"
 
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { HiddenVariables } from "@ren/hand-api/hidden-variables"
 import { Forwarder } from "@ren/hand-api/forwarder"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandToken } from "@ren/hand-api/hand-token"
@@ -100,7 +101,7 @@ export const layer = Layer.effect(
       version: Config.String("REN_EXECUTOR_VERSION").pipe(Config.withDefault(manifest.version)),
       workspaceDirectory: Config.String("EXECUTOR_WORKSPACE").pipe(Config.withDefault(process.cwd())),
       shell: Config.option(Config.String("SHELL")),
-      hidden: Config.String(ExecutorVariables.hidden).pipe(Config.withDefault("")),
+      hidden: Config.String(HiddenVariables.key).pipe(Config.withDefault("")),
       setupDirectory: Config.String("EXECUTOR_SETUP_DIRECTORY").pipe(Config.withDefault(join(tmpdir(), "ren-setup"))),
       forwarderFolder: Config.option(Config.String("REN_FORWARD_DIR")),
     })
@@ -109,7 +110,7 @@ export const layer = Layer.effect(
       Option.isSome(config.forwarderFolder) && list
         ? Forwarder.writeDecryptList(config.forwarderFolder.value, list)
         : Effect.void
-    const hidden = new Set([ExecutorVariables.hidden, ...config.hidden.split(",")])
+    const hidden = new Set([HiddenVariables.key, ...config.hidden.split(",")])
     const visible = () =>
       Object.fromEntries(
         Object.keys(process.env).flatMap((name) => {
