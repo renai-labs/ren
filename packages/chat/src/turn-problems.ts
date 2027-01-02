@@ -5,6 +5,8 @@ import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
 import { DateTime } from "effect"
 
+export const stopped = "ren.turn-stopped"
+
 export type Action = "try" | "continue" | "model" | "ren" | "billing" | "providers" | "new" | "stop"
 
 export interface Handlers {
@@ -218,6 +220,8 @@ const byCode: Readonly<Record<SessionError.Code, (input: Context) => Problem>> =
 }
 
 export function of(input: {
+  readonly kind: string
+  readonly text: string
   readonly code?: SessionError.Code | undefined
   readonly resetsAt?: string | undefined
   readonly assistants: ReadonlyArray<SessionMessage.Assistant>
@@ -229,6 +233,7 @@ export function of(input: {
   readonly renCredit?: number | null | undefined
   readonly renModel?: string | undefined
 }): Problem {
+  if (input.kind === stopped) return { title: input.text, fix: "Continue when you are ready.", actions: ["continue"] }
   const last = input.assistants.at(-1)?.model ?? input.model
   const context: Context = {
     resetsAt: input.resetsAt,

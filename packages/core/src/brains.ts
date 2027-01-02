@@ -20,6 +20,7 @@ import {
 import {
   CallingBrain,
   BrainAuthentication,
+  Feature,
   type PullApps,
   type PullReply,
   type PullRequest,
@@ -48,6 +49,7 @@ import { MachineRows } from "./machine-rows.js"
 import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
+import { SessionNotes } from "./session-notes.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
 import { SpaceCompute } from "./space-compute.js"
@@ -189,7 +191,6 @@ const attemptOf = (startInput: unknown) =>
     onSome: (found) => found.startAttempt,
   })
 
-// oxlint-disable-next-line ren/no-comments -- One note for every replace that stopped a chat, forced or planned (a template change at a wake): what the model lost, not why.
 const replacedMachine = {
   description: "Ren replaced the sandbox",
   source: "brain",
@@ -434,59 +435,44 @@ export const layer = Layer.effect(
       )
     })
 
-    const chats = Database.Schema.agent_session
-
     const background = yield* Effect.scope
     const continuing = new Set<Session.ID>()
 
-    // oxlint-disable-next-line ren/no-comments -- One message continues each chat that a replace marked. The brain sends a message id once, so a try after a crash sends nothing twice; a failed try stays marked for the next pull.
-    const continueMarked = Effect.fnUntraced(function* (brainId: Brain.ID) {
-      const marked = yield* database.db
-        .select({ sessionId: chats.id, messageId: chats.continue_message_id, createdBy: chats.created_by })
-        .from(chats)
-        .where(and(eq(chats.brain_id, brainId), isNotNull(chats.continue_message_id)))
-        .pipe(Effect.orDie)
+    const sendNotes = Effect.fnUntraced(function* (caller: CallingBrain["Service"]) {
+      const waiting = yield* SessionNotes.waiting(database.db, caller)
+      yield* SessionNotes.remove(
+        database.db,
+        waiting.flatMap((note) => (note.continues ? [] : [note.id])),
+      ).pipe(Effect.orDie)
       yield* Effect.forEach(
-        marked.flatMap((each) =>
-          each.messageId && !continuing.has(each.sessionId) ? [{ ...each, messageId: each.messageId }] : [],
-        ),
-        (each) =>
-          Effect.sync(() => continuing.add(each.sessionId)).pipe(
+        waiting.filter((note) => note.continues && !continuing.has(note.sessionId)),
+        (note) =>
+          Effect.sync(() => continuing.add(note.sessionId)).pipe(
             Effect.andThen(
               send({
-                sessionId: each.sessionId,
-                messageId: each.messageId,
+                sessionId: note.sessionId,
+                messageId: Session.MessageID.make(note.id),
                 prompt: { text: replacedMachine.text },
                 // oxlint-disable-next-line ren/no-comments -- A steer is delivered before queued messages, so the model reads that its files may be gone before it acts on a message that waited.
                 delivery: "steer",
-                sender: { userId: each.createdBy },
+                sender: { userId: note.senderId },
                 synthetic: { description: replacedMachine.description, source: replacedMachine.source },
               }),
             ),
             Effect.catchTag(["SessionNotStartedError", "BrainRejectedError"], (error) =>
-              Effect.logWarning(`The chat ${each.sessionId} cannot continue after the replace`, error),
+              Effect.logWarning(`The chat ${note.sessionId} cannot continue after the replace`, error),
             ),
-            Effect.andThen(
-              database.db
-                .update(chats)
-                .set({ continue_message_id: null })
-                .where(and(eq(chats.id, each.sessionId), eq(chats.continue_message_id, each.messageId)))
-                .pipe(Effect.orDie),
-            ),
+            Effect.andThen(SessionNotes.remove(database.db, [note.id]).pipe(Effect.orDie)),
             Effect.catchCause((cause) =>
-              Effect.logWarning(`The chat ${each.sessionId} did not continue; the next pull tries again`, cause),
+              Effect.logWarning(`The chat ${note.sessionId} did not continue; the next pull tries again`, cause),
             ),
-            Effect.ensuring(Effect.sync(() => continuing.delete(each.sessionId))),
+            Effect.ensuring(Effect.sync(() => continuing.delete(note.sessionId))),
             Effect.forkIn(background),
           ),
         { discard: true },
       )
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A chat that a lost machine stopped continues at once, with no person or call needed: the note starts the replace and tells the model what it lost. A repeated loss fails the chats instead, and marks none. A pull from the new machine sends what is still marked, also after a Ren restart.
-    yield* brainHost.onInterrupted((interrupted) =>
-      interrupted.repeated ? Effect.void : continueMarked(interrupted.brainId),
-    )
     const refuseStart = (sessionId: Session.ID, attempt: number, refused: string) =>
       database.db
         .update(Database.Schema.agent_session)
@@ -709,7 +695,7 @@ export const layer = Layer.effect(
           )
         yield* database.db
           .update(Database.Schema.brain)
-          .set({ key_ids: [...request.keyIds] })
+          .set({ key_ids: [...request.keyIds], features: [...(request.features ?? [])] })
           .where(eq(Database.Schema.brain.id, caller.brainId))
           .pipe(Effect.orDie)
         yield* brainHost.observe(caller.brainId, request.sessions)
@@ -755,6 +741,8 @@ export const layer = Layer.effect(
             ),
           ),
         )
+        const takesNotes = request.features?.includes(Feature.notes) ?? false
+        if (!takesNotes) yield* sendNotes(caller)
         return {
           publicKeys: client.publicKeys,
           ...Option.getOrElse(registered, () => ({})),
@@ -781,6 +769,7 @@ export const layer = Layer.effect(
             { kind: "brain", id: caller.brainId, generation: caller.generation },
             Option.match(apps, { onNone: () => [], onSome: (catalog) => catalog.catalog.mcps }),
           )),
+          ...(takesNotes && { notes: (yield* SessionNotes.waiting(database.db, caller)).map(SessionNotes.pullNote) }),
         } satisfies PullReply
       }),
       refreshModels: Effect.fn("Brains.refreshModels")(function* (caller: CallingBrain["Service"]) {

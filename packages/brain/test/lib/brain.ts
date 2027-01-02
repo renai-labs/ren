@@ -5,29 +5,18 @@ import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Plugin } from "@opencode/plugin/effect"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { BrainApi } from "@ren/brain-api/brain-api"
+import type { PullNote } from "@ren/brain-api/ren-api"
 import { ChatApi } from "@ren/protocol/chat"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
-import {
-  Context,
-  DateTime,
-  Effect,
-  FiberHandle,
-  Layer,
-  Option,
-  Predicate,
-  Queue,
-  Ref,
-  Schema,
-  Semaphore,
-  Stream,
-} from "effect"
+import { Context, Effect, Layer, Option, Predicate, Ref, Schema, Stream, SubscriptionRef } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { HttpApiClient, HttpApiTest } from "effect/http-api"
+import { BrainStorage } from "../../src/brain-storage.js"
 import { BrainRoutes } from "../../src/brain-routes.js"
 import { Brain } from "../../src/brain.js"
 import { Chat } from "../../src/chat.js"
@@ -45,7 +34,11 @@ import { ModelCatalog } from "../../src/model-catalog.js"
 import { ModelRefresh } from "../../src/model-refresh.js"
 import { ModelStore } from "../../src/model-store.js"
 import { CodeUpdate } from "../../src/code-update.js"
+import { DurableObjectScheduler } from "../../src/durable-object/scheduler.js"
+import { Jobs } from "../../src/jobs.js"
+import { Reconcile } from "../../src/reconcile.js"
 import { Restore } from "../../src/restore.js"
+import { Scheduler } from "../../src/scheduler.js"
 import { Sync } from "../../src/sync.js"
 import { ModelsTest } from "./models.js"
 import { OpenCodeDriver } from "./opencode-driver.js"
@@ -68,22 +61,32 @@ export const instantRetry = Plugin.define({
 export const make = Effect.fnUntraced(function* (
   options: {
     readonly database?: string
+    readonly directory?: string
     readonly id?: Session.ID
     readonly vars?: Readonly<Record<string, string>>
     readonly plugin?: Plugin.Plugin
     readonly apps?: AppCatalog.Info
     readonly unreadableEvent?: string
+    readonly stored?: Map<string, string>
+    readonly archived?: ReadonlyArray<string>
+    readonly cold?: boolean
+    readonly opening?: Effect.Effect<void>
+    readonly restoring?: Effect.Effect<void>
+    readonly sync?: Layer.Layer<Sync.Service, never, BrainStorage.Service | CurrentToken.Service>
   } = {},
 ) {
   const vars = Schema.decodeUnknownSync(Env.Vars)({ ...Shared.vars(Shared.stub().url), ...options.vars })
-  const directory = yield* Effect.acquireRelease(
-    Effect.promise(() => mkdtemp(join(tmpdir(), "ren-brain-"))),
-    (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-  )
+  const directory =
+    options.directory ??
+    (yield* Effect.acquireRelease(
+      Effect.promise(() => mkdtemp(join(tmpdir(), "ren-brain-"))),
+      (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+    ))
   const issuer = yield* ModelsTest.issuer
   const id = options.id ?? Session.ID.create()
   const alarm: { at: number | null } = { at: null }
-  const pulls = yield* Ref.make(0)
+  const pulls = yield* SubscriptionRef.make(0)
+  const onPull = yield* Ref.make(Effect.void)
   const services = yield* Layer.build(
     Layer.mergeAll(
       ModelRefresh.layer(issuer.url).pipe(
@@ -94,10 +97,11 @@ export const make = Effect.fnUntraced(function* (
       Layer.succeed(
         HotReload.Service,
         HotReload.Service.of({
-          pull: Ref.update(pulls, (count) => count + 1),
-          push: Ref.update(pulls, (count) => count + 1),
+          pull: SubscriptionRef.update(pulls, (count) => count + 1).pipe(
+            Effect.andThen(Effect.flatten(Ref.get(onPull))),
+            Effect.as(true),
+          ),
           ensureChat: () => Effect.succeed(true),
-          tick: Effect.void,
         }),
       ),
       Layer.succeed(
@@ -107,33 +111,25 @@ export const make = Effect.fnUntraced(function* (
           generation: 1,
           version: "test",
           vars,
-          alarm: {
-            getAlarm: () => Promise.resolve(alarm.at),
-            setAlarm: (at: number | Date) => {
-              alarm.at = Number(at)
-              return Promise.resolve()
-            },
-          },
+          nextAlarm: Effect.sync(() => Option.fromNullishOr(alarm.at)),
         }),
       ),
-      Layer.effect(
-        Brain.Activity,
-        Effect.all({
-          requests: Ref.make(0),
-          wait: FiberHandle.make<void>(),
-          waitingSince: Ref.make(Option.none<DateTime.Utc>()),
-          configuring: Semaphore.make(1),
-          closedIdle: Ref.make(false),
-          pulledAt: Ref.make(Option.none<DateTime.Utc>()),
-          touched: Ref.make<ReadonlySet<string>>(new Set()),
-          inFlight: Ref.make<ReadonlyArray<Session.ID>>([]),
-        }),
-      ),
-      Layer.effect(Sync.Service, Sync.make(Option.none())),
+      Brain.activityLayer,
+      DurableObjectScheduler.layer({
+        getAlarm: () => Promise.resolve(alarm.at),
+        setAlarm: (at: number | Date) => Promise.resolve(void (alarm.at = Number(at))),
+        deleteAlarm: () => Promise.resolve(void (alarm.at = null)),
+      }),
       ChatSettings.layer,
       ModelCatalog.layer,
-    ).pipe(Layer.provideMerge(ModelsTest.storage())),
+    ).pipe(Layer.provideMerge(ModelsTest.storage(options.stored))),
   )
+  const settings = Context.get(services, ChatSettings.Service)
+  if (options.archived)
+    yield* settings.save(
+      yield* settings.layers,
+      options.archived.map((id) => ({ id: Session.ID.make(id), archived: true, agent: null })),
+    )
   const record = Effect.fnUntraced(function* (access: Models.Access, brainToken?: string) {
     yield* Context.get(services, ModelStore.Service).write(access, brainToken)
     yield* Context.get(services, ModelCatalog.Service).save(Models.catalog(access))
@@ -159,7 +155,15 @@ export const make = Effect.fnUntraced(function* (
     [],
     Context.get(services, ModelRefresh.Service),
     Option.none(),
-    { saved: Option.none(), directoryOf: () => directory, apps: Option.fromUndefinedOr(options.apps) },
+    {
+      saved: Option.none(),
+      directoryOf: () => directory,
+      apps: Option.fromUndefinedOr(options.apps),
+      turns: {
+        storage: Context.get(services, BrainStorage.Service),
+        archived: Effect.map(settings.chats, ChatSettings.archived),
+      },
+    },
   )
   const harness = yield* OpenCodeHarness.make(
     options.unreadableEvent
@@ -185,32 +189,37 @@ export const make = Effect.fnUntraced(function* (
         }
       : host,
     [],
-  )
-  const waits = yield* Queue.unbounded<number>()
+    Option.none(),
+    Option.none(),
+    Option.none(),
+    Context.get(services, Fence.Service),
+    Context.get(services, BrainStorage.Service),
+  ).pipe(Effect.provide(services))
   const brain = Context.merge(
     services,
     yield* Layer.build(
-      Restore.layer.pipe(
+      Layer.effectDiscard(Jobs.start).pipe(
+        Layer.provideMerge(Restore.layer),
+        Layer.provideMerge(Reconcile.layer),
         Layer.provideMerge(CodeUpdate.layerNone),
-        Layer.provideMerge(Layer.succeedContext(services)),
         Layer.provideMerge(
-          Harness.layer(
-            Effect.succeed({
-              ...harness,
-              sessions: harness.sessions.pipe(
-                Effect.map((sessions) =>
-                  sessions.map((session) => ({
-                    ...session,
-                    wait: (ms: number) => Queue.offer(waits, ms).pipe(Effect.andThen(session.wait(ms))),
-                  })),
-                ),
+          options.sync ??
+            Layer.effect(
+              Sync.Service,
+              Effect.map(Sync.make(Option.none()), (sync) =>
+                Sync.Service.of({
+                  ...sync,
+                  restore: (input) => Effect.andThen(options.restoring ?? Effect.void, sync.restore(input)),
+                }),
               ),
-            }),
-          ),
+            ),
         ),
+        Layer.provideMerge(Layer.succeedContext(services)),
+        Layer.provideMerge(Harness.layer(Effect.as(options.opening ?? Effect.void, harness))),
       ),
     ),
   )
+  if (harness.needsRecovery && !options.cold) yield* Effect.scoped(Context.get(brain, Brain.CheckUp).open)
   const client = yield* HttpApiTest.groups(BrainApi, ["brain"]).pipe(
     Effect.provide(BrainRoutes.handlers.pipe(Layer.provide(Layer.succeedContext(brain)))),
     Effect.provide(HttpServer.layerServices),
@@ -285,11 +294,26 @@ export const make = Effect.fnUntraced(function* (
         ),
       ),
     state: client.brain["brain.state"](),
-    alarm: Effect.sync(() => {
-      alarm.at = null
-    }).pipe(Effect.andThen(Brain.alarm()), Effect.provide(brain)),
-    waited: Queue.take(waits),
-    pulls: Ref.get(pulls),
+    checkUp: Ref.update(Context.get(brain, Brain.Activity).usage, (usage) => ({
+      ...usage,
+      checkUp: "timed" as const,
+    })).pipe(Effect.andThen(Context.get(brain, Brain.CheckUp).checkUp)),
+    pulls: SubscriptionRef.get(pulls),
+    onPull: (work: Effect.Effect<void>) => Ref.set(onPull, work),
+    settings,
+    keepNotes: (notes: ReadonlyArray<PullNote>) => Ref.set(Context.get(brain, Brain.Activity).notes, notes),
+    offer: (notes: ReadonlyArray<PullNote>) =>
+      Ref.set(Context.get(brain, Brain.Activity).notes, notes).pipe(
+        Effect.andThen(Context.get(brain, Scheduler.Service).trigger("notes")),
+      ),
+    waitingNotes: Ref.get(Context.get(brain, Brain.Activity).notes),
+    fence: Context.get(brain, Fence.Service),
+    opened: Context.get(brain, Harness.Service),
+    pulledAgain: (before: number) =>
+      SubscriptionRef.changes(pulls).pipe(
+        Stream.filter((count) => count > before),
+        Stream.runHead,
+      ),
     client,
     fetch: (path: string, init?: RequestInit) =>
       Effect.promise(() => web.fetch(new Request(`http://brain${path}`, init))),

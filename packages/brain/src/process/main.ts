@@ -15,7 +15,6 @@ import {
   ManagedRuntime,
   Metric,
   Option,
-  Ref,
   Schedule,
   Schema,
   Scope,
@@ -45,7 +44,9 @@ import { HarnessStorage } from "../harness-storage.js"
 import { OpenCodeHarness } from "../harness/opencode/harness.js"
 import { RenClient } from "../ren-client.js"
 import { HotReload } from "../hot-reload.js"
+import { Jobs } from "../jobs.js"
 import { Reconcile } from "../reconcile.js"
+import { ProcessScheduler } from "./scheduler.js"
 import { Scheduler } from "../scheduler.js"
 import { Sync } from "../sync.js"
 import { CodeUpdate } from "../code-update.js"
@@ -105,7 +106,8 @@ const reader = Effect.sync((): OpenCodeSync.Reader => {
 const info = Layer.succeed(
   Brain.Info,
   Brain.Info.of({
-    alarm: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
+    nextAlarm: Effect.succeedNone,
+    keepsHarnessOpen: true,
     brainId,
     generation: vars.REN_BRAIN_GENERATION,
     version: vars.REN_BRAIN_VERSION ?? manifest.version,
@@ -139,7 +141,7 @@ const forwarderEvents = forwarderFolder
     )
   : Layer.empty
 
-const base = Layer.mergeAll(Brain.activityLayer, Brain.servicesLayer, forwarderEvents).pipe(
+const base = Layer.mergeAll(Brain.activityLayer, Brain.servicesLayer, ProcessScheduler.layer, forwarderEvents).pipe(
   Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
   Layer.provideMerge(info),
   Layer.provide(decryptListWriter),
@@ -148,8 +150,9 @@ const base = Layer.mergeAll(Brain.activityLayer, Brain.servicesLayer, forwarderE
 const gate = { open: false }
 
 const runtime = ManagedRuntime.make(
-  Layer.mergeAll(BrainRoutes.layer, Chat.layer, Scheduler.layer).pipe(
+  Layer.mergeAll(BrainRoutes.layer, Chat.layer).pipe(
     Layer.provideMerge(Restore.layer),
+    Layer.provideMerge(Reconcile.layer),
     Layer.provideMerge(
       CodeUpdate.layerProcess({
         home,
@@ -183,65 +186,16 @@ const runtime = ManagedRuntime.make(
 const boot = Effect.gen(function* () {
   const harness = yield* Harness.Service
   const scheduler = yield* Scheduler.Service
-  const hotReload = yield* HotReload.Service
-  const sync = yield* Sync.Service
   const fence = yield* Fence.Service
-  const scope = yield* Scope.make()
+  const activity = yield* Brain.Activity
+  const scope = activity.boot
   const opened = yield* harness.get.pipe(Scope.provide(scope))
-  yield* opened.onTurn({
-    started: () => scheduler.trigger("pull"),
-    ended: () => Effect.all([scheduler.trigger("pull"), scheduler.trigger("sync")], { discard: true }),
-  })
+  const health = yield* MachineHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
+  if (!vars.REN_HAND_PLACEMENT)
+    yield* scheduler.job("health", health.pipe(Effect.as(Duration.millis(vars.PULL_INTERVAL_MS))))
+  yield* Jobs.start.pipe(Scope.provide(scope))
   gate.open = true
   yield* Effect.logInfo(`Brain ${brainId} generation ${vars.REN_BRAIN_GENERATION} is ready on port ${port}`)
-  const interval = Duration.millis(vars.PULL_INTERVAL_MS)
-  yield* scheduler
-    .job(
-      "sync",
-      sync.step.pipe(
-        Effect.map(Option.match({ onNone: () => interval, onSome: (next) => Duration.min(next, interval) })),
-      ),
-    )
-    .pipe(Scope.provide(scope))
-  const health = yield* MachineHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
-  yield* scheduler.job("health", health.pipe(Effect.as(interval))).pipe(Scope.provide(scope))
-  const activity = yield* Brain.Activity
-  // oxlint-disable-next-line ren/no-comments -- Until the first pull reaches Ren, the brain tries every second: Ren makes it ready only after one.
-  yield* scheduler
-    .job(
-      "pull",
-      hotReload.pull.pipe(
-        Effect.andThen(Ref.get(activity.pulledAt)),
-        Effect.map((pulled) => (Option.isSome(pulled) ? interval : Duration.seconds(1))),
-      ),
-    )
-    .pipe(Scope.provide(scope))
-  yield* scheduler
-    .job(
-      "reconcile",
-      Effect.gen(function* () {
-        const sessions = yield* opened.sessions
-        yield* Effect.forEach(
-          sessions,
-          (session) => {
-            const work = Reconcile.work(session, vars.PARK_AFTER_MS)
-            if (work._tag === "Unanswered") return session.interrupt
-            if (work._tag === "Queued") return session.resend(work.item.id)
-            return Effect.void
-          },
-          { discard: true },
-        )
-        return Duration.millis(vars.ALARM_INTERVAL_MS)
-      }),
-    )
-    .pipe(Scope.provide(scope))
-  yield* opened.chat.events.pipe(
-    Stream.filter((event) => event.type.startsWith("session.") || event.type === "server.connected"),
-    Stream.debounce("1 second"),
-    Stream.runForEach(() => scheduler.trigger("sync")),
-    Effect.catchCause((cause) => Effect.logWarning("The event watch for sync stopped", cause)),
-    Effect.forkIn(scope),
-  )
   yield* opened.chat.events.pipe(
     FirstToken.durations({
       isMain: (sessionID) =>
@@ -254,19 +208,7 @@ const boot = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("The first-token timing stopped", cause)),
     Effect.forkIn(scope),
   )
-  yield* Deferred.await(fence.retired).pipe(
-    Effect.flatMap(() =>
-      Effect.gen(function* () {
-        gate.open = false
-        const sessions = yield* opened.sessions
-        yield* Effect.forEach(sessions, (session) => (session.active ? session.interrupt : Effect.void), {
-          discard: true,
-        })
-        yield* Scope.close(scope, Exit.void)
-      }),
-    ),
-    Effect.forkDetach,
-  )
+  yield* Deferred.await(fence.retired).pipe(Effect.andThen(Effect.sync(() => (gate.open = false))), Effect.forkDetach)
 })
 
 const handle = (request: Request): Promise<Response> => {
@@ -299,13 +241,25 @@ const handle = (request: Request): Promise<Response> => {
 
 const server = Bun.serve({ port, hostname: "0.0.0.0", idleTimeout: 0, fetch: handle })
 
-process.on("SIGTERM", () => {
+process.once("SIGTERM", () => {
   gate.open = false
   void runtime
     .runPromise(
       Effect.gen(function* () {
         const sync = yield* Sync.Service
-        const drained = yield* sync.flush.pipe(
+        const drained = yield* Effect.gen(function* () {
+          const fence = yield* Fence.Service
+          const activity = yield* Brain.Activity
+          const harness = yield* Harness.Service
+          const stopJobs = yield* ProcessScheduler.Stop
+          yield* fence.close("The brain is restarting. Send the message again in a moment.")
+          yield* stopJobs
+          yield* Scope.close(activity.boot, Exit.void)
+          if (server.pendingRequests > 0) return false
+          yield* harness.close
+          if ((yield* harness.state).isOpen) return false
+          return yield* sync.flush
+        }).pipe(
           Effect.timeout("8 seconds"),
           Effect.orElseSucceed(() => false),
         )

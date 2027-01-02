@@ -393,7 +393,8 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
               group,
               (chat) =>
                 Effect.gen(function* () {
-                  if (yield* input.exists(chat.id)) return
+                  const retryStart = restoring.has(root) && !chat.session && chat.start?.initialMessage
+                  if (!retryStart && (yield* input.exists(chat.id))) return
                   if (chat.parentId && !(yield* input.exists(chat.parentId))) {
                     yield* Effect.logError("A session cannot be restored: its parent is missing").pipe(
                       Effect.annotateLogs({ "ren.session.id": chat.id, "ren.session.parent_id": chat.parentId }),

@@ -293,11 +293,13 @@ it.live(
     Effect.gen(function* () {
       const database = yield* Database.Service
       const child = stub.script()
-      const chat = yield* opened(`open ${subagent(child).marker}`)
+      const root = subagent(child)
+      const chat = yield* opened(`open ${root.marker}`)
       yield* Effect.promise(() => child.called())
       yield* chat.idle
       const before = yield* chat.read
       yield* chat.synced
+      root.set({ reply: "started again" })
       yield* database.db
         .delete(Database.Schema.opencode_message)
         .where(eq(Database.Schema.opencode_message.session_id, chat.sessionId))
@@ -305,9 +307,10 @@ it.live(
         .delete(Database.Schema.opencode_session)
         .where(eq(Database.Schema.opencode_session.session_id, chat.sessionId))
       yield* Host.forgetHarness(chat.brainId)
-      const after = yield* chat.read
-      expect(after.children).toEqual(before.children)
-      expect(after.messages).toContain(chat.messageId)
+      const nextCall = root.calls.length + 1
+      expect((yield* chat.read).children).toEqual(before.children)
+      yield* Effect.promise(() => root.called(nextCall))
+      expect((yield* chat.read).messages.filter((id) => id === chat.messageId)).toHaveLength(1)
     }),
 )
 
@@ -761,28 +764,24 @@ it.live(
       const provider = yield* BrainProvider.first
       const machine = (yield* provider.list.pipe(Effect.orDie)).find((each) => each.id === chat.brainId)
       if (!machine) return yield* Effect.die(new Error("The chat's brain has no machine"))
-      Bun.spawnSync([
-        "kill",
-        "-KILL",
-        `-${Schema.decodeUnknownSync(Schema.Struct({ pid: Schema.Int }))(machine.binding).pid}`,
-      ])
+      const group = Schema.decodeUnknownSync(Schema.Struct({ pid: Schema.Int }))(machine.binding).pid
+      process.kill(-group, "SIGKILL")
       script.release()
       const continued = database.db
         .select({ data: Database.Schema.opencode_message.data })
         .from(Database.Schema.opencode_message)
         .where(eq(Database.Schema.opencode_message.session_id, chat.sessionId))
-        .pipe(Effect.map((rows) => rows.filter((each) => each.data.includes("Ren replaced your sandbox")).length))
+        .pipe(Effect.map((rows) => rows.filter((each) => each.data.includes("Ren replaced your device")).length))
       yield* continued.pipe(
         Effect.repeat({ until: (count) => count > 0, schedule: Schedule.spaced("200 millis") }),
         Effect.timeout("90 seconds"),
       )
       yield* database.db
-        .select({ next: Database.Schema.agent_session.continue_message_id })
-        .from(Database.Schema.agent_session)
-        .where(eq(Database.Schema.agent_session.id, chat.sessionId))
+        .select({ id: Database.Schema.session_note.id })
+        .from(Database.Schema.session_note)
+        .where(eq(Database.Schema.session_note.session_id, chat.sessionId))
         .pipe(
-          Effect.map((rows) => rows.at(0)?.next ?? null),
-          Effect.repeat({ until: (next) => next === null, schedule: Schedule.spaced("200 millis") }),
+          Effect.repeat({ until: (waiting) => waiting.length === 0, schedule: Schedule.spaced("200 millis") }),
           Effect.timeout("30 seconds"),
         )
       expect(yield* continued).toBe(1)

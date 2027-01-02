@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect"
+import { TestClock } from "effect/testing"
 import { HarnessUsers } from "../src/harness-users.js"
 
 const harness = (
@@ -27,6 +28,47 @@ const harness = (
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
 describe("harness users", () => {
+  test("a timed-out opener does not interrupt a check-up waiting on the same harness", () =>
+    run(
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>()
+        const opened = harness({ opening: gate })
+        const stop = yield* Effect.forkChild(
+          Effect.scoped(opened.users.acquire).pipe(Effect.timeoutOption("30 seconds")),
+        )
+        yield* TestClock.adjust(0)
+        const checkUp = yield* Effect.forkChild(Effect.exit(Effect.scoped(opened.users.acquire)))
+        yield* TestClock.adjust(0)
+        expect(opened.users.state().count).toBe(2)
+        yield* TestClock.adjust("30 seconds")
+        yield* Fiber.join(stop)
+        yield* Deferred.succeed(gate, undefined)
+        expect(yield* Fiber.join(checkUp)).toEqual(Exit.succeed(2))
+        expect(opened.users.state()).toEqual({ open: true, count: 0 })
+      }).pipe(Effect.provide(TestClock.layer())),
+    ))
+
+  test("a harness that never gets ready releases every waiter and can open again", () =>
+    run(
+      Effect.gen(function* () {
+        const opening = yield* Deferred.make<void>()
+        const opened = harness({ opening })
+        const waiting = yield* Effect.forkChild(
+          Effect.all(
+            [Effect.exit(Effect.scoped(opened.users.acquire)), Effect.exit(Effect.scoped(opened.users.acquire))],
+            { concurrency: 2 },
+          ),
+        )
+        yield* TestClock.adjust("2 minutes")
+        const state = opened.users.state()
+        yield* Deferred.succeed(opening, undefined)
+        const exits = yield* Fiber.join(waiting)
+        expect(state).toEqual({ open: false, count: 0 })
+        expect(exits.every(Exit.isFailure)).toBe(true)
+        expect(yield* Effect.scoped(opened.users.acquire)).toBe(2)
+      }).pipe(Effect.provide(TestClock.layer())),
+    ))
+
   test("failed disposal fails waiting and future users without opening a second harness", () =>
     run(
       Effect.gen(function* () {

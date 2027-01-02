@@ -115,12 +115,12 @@ export const keepInbox = Effect.fnUntraced(function* (
 export const isBusy = (sessionId: AnyPgColumn) =>
   sql<boolean>`exists (select 1 from ${chat} where ${chat.session_id} = ${sessionId} and ${chat.time_suspended} is not null)`
 
-// oxlint-disable-next-line ren/no-comments -- Ends the busy turns of a brain's chats with an outcome, as when its machine is replaced; returns their ids.
 export const endBusyTurns = (
   transaction: Database.Transaction,
   brainId: Brain.ID,
   at: Date,
   outcome: "interrupted" | "failed",
+  waiting: ReadonlyArray<Session.ID>,
 ) =>
   transaction
     .update(Database.Schema.opencode_session)
@@ -134,7 +134,10 @@ export const endBusyTurns = (
             .from(Database.Schema.agent_session)
             .where(eq(Database.Schema.agent_session.brain_id, brainId)),
         ),
-        isNotNull(Database.Schema.opencode_session.time_suspended),
+        or(
+          isNotNull(Database.Schema.opencode_session.time_suspended),
+          inArray(Database.Schema.opencode_session.session_id, [...waiting]),
+        ),
       ),
     )
     .returning({ id: Database.Schema.opencode_session.session_id })

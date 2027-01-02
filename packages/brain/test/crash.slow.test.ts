@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { Effect, ManagedRuntime } from "effect"
+import { Effect, ManagedRuntime, Predicate, Schedule } from "effect"
 import type { Models } from "@ren/schema/models"
+import { Session } from "@ren/schema/session"
 import { Shared } from "./lib/shared.js"
 import { StubModel } from "./lib/stub-model.js"
 import { TestBrain } from "./lib/test-brain.js"
@@ -51,9 +52,43 @@ const brainStart = async (opened: Awaited<ReturnType<typeof started>>) => {
 }
 
 const users = (call: StubModel.Call) =>
-  call.body.messages.filter((message) => message.role === "user").map((message) => message.content)
+  call.body.messages
+    .filter((message) => message.role === "user")
+    .map((message) =>
+      Predicate.isString(message.content) ? message.content.replace(/\n\n<sent_at [^>]*\/>$/u, "") : message.content,
+    )
 
 describe("crash recovery", () => {
+  test("a chat archived while the brain is down stops before its next model call", async () => {
+    const opened = await started()
+    const script = stub.script({ hold: true })
+    await opened.prompt(`archive ${script.marker}`)
+    await script.called()
+    await shared.kill()
+    shared.ren.chats([{ id: Session.ID.make(opened.id), agent: null, archived: true }])
+    script.set({ reply: "should not run" })
+    await shared.start()
+    await opened.ended()
+    expect(await opened.outcome()).toBe("interrupted")
+    expect(script.calls).toHaveLength(1)
+  })
+
+  test("a chat deleted while the brain is down never reaches the model again", async () => {
+    const opened = await started()
+    const script = stub.script({ hold: true })
+    await opened.prompt(`delete ${script.marker}`)
+    await script.called()
+    await shared.kill()
+    shared.ren.remove(Session.ID.make(opened.id))
+    script.set({ reply: "should not run" })
+    await shared.start()
+    await opened.ended()
+    await expect(opened.opencode.session.get({ sessionID: opened.id })).rejects.toMatchObject({
+      _tag: "SessionNotFoundError",
+    })
+    expect(script.calls).toHaveLength(1)
+  })
+
   test("killed after a prompt is queued behind a running turn: the turn resumes, then the queued prompt is answered, with no client request", async () => {
     const opened = await started()
     const first = stub.script({ hold: true, reply: "cut off" })
@@ -162,4 +197,53 @@ describe("crash recovery", () => {
         (target) => Effect.promise(() => target.dispose()),
       ),
     ))
+
+  test("killed again and again: the turn is continued 10 times, then it ends with an error, and the next message works", async () => {
+    const opened = await started()
+    const script = stub.script({ hold: true })
+    await opened.prompt(`hold ${script.marker}`)
+    await script.called()
+    for (const tries of Array.from({ length: 10 }, (_, index) => index + 1)) {
+      await restart()
+      await script.called(tries + 1)
+    }
+    await restart()
+    expect(await opened.ended()).toEqual(TestBrain.idle)
+    expect(script.calls).toHaveLength(11)
+    expect(await opened.outcome()).toBe("failed")
+    expect(TestBrain.kinds(await opened.messages()).slice(-2)).toEqual(["synthetic", "idle:failed"])
+    const next = stub.script({ reply: "next" })
+    await opened.prompt(`Continue. ${next.marker}`)
+    await next.called()
+    script.release()
+  }, 400_000)
+
+  test("killed while a question waits: the question is there again, no model call is made, and the answer continues the turn", async () => {
+    const opened = await started()
+    const script = stub.script({
+      tool: {
+        name: "question",
+        input: { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A", description: "a" }] }] },
+      },
+    })
+    const asked = () =>
+      Effect.promise(() => opened.opencode.session.form.list({ sessionID: opened.id })).pipe(
+        Effect.map((forms) => forms.at(0)?.id ?? ""),
+        Effect.repeat({ until: Boolean, schedule: Schedule.spaced("25 millis") }),
+        Effect.runPromise,
+      )
+    await opened.prompt(`ask ${script.marker}`)
+    await asked()
+    await restart()
+    const formID = await asked()
+    expect(script.calls).toHaveLength(1)
+    script.set({ reply: "thanks" })
+    await opened.opencode.session.form.reply({ sessionID: opened.id, formID, answer: { q0: "A" } })
+    await stub.waitFor((call) => {
+      const messages = JSON.stringify(call.body.messages)
+      return messages.includes(script.marker) && messages.includes("User has answered your questions")
+    })
+    expect(await opened.ended()).toEqual(TestBrain.idle)
+    expect(await opened.outcome()).toBe("succeeded")
+  })
 })

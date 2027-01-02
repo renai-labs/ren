@@ -204,6 +204,7 @@ export type SessionMessageSyntheticMetadata = {
   state?: string
   exit?: number | "Infinity" | "-Infinity" | "NaN"
   timeout?: boolean
+  note?: JsonValue
 }
 
 export type SessionMessageShellOutput = { output: string; cursor: number; size: number; truncated: boolean }

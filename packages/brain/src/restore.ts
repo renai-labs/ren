@@ -2,10 +2,12 @@ export * as Restore from "./restore.js"
 
 import { BrainRejectedError } from "@ren/brain-api/errors"
 import type { Session } from "@ren/schema/session"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { Brain } from "./brain.js"
+import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
+import { Scheduler } from "./scheduler.js"
 import { Sync } from "./sync.js"
 
 class Unavailable extends Schema.TaggedError<Unavailable>()("Restore.Unavailable", { message: Schema.String }) {}
@@ -13,7 +15,7 @@ class Unavailable extends Schema.TaggedError<Unavailable>()("Restore.Unavailable
 export interface Interface {
   readonly ensure: (
     chat: Session.ID,
-    options?: { readonly isStarting?: boolean },
+    options?: { readonly isStarting?: boolean; readonly isStopping?: boolean },
   ) => Effect.Effect<void, Unavailable | BrainRejectedError>
 }
 
@@ -30,28 +32,56 @@ export const layer = Layer.effect(
       if (!(yield* hotReload.ensureChat(chat)))
         return yield* new Unavailable({ message: "Ren did not give the chat’s settings" })
     })
-    const context = yield* Effect.context<Brain.Info | Brain.Activity | Harness.Service>()
+    const activity = yield* Brain.Activity
+    const fence = yield* Fence.Service
+    const addNotes = Effect.fnUntraced(function* (
+      harness: Harness.Instance,
+      chat: Session.ID,
+      options: { readonly isStopping: boolean },
+    ) {
+      const found = (yield* Ref.get(activity.notes)).filter((note) => note.sessionId === chat)
+      if (found.length === 0 || Option.isSome(yield* fence.closed) || !(yield* harness.transcript.has(chat))) return
+      yield* settled(chat)
+      yield* Effect.forEach(found, (note) => harness.transcript.addNote(note, { keepQueued: options.isStopping }), {
+        discard: true,
+      })
+      const added = new Set(found.map((note) => note.id))
+      yield* Ref.update(activity.notes, (notes) => notes.filter((note) => !added.has(note.id)))
+    })
+    const context = yield* Effect.context<
+      Brain.Info | Brain.Activity | Harness.Service | Scheduler.Service | Brain.CheckUp
+    >()
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,
-        options: { readonly isStarting?: boolean } = {},
+        options: { readonly isStarting?: boolean; readonly isStopping?: boolean } = {},
       ) {
         yield* Effect.scoped(
           Effect.gen(function* () {
             yield* Brain.holdInFlight(chat)
-            const harness = yield* Brain.acquire
+            const harness = options.isStopping ? yield* Brain.acquireForStop : yield* Brain.acquire
+            const isStopping = options.isStopping ?? false
+            if (isStopping && (yield* harness.transcript.has(chat)))
+              return yield* addNotes(harness, chat, { isStopping })
+            const isLoaded = yield* Ref.make(false)
             yield* sync.restore({
               sessionId: chat,
               exists: harness.transcript.has,
               start: (input) =>
                 options.isStarting && input.sessionId === chat
                   ? Effect.void
-                  : settled(input.sessionId).pipe(Effect.andThen(harness.transcript.start(input))),
+                  : settled(input.sessionId).pipe(
+                      Effect.andThen(harness.transcript.start(input, options)),
+                      Effect.andThen(Ref.set(isLoaded, true)),
+                    ),
               import: (data) =>
                 (data.chat.parentId ? Effect.void : settled(data.chat.id)).pipe(
                   Effect.andThen(harness.transcript.restore(data)),
+                  Effect.andThen(Ref.set(isLoaded, true)),
                 ),
             })
+            if (!options.isStarting) yield* addNotes(harness, chat, { isStopping })
+            if (!isStopping && (yield* Ref.get(isLoaded))) yield* Brain.checkUpNow
           }),
         ).pipe(
           Effect.provide(context),

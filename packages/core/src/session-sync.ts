@@ -5,10 +5,11 @@ import type { CallingBrain } from "@ren/brain-api/ren-api"
 import { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
-import { and, asc, eq, sql } from "drizzle-orm"
+import { and, asc, eq, ne, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Schema } from "effect"
 import { MachineRows } from "./machine-rows.js"
 import { OpenCodeStore } from "./session/opencode-store.js"
+import { SessionNotes } from "./session-notes.js"
 
 export { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
 
@@ -89,6 +90,7 @@ const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transa
         eq(Database.Schema.brain.id, caller.brainId),
         eq(Database.Schema.brain.organization_id, caller.organizationId),
         eq(Database.Schema.machine.generation, caller.generation),
+        ne(Database.Schema.machine.phase, "replacing"),
       ),
     )
     .for("share")
@@ -218,6 +220,7 @@ export const layer = Layer.effect(
               if (input.inbox.some((row) => row.session_id !== sessionId)) return yield* forbidden
               yield* OpenCodeStore.keepInbox(transaction, sessionId, input.inbox)
             }
+            yield* SessionNotes.acknowledge(transaction, sessionId)
             yield* transaction
               .update(Database.Schema.agent_session)
               .set({

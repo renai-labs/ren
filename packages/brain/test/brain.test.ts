@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { ManagedRuntime, Schema } from "effect"
+import { Effect, ManagedRuntime, Schedule, Schema } from "effect"
 import { Session } from "@ren/schema/session"
+import type { Sync } from "@ren/schema/sync"
 import { FakeRen } from "./lib/ren.js"
 import { Shared } from "./lib/shared.js"
 import { TestBrain } from "./lib/test-brain.js"
@@ -42,7 +43,7 @@ describe("brain contract", () => {
         body: { _tag: "UnauthorizedError", message: "Authentication required" },
       })),
     )
-    expect(await opened.state()).toEqual(idle)
+    expect(await opened.settled()).toEqual(idle)
   })
 
   test("client tokens reach only the Chat API, with CORS; Ren tokens reach every path", async () => {
@@ -62,7 +63,7 @@ describe("brain contract", () => {
     expect(await Promise.all(paths.map(async (path) => (await opened.request(path, {}, client)).status))).toEqual(
       paths.map(() => 403),
     )
-    expect(await opened.state()).toEqual(idle)
+    expect(await opened.settled()).toEqual(idle)
     const preflight = await fetch(`${shared.url}/chat/status`, { method: "OPTIONS" })
     expect([preflight.status, preflight.headers.get("access-control-allow-headers")]).toEqual([
       204,
@@ -100,7 +101,7 @@ describe("brain contract", () => {
       status: 413,
       body: "",
     })
-    expect(await opened.state()).toEqual(idle)
+    expect(await opened.settled()).toEqual(idle)
   })
 
   test("the deployed Brain API creates, sends and reports the same host under server authorization", async () => {
@@ -173,6 +174,24 @@ describe("brain contract", () => {
     expect(invalid.status).toBe(400)
   })
 
+  test("a finished turn and a later rename are saved to Ren with no further request", async () => {
+    const opened = await brain()
+    await opened.start()
+    await opened.prompt(`save ${stub.script().marker}`)
+    await opened.opencode.experimental.session.wait({ sessionID: opened.id })
+    const saved = (isSaved: (row: Sync.OpenCodeSessionRow) => boolean) =>
+      Effect.sync(() => shared.ren.synced(Session.ID.make(opened.id))).pipe(
+        Effect.repeat({
+          until: (found) => Boolean(found && isSaved(found.row)),
+          schedule: Schedule.spaced("25 millis"),
+        }),
+        Effect.runPromise,
+      )
+    expect((await saved((row) => row.idle_outcome === "succeeded"))?.row.time_suspended).toBeNull()
+    await opened.opencode.session.update({ sessionID: opened.id, title: "Renamed later" })
+    expect((await saved((row) => row.title === "Renamed later"))?.row.title).toBe("Renamed later")
+  })
+
   test("streams a session's events to a client token as they happen", async () => {
     const opened = await brain()
     const controller = new AbortController()
@@ -212,7 +231,7 @@ describe("brain contract", () => {
       const messages = await opened.messages()
       expect(await opened.until((state) => Bun.deepEquals(state, idle))).toEqual(idle)
       expect(await (await opened.brain("/ren/sync", {})).json()).toEqual({ drained: true })
-      expect(await opened.state()).toEqual(idle)
+      expect(await opened.settled()).toEqual(idle)
       expect(await opened.messages()).toEqual(messages)
       expect((await opened.opencode.session.list()).data.map((session) => session.id)).toEqual([opened.id])
       expect((await opened.state()).isOpen).toBe(true)

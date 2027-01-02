@@ -2,6 +2,7 @@ export * as Harness from "./harness.js"
 
 import type { StartBody } from "@ren/brain-api/brain-api"
 import type { BrainRejectedError, SessionNotStartedError, SyncUnavailableError } from "@ren/brain-api/errors"
+import type { PullNote } from "@ren/brain-api/ren-api"
 import type { FileSystem } from "@ren/schema/file-system"
 import type { Form } from "@ren/schema/form"
 import type { Models } from "@ren/schema/models"
@@ -28,7 +29,6 @@ interface SessionState extends Reconcile.Snapshot {
   readonly progress: string
   readonly background: boolean
   readonly resend: (id: string) => Effect.Effect<void>
-  readonly wait: (ms: number) => Effect.Effect<void>
   readonly interrupt: Effect.Effect<void>
 }
 
@@ -38,17 +38,32 @@ export class NotFound extends Schema.TaggedError<NotFound>()("Harness.NotFound",
 
 export class Rejected extends Schema.TaggedError<Rejected>()("Harness.Rejected", { message: Schema.String }) {}
 
+export class Unsaved extends Schema.TaggedError<Unsaved>()("Harness.Unsaved", { message: Schema.String }) {}
+
 export class Conflict extends Schema.TaggedError<Conflict>()("Harness.Conflict", { message: Schema.String }) {}
 
-interface Mentions {
+export interface Admission {
+  readonly restoring: boolean
+  readonly keepQueued?: boolean
+  readonly parksArchived?: boolean
+}
+
+export type Admit = <A, E>(
+  chat: string,
+  accept: (options: { readonly resume: boolean }) => Effect.Effect<A, E>,
+  options?: Admission,
+) => Effect.Effect<A, E | SyncUnavailableError>
+
+interface Submission {
+  readonly root?: string
+  readonly text: string
+  readonly delivery: SessionInbox.Delivery
   readonly agents?: ReadonlyArray<SessionMessage.AgentAttachment> | undefined
   readonly skills?: ReadonlyArray<{ readonly id: string; readonly mention?: SessionMessage.Mention }> | undefined
 }
 
-interface Prompt extends Mentions {
+interface Prompt extends Submission {
   readonly id: SessionMessage.ID
-  readonly text: string
-  readonly delivery: SessionInbox.Delivery
   readonly resume?: boolean | undefined
   readonly files?: ReadonlyArray<Session.DriveFile> | undefined
   readonly presentation?: SessionMessage.Presentation | undefined
@@ -60,10 +75,8 @@ export interface Sender extends SessionMessage.Sender {
   readonly name?: string
 }
 
-interface Command extends Mentions {
+interface Command extends Submission {
   readonly name: string
-  readonly text: string
-  readonly delivery: SessionInbox.Delivery
 }
 
 export interface Chat {
@@ -87,7 +100,10 @@ export interface Chat {
   readonly inbox: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<SessionInbox.Info>, NotFound>
   readonly permissions: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<Permission.Request>, NotFound>
   readonly forms: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<Form.Info>, NotFound>
-  readonly prompt: (sessionId: Session.ID, prompt: Prompt) => Effect.Effect<void, NotFound | Conflict | Rejected>
+  readonly prompt: (
+    sessionId: Session.ID,
+    prompt: Prompt,
+  ) => Effect.Effect<void, NotFound | Conflict | Rejected | SyncUnavailableError>
   readonly compact: (
     sessionId: Session.ID,
     id: SessionMessage.ID,
@@ -109,7 +125,10 @@ export interface Chat {
     inboxId: SessionMessage.ID,
     delivery: SessionInbox.Delivery,
   ) => Effect.Effect<void, NotFound | Conflict>
-  readonly command: (sessionId: Session.ID, command: Command) => Effect.Effect<void, NotFound | Rejected>
+  readonly command: (
+    sessionId: Session.ID,
+    command: Command,
+  ) => Effect.Effect<void, NotFound | Rejected | SyncUnavailableError>
   readonly agents: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<SessionCatalog.Agent>, NotFound>
   readonly skills: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<SessionCatalog.Skill>, NotFound>
   readonly commands: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<SessionCatalog.Command>, NotFound>
@@ -138,7 +157,7 @@ export interface Chat {
     sessionId: Session.ID,
     formId: Form.ID,
     answer: Form.Answer,
-  ) => Effect.Effect<void, NotFound | Conflict | Rejected>
+  ) => Effect.Effect<void, NotFound | Conflict | Rejected | Unsaved>
   readonly cancelForm: (sessionId: Session.ID, formId: Form.ID) => Effect.Effect<void, NotFound | Conflict>
   readonly shells: (sessionId: Session.ID) => Effect.Effect<ReadonlyArray<Shell.Info>, NotFound>
   readonly createShell: (
@@ -159,12 +178,17 @@ interface Transcript {
   readonly has: (chat: Session.ID) => Effect.Effect<boolean>
   readonly start: (
     input: Omit<Session.StartInput, "hand"> & { readonly directory?: string },
+    options?: { readonly isStopping?: boolean },
   ) => Effect.Effect<void, BrainRejectedError | SyncUnavailableError>
   readonly restore: (data: {
     readonly chat: Sync.RestoredChat
     readonly session: Sync.OpenCodeSessionRow
     readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
   }) => Effect.Effect<void>
+  readonly addNote: (
+    note: PullNote,
+    options: { readonly keepQueued: boolean },
+  ) => Effect.Effect<void, SyncUnavailableError>
   readonly drop: (chat: Session.ID) => Effect.Effect<void>
   readonly removeFolder: (chat: Session.ID) => Effect.Effect<void>
 }
@@ -179,12 +203,15 @@ export interface Instance {
   readonly start: (input: StartBody) => Effect.Effect<Session.Started, BrainRejectedError | SyncUnavailableError>
   readonly send: (
     input: Session.SendInput,
-  ) => Effect.Effect<Session.Accepted, BrainRejectedError | SessionNotStartedError>
+  ) => Effect.Effect<Session.Accepted, BrainRejectedError | SessionNotStartedError | SyncUnavailableError>
   readonly setModel: (
     sessionId: string,
     model: Option.Option<Session.Model>,
   ) => Effect.Effect<void, BrainRejectedError | SessionNotStartedError | SyncUnavailableError>
   readonly sessions: Effect.Effect<ReadonlyArray<SessionState>>
+  readonly needsRecovery: boolean
+  readonly continueTurns: Effect.Effect<void>
+  readonly changes: Stream.Stream<unknown>
   readonly onTurn: (hooks: {
     readonly started: (sessionId: string) => Effect.Effect<void>
     readonly ended: (sessionId: string) => Effect.Effect<void>

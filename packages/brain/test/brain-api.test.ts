@@ -7,7 +7,8 @@ import { testEffect } from "@ren/executor/testing"
 import type { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Cause, Effect, Option, type Scope } from "effect"
+import { Cause, Deferred, Effect, Fiber, Layer, Option, type Scope } from "effect"
+import { TestClock } from "effect/testing"
 import { BrainTest } from "./lib/brain.js"
 import { ModelsTest } from "./lib/models.js"
 import { FakeRen } from "./lib/ren.js"
@@ -15,6 +16,158 @@ import { Shared } from "./lib/shared.js"
 import { TestToken } from "./lib/token.js"
 
 const it = testEffect(BrainTest.layer)
+const isolated = testEffect(Layer.empty)
+
+it.live("retrying a partial restore repairs only a missing first message without replacing local work", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.Service
+    const sessionID = SessionID.make(brain.id)
+    const script = Shared.stub().script()
+    const messageId = Session.MessageID.create()
+    const start = {
+      sessionId: brain.id,
+      harness: "opencode" as const,
+      title: "Original",
+      interactive: true,
+      initialMessage: { messageId, prompt: { text: script.marker }, sender: { userId: "user_1" } },
+    }
+    yield* brain.start({ title: "Local" })
+    const local = SessionMessage.ID.create()
+    yield* brain.chat.session["session.prompt"]({
+      params: { sessionID: brain.id },
+      payload: { id: local, text: "unsaved", delivery: "queue", resume: false },
+    })
+    yield* brain.transcript.start(start, {})
+    yield* brain.transcript.start(start, {})
+    expect((yield* brain.opencode.session.get({ sessionID })).title).toBe("Local")
+    expect((yield* brain.opencode.session.inbox.list({ sessionID })).map((entry) => String(entry.id))).toEqual([
+      String(local),
+      String(messageId),
+    ])
+    expect(script.calls).toHaveLength(0)
+  }),
+)
+
+isolated.effect("a chat stop that opens the harness has a deadline before the harness startup limit", () =>
+  Effect.gen(function* () {
+    const opening = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const brain = yield* BrainTest.make({
+      opening: Deferred.succeed(opening, undefined).pipe(Effect.andThen(Deferred.await(release))),
+    })
+    const stop = yield* Effect.forkChild(
+      brain.chat.session["session.interrupt"]({
+        params: { sessionID: brain.id },
+        query: {},
+      }).pipe(Effect.result),
+    )
+    yield* Deferred.await(opening)
+    yield* TestClock.adjust("30 seconds")
+    const state = yield* brain.opened.state
+    yield* Deferred.succeed(release, undefined)
+    expect(state).toEqual({ isOpen: false, holders: 0 })
+    expect(yield* Fiber.join(stop)).toMatchObject({ _tag: "Failure", failure: { _tag: "UnavailableError" } })
+    yield* brain.start()
+  }),
+)
+
+isolated.effect("a stop has one deadline even while another request is opening the harness", () =>
+  Effect.gen(function* () {
+    const opening = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const brain = yield* BrainTest.make({
+      opening: Deferred.succeed(opening, undefined).pipe(Effect.andThen(Deferred.await(release))),
+    })
+    const request = yield* Effect.forkChild(Effect.scoped(brain.opened.get))
+    yield* Deferred.await(opening)
+    const stop = yield* Effect.forkChild(brain.client.brain["brain.stop"]())
+    yield* TestClock.adjust("55 seconds")
+    const retired = yield* brain.fence.isRetired
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.join(request)
+    expect(yield* Fiber.join(stop)).toEqual({ drained: false })
+    expect(retired).toBe(true)
+  }),
+)
+
+it.live("a stop during a pull prevents both APIs from accepting the pending prompts", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.Service
+    yield* brain.start()
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    let arrivals = 0
+    yield* brain.onPull(
+      Effect.gen(function* () {
+        if (++arrivals === 2) yield* Deferred.succeed(entered, undefined)
+        yield* Deferred.await(release)
+      }),
+    )
+    const first = yield* Effect.forkChild(Effect.result(brain.send("lost")))
+    const second = yield* Effect.forkChild(
+      Effect.result(
+        brain.chat.session["session.prompt"]({
+          params: { sessionID: brain.id },
+          payload: { id: SessionMessage.ID.create(), delivery: "steer", text: "lost" },
+        }),
+      ),
+    )
+    yield* Deferred.await(entered)
+    yield* brain.fence.close("closed during pull")
+    yield* Deferred.succeed(release, undefined)
+    expect(yield* Fiber.join(first)).toMatchObject({ _tag: "Failure", failure: { message: "closed during pull" } })
+    expect(yield* Fiber.join(second)).toMatchObject({ _tag: "Failure", failure: { _tag: "UnavailableError" } })
+    expect((yield* brain.opencode.message.list({ sessionID: SessionID.make(brain.id) })).data).toEqual([])
+  }),
+)
+
+it.live("a chat archived on the last pull accepts no new prompt through either API", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.Service
+    yield* brain.start()
+    yield* brain.onPull(
+      brain.settings.save(yield* brain.settings.layers, [{ id: brain.id, agent: null, archived: true }]),
+    )
+    expect(yield* Effect.result(brain.send("closed"))).toMatchObject({ _tag: "Failure" })
+    expect(
+      yield* Effect.result(
+        brain.chat.session["session.prompt"]({
+          params: { sessionID: brain.id },
+          payload: { id: SessionMessage.ID.create(), delivery: "steer", text: "closed" },
+        }),
+      ),
+    ).toMatchObject({ _tag: "Failure" })
+    expect((yield* brain.opencode.message.list({ sessionID: SessionID.make(brain.id) })).data).toEqual([])
+  }),
+)
+
+it.live("a command cannot start a turn when the last pull archives the chat or retires the brain", () =>
+  Effect.gen(function* () {
+    const brain = yield* BrainTest.Service
+    yield* brain.start()
+    const params = { sessionID: brain.id }
+    const script = Shared.stub().script()
+    const command = brain.chat.session["session.command"]({
+      params,
+      payload: { name: "review", text: script.marker, delivery: "steer" },
+    }).pipe(Effect.result)
+    const layers = yield* brain.settings.layers
+    yield* brain.onPull(brain.settings.save(layers, [{ id: brain.id, agent: null, archived: true }]))
+    expect(yield* command).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "UnavailableError", message: expect.stringContaining("archived") },
+    })
+    yield* brain.settings.save(layers, [{ id: brain.id, agent: null, archived: false }])
+    yield* brain.onPull(brain.fence.retire("retired during pull"))
+    expect(yield* command).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "UnavailableError", message: "retired during pull" },
+    })
+    expect(yield* brain.chat.session["session.inbox.list"]({ params })).toEqual([])
+    expect((yield* brain.opencode.message.list({ sessionID: SessionID.make(brain.id) })).data).toEqual([])
+    expect(script.calls).toHaveLength(0)
+  }),
+)
 
 const live = <A, E>(body: Effect.Effect<A, E, BrainTest.Service | Scope.Scope>) =>
   body.pipe(Effect.scoped, Effect.provide(BrainTest.layer), Effect.runPromise)
@@ -734,7 +887,7 @@ it.live("a push to a brain whose brain token expired gives it Ren's new token an
     const pushed = yield* brain.fetch("/ren/pull", { method: "POST", headers: { [brainTokenHeader]: fresh } })
     expect(pushed.status).toBe(202)
     expect(yield* brain.store.readBrainToken).toEqual(Option.some(fresh))
-    expect(yield* brain.pulls).toBe(before + 1)
+    expect(yield* brain.pulledAgain(before)).toEqual(Option.some(before + 1))
   }),
 )
 

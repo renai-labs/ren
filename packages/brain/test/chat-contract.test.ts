@@ -228,6 +228,7 @@ test("an unreadable supported event requests a reread and the stream continues",
         {
           fetch,
           client: yield* OpenCodeServer.client(fetch),
+          interrupt: unused,
           models: unused(),
           shells: unused,
           agents: unused,

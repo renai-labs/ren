@@ -17,6 +17,7 @@ import type { SessionStatus } from "@ren/schema/session/status"
 import type { Shell } from "@ren/schema/shell"
 import { posix } from "node:path"
 import { Clock, Effect, Exit, Fiber, Option, Predicate, Schedule, Schema, Stream } from "effect"
+import type { BrainStorage } from "../../brain-storage.js"
 import { Harness } from "../harness.js"
 import type { OpenCodeServer } from "./server.js"
 import { OpenCodeEvents } from "./events.js"
@@ -25,6 +26,8 @@ import { OpenCodeAttachments } from "./attachments.js"
 import { RenVcs } from "./vcs.js"
 
 const capabilities = SessionCapabilities.of("opencode")
+
+const withdrawnKey = (inboxId: string) => `ren:withdrawn-input:${inboxId}`
 
 const Speaker = Schema.Struct({
   userID: Schema.String,
@@ -44,6 +47,11 @@ const shellMissing = (shellId: string) =>
   Effect.fail(new Harness.NotFound({ message: `Shell ${shellId} is not running or kept` }))
 const located = { SessionNotFoundError: missing, LocationNotFoundError: missing }
 const hiddenCommands = new Set(["goal"])
+
+const FormOfCall = Schema.Struct({
+  kind: Schema.Literal("question"),
+  tool: Schema.Struct({ messageID: SessionMessage.ID, id: Schema.String }),
+})
 
 const readOne = <A, B>(item: A, translate: (item: A) => Option.Option<B>) =>
   Option.match(translate(item), {
@@ -68,6 +76,7 @@ export const make = (
     OpenCodeServer.Instance,
     | "fetch"
     | "client"
+    | "interrupt"
     | "models"
     | "shells"
     | "agents"
@@ -81,6 +90,8 @@ export const make = (
   >,
   catalog: Effect.Effect<Models.Catalog>,
   modelsChanged: Stream.Stream<void>,
+  admit?: Harness.Admit,
+  storage?: BrainStorage.Service["Service"],
 ): Harness.Chat => {
   const api = host.client
 
@@ -91,6 +102,14 @@ export const make = (
       Effect.catchTags({ SessionNotFoundError: missing }, Effect.die),
       Effect.flatMap((info) => readOne(info, session)),
     )
+
+  const isWithdrawn = (inboxId: string) =>
+    storage
+      ? Effect.map(
+          Effect.promise(() => storage.get(withdrawnKey(inboxId))),
+          Predicate.isNotUndefined,
+        )
+      : Effect.succeed(false)
 
   const inbox = (sessionId: Session.ID) =>
     api.session.inbox.list({ sessionID: SessionID.make(sessionId) }).pipe(
@@ -105,6 +124,28 @@ export const make = (
         Effect.as(true),
         Effect.catchTags({ SessionNotFoundError: absent, MessageNotFoundError: absent }, Effect.die),
       )
+
+  const answerSaved = Effect.fnUntraced(function* (sessionID: SessionID, form: { readonly metadata?: unknown }) {
+    const call = Schema.decodeUnknownOption(FormOfCall)(form.metadata)
+    if (Option.isNone(call)) return
+    const status = yield* api.session.message.get({ sessionID, messageID: call.value.tool.messageID }).pipe(
+      Effect.map((message) =>
+        message.type === "assistant"
+          ? message.content
+              .flatMap((part) => (part.type === "tool" && part.id === call.value.tool.id ? [part.state.status] : []))
+              .at(0)
+          : undefined,
+      ),
+      Effect.catchTags({ SessionNotFoundError: missing, MessageNotFoundError: missing }, Effect.die),
+      Effect.repeat({ while: (status) => status === "running", schedule: Schedule.spaced("20 millis") }),
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.fail(new Harness.Unsaved({ message: "Your answer is not saved yet. Send it again." })),
+      }),
+    )
+    if (status === "error")
+      return yield* new Harness.Conflict({ message: "The turn ended before your answer was saved." })
+  })
 
   const active = api.session.active().pipe(Effect.orDie, Effect.map(Object.keys))
 
@@ -236,23 +277,27 @@ export const make = (
                 }),
               }),
             }
-            return api.session
-              .prompt({
-                sessionID: SessionID.make(sessionId),
-                id: SessionMessage.ID.make(prompt.id),
-                text: prompt.text,
-                delivery: prompt.delivery,
-                ...(Predicate.isBoolean(prompt.resume) && { resume: prompt.resume }),
-                ...(attachments.files.length > 0 && { files: attachments.files }),
-                ...(prompt.agents && { agents: prompt.agents }),
-                ...(prompt.skills && {
-                  skills: prompt.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
-                }),
-                ...(Object.keys(metadata).length > 0 && { metadata }),
-              })
-              .pipe(
-                Effect.catchTags({ ...located, ConflictError: conflict, InvalidRequestError: rejected }, Effect.die),
-              )
+            const accept = Effect.fnUntraced(function* () {
+              if (yield* isWithdrawn(prompt.id)) return
+              yield* api.session
+                .prompt({
+                  sessionID: SessionID.make(sessionId),
+                  id: SessionMessage.ID.make(prompt.id),
+                  text: prompt.text,
+                  delivery: prompt.delivery,
+                  ...(Predicate.isBoolean(prompt.resume) && { resume: prompt.resume }),
+                  ...(attachments.files.length > 0 && { files: attachments.files }),
+                  ...(prompt.agents && { agents: prompt.agents }),
+                  ...(prompt.skills && {
+                    skills: prompt.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
+                  }),
+                  ...(Object.keys(metadata).length > 0 && { metadata }),
+                })
+                .pipe(
+                  Effect.catchTags({ ...located, ConflictError: conflict, InvalidRequestError: rejected }, Effect.die),
+                )
+            })
+            return admit ? admit(prompt.root ?? sessionId, accept) : accept()
           }),
         )
         .pipe(
@@ -271,7 +316,7 @@ export const make = (
         Effect.flatMap((compaction) => readOne(compaction, Translate.compaction)),
       ),
     interrupt: (sessionId, options) =>
-      api.session
+      host
         .interrupt({ sessionID: SessionID.make(sessionId), ...(options.resume && { resume: true }) })
         .pipe(Effect.catchTags(located, Effect.die), Effect.asVoid),
     background: (sessionId) =>
@@ -282,7 +327,7 @@ export const make = (
       stage: (sessionId, messageId) =>
         Effect.gen(function* () {
           const sessionID = SessionID.make(sessionId)
-          yield* api.session.interrupt({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
+          yield* host.interrupt({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
           yield* api.experimental.session.wait({ sessionID }).pipe(Effect.catchTags(located, Effect.die))
           const staged = yield* api.session.revert
             .stage({ sessionID, messageID: SessionMessage.ID.make(messageId) })
@@ -303,6 +348,7 @@ export const make = (
     cancelInbox: (sessionId, inboxId) =>
       Effect.gen(function* () {
         const inboxID = SessionMessage.ID.make(inboxId)
+        if (storage) yield* Effect.promise(() => storage.put(withdrawnKey(inboxId), sessionId))
         yield* api.session.inbox
           .cancel({ sessionID: SessionID.make(sessionId), inboxID })
           .pipe(Effect.catchTags({ SessionNotFoundError: missing }, Effect.die))
@@ -313,26 +359,29 @@ export const make = (
       api.session.inbox
         .update({ sessionID: SessionID.make(sessionId), inboxID: SessionMessage.ID.make(inboxId), delivery })
         .pipe(Effect.catchTags({ SessionNotFoundError: missing, ConflictError: conflict }, Effect.die)),
-    command: (sessionId, command) =>
-      hiddenCommands.has(command.name)
-        ? Effect.fail(new Harness.NotFound({ message: `Command not found: ${command.name}` }))
-        : api.session
-            .command({
-              sessionID: SessionID.make(sessionId),
-              name: command.name,
-              text: command.text,
-              delivery: command.delivery,
-              ...(command.agents && { agents: command.agents }),
-              ...(command.skills && {
-                skills: command.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
-              }),
-            })
-            .pipe(
-              Effect.catchTags(
-                { ...located, CommandNotFoundError: missing, CommandExecutionError: rejected },
-                Effect.die,
-              ),
+    command: (sessionId, command) => {
+      if (hiddenCommands.has(command.name))
+        return Effect.fail(new Harness.NotFound({ message: `Command not found: ${command.name}` }))
+      const accept = () =>
+        api.session
+          .command({
+            sessionID: SessionID.make(sessionId),
+            name: command.name,
+            text: command.text,
+            delivery: command.delivery,
+            ...(command.agents && { agents: command.agents }),
+            ...(command.skills && {
+              skills: command.skills.map((skill) => ({ ...skill, id: Skill.ID.make(skill.id) })),
+            }),
+          })
+          .pipe(
+            Effect.catchTags(
+              { ...located, CommandNotFoundError: missing, CommandExecutionError: rejected },
+              Effect.die,
             ),
+          )
+      return admit ? admit(command.root ?? sessionId, accept) : accept()
+    },
     agents: (sessionId) => host.agents(sessionId).pipe(Effect.flatMap((all) => readAll(all, Translate.agent))),
     skills: (sessionId) => host.skills(sessionId).pipe(Effect.flatMap((all) => readAll(all, Translate.skill))),
     commands: (sessionId) =>
@@ -415,18 +464,26 @@ export const make = (
         })
         .pipe(Effect.catchTags({ ...located, PermissionNotFoundError: missing }, Effect.die)),
     replyForm: (sessionId, formId, answer) =>
-      api.session.form.reply({ sessionID: sessionId, formID: formId, answer }).pipe(
-        Effect.catchTags(
-          {
-            ...located,
-            FormNotFoundError: missing,
-            FormAlreadySettledError: conflict,
-            FormInvalidAnswerError: rejected,
-            InvalidRequestError: rejected,
-          },
-          Effect.die,
-        ),
-      ),
+      Effect.gen(function* () {
+        const sessionID = SessionID.make(sessionId)
+        const form = yield* api.session.form
+          .get({ sessionID, formID: formId })
+          .pipe(Effect.catchTags({ ...located, FormNotFoundError: missing }, Effect.die))
+        yield* api.session.form.reply({ sessionID, formID: formId, answer }).pipe(
+          Effect.catchTags(
+            {
+              ...located,
+              FormNotFoundError: missing,
+              FormAlreadySettledError: (error: { readonly message: string }) =>
+                Effect.andThen(answerSaved(sessionID, form), conflict(error)),
+              FormInvalidAnswerError: rejected,
+              InvalidRequestError: rejected,
+            },
+            Effect.die,
+          ),
+        )
+        yield* answerSaved(sessionID, form)
+      }),
     cancelForm: (sessionId, formId) =>
       api.session.form
         .cancel({ sessionID: sessionId, formID: formId })

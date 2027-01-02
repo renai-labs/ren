@@ -71,7 +71,6 @@ export const stub = () => (state.stub ??= StubModel.start())
 export const vars = (baseURL = stub().url, models: Readonly<Record<string, unknown>> = {}) => ({
   ...TestToken.vars,
   ALARM_INTERVAL_MS: "1000",
-  WAIT_BUDGET_MS: "3000",
   PARK_AFTER_MS: "2000",
   OPENCODE_CONFIG: JSON.stringify({
     model: "stub/stub-model",

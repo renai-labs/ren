@@ -1,8 +1,10 @@
 export * as OpenCodeServer from "./server.js"
 
 import { Agent } from "@opencode/core/agent"
+import { Bus } from "@opencode/core/bus"
 import { Command } from "@opencode/core/command"
 import { Credential } from "@opencode/core/credential"
+import { Database } from "@opencode/core/database/database"
 import { FileSystem } from "@opencode/core/filesystem"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
 // ast-grep-ignore: no-import-alias -- this module declares the brain's own Instance, and OpenCode's is a value
@@ -13,6 +15,7 @@ import { Plugin } from "@opencode/core/plugin"
 import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Session } from "@opencode/core/session"
 import { Shell } from "@opencode/core/shell"
+import { SessionEvent } from "@opencode/core/session/event"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { Environment } from "@opencode/core/environment/index"
@@ -30,7 +33,6 @@ import {
   Context,
   Deferred,
   Effect,
-  Fiber,
   Layer,
   ManagedRuntime,
   Option,
@@ -51,6 +53,7 @@ import { ModelCredentials } from "./model-credentials.js"
 import { OpenCodeMcp } from "./mcp.js"
 import { RenPlugin } from "./plugin.js"
 import { ClaudeAgent } from "./claude-agent.js"
+import { CutOffTurns } from "./cut-off-turns.js"
 import { OpenCodeArtifacts } from "./artifacts.js"
 import { GitSources } from "../../git-sources.js"
 import { VideoJobs } from "./video-jobs.js"
@@ -70,6 +73,7 @@ export interface Options {
   readonly ren?: Option.Option<OpenCodeMcp.RenAccess>
   readonly egress?: boolean
   readonly isRemoteHand?: boolean
+  readonly turns?: CutOffTurns.Options
 }
 
 export const openProcess = Effect.fn("OpenCodeServer.openProcess")(function* (
@@ -109,7 +113,9 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   routes: (
     replacements: LayerNode.Replacements,
   ) => Layer.Layer<
+    | Bus.Service
     | Credential.Service
+    | Database.Service
     | SdkPlugins.Service
     | SessionRestart.Service
     | Session.Service
@@ -265,15 +271,31 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   )
   yield* pluginsActivated
   yield* synced
-  const resuming = runtime.runFork(
-    Context.get(services, SessionRestart.Service).resumeSuspendedSessions.pipe(
-      Effect.catchCause((cause) => Effect.logError("Resuming the suspended sessions failed", cause)),
-    ),
-  )
-  yield* Effect.addFinalizer(() => Fiber.interrupt(resuming))
+  const bus = Context.get(services, Bus.Service)
+  const sql = Context.get(services, Database.Service).db.$client
+  const turns = CutOffTurns.make({ sql, bus, sessions }, options.turns)
+  const pending = yield* sql`
+    select 1 where exists (select 1 from session_v2 where time_suspended is not null or doorbell = 1)
+       or exists (select 1 from job) or exists (select 1 from session_inbox where wake_on_restart = 1)
+  `.pipe(Effect.orDie)
   return {
     fetch,
     client: api,
+    interrupt: (input) => Effect.andThen(turns.stopping(input.sessionID), api.session.interrupt(input)),
+    unfinished: sql<{ readonly id: string; readonly claimed: number }>`
+      select id, time_suspended is not null as claimed from session_v2
+      where time_suspended is not null or (doorbell = 1 and revert is null)
+    `.pipe(
+      Effect.orDie,
+      Effect.map((rows) => new Map(rows.map((row) => [row.id, row.claimed ? "cutOff" : "queued"] as const))),
+    ),
+    changes: bus
+      .subscribe()
+      .pipe(Stream.filter((event) => SessionEvent.DurableDefinitions.some((each) => each.type === event.type))),
+    needsRecovery: pending.length > 0,
+    continueTurns: turns.prepare.pipe(
+      Effect.andThen(Context.get(services, SessionRestart.Service).resumeSuspendedSessions),
+    ),
     models: pluginsActivated.pipe(
       Effect.andThen(api.model.list()),
       Effect.orDie,
@@ -377,6 +399,11 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
+  readonly interrupt: OpenCodeClient["session"]["interrupt"]
+  readonly unfinished: Effect.Effect<ReadonlyMap<string, "cutOff" | "queued">>
+  readonly changes: Stream.Stream<unknown>
+  readonly needsRecovery: boolean
+  readonly continueTurns: Effect.Effect<void>
   readonly models: Effect.Effect<Effect.Success<ReturnType<OpenCodeClient["model"]["list"]>>["data"]>
   readonly shells: <A, E>(
     sessionId: string,
