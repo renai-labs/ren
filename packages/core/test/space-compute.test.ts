@@ -170,6 +170,31 @@ describe("SpaceCompute", () => {
     }),
   )
 
+  it.live("a brain with no remote hand wakes while one of its chats is being written", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* compute
+      const subject = yield* seeded({ isRemote: false, applied: () => ({ placement: "colocated" }) })
+      yield* subject.desire({ placement: "colocated" })
+      const held = yield* Latch.make()
+      const release = yield* Latch.make()
+      const write = yield* sql
+        .withTransaction(
+          sql`select 1 from agent_session where id = ${subject.chats[1]} for no key update`.pipe(
+            Effect.andThen(held.open),
+            Effect.andThen(release.await),
+          ),
+        )
+        .pipe(Effect.forkChild)
+      yield* held.await
+      const plan = yield* service
+        .applySettings(subject.brainId, { machine: "running" })
+        .pipe(Effect.ensuring(release.open))
+      yield* Fiber.join(write)
+      expect([plan._tag, (yield* subject.state).revision]).toEqual(["Apply", 1])
+    }),
+  )
+
   it.live("a renewal and a change of settings can take the chats in opposite orders", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
