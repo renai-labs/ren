@@ -10,6 +10,7 @@ import { SpaceMember } from "@ren/schema/space-member"
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { MachineRows } from "./machine-rows.js"
 import { Access } from "./access.js"
 import { CredentialOffboarding } from "./credential/offboarding.js"
 import { EgressControl } from "./egress-control.js"
@@ -53,7 +54,7 @@ const isFirstOrganizationSpace = sql<boolean>`${Database.Schema.space.id} = (
 // oxlint-disable-next-line ren/no-comments -- A brain with a machine that applied an older brain or hand setting, or that runs another image than its template's last build.
 const isComputePending = sql<boolean>`exists (
   select 1 from ${Database.Schema.brain}
-  join ${Database.Schema.machine} on ${Database.Schema.machine.id} = ${Database.Schema.brain.machine_id}
+  join ${Database.Schema.machine} on ${MachineRows.ownedByBrain}
   left join ${Database.Schema.machine_template} on ${Database.Schema.machine_template.id} = ${Database.Schema.space.brain_template_id}
   where ${Database.Schema.brain.space_id} = ${Database.Schema.space.id}
     and ${Database.Schema.machine.binding} is not null

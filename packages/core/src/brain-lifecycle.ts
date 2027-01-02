@@ -88,8 +88,6 @@ const BrainRun = DurableRunner.make("BrainRun", {
 const brains = Database.Schema.brain
 const table = Database.Schema.machine
 
-const ownMachine = eq(table.id, brains.machine_id)
-
 // oxlint-disable-next-line ren/no-comments -- Package installs at a wake can take minutes; a build that runs longer fails.
 const stepsWithin = Duration.minutes(10)
 
@@ -124,15 +122,7 @@ export const layer = Layer.effect(
     }): Row => ({ ...found.machine, ...found.brain })
 
     const find = (brainId: Brain.ID) =>
-      database.db
-        .select({ brain: brains, machine: table })
-        .from(brains)
-        .innerJoin(table, ownMachine)
-        .where(eq(brains.id, brainId))
-        .pipe(
-          Effect.orDie,
-          Effect.map((rows) => Option.map(Option.fromNullishOr(rows.at(0)), rowOf)),
-        )
+      MachineRows.ofBrain(database.db, brainId).pipe(Effect.orDie, Effect.map(Option.map(rowOf)))
 
     const read = (brainId: Brain.ID) =>
       Effect.flatMap(
@@ -579,7 +569,7 @@ export const layer = Layer.effect(
       const silent = yield* database.db
         .select({ id: brains.id })
         .from(brains)
-        .innerJoin(table, ownMachine)
+        .innerJoin(table, MachineRows.ownedByBrain)
         .where(
           and(
             eq(table.phase, "ready"),
@@ -599,7 +589,7 @@ export const layer = Layer.effect(
       const due = yield* database.db
         .select({ id: brains.id })
         .from(brains)
-        .innerJoin(table, ownMachine)
+        .innerJoin(table, MachineRows.ownedByBrain)
         .where(
           and(
             eq(table.phase, "failed"),
@@ -624,7 +614,7 @@ export const layer = Layer.effect(
         .select({ brainId: brains.id, sessionId: Database.Schema.agent_session.id })
         .from(Database.Schema.agent_session)
         .innerJoin(brains, eq(brains.id, Database.Schema.agent_session.brain_id))
-        .innerJoin(table, ownMachine)
+        .innerJoin(table, MachineRows.ownedByBrain)
         .where(
           and(
             isNotNull(Database.Schema.agent_session.continue_message_id),
@@ -651,7 +641,7 @@ export const layer = Layer.effect(
       const running = yield* database.db
         .select({ brain: brains, machine: table })
         .from(brains)
-        .innerJoin(table, ownMachine)
+        .innerJoin(table, MachineRows.ownedByBrain)
         .where(and(eq(table.phase, "ready"), gt(table.keep_alive_until, yield* now)))
         .pipe(Effect.orDie)
       yield* Effect.forEach(
@@ -677,7 +667,7 @@ export const layer = Layer.effect(
       const resting = yield* database.db
         .select({ brain: brains, machine: table })
         .from(brains)
-        .innerJoin(table, ownMachine)
+        .innerJoin(table, MachineRows.ownedByBrain)
         .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, brains.space_id))
         .where(
           and(
@@ -706,7 +696,7 @@ export const layer = Layer.effect(
         database.db
           .select({ id: brains.id, generation: table.generation })
           .from(brains)
-          .innerJoin(table, ownMachine)
+          .innerJoin(table, MachineRows.ownedByBrain)
           .where(
             inArray(
               brains.id,
@@ -826,13 +816,9 @@ export const layer = Layer.effect(
             Effect.gen(function* () {
               const machineId = Machine.ofBrain(brainId)
               yield* MachineRows.lock(transaction, machineId)
-              const found = (yield* transaction
-                .select({ brain: brains, machine: table })
-                .from(brains)
-                .innerJoin(table, ownMachine)
-                .where(eq(brains.id, brainId))).at(0)
-              if (!found) return Option.none<Row>()
-              const row = rowOf(found)
+              const found = Option.map(yield* MachineRows.ofBrain(transaction, brainId), rowOf)
+              if (Option.isNone(found)) return found
+              const row = found.value
               yield* MachineRows.update(transaction, machineId, {
                 generation: row.generation + 1,
                 binding: null,

@@ -7,6 +7,7 @@ import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm"
 import { Effect, Equal, Option, Predicate } from "effect"
+import { MachineRows } from "../machine-rows.js"
 import { HandProvider } from "../hand-provider.js"
 import type { MachineProvider } from "../machine-provider.js"
 import { MachineTemplates } from "../machine-templates.js"
@@ -62,7 +63,7 @@ export const load = Effect.fnUntraced(function* (
   const applying = yield* transaction
     .selectDistinct({ spaceId: brains.space_id, templateId: applied })
     .from(brains)
-    .innerJoin(machines, eq(machines.id, brains.machine_id))
+    .innerJoin(machines, MachineRows.ownedByBrain)
     .where(and(eq(brains.organization_id, organizationId), isNotNull(applied)))
   const sessions = yield* transaction
     .selectDistinct({ spaceId: chats.space_id, templateId: sql<string>`${hands.template_id}` })

@@ -9,6 +9,7 @@ import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, sql } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
+import { MachineRows } from "./machine-rows.js"
 import { Primitive } from "./primitive.js"
 
 export interface Interface {
@@ -90,7 +91,7 @@ export const layer = Layer.effect(
             const found = (yield* transaction
               .select({ id: brain.id })
               .from(brain)
-              .innerJoin(machine, eq(machine.id, brain.machine_id))
+              .innerJoin(machine, MachineRows.ownedByBrain)
               .where(
                 and(
                   eq(brain.space_id, placement.spaceId),

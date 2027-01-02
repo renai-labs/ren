@@ -2,6 +2,7 @@ export * as MachineRows from "./machine-rows.js"
 
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
+import type { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
@@ -29,6 +30,17 @@ export type Values = Omit<
 export const workloadId = (row: Pick<typeof table.$inferSelect, "id" | "old_id">) => row.old_id ?? row.id
 
 export const isWorkload = (id: Hand.ID | Machine.ID) => or(sql`${table.old_id} = ${id}`, sql`${table.id} = ${id}`)
+
+export const ownedByBrain = eq(table.id, Database.Schema.brain.machine_id)
+
+export const ofBrain = Effect.fnUntraced(function* (client: Pick<Database.Transaction, "select">, brainId: Brain.ID) {
+  const rows = yield* client
+    .select({ brain: Database.Schema.brain, machine: table })
+    .from(Database.Schema.brain)
+    .innerJoin(table, ownedByBrain)
+    .where(eq(Database.Schema.brain.id, brainId))
+  return Option.fromNullishOr(rows.at(0))
+})
 
 export const lock = (transaction: Database.Transaction, machineId: Machine.ID) =>
   transaction.execute(sql`select ren_lock_machine(${machineId})`)

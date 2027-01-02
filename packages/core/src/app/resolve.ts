@@ -7,6 +7,7 @@ import { Credential } from "@ren/schema/credential"
 import type { Mcp } from "@ren/schema/mcp"
 import { and, eq, inArray } from "drizzle-orm"
 import { Context, Effect, Layer, Option } from "effect"
+import { MachineRows } from "../machine-rows.js"
 import { Billing } from "../billing.js"
 import type { Credentials } from "../credentials.js"
 import { Integrations } from "../integrations.js"
@@ -67,11 +68,7 @@ export const layer = Layer.effect(
         : []
       const egress =
         scope.workload.kind === "brain"
-          ? ((yield* database.db
-              .select({ egress: Database.Schema.machine.egress })
-              .from(Database.Schema.brain)
-              .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
-              .where(eq(Database.Schema.brain.id, scope.workload.id))).at(0)?.egress ?? false)
+          ? Option.exists(yield* MachineRows.ofBrain(database.db, scope.workload.id), (row) => row.machine.egress)
           : true
       const providers = [
         ...new Set(

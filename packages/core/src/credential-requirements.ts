@@ -7,6 +7,7 @@ import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, isNull } from "drizzle-orm"
 import { Context, Effect, Layer, Option } from "effect"
+import { MachineRows } from "./machine-rows.js"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { AppProfiles } from "./app/profiles.js"
@@ -95,7 +96,7 @@ export const layer = Layer.effect(
           .select({ spaceId: chats.space_id, brainId: chats.brain_id, generation: Database.Schema.machine.generation })
           .from(chats)
           .leftJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
-          .leftJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
+          .leftJoin(Database.Schema.machine, MachineRows.ownedByBrain)
           .where(and(eq(chats.id, sessionId), eq(chats.organization_id, actor.organizationId)))
           .pipe(Effect.orDie)).at(0)
         if (!chat) return yield* new Primitive.NotFound({ message: "Session not found." })
