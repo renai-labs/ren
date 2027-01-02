@@ -11,7 +11,6 @@ import { organization } from "./auth.sql.js"
 import { machine_template } from "./machine-template.sql.js"
 import { space } from "./space.sql.js"
 
-// oxlint-disable-next-line ren/no-comments -- Every computer that Ren tracks. A server from before this table still uses the machine columns of brain, and environment and session_environment, so triggers copy each write both ways. Write a row only after its lock (MachineRows).
 export const machine = pgTable(
   "machine",
   {

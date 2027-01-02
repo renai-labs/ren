@@ -366,7 +366,6 @@ export const layer = Layer.effect(
         database
           .transaction((transaction) =>
             Effect.gen(function* () {
-              // oxlint-disable-next-line ren/no-comments -- The next machine is made by the space's brain provider now; the old one was destroyed through its own.
               const isReplaced = yield* MachineRows.update(
                 transaction,
                 Machine.ofBrain(row.id),

@@ -1,10 +1,3 @@
--- Compares the old tables with machine, session_hand and space.hand_template_id, and lists each row that differs.
--- No row: the two are equal. Run it before a merge that reads the new tables, and before the one that drops the old:
---
---   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f packages/db/script/compare-machines.sql
---
--- It only reads, at one moment for all tables, and never waits long for a lock. It names the columns that differ and
--- never prints a value, because a binding can hold a secret. It lists at most 200 rows; `total` counts all of them.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '2s';

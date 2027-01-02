@@ -21,7 +21,6 @@ export const brain = pgTable(
       .notNull()
       .references(() => space.id, { onDelete: "cascade" }),
     scope: text().$type<Brain.Scope>().notNull(),
-    // oxlint-disable-next-line ren/no-comments -- The machine that the brain runs on. Null only between the two inserts of a new brain.
     machine_id: text()
       .$type<Machine.ID>()
       .references(() => machine.id),

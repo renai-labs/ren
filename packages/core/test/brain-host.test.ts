@@ -840,7 +840,6 @@ describe("BrainHost hands", () => {
         where datname = current_database() and wait_event_type = 'Lock'`.pipe(
             Effect.repeat({ until: (rows) => rows.at(0)?.waiting === count }),
           )
-        // oxlint-disable-next-line ren/no-comments -- Queue cleanup behind the settings transaction so it gets the template before bind.
         yield* sql`create function pause_settings() returns trigger language plpgsql as $$
         begin perform pg_advisory_xact_lock(19); return null; end $$`
         yield* sql`create trigger pause_settings after insert on session_hand for each row execute function pause_settings()`

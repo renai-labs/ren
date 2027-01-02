@@ -377,7 +377,6 @@ describe("Hands", () => {
         const session = yield* subjectIn(organizationId)
         const oldId = Hand.ID.create()
         const target = JSON.stringify(Seed.version(template))
-        // oxlint-disable-next-line ren/no-comments -- The rows as the server that made this machine wrote them.
         yield* sql`insert into environment (id, environment_template_id, space_id, target, binding, url, phase, generation, keep_alive_until)
         values (${oldId}, ${template}, ${session.spaceId}, ${target}, ${JSON.stringify({ machineId: oldId })}, 'http://old-hand.test', 'ready', 3, now() + interval '1 hour')`
         yield* sql`insert into session_environment (session_id, space_id, environment_template_id, environment_id, target, reserved_until)

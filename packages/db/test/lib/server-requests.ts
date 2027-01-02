@@ -1,6 +1,5 @@
 export * as ServerRequests from "./server-requests.js"
 
-// oxlint-disable-next-line ren/no-comments -- One request of a server: the statements of one transaction that lock or write a row, in the order in which the server sends them. `counts` says which counters of `counters` it raises, so that a lost write shows.
 export interface Request {
   readonly statements: ReadonlyArray<string>
   readonly counts?: Partial<Record<Counter, number>>
@@ -24,7 +23,6 @@ const saved = "update agent_session set sync_seq = coalesce(sync_seq, 0) + 1 whe
 
 const template = (table: string, lock: "share" | "update") => `select 1 from ${table} where id = 'tpl_1' for ${lock}`
 
-// oxlint-disable-next-line ren/no-comments -- What both versions of the server send alike.
 const shared = {
   startChat: {
     statements: [
@@ -37,7 +35,6 @@ const shared = {
   deleteChat: { statements: ["delete from agent_session where id = 'ses_c'"] },
 } satisfies Record<string, Request>
 
-// oxlint-disable-next-line ren/no-comments -- A server from before the code read the machine table.
 export const older = {
   ...shared,
   updateBrain: {
@@ -300,7 +297,6 @@ export const newer = {
   },
 } satisfies Record<string, Request>
 
-// oxlint-disable-next-line ren/no-comments -- Requests that meet inside one statement and its copies, where no test can stop them: chats that change to another hand while the hands are written, and a chat that gets and loses its hand on both servers.
 export const storm: ReadonlyArray<Request> = [
   {
     statements: [
@@ -324,7 +320,6 @@ export const storm: ReadonlyArray<Request> = [
   { statements: [lockHands("ses_c"), "delete from session_hand where session_id = 'ses_c'"] },
 ]
 
-// oxlint-disable-next-line ren/no-comments -- The rows that the requests need, made again before each pair: a brain, a hand with a chat that holds it, a chat with the hand env_x and no place on it, an idle hand, and a chat with no hand.
 export const reset = `
   delete from agent_session;
   delete from brain;
