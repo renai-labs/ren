@@ -785,7 +785,20 @@ export const layer = Layer.effect(
         const ids = (yield* transaction
           .select({ id: chats.id })
           .from(chats)
-          .where(and(eq(chats.brain_id, brainId), isNull(chats.parent_id)))
+          .where(
+            and(
+              eq(chats.brain_id, brainId),
+              isNull(chats.parent_id),
+              hand.placement === "remote"
+                ? undefined
+                : exists(
+                    transaction
+                      .select({ id: sessions.id })
+                      .from(sessions)
+                      .where(and(eq(sessions.session_id, chats.id), current)),
+                  ),
+            ),
+          )
           .for("key share")).map((chat) => chat.id)
         if (ids.length === 0) return
         yield* MachineRows.lockHands(transaction, ids, { noWait: true })
